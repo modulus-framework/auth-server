@@ -52,7 +52,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-MFA-07 [FR-MFA-005] Given 'remember this browser' accepted, when the same browser returns within 30 days, then MFA is skipped; after revoking the trusted browser or password change, MFA is required again; a copied token on another browser is rejected.
 - AS-MFA-08 [FR-MFA-006] Given Email OTP enabled (R1.1), when used as a second factor, then codes are single-use, expire in 10 min and are rate-limited.
 - AS-MFA-09 [FR-MFA-008] Given a test authenticator registered with a capability descriptor and no change to 009, when a user enrols and signs in with it, then it appears in enrollment and challenge steps, emits its declared `amr`, is rate-limited and audited, and TOTP and recovery codes are delivered through the same contract.
-- AS-MFA-09 [FR-MFA-007] Given MFA events, when the audit history is read, then enrolment, removal, reset, failures and recovery use appear with actor and outcome.
+- AS-MFA-10 [FR-MFA-007] Given MFA events, when the audit history is read, then enrolment, removal, reset, failures and recovery use appear with actor and outcome.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.

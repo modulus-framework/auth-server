@@ -275,7 +275,6 @@ public sealed class MfaTotpIntegrationTests(PostgresFixture pg)
 
     [Fact]
     [Trait("FR", "FR-MFA-002")]
-    [Trait("AS", "AS-MFA-09")]
     public async Task A_login_challenge_is_hashed_expires_belongs_to_one_organization_and_completes_one_sign_in()
     {
         var service = Service();

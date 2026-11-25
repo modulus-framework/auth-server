@@ -437,7 +437,6 @@ public sealed class TotpTests
 
     [Fact]
     [Trait("FR", "FR-MFA-001")]
-    [Trait("AS", "AS-MFA-09")]
     public async Task A_login_challenge_with_an_app_code_gives_otp_and_mfa_once_and_stores_only_a_hash()
     {
         var service = await ActiveAsync();

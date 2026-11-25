@@ -26,7 +26,7 @@
 - [ ] T015 Implement `FR-MFA-005`: Trusted-device ("remember this browser") using **server-issued signed token bound to session policy and use... *Done-check:* `dotnet test --filter "FR=FR-MFA-005"` green
 - [ ] T016 [P] Test: AS-MFA-08 `[FR-MFA-006]`. *Done-check:* tests exist, tagged `FR=FR-MFA-006`, and fail for the right reason
 - [ ] T017 Implement `FR-MFA-006`: Email OTP (R1.1) as secondary factor with rate limits. Other methods (SMS OTP, passkeys) are slotted via `I... *Done-check:* `dotnet test --filter "FR=FR-MFA-006"` green
-- [ ] T018 [P] Test: AS-MFA-09 `[FR-MFA-007]`. *Done-check:* tests exist, tagged `FR=FR-MFA-007`, and fail for the right reason
+- [ ] T018 [P] Test: AS-MFA-10 `[FR-MFA-007]`. *Done-check:* tests exist, tagged `FR=FR-MFA-007`, and fail for the right reason
 - [ ] T019 Implement `FR-MFA-007`: MFA audit history. *Done-check:* `dotnet test --filter "FR=FR-MFA-007"` green
 
 - [ ] T020 [P] Test: AS-MFA-09 `[FR-MFA-008]`. *Done-check:* tests exist, tagged `FR=FR-MFA-008`, and fail for the right reason
