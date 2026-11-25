@@ -1,5 +1,9 @@
+using System.Security.Cryptography;
 using Npgsql;
 using Synvro.BuildingBlocks.Application;
+using Synvro.Modules.MfaTotp.Application;
+using Synvro.Modules.MfaTotp.Contracts;
+using Synvro.Modules.MfaTotp.Infrastructure;
 using Synvro.Modules.Notifications.Contracts;
 using Synvro.Modules.Protocol.Contracts;
 using Synvro.Modules.Sessions.Contracts;
@@ -193,6 +197,53 @@ public class PasswordResetTests(PostgresFixture pg)
         Assert.True(again.IsFailure);
         Assert.Equal("password_reset.invalid_token", again.Error.Code);
         Assert.True(Hasher.Verify(await ScalarAsync<string>("SELECT hash FROM users.password_credentials WHERE user_id = @u", ("u", user)), NewPassword));
+    }
+
+    private sealed class MfaEvents : IMfaSecurityEvents
+    {
+        public void TotpRemoved(Guid organizationId, Guid userId)
+        {
+        }
+
+        public void RecoveryCodeUsed(Guid organizationId, Guid userId, int remaining)
+        {
+        }
+
+        public void RecoveryCodesRegenerated(Guid organizationId, Guid userId)
+        {
+        }
+
+        public void TotpLocked(Guid organizationId, Guid userId, DateTimeOffset lockedUntil)
+        {
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    public async Task A_reset_leaves_the_authenticator_and_recovery_codes_in_place()
+    {
+        var (service, notifier, _, _, clock) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "mary");
+        var protector = new AesGcmSecretProtector(new MfaSecretKeyOptions(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+        var factors = new PostgresTotpStore(pg.App);
+        var mfa = new MfaService(factors, protector, clock, new MfaPolicy(), new MfaEvents());
+        Assert.NotNull(await mfa.BeginTotpEnrollmentAsync(org, user, "Acme", "mary", default));
+        var context = new byte[32];
+        org.TryWriteBytes(context.AsSpan(0, 16));
+        user.TryWriteBytes(context.AsSpan(16, 16));
+        var secret = protector.Unprotect((await factors.FindAsync(org, user, default))!.SecretCipher, context);
+        Assert.Equal(MfaOutcome.Success, await mfa.ConfirmTotpEnrollmentAsync(org, user, Totp.Code(secret, Totp.StepAt(clock.Now)), default));
+        var codes = (await mfa.RegenerateRecoveryCodesAsync(org, user, default))!;
+
+        await service.RequestAsync(org, Base, email, default);
+        Assert.True((await service.CompleteAsync(org, TokenOf(notifier.Sent[0]), NewPassword, default)).IsSuccess);
+
+        // The mailbox alone must not be enough: the same authenticator and the same recovery codes are still required.
+        Assert.True(await mfa.HasActiveTotpAsync(org, user, default));
+        Assert.Equal(codes.Count, await mfa.RemainingRecoveryCodesAsync(org, user, default));
+        clock.Now = clock.Now.AddSeconds(Totp.PeriodSeconds * 3);
+        Assert.Equal(MfaOutcome.Success, await mfa.VerifyTotpAsync(org, user, Totp.Code(secret, Totp.StepAt(clock.Now)), default));
     }
 
     [Fact]
