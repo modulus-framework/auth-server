@@ -71,6 +71,9 @@ A host does not start without the keys it needs (the error names the setting). P
 
 To rotate: move the old value to the retired setting under its old version, set the new value with a **new** version number, and give every host that uses the key the same settings. Nothing re-seals or re-hashes existing records, so **keep each retired key as long as any record uses it**; a missing one is only noticed when such a record is read (people cannot use their authenticator, or a client secret stops working). For MFA, a release older than key versioning cannot read records written with version 2 or later, so do not rotate until you no longer need to roll back that far. The Compose file passes only the current values; add variables there to try a rotation.
 
+### Identity Console
+`Console:Enabled=true` makes the web host serve the Console on the Platform Organization's host. Required: `Console:PublicOrigin` (https origin the browser uses), `Console:SessionKey` (base64, exactly 32 random bytes, the same on every web instance; changing it signs everyone out of the Console), `Console:AssetsPath` (the built `web/console/dist` without `mockServiceWorker.js`; `deploy/docker/console.Dockerfile` does this). `Console:BackchannelAddress` is where the host reaches its own token endpoint (https, or http on loopback; default: the public origin). `Platform:AdminSignInRedirectUris` must hold `<origin>/bff/callback` **before first-run setup**; it cannot be changed afterwards. Known limits are listed in `specs/017-identity-console/tasks.md`.
+
 ## 5. Capacity guidance (to be validated by load tests, NFR-SCAL-001)
 | Load | Web | PostgreSQL | Valkey | OpenBao |
 |---|---|---|---|---|

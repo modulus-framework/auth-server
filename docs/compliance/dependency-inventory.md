@@ -49,7 +49,7 @@
 | Tailwind CSS | Styling | MIT | Declared | 4.3.5 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
 | Vite, @vitejs/plugin-react | Build | MIT | Declared | 8.3.8 / 6.3.0 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
 | OpenAPI client generator | API client | to verify | Claimed |
-| Playwright (`@playwright/test`) | E2E tests | Apache-2.0 | Declared | 1.65.1 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| Playwright (`@playwright/test`) | E2E tests | Apache-2.0 | Verified | 1.65.1 (pinned) | owner-approved 2026-11-21; licence text of 1.65.1 read in `node_modules` 2026-11-25 (also `playwright`, `playwright-core` 1.65.1: Apache-2.0); `license-npm` gate passes |
 | axe-core, @axe-core/playwright | Accessibility tests | MPL-2.0 | Declared | 4.14.1 / 4.14.0 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text; MPL-2.0 is allowed unmodified; test tooling only, not shipped |
 
 ## Infrastructure and tooling (not linked into the product)
