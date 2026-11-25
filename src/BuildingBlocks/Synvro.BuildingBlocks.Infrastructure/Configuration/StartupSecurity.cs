@@ -19,6 +19,7 @@ public static class StartupSecurity
         "ZGV2LW9ubHktc2FsdC0wMDAx",
         "ZGV2LW9ubHktY2xpZW50LXNlY3JldC1wZXBwZXItMDEyMzQ1Ng==",
         "ZGV2LW9ubHktbWZhLXNlYWxpbmcta2V5LTAxMjM0NSE=",
+        "ZGV2LW9ubHktY29uc29sZS1zZXNzaW9uLWtleS0wMSE=",
         "dev-only-root-token",
         "dev-only-web-secret-id",
         "dev-only-worker-secret-id",

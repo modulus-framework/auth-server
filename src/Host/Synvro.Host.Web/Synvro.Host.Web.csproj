@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <ProjectReference Include="..\..\Bff\Synvro.Bff\Synvro.Bff.csproj" />
     <ProjectReference Include="..\..\Modules\KeyLifecycle\Synvro.Modules.KeyLifecycle.Infrastructure\Synvro.Modules.KeyLifecycle.Infrastructure.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />

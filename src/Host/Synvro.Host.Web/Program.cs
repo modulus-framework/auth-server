@@ -1,4 +1,6 @@
+using Synvro.Bff;
 using Synvro.Modules.Applications.Api;
+using Synvro.Modules.Applications.Domain;
 using Synvro.Modules.UsersCredentials.Api;
 using Synvro.Modules.Authorization.Api;
 using Synvro.Modules.MfaTotp.Api;
@@ -97,9 +99,29 @@ builder.Services.AddProtocolModule(new ProtocolOptions(RequireHttps: builder.Con
 // across hosts. Several web instances are fine (messages are claimed with SKIP LOCKED).
 builder.Services.AddOutboxDispatcher();
 
+// The Identity Console's backend-for-frontend (FR-CON-001, ADR-007): off unless Console:Enabled. Its settings are checked here, so a missing one stops the host (FR-FND-005).
+var consoleEnabled = builder.Configuration.GetValue("Console:Enabled", false);
+if (consoleEnabled)
+{
+    builder.Services.AddSingleton<IBffOrganization, PlatformBffOrganization>();
+    builder.Services.AddSynvroBff(BffOptions.Create(
+        builder.Configuration["Console:PublicOrigin"], builder.Configuration["Console:BackchannelAddress"], builder.Configuration["Console:SessionKey"], AdminAccess.SignInClientId));
+}
+
 var app = builder.Build();
 app.UseSynvroHttp();
 app.UseOrganizationResolution(); // first after correlation and error handling: unknown host 421, non-Active organization 403 (health and metrics bypass)
+if (consoleEnabled)
+{
+    if (builder.Configuration["Console:AssetsPath"] is { Length: > 0 } assets)
+    {
+        app.UseSynvroConsoleAssets(assets);
+    }
+
+    app.UseSynvroBffProxy(); // before routing and bearer validation: /bff/api/* becomes an ordinary admin API request
+}
+
+app.UseRouting(); // explicit, so that it sees the path the proxy rewrote
 app.UseSynvroMetrics();
 app.UseProtocol(); // OpenIddict: discovery, JWKS, token (organization host = issuer)
 app.UseBearerActor();
@@ -117,6 +139,11 @@ if (!string.IsNullOrWhiteSpace(openBao.Address))
 app.MapUsersApi();
 app.MapAuthorizationApi();
 app.MapMfaAdminApi();
+if (consoleEnabled)
+{
+    app.MapSynvroBff();
+}
+
 app.MapProtocolEndpoints(); // /connect/authorize (OpenIddict passthrough)
 app.MapAuthFlowsEndpoints(); // /auth/login, /auth/logout
 

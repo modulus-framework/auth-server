@@ -32,7 +32,7 @@ if (string.IsNullOrWhiteSpace(settings.MigratorConnectionString))
 
 var runner = new MigrationRunner(
     settings.MigratorConnectionString,
-    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source],
+    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source],
     new RolePasswords(settings.AppPassword, settings.RetentionPassword));
 
 var deadline = DateTime.UtcNow.AddSeconds(90);

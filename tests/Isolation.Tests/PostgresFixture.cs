@@ -41,7 +41,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         var admin = Environment.GetEnvironmentVariable("SYNVRO_TEST_PG") ?? await StartContainerAsync();
-        var runner = new MigrationRunner(admin, [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, Synvro.Modules.Notifications.Infrastructure.NotificationsMigrations.Source, Synvro.Modules.MfaTotp.Infrastructure.MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source], new RolePasswords(AppPassword, "ret-test-pw"));
+        var runner = new MigrationRunner(admin, [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, Synvro.Modules.Notifications.Infrastructure.NotificationsMigrations.Source, Synvro.Modules.MfaTotp.Infrastructure.MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source], new RolePasswords(AppPassword, "ret-test-pw"));
         await runner.ApplyAsync(CancellationToken.None);
         Migrator = NpgsqlDataSource.Create(admin);
         var app = new NpgsqlConnectionStringBuilder(admin) { Username = "synvro_app", Password = AppPassword, MaxPoolSize = 8, ConnectionIdleLifetime = 2, ConnectionPruningInterval = 1 }; // every test builds a host with its own pool: close idle connections fast so the server limit is not reached

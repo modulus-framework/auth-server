@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/Bff/">
+    <Project Path="src/Bff/Synvro.Bff/Synvro.Bff.csproj" />
+  </Folder>
   <Folder Name="/src/BuildingBlocks/">
     <Project Path="src/BuildingBlocks/Synvro.BuildingBlocks.Application/Synvro.BuildingBlocks.Application.csproj" />
     <Project Path="src/BuildingBlocks/Synvro.BuildingBlocks.Domain/Synvro.BuildingBlocks.Domain.csproj" />

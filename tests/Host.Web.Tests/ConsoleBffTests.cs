@@ -1,0 +1,542 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Synvro.Bff;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Infrastructure.Http;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.BuildingBlocks.Organizations;
+
+namespace Synvro.Host.Web.Tests;
+
+/// <summary>
+/// FR-CON-001, AS-CON-01 and AS-CON-08: the Console's backend-for-frontend, with a token endpoint the test controls so that every bad answer can be tried. The same pipeline order as the web
+/// host. The real sign-in against the real authorization server is checked on the Compose stack (<c>scripts/compose-console-check.py</c>).
+/// </summary>
+public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
+{
+    private const string Origin = "https://console.example.test";
+    private const string ClientId = "synvro-admin-console";
+    private static readonly Guid Platform = Guid.CreateVersion7();
+    private static readonly Guid Tenant = Guid.CreateVersion7();
+
+    private readonly MemoryStore _store = new();
+    private readonly TokenEndpoint _tokens = new();
+    private readonly Clock _clock = new();
+    private IHost _host = null!;
+    private string _assets = null!;
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class MemoryStore : IBffSessionStore
+    {
+        public ConcurrentDictionary<string, (Guid Organization, byte[] Payload, DateTimeOffset Expires)> Rows { get; } = new();
+
+        public Task AddAsync(Guid organizationId, byte[] idHash, byte[] payload, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+        {
+            Rows[Convert.ToHexString(idHash)] = (organizationId, payload, expiresAt);
+            return Task.CompletedTask;
+        }
+
+        public Task<byte[]?> FindAsync(Guid organizationId, byte[] idHash, DateTimeOffset now, CancellationToken cancellationToken) =>
+            Task.FromResult(Rows.TryGetValue(Convert.ToHexString(idHash), out var row) && row.Organization == organizationId && row.Expires > now ? row.Payload : null);
+
+        public Task RemoveAsync(Guid organizationId, byte[] idHash, CancellationToken cancellationToken)
+        {
+            Rows.TryRemove(Convert.ToHexString(idHash), out _);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TokenEndpoint : HttpMessageHandler
+    {
+        private int _issued;
+
+        public string? Nonce { get; set; }
+
+        public string Audience { get; set; } = ClientId;
+
+        // The organization's issuer, which need not carry the port the browser uses.
+        public string Issuer { get; set; } = "https://issuer.example.test/";
+
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+
+        public Dictionary<string, string> LastForm { get; private set; } = [];
+
+        public string? LastHost { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastHost = request.Headers.Host;
+            LastForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken)).ToDictionary(p => p.Key, p => p.Value.ToString());
+            var number = Interlocked.Increment(ref _issued);
+            var claims = BffTestText.Base64Url(JsonSerializer.SerializeToUtf8Bytes(new { aud = Audience, nonce = Nonce, iss = Issuer, sub = "u1", name = "Ada Admin" }));
+            var body = JsonSerializer.Serialize(new { access_token = "SECRET-ACCESS-" + number, id_token = "e30." + claims + ".sig", expires_in = 600 });
+            return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed class PlatformOnly : IBffOrganization
+    {
+        public Task<Guid?> IdAsync(CancellationToken cancellationToken) => Task.FromResult<Guid?>(Platform);
+    }
+
+    private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
+
+    public async Task InitializeAsync()
+    {
+        _assets = Directory.CreateTempSubdirectory("synvro-console-").FullName;
+        Directory.CreateDirectory(Path.Combine(_assets, "assets"));
+        await File.WriteAllTextAsync(Path.Combine(_assets, "index.html"), "<!doctype html><meta name=\"csp-nonce\" content=\"__CSP_NONCE__\"><title>console</title>");
+        await File.WriteAllTextAsync(Path.Combine(_assets, "assets", "app-abc.js"), "export {};");
+        var options = BffOptions.Create(Origin, null, Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()), ClientId);
+        _host = await new HostBuilder().ConfigureWebHost(web => web
+            .UseTestServer()
+            .ConfigureServices(s =>
+            {
+                s.AddRouting();
+                s.AddSynvroHttp();
+                s.AddSingleton<TimeProvider>(_clock);
+                s.AddScoped<OrganizationContextAccessor>();
+                s.AddScoped<IOrganizationContextAccessor>(sp => sp.GetRequiredService<OrganizationContextAccessor>());
+                s.AddScoped<IOrganizationContextSetter>(sp => sp.GetRequiredService<OrganizationContextAccessor>());
+                s.AddSingleton<IBffOrganization, PlatformOnly>();
+                s.AddSynvroBff(options);
+                s.AddSingleton<IBffSessionStore>(_store);
+                s.AddHttpClient(BffEndpoints.BackchannelClient).ConfigurePrimaryHttpMessageHandler(() => _tokens);
+            })
+            .Configure(app =>
+            {
+                app.UseSynvroHttp();
+                app.Use(async (http, next) =>
+                {
+                    var id = http.Request.Host.Host == "tenant.example.test" ? Tenant : Platform;
+                    http.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(id), "o", new Uri("https://issuer.example.test/")));
+                    await next();
+                });
+                app.UseSynvroConsoleAssets(_assets);
+                app.UseSynvroBffProxy();
+                app.UseRouting();
+                app.UseEndpoints(e =>
+                {
+                    e.MapSynvroBff();
+                    e.Map("/admin/v1/{**path}", (HttpContext c) => Results.Json(new
+                    {
+                        method = c.Request.Method,
+                        path = c.Request.Path.Value,
+                        query = c.Request.QueryString.Value,
+                        authorization = c.Request.Headers.Authorization.ToString(),
+                        cookie = c.Request.Headers.Cookie.ToString(),
+                        csrf = c.Request.Headers["X-CSRF-Token"].ToString(),
+                    }));
+                });
+            })).StartAsync();
+    }
+
+    public void Dispose() => _tokens.Dispose();
+
+    public async Task DisposeAsync()
+    {
+        await _host.StopAsync();
+        _host.Dispose();
+        Directory.Delete(_assets, recursive: true);
+    }
+
+    private sealed class Browser(HttpClient client, string origin)
+    {
+        public Dictionary<string, string> Cookies { get; } = [];
+
+        public List<string> Seen { get; } = [];
+
+        public async Task<(HttpResponseMessage Response, string Body)> SendAsync(HttpMethod method, string path, params (string Name, string Value)[] headers)
+        {
+            using var request = new HttpRequestMessage(method, new Uri(origin + path));
+            if (Cookies.Count > 0)
+            {
+                request.Headers.Add("Cookie", string.Join("; ", Cookies.Select(c => c.Key + "=" + c.Value)));
+            }
+
+            foreach (var (name, value) in headers)
+            {
+                request.Headers.TryAddWithoutValidation(name, value);
+            }
+
+            var response = await client.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+            Seen.Add(response.Headers.ToString() + body);
+            if (response.Headers.TryGetValues("Set-Cookie", out var set))
+            {
+                foreach (var header in set)
+                {
+                    var pair = header.Split(';')[0].Split('=', 2);
+                    if (pair[1].Length == 0)
+                    {
+                        Cookies.Remove(pair[0]);
+                    }
+                    else
+                    {
+                        Cookies[pair[0]] = pair[1];
+                    }
+                }
+            }
+
+            return (response, body);
+        }
+    }
+
+    private Browser NewBrowser(string origin = Origin) => new(_host.GetTestClient(), origin);
+
+    private async Task<Dictionary<string, string>> StartSignInAsync(Browser browser, string query = "")
+    {
+        var (response, _) = await browser.SendAsync(HttpMethod.Get, "/bff/login" + query);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var parameters = QueryHelpers.ParseQuery(response.Headers.Location!.Query).ToDictionary(p => p.Key, p => p.Value.ToString());
+        _tokens.Nonce = parameters["nonce"];
+        return parameters;
+    }
+
+    private async Task<(Browser Browser, string Csrf)> SignInAsync(Browser? existing = null)
+    {
+        var browser = existing ?? NewBrowser();
+        var sent = await StartSignInAsync(browser);
+        var (response, body) = await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+        Assert.True(response.StatusCode == HttpStatusCode.Redirect, body);
+        var (_, user) = await browser.SendAsync(HttpMethod.Get, "/bff/user");
+        return (browser, JsonDocument.Parse(user).RootElement.GetProperty("csrfToken").GetString()!);
+    }
+
+    private static string Code(string body) => JsonDocument.Parse(body).RootElement.GetProperty("code").GetString()!;
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-01")]
+    public async Task Sign_in_uses_the_code_flow_with_pkce_and_the_configured_redirect_only()
+    {
+        var browser = NewBrowser();
+        var (response, _) = await browser.SendAsync(HttpMethod.Get, "/bff/login", ("X-Forwarded-Host", "evil.example"));
+        var location = response.Headers.Location!;
+        var sent = QueryHelpers.ParseQuery(location.Query);
+
+        Assert.StartsWith(Origin + "/connect/authorize?", location.ToString(), StringComparison.Ordinal);
+        Assert.Equal("code", sent["response_type"]);
+        Assert.Equal(ClientId, sent["client_id"]);
+        Assert.Equal(Origin + "/bff/callback", sent["redirect_uri"]);
+        Assert.Equal("openid profile admin", sent["scope"]);
+        Assert.Equal("S256", sent["code_challenge_method"]);
+        Assert.False(sent.ContainsKey("prompt"));
+        var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith("__Host-synvro_console_signin=", cookie, StringComparison.Ordinal);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+
+        _tokens.Nonce = sent["nonce"];
+        await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+        Assert.Equal("authorization_code", _tokens.LastForm["grant_type"]);
+        Assert.Equal(sent["code_challenge"].ToString(), BffTestText.Base64Url(System.Security.Cryptography.SHA256.HashData(Encoding.ASCII.GetBytes(_tokens.LastForm["code_verifier"]))));
+        Assert.Equal("console.example.test", _tokens.LastHost);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-01")]
+    public async Task No_token_ever_reaches_the_browser_or_the_store_in_clear_and_the_session_is_a_host_cookie()
+    {
+        var browser = NewBrowser();
+        var sent = await StartSignInAsync(browser);
+        var (callback, _) = await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+
+        var cookie = Assert.Single(callback.Headers.GetValues("Set-Cookie"), c => c.StartsWith("__Host-synvro_console=", StringComparison.Ordinal));
+        foreach (var flag in new[] { "secure", "httponly", "samesite=strict", "path=/" })
+        {
+            Assert.Contains(flag, cookie, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.DoesNotContain("domain=", cookie, StringComparison.OrdinalIgnoreCase);
+        var (_, user) = await browser.SendAsync(HttpMethod.Get, "/bff/user");
+        var root = JsonDocument.Parse(user).RootElement;
+        Assert.True(root.GetProperty("authenticated").GetBoolean());
+        Assert.Equal("Ada Admin", root.GetProperty("displayName").GetString());
+        Assert.Equal(Platform.ToString(), root.GetProperty("organization").GetString());
+        Assert.All(browser.Seen, seen => Assert.DoesNotContain("SECRET-ACCESS", seen, StringComparison.Ordinal));
+        Assert.All(browser.Seen, seen => Assert.DoesNotContain(".sig", seen, StringComparison.Ordinal));
+        var row = Assert.Single(_store.Rows);
+        Assert.DoesNotContain("SECRET-ACCESS", Encoding.Latin1.GetString(row.Value.Payload), StringComparison.Ordinal);
+        Assert.DoesNotContain(browser.Cookies["__Host-synvro_console"], row.Key, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [InlineData("state")]
+    [InlineData("other-browser")]
+    [InlineData("tampered-cookie")]
+    [InlineData("expired")]
+    [InlineData("no-code")]
+    [InlineData("nonce")]
+    [InlineData("audience")]
+    [InlineData("issuer")]
+    [InlineData("issuer-on-the-console-origin")]
+    [InlineData("refused")]
+    public async Task A_sign_in_that_does_not_match_creates_no_session(string fault)
+    {
+        var browser = NewBrowser();
+        var sent = await StartSignInAsync(browser);
+        var query = "?code=c1&state=" + sent["state"];
+        switch (fault)
+        {
+            case "state": query = "?code=c1&state=another"; break;
+            case "other-browser": browser = NewBrowser(); break;
+            case "tampered-cookie": browser.Cookies["__Host-synvro_console_signin"] = browser.Cookies["__Host-synvro_console_signin"][..^4] + "AAAA"; break;
+            case "expired": _clock.Now = _clock.Now.AddMinutes(11); break;
+            case "no-code": query = "?state=" + sent["state"]; break;
+            case "nonce": _tokens.Nonce = "another"; break;
+            case "audience": _tokens.Audience = "another-client"; break;
+            case "issuer": _tokens.Issuer = "https://evil.example/"; break;
+            case "issuer-on-the-console-origin": _tokens.Issuer = Origin + "/"; break;
+            case "refused": _tokens.Status = HttpStatusCode.BadRequest; break;
+        }
+
+        var (response, body) = await browser.SendAsync(HttpMethod.Get, "/bff/callback" + query);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.StartsWith("bff.sign_in", Code(body), StringComparison.Ordinal);
+        Assert.Empty(_store.Rows);
+        Assert.DoesNotContain("__Host-synvro_console", browser.Cookies.Keys);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task The_proxy_calls_the_admin_api_with_the_token_and_none_of_the_browsers_credentials()
+    {
+        var (browser, csrf) = await SignInAsync();
+
+        var (response, body) = await browser.SendAsync(HttpMethod.Post, "/bff/api/organizations/abc/users?limit=5", ("X-CSRF-Token", csrf), ("Authorization", "Bearer from-the-browser"), ("Origin", Origin), ("Sec-Fetch-Site", "same-origin"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var seen = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("/admin/v1/organizations/abc/users", seen.GetProperty("path").GetString());
+        Assert.Equal("?limit=5", seen.GetProperty("query").GetString());
+        Assert.Equal("Bearer SECRET-ACCESS-1", seen.GetProperty("authorization").GetString()); // the fake API echoes it; the real one never does
+        Assert.Equal(string.Empty, seen.GetProperty("cookie").GetString());
+        Assert.Equal(string.Empty, seen.GetProperty("csrf").GetString());
+        Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-01")]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("DELETE")]
+    public async Task A_change_without_this_sessions_antiforgery_token_is_refused(string method)
+    {
+        var (browser, _) = await SignInAsync();
+        var (_, othersToken) = await SignInAsync();
+
+        foreach (var headers in new[] { Array.Empty<(string, string)>(), [("X-CSRF-Token", "wrong")], [("X-CSRF-Token", othersToken)] })
+        {
+            var (response, body) = await browser.SendAsync(new HttpMethod(method), "/bff/api/organizations", headers);
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("csrf.invalid", Code(body));
+        }
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [InlineData("Sec-Fetch-Site", "cross-site")]
+    [InlineData("Sec-Fetch-Site", "same-site")]
+    [InlineData("Origin", "https://evil.example")]
+    [InlineData("Origin", "https://console.example.test.evil.example")]
+    [InlineData("Origin", "http://console.example.test")]
+    [InlineData("Origin", "null")]
+    public async Task A_request_from_elsewhere_is_refused_even_with_the_right_token(string header, string value)
+    {
+        var (browser, csrf) = await SignInAsync();
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
+        {
+            var (response, body) = await browser.SendAsync(method, "/bff/api/organizations", ("X-CSRF-Token", csrf), (header, value));
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("csrf.invalid", Code(body));
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-08")]
+    public async Task Signing_in_again_changes_the_antiforgery_token_and_ends_the_previous_session()
+    {
+        var (browser, first) = await SignInAsync();
+        var oldCookie = browser.Cookies["__Host-synvro_console"];
+
+        var (_, second) = await SignInAsync(browser);
+
+        Assert.NotEqual(first, second);
+        Assert.NotEqual(oldCookie, browser.Cookies["__Host-synvro_console"]);
+        var (response, body) = await browser.SendAsync(HttpMethod.Post, "/bff/api/organizations", ("X-CSRF-Token", first));
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("csrf.invalid", Code(body));
+        var stale = NewBrowser();
+        stale.Cookies["__Host-synvro_console"] = oldCookie;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stale.SendAsync(HttpMethod.Get, "/bff/api/organizations")).Response.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task Without_a_session_or_after_it_expires_nothing_reaches_the_api()
+    {
+        var anonymous = NewBrowser();
+        var (response, body) = await anonymous.SendAsync(HttpMethod.Get, "/bff/api/organizations", ("Authorization", "Bearer from-the-browser"));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("auth.unauthenticated", Code(body));
+        Assert.Equal("""{"authenticated":false}""", (await anonymous.SendAsync(HttpMethod.Get, "/bff/user")).Body);
+
+        var (browser, _) = await SignInAsync();
+        _clock.Now = _clock.Now.AddSeconds(601); // the session ends with the access token
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.SendAsync(HttpMethod.Get, "/bff/api/organizations")).Response.StatusCode);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [InlineData("/bff/api")]
+    [InlineData("/bff/api/")]
+    [InlineData("/bff/api//organizations")]
+    [InlineData("/bff/api/organizations/..%2F..%2Fsetup")]
+    [InlineData("/bff/api/organizations%5C..%5Csetup")]
+    public async Task The_proxy_reaches_nothing_but_the_admin_api(string path)
+    {
+        var (browser, _) = await SignInAsync();
+
+        var (response, body) = await browser.SendAsync(HttpMethod.Get, path);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NotFound || body.Contains("\"path\":\"/admin/v1/", StringComparison.Ordinal), $"{(int)response.StatusCode} {body}");
+        Assert.DoesNotContain("\"path\":\"/setup", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task Another_organizations_host_serves_no_console_and_a_session_does_not_work_there()
+    {
+        var (browser, _) = await SignInAsync();
+        var elsewhere = NewBrowser("https://tenant.example.test");
+        foreach (var (name, value) in browser.Cookies)
+        {
+            elsewhere.Cookies[name] = value;
+        }
+
+        foreach (var path in new[] { "/bff/login", "/bff/callback?code=a&state=b", "/bff/user", "/bff/logout", "/bff/api/organizations", "/console/" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await elsewhere.SendAsync(HttpMethod.Get, path)).Response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [InlineData("https://evil.example/", "/console/")]
+    [InlineData("//evil.example/", "/console/")]
+    [InlineData("/console/../auth/login", "/console/")]
+    [InlineData("/console/\\evil.example", "/console/")]
+    [InlineData("/console/%2e%2e/", "/console/")]
+    [InlineData("/consoleevil", "/console/")]
+    [InlineData("/console/users", "/console/users")]
+    public async Task Sign_in_returns_only_to_a_page_of_the_console(string asked, string expected)
+    {
+        var browser = NewBrowser();
+        var sent = await StartSignInAsync(browser, "?returnTo=" + Uri.EscapeDataString(asked));
+
+        var (response, _) = await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+
+        Assert.Equal(expected, response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task Step_up_asks_the_authorization_server_for_a_new_authentication()
+    {
+        var sent = await StartSignInAsync(NewBrowser(), "?reauthenticate=true");
+
+        Assert.Equal("login", sent["prompt"]);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task Only_the_console_itself_can_sign_out_and_signing_out_ends_both_sessions()
+    {
+        var (browser, _) = await SignInAsync();
+
+        var (refused, _) = await browser.SendAsync(HttpMethod.Get, "/bff/logout", ("Sec-Fetch-Site", "cross-site"));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Single(_store.Rows);
+
+        var (response, _) = await browser.SendAsync(HttpMethod.Get, "/bff/logout", ("Sec-Fetch-Site", "same-origin"));
+        Assert.StartsWith(Origin + "/connect/logout?client_id=" + ClientId + "&id_token_hint=", response.Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.Empty(_store.Rows);
+        Assert.DoesNotContain("__Host-synvro_console", browser.Cookies.Keys);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task The_console_files_are_served_with_a_strict_policy_and_nothing_outside_them()
+    {
+        var browser = NewBrowser();
+        var nonces = new HashSet<string>();
+        foreach (var path in new[] { "/console/", "/console/users", "/console/index.html" })
+        {
+            var (page, html) = await browser.SendAsync(HttpMethod.Get, path);
+            Assert.Contains("<title>console</title>", html, StringComparison.Ordinal);
+            var policy = page.Headers.GetValues("Content-Security-Policy").Single();
+            Assert.DoesNotContain("unsafe", policy, StringComparison.Ordinal);
+            // A fresh nonce for each page, in the policy and in the page: only style elements the Console makes with it are allowed.
+            var nonce = System.Text.RegularExpressions.Regex.Match(html, "content=\"([A-Za-z0-9_-]{22,})\"").Groups[1].Value;
+            Assert.Equal(ConsoleAssets.Policy(nonce), policy);
+            Assert.Contains($"style-src 'self' 'nonce-{nonce}';", policy, StringComparison.Ordinal);
+            Assert.Contains("script-src 'self';", policy, StringComparison.Ordinal);
+            Assert.True(nonces.Add(nonce), "a nonce must not repeat");
+            Assert.Equal("no-store", page.Headers.CacheControl!.ToString());
+        }
+
+        var (script, _) = await browser.SendAsync(HttpMethod.Get, "/console/assets/app-abc.js");
+        Assert.Contains("immutable", script.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+        foreach (var path in new[] { "/console/assets/missing.js", "/console/..%2F..%2Fetc%2Fpasswd.txt" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await browser.SendAsync(HttpMethod.Get, path)).Response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [InlineData(null, null, "k", "Console:PublicOrigin")]
+    [InlineData("http://auth.example.com", null, "k", "Console:PublicOrigin")]
+    [InlineData("https://auth.example.com/path", null, "k", "Console:PublicOrigin")]
+    [InlineData("https://auth.example.com", "http://auth.example.com", "k", "Console:BackchannelAddress")]
+    [InlineData("https://auth.example.com", null, null, "Console:SessionKey")]
+    [InlineData("https://auth.example.com", null, "c2hvcnQ=", "Console:SessionKey")]
+    public void Unsafe_or_missing_settings_stop_the_host(string? origin, string? backchannel, string? key, string setting)
+    {
+        key = key == "k" ? Convert.ToBase64String(new byte[32]) : key;
+
+        var error = Assert.Throws<InvalidOperationException>(() => BffOptions.Create(origin, backchannel, key, ClientId));
+
+        Assert.Contains(setting, error.Message, StringComparison.Ordinal);
+    }
+}
+
+internal static class BffTestText
+{
+    public static string Base64Url(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}

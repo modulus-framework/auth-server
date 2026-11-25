@@ -1,0 +1,66 @@
+namespace Synvro.Bff;
+
+/// <summary>
+/// Settings of the Console's backend-for-frontend (<c>Console</c> section). Everything that decides trust comes from configuration, never from request headers: the origin the browser uses,
+/// and where the code is exchanged.
+/// </summary>
+public sealed class BffOptions
+{
+    public const int KeySize = 32;
+
+    /// <summary>A Console session never outlives this (security baseline: admin sessions at most 8 hours). In practice it ends with the access token.</summary>
+    public static readonly TimeSpan MaxSessionLifetime = TimeSpan.FromHours(8);
+
+    private BffOptions(Uri publicOrigin, Uri backchannel, string clientId, byte[] sessionKey)
+    {
+        PublicOrigin = publicOrigin;
+        Backchannel = backchannel;
+        ClientId = clientId;
+        SessionKey = sessionKey;
+    }
+
+    /// <summary>Scheme, host and port the browser uses for the Platform Organization.</summary>
+    public Uri PublicOrigin { get; }
+
+    /// <summary>Where the web host reaches its own token endpoint.</summary>
+    public Uri Backchannel { get; }
+
+    public string ClientId { get; }
+
+    public byte[] SessionKey { get; }
+
+    public string RedirectUri => Origin + "/bff/callback";
+
+    public string Origin => PublicOrigin.GetLeftPart(UriPartial.Authority);
+
+    /// <summary>Builds the options or stops the host, naming the setting and never a value (FR-FND-005). Plain http is accepted for a localhost origin only.</summary>
+    public static BffOptions Create(string? publicOrigin, string? backchannel, string? sessionKey, string clientId)
+    {
+        var origin = Origin_(publicOrigin, "Console:PublicOrigin");
+        if (origin.Scheme == Uri.UriSchemeHttp && !IsLocalhost(origin.Host))
+        {
+            throw new InvalidOperationException("Setting 'Console:PublicOrigin' must use https (http is accepted for localhost only).");
+        }
+
+        var back = string.IsNullOrWhiteSpace(backchannel) ? origin : Origin_(backchannel, "Console:BackchannelAddress");
+        if (back.Scheme == Uri.UriSchemeHttp && !back.IsLoopback)
+        {
+            throw new InvalidOperationException("Setting 'Console:BackchannelAddress' must use https, or http on a loopback address.");
+        }
+
+        var key = new byte[(sessionKey ?? string.Empty).Length];
+        if (string.IsNullOrWhiteSpace(sessionKey) || !Convert.TryFromBase64String(sessionKey, key, out var written) || written != KeySize)
+        {
+            throw new InvalidOperationException($"Setting 'Console:SessionKey' is required: base64 of exactly {KeySize} random bytes.");
+        }
+
+        return new BffOptions(origin, back, clientId, key[..KeySize]);
+    }
+
+    private static bool IsLocalhost(string host) => host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+
+    private static Uri Origin_(string? value, string setting) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) && uri.PathAndQuery == "/" && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0
+            ? uri
+            : throw new InvalidOperationException($"Setting '{setting}' is required: an origin such as https://auth.example.com, without a path.");
+}

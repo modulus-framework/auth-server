@@ -23,15 +23,16 @@ public sealed partial class StartupSecurityTests
     [GeneratedRegex(@"^(NOTIFICATIONS_PAYLOAD_KEY|NOTIFICATIONS_RECIPIENT_SALT|APPLICATIONS_SECRET_PEPPER|MFA_SECRET_KEY|OPENBAO_DEV_TOKEN|OPENBAO_WEB_SECRET_ID|OPENBAO_WORKER_SECRET_ID)=(\S+)", RegexOptions.Multiline)]
     private static partial Regex ExampleSecret();
 
-    [GeneratedRegex(@"\$\{OPENBAO_[A-Z_]+:-([^}]+)\}")]
+    [GeneratedRegex(@"\$\{(?:OPENBAO_[A-Z_]+|CONSOLE_SESSION_KEY):-([^}]+)\}")]
     private static partial Regex ComposeDefault();
 
     public static TheoryData<string> Published()
     {
+        var compose = File.ReadAllText(Path.Combine(Repository, "deploy", "compose", "compose.yaml")) + File.ReadAllText(Path.Combine(Repository, "deploy", "compose", "compose.console.yaml"));
         var values = ExampleSecret().Matches(File.ReadAllText(Path.Combine(Repository, "deploy", "compose", ".env.example"))).Select(m => m.Groups[2].Value)
-            .Concat(ComposeDefault().Matches(File.ReadAllText(Path.Combine(Repository, "deploy", "compose", "compose.yaml"))).Select(m => m.Groups[1].Value))
+            .Concat(ComposeDefault().Matches(compose).Select(m => m.Groups[1].Value))
             .Distinct(StringComparer.Ordinal).ToList();
-        Assert.True(values.Count >= 7, "expected the published keys and credentials to be found");
+        Assert.True(values.Count >= 8, "expected the published keys and credentials to be found");
         return [.. values];
     }
 
