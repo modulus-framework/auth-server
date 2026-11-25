@@ -61,3 +61,5 @@
 **Slice (2026-11-25): MFA in Compose.** The stack had no `Mfa:SecretKey`, so every enrolment answered 500; added (`MFA_SECRET_KEY`), guarded by `ComposeConfigurationTests`. `scripts/compose-mfa-check.py` passes on Podman: enrolment, recovery-code sign-in and notice, reuse refused, reset refused without a second factor, reset with step-up and its notice, each mail once, audit records with the request correlation ids, no recovery code in mail or logs. It sets the owner's organization role by SQL because no API path can (gap G-11). This replaces the "not run in Compose" notes above.
 
 **Update (2026-11-25):** the MFA Compose check no longer writes to the database; the owner uses the real API.
+
+**Slice (2026-11-25): versioned sealing key (FR-FND-005).** `AesGcmSecretProtector` requires a valid key at construction. Records sealed with key version 1 keep the earlier form (`1 | nonce | tag | ciphertext`), so existing rows and a rollback keep working; later versions write `2 | version | ...`. After moving to version 2 the previous release cannot read new records. Tests: `SecretKeyVersionTests`.

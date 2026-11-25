@@ -38,6 +38,18 @@ Layered: defaults → `appsettings.*.json` → environment → OpenBao reference
 ### First-run setup token
 Set `Platform:SetupTokenDirectory` on the web host to a directory that only its service account can open and that **no backup includes**: an in-memory file system where possible. While setup is open, a start writes the token there (`setup-token`, mode `0600`, directory `0700`) and logs only the location. Read it once, as the same account, with `dotnet Synvro.Host.Web.dll setup-token` (for Compose: `docker compose exec web ...`); this prints it and removes the file. Do not run that command where its output is recorded. Give the token to the first owner over an approved channel within 30 minutes. An unread file is never overwritten: read or remove it, then restart, to get a new token. With several web replicas, only the token of the replica that started last is valid, so complete setup with one replica. Without the setting no token is issued. The host needs Unix file modes (Linux) outside the Development environment.
 
+### Mandatory keys and their rotation
+A host does not start without the keys it needs (the error names the setting). Provide them from your secret manager; never reuse the development values of `.env.example`.
+
+| Key | Hosts | Size (base64 of) | Current version | Earlier versions |
+|---|---|---|---|---|
+| `Mfa:SecretKey` | web | exactly 32 bytes | `Mfa:SecretKeyVersion` (1 to 255, default 1) | `Mfa:RetiredSecretKeys:<version>` |
+| `Applications:SecretPepper` | web | at least 32 bytes | `Applications:SecretPepperId` (default 1) | `Applications:RetiredSecretPeppers:<id>` |
+| `Notifications:PayloadKey` | web, worker | exactly 32 bytes | `Notifications:PayloadKeyVersion` (default 1) | `Notifications:RetiredPayloadKeys:<version>` |
+| `Notifications:RecipientSalt` | web, worker | at least 16 bytes | not versioned | changing it leaves records readable, but new recipient fingerprints no longer match old ones |
+
+To rotate: move the old value to the retired setting under its old version, set the new value with a **new** version number, and give every host that uses the key the same settings. Nothing re-seals or re-hashes existing records, so **keep each retired key as long as any record uses it**; a missing one is only noticed when such a record is read (people cannot use their authenticator, or a client secret stops working). For MFA, a release older than key versioning cannot read records written with version 2 or later, so do not rotate until you no longer need to roll back that far. The Compose file passes only the current values; add variables there to try a rotation.
+
 ## 5. Capacity guidance (to be validated by load tests, NFR-SCAL-001)
 | Load | Web | PostgreSQL | Valkey | OpenBao |
 |---|---|---|---|---|

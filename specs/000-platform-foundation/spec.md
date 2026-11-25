@@ -67,7 +67,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None at drafting time.
+- [NEEDS CLARIFICATION: FR-FND-005 says Development uses only explicitly provisioned development keys, but a Development host without OpenBao still generates in-memory signing keys per organization (`InMemoryOrganizationKeyProvider`; every other environment refuses to start without OpenBao). Remove that, so Development always needs OpenBao, or keep it as an exception that a setting must switch on?]
 
 ## 10. BRS coverage
 | FR | BRS reference |
