@@ -21,6 +21,8 @@ Or run the end-to-end check (brings the stack up, waits for readiness, asserts P
 Hardening applied to the .NET containers: non-root user, read-only root filesystem, all capabilities dropped, `no-new-privileges`.
 
 ## First-run setup and the first sign-in
+The setup token (valid 30 minutes) is never logged. The web host leaves it in a file on its in-memory `/tmp`; read it once with `docker compose exec web dotnet Synvro.Host.Web.dll setup-token`, which prints it and removes the file. Restarting the `web` service while setup is open issues a new one.
+
 Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin application returns to (https, or http on loopback). `POST /setup/owner` on the Platform Organization's host answers 503 `setup.admin_sign_in_unconfigured` without it. Setup creates the public client `synvro-admin-console` with that address; no administrator operation can change it. The owner signs in through it with authorization code and PKCE (scope `openid admin`) and must set up an authenticator. `scripts/compose_owner.py` does exactly this for the checks. There is no bootstrap client or secret.
 
 ## Other end-to-end checks
@@ -34,7 +36,6 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 All five checks (these four and `compose-smoke.sh`) passed on Docker Desktop on 2026-11-25. The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
 
 ## Known development-only differences from production
-- The setup token is printed to the web container's output, and the scripts read it there. This is an open security gap (G-01), not an intended production behaviour.
 - Plain HTTP (`Protocol:RequireHttps=false`) and the OpenBao root token are used for development only.
 - The migrator connects as the image's bootstrap user, which is a **superuser** in the PostgreSQL image. Production creates a non-superuser owner role (spike S3 plan, section 2) and never runs the application as the owner.
 - OpenBao runs in dev mode. Production uses raft storage initialised with Shamir shares (`docs/operations/deployment.md`).

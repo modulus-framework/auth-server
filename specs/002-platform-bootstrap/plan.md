@@ -32,7 +32,7 @@ See `data-model.md`. Forward-only expand/contract migrations in the module's own
 
 ## 5. Key design decisions
 State machines: `docs/architecture/state-machines.md`. ADRs that bind this module: 016
-- **Setup (FR-PLT-001):** on an empty database the host emits a one-time token (hash stored, 15 min); `POST /setup/owner` creates the owner in the Platform Organization and sets `setup_completed_at` in the same transaction; afterwards setup mode is unreachable.
+- **Setup (FR-PLT-001):** on an empty database the host issues a one-time token (hash stored, 30 min) into a `0600` file in `Platform:SetupTokenDirectory`, never into a log; the `setup-token` command of the web host prints it once and removes the file; `POST /setup/owner` creates the owner in the Platform Organization and sets `setup_completed_at` in the same transaction; afterwards setup mode is unreachable.
 - **Platform Organization (FR-PLT-002):** created through the normal organization provisioning saga (001) with the Console registered as a confidential client; there is no special case in code.
 - **Break-glass (FR-PLT-007):** state machine Requested → Approved → Granted → Expired/Revoked; approvals are rows with a uniqueness rule per approver; a grant requires two distinct non-requester approvals, one a platform owner; access is delivered as a time-limited scope checked by `PlatformScope` on every read; a background job expires grants; every read is audited with record ids.
 - **Last owner (FR-PLT-003):** enforced in the command handler under a row lock on the owners set so concurrent demotions cannot both succeed.

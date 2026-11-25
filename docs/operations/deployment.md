@@ -35,6 +35,9 @@ Kubernetes is not required (BRS §7.4).
 ## 4. Configuration
 Layered: defaults → `appsettings.*.json` → environment → OpenBao references. Startup validation fails fast. Required settings include: database connection (separate migration and application roles), Valkey endpoint, OpenBao address and auth method, `TrustedProxies`, base domain, SMTP defaults, setup-token behaviour. Secrets are never stored in files committed to the repository.
 
+### First-run setup token
+Set `Platform:SetupTokenDirectory` on the web host to a directory that only its service account can open and that **no backup includes**: an in-memory file system where possible. While setup is open, a start writes the token there (`setup-token`, mode `0600`, directory `0700`) and logs only the location. Read it once, as the same account, with `dotnet Synvro.Host.Web.dll setup-token` (for Compose: `docker compose exec web ...`); this prints it and removes the file. Do not run that command where its output is recorded. Give the token to the first owner over an approved channel within 30 minutes. An unread file is never overwritten: read or remove it, then restart, to get a new token. With several web replicas, only the token of the replica that started last is valid, so complete setup with one replica. Without the setting no token is issued. The host needs Unix file modes (Linux) outside the Development environment.
+
 ## 5. Capacity guidance (to be validated by load tests, NFR-SCAL-001)
 | Load | Web | PostgreSQL | Valkey | OpenBao |
 |---|---|---|---|---|

@@ -21,7 +21,7 @@ Singleton row controlling first-run setup (FR-PLT-001).
 | `id` | smallint | PK, CHECK (id = 1) | OPS |
 | `setup_completed_at` | timestamptz | NULL; once set, setup mode is permanently disabled | OPS |
 | `token_hash` | bytea | NULL; hash of the one-time token | SECRET |
-| `token_expires_at` | timestamptz | NULL (15 min) | OPS |
+| `token_expires_at` | timestamptz | NULL (30 min) | OPS |
 
 ### `platform.platform_settings`
 Global settings and ceilings (singleton document).
