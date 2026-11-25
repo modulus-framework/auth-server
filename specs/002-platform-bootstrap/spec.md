@@ -74,7 +74,8 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None. Break-glass policy confirmed by the owner on 2026-11-20 (D4).
+- Break-glass policy confirmed by the owner on 2026-11-20 (D4).
+- [NEEDS CLARIFICATION: how does the first person get an organization role? Every permission to administer an organization's users, applications and roles, including `role.assign`, belongs to organization roles. First-run setup gives the owner only `platform-owner`; the only holder of `organization-owner` is the bootstrap `m2m` client, which can never satisfy step-up. So no role can be assigned, and no step-up action of an organization can be performed, through the API. Gap G-11.]
 
 ## 10. BRS coverage
 | FR | BRS reference |

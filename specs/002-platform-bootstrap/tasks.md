@@ -35,3 +35,5 @@
 - [ ] T024 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
 
 **Slice (2026-11-24): bootstrap client.** Setup completion creates one first-party client (`admin` scope, machine to machine) with the `organization-owner` role assignment (`subject_type = client`) for the platform organization. The secret is shown once through `IBootstrapSecretSink`, stored hashed, and appears in no event. The repeat of the same event creates nothing. Test: `BootstrapAdminClientTests` (AS-PLT-04). Open: tenant organizations have no `console-client` reporter yet.
+
+**Finding (2026-11-25): administration deadlock after setup.** The first owner gets `platform-owner` only, so nobody can assign organization roles or rotate the bootstrap secret. Open clarification in spec section 9 (gap G-11).

@@ -51,3 +51,5 @@
 **`user.invite` (2026-11-24).** New permission for organization-owner, organization-admin and security-admin (`PermissionCatalogue`, `permission-catalogue.md`); `RbacDomainTests` check the three roles, that auditor, unit-admin and platform-owner lack it, and that `user.create` does not imply it.
 
 **Provisioning step `rbac-defaults` (2026-11-24).** `RbacDefaultsProvisioningConsumer` reports the step on `organization.created`. Built-in roles are resolved from the catalogue in code, not copied per organization, so nothing is seeded; if built-in roles are ever stored per organization, this consumer is where that goes.
+
+**Finding (2026-11-25): no caller can use role assignment.** `role.assign` needs an organization role and step-up; the only real holder is the bootstrap `m2m` client (no step-up). See gap G-11 and the clarification in spec 002.
