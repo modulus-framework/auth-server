@@ -7,3 +7,5 @@
 52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Host.Web.Tests/RedactionCanaryTests.cs:jwt:109
 52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Host.Web.Tests/RedactionCanaryTests.cs:jwt:21
 52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Isolation.Tests/ApiIsolationTests.cs:jwt:175
+# StartupSecurityTests: the same published placeholder, used to check that a host refuses it.
+2465c91ebad40bf997b84c4d330db87e5012b2c4:tests/Host.Web.Tests/StartupSecurityTests.cs:generic-api-key:79
