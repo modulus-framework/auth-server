@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25. **Method:** reading the code and specs. **Not reproduced by a running attack** (no container engine was available).
 
-**Update, 2026-11-25:** the owner accepted the recommendations. Route 1 is fixed (FR-APP-008) and the bootstrap client is removed. Routes 2 and 3 are tracked as G-16 and G-17. The text below describes the code as reviewed, before the fix.
+**Update, 2026-11-25:** the owner accepted the recommendations, and all three routes are fixed in code (FR-APP-008, step-up for mail settings and user lifecycle, last-owner protection); the bootstrap client is removed. End-to-end verification is outstanding (see the gap register). The text below describes the code as reviewed, before the fixes.
 
 ## Scope
 The bootstrap client is an `m2m` client with scope `admin` that holds `organization-owner` of the Platform Organization. It never satisfies step-up and holds no platform role.

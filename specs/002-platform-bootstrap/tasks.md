@@ -45,3 +45,5 @@
 **Review (2026-11-25): bootstrap client powers (gap G-13).** Done, no code change: `docs/requirements/g13-bootstrap-client-review.md`. Three routes to human accounts (G-15 to G-17). The bootstrap-secret part of AS-PLT-17 waits for the owner's decision on the client.
 
 **Slice (2026-11-25): no bootstrap client (owner decision; closes G-13).** Setup provisions the admin sign-in client from `Platform:AdminSignInRedirectUris` and is refused with 503 `setup.admin_sign_in_unconfigured` without a valid one (AS-PLT-18, unit tested). `IBootstrapClientPort`, `IBootstrapRolePort` and the secret sink are removed, so nothing prints a client secret any more. Older slices above that describe the bootstrap client are history. **Open:** the setup token is still printed and lasts 15 minutes (AS-PLT-17); existing installations keep their old bootstrap client until the upgrade (G-14); the Compose checks were rewritten and not run.
+
+**Slice (2026-11-25): platform owner protection counts only owners who can sign in (AS-PLT-19).** `UpdatePlatformAdminHandler` takes the ownership lock; module 002 gives module 004 `IPlatformOwnerDirectory`.

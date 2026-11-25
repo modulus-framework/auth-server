@@ -57,3 +57,5 @@
 **Slice (2026-11-25): a service client is not the last owner.** `owner.last_owner` now counts holders other than clients, on unassign and replace; removing a client's ownership is always allowed. The finding above is fixed for the Platform Organization; tenants remain (gap G-11).
 
 **Slice (2026-11-25): invited owner grant.** `IInvitedOwnerRolePort` makes the person accepting the owner invitation the first human `organization-owner`, inside the redemption transaction, with the audit record `organization.owner.accept`; it refuses when another user already holds the role. Tenants created from now on get an administrator this way (G-11).
+
+**Slice (2026-11-25): owner removal counts only owners who can sign in (AS-AZ-12).** `OwnerRemovalRule` takes the ownership lock and asks module 004 which other holders are `Active`; before, a suspended second owner was enough to let the role be removed from the only usable one. `IRoleWriter.PersonHoldersAsync` replaces the count.
