@@ -1,0 +1,222 @@
+using Microsoft.EntityFrameworkCore;
+using Synvro.Modules.Sessions.Contracts;
+using System.Security.Claims;
+using OpenIddict.Abstractions;
+using OpenIddict.Server;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.Protocol.Contracts;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+using static OpenIddict.Server.OpenIddictServerEvents;
+
+namespace Synvro.Modules.Protocol.Infrastructure;
+
+/// <summary>
+/// Token endpoint validation (FR-OID-002, FR-OID-006). Client credentials: authenticate the client of this organization and allow only its scopes (AS-OID-14). Authorization code: the client must
+/// exist and be allowed the grant; a confidential client must authenticate, a public one must not send a secret (PKCE protects it, validated by OpenIddict before this runs).
+/// Unknown client and wrong secret give the same error.
+/// </summary>
+public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, IProtocolClientDirectory clients) : IOpenIddictServerHandler<ValidateTokenRequestContext>
+{
+    internal const string ClientProperty = "synvro.protocol_client";
+
+    public async ValueTask HandleAsync(ValidateTokenRequestContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        var current = context.Current ?? throw new OrganizationContextMissingException();
+        var organization = current.OrganizationId.Value;
+        var request = handlerContext.Request;
+
+        if (request.IsClientCredentialsGrantType())
+        {
+            var client = string.IsNullOrEmpty(handlerContext.ClientId)
+                ? null
+                : await clients.AuthenticateAsync(organization, handlerContext.ClientId, handlerContext.ClientSecret, handlerContext.CancellationToken);
+            if (client is null)
+            {
+                handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
+                return;
+            }
+
+            if (request.GetScopes().Any(scope => !client.AllowedScopes.Contains(scope)))
+            {
+                handlerContext.Reject(Errors.InvalidScope, "A requested scope is not allowed for this client.");
+                return;
+            }
+
+            handlerContext.Transaction.Properties[ClientProperty] = client;
+            return;
+        }
+
+        if (request.IsAuthorizationCodeGrantType() || request.IsRefreshTokenGrantType())
+        {
+            var grant = request.IsRefreshTokenGrantType() ? GrantTypes.RefreshToken : GrantTypes.AuthorizationCode;
+            var application = string.IsNullOrEmpty(handlerContext.ClientId) ? null : await clients.FindAsync(organization, handlerContext.ClientId, handlerContext.CancellationToken);
+            if (application is null || !application.GrantTypes.Contains(grant))
+            {
+                handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
+                return;
+            }
+
+            var authenticated = application.IsConfidential
+                ? await clients.AuthenticateAsync(organization, application.ClientId, handlerContext.ClientSecret, handlerContext.CancellationToken) is not null
+                : string.IsNullOrEmpty(handlerContext.ClientSecret);
+            if (!authenticated)
+            {
+                handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
+            }
+        }
+    }
+}
+
+public sealed class HandleTokenRequest(IOrganizationContextAccessor context, Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader profiles) : IOpenIddictServerHandler<HandleTokenRequestContext>
+{
+    public async ValueTask HandleAsync(HandleTokenRequestContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        var request = handlerContext.Request!;
+        if (request.IsClientCredentialsGrantType() && handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.ClientProperty) is ProtocolClient client)
+        {
+            var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
+            identity.SetClaim(Claims.Subject, client.ClientId);
+            identity.SetScopes(request.GetScopes());
+            if (client.ApplicationId is { } applicationId && request.GetScopes().Contains(AdminBearer.Scope))
+            {
+                identity.SetClaim(AdminBearer.ApplicationClaim, applicationId.ToString());
+            }
+
+            foreach (var claim in identity.Claims)
+            {
+                claim.SetDestinations(Destinations.AccessToken);
+            }
+
+            var clientPrincipal = new ClaimsPrincipal(identity);
+            if (identity.HasClaim(c => c.Type == AdminBearer.ApplicationClaim))
+            {
+                clientPrincipal.SetAudiences(AdminBearer.Audience);
+            }
+
+            handlerContext.SignIn(clientPrincipal);
+            return;
+        }
+
+        // The code or refresh token was validated, and redeemed or revoked on reuse, by OpenIddict's stores (single use, AS-OID-02; rotation and family revocation, AS-OID-04).
+        // Everything that can fail validation (verifier, redirect URI, client) ran before this point, so a failed attempt does not burn the code.
+        if (request.IsAuthorizationCodeGrantType() || request.IsRefreshTokenGrantType())
+        {
+            var source = request.IsAuthorizationCodeGrantType() ? handlerContext.AuthorizationCodePrincipal : handlerContext.RefreshTokenPrincipal;
+            if (source is null)
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
+            var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
+            foreach (var claim in source.Claims.Where(c => c.Type is Claims.Subject or Claims.AuthenticationTime or Claims.AuthenticationMethodReference or "sid"))
+            {
+                var copy = new Claim(claim.Type, claim.Value, claim.ValueType);
+                // auth_time and amr also reach the access token: the admin API judges step-up from them (FR-API-002). sid is for the ID token only (Back-Channel Logout).
+                copy.SetDestinations(claim.Type == "sid" ? [Destinations.IdentityToken] : [Destinations.AccessToken, Destinations.IdentityToken]);
+                identity.AddClaim(copy);
+            }
+
+            var principal = new ClaimsPrincipal(identity);
+            // Claims by scope go to the ID token only (FR-OID-004); the access token stays small and userinfo reads them fresh. A user who is no longer Active gets no tokens.
+            if (context.Current is { } current && Guid.TryParse(source.GetClaim(Claims.Subject), out var userId) && source.HasScope(Scopes.OpenId))
+            {
+                if (await profiles.FindAsync(current.OrganizationId.Value, userId, handlerContext.CancellationToken) is not { } profile)
+                {
+                    handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                    return;
+                }
+
+                foreach (var (type, value) in ScopeClaims.For(profile, source.GetScopes()))
+                {
+                    identity.AddClaim(new Claim(type, value).SetDestinations(Destinations.IdentityToken));
+                }
+            }
+
+            // The scopes stay those of the original grant; a refresh request may only narrow them (OpenIddict checks that), never widen.
+            principal.SetScopes(source.GetScopes());
+            if (source.HasScope(AdminBearer.Scope))
+            {
+                principal.SetAudiences(AdminBearer.Audience);
+            }
+
+            // The authorization is the token family: reuse of any member revokes all of it.
+            if (source.GetAuthorizationId() is { } authorizationId)
+            {
+                principal.SetAuthorizationId(authorizationId);
+            }
+
+            handlerContext.SignIn(principal);
+        }
+    }
+}
+
+/// <summary>
+/// Introspection and revocation (FR-OID-003): OpenIddict's own secret check is removed (module 008 owns client authentication), so these endpoints authenticate the caller here.
+/// Introspection needs a confidential client; revocation also accepts a public client (it can only revoke its own tokens, which OpenIddict checks). Unknown client and wrong
+/// secret look the same.
+/// </summary>
+public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor context, IProtocolClientDirectory clients, Stores.ApplicationMirror mirror) :
+    IOpenIddictServerHandler<ValidateIntrospectionRequestContext>,
+    IOpenIddictServerHandler<ValidateRevocationRequestContext>
+{
+    public const int Order = -2_147_400_000;
+
+    public ValueTask HandleAsync(ValidateIntrospectionRequestContext handlerContext) =>
+        AuthenticateAsync(handlerContext, handlerContext!.ClientId, handlerContext.ClientSecret, requireSecret: true);
+
+    public ValueTask HandleAsync(ValidateRevocationRequestContext handlerContext) =>
+        AuthenticateAsync(handlerContext, handlerContext!.ClientId, handlerContext.ClientSecret, requireSecret: false);
+
+    private async ValueTask AuthenticateAsync(BaseValidatingContext handlerContext, string? clientId, string? secret, bool requireSecret)
+    {
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var application = string.IsNullOrEmpty(clientId) ? null : await clients.FindAsync(organization, clientId, handlerContext.CancellationToken);
+        var ok = application is not null
+            && (application.IsConfidential
+                ? await clients.AuthenticateAsync(organization, application.ClientId, secret, handlerContext.CancellationToken) is not null
+                : !requireSecret && string.IsNullOrEmpty(secret));
+        if (!ok)
+        {
+            handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
+            return;
+        }
+
+        await mirror.EnsureAsync(organization, application!, handlerContext.CancellationToken);
+    }
+}
+
+/// <summary>
+/// AS-OID-04, second half: a refresh token that was already redeemed is being presented (reuse). OpenIddict revokes the family; this also ends the SSO session the family was created
+/// under, so the thief and the owner both have to sign in again. Runs after the token was decrypted and before OpenIddict's own entry check rejects it.
+/// </summary>
+public sealed class EndSessionOnRefreshReuse(
+    IOrganizationContextAccessor context,
+    IOpenIddictTokenManager tokens,
+    IServiceProvider services,
+    Stores.ProtocolDbContext db) : IOpenIddictServerHandler<ValidateTokenContext>
+{
+    /// <summary>Between OpenIddict's <c>ValidateIdentityModelToken</c> and <c>ValidateTokenEntry</c>.</summary>
+    public const int Order = -2_147_371_649;
+
+    public async ValueTask HandleAsync(ValidateTokenContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        if (handlerContext.Principal is not { } principal || principal.GetTokenType() != TokenTypeIdentifiers.RefreshToken || principal.GetTokenId() is not { } tokenId
+            || context.Current is not { } current || services.GetService(typeof(ISessionService)) is not ISessionService sessions
+            || await tokens.FindByIdAsync(tokenId, handlerContext.CancellationToken) is not { } token
+            || await tokens.HasStatusAsync(token, Statuses.Redeemed, handlerContext.CancellationToken) is false
+            || principal.GetAuthorizationId() is not { } authorizationId || !Guid.TryParse(authorizationId, out var id))
+        {
+            return;
+        }
+
+        var sessionId = await db.Set<Stores.OidcAuthorization>().Where(a => a.Id == id).Select(a => a.SessionId).SingleOrDefaultAsync(handlerContext.CancellationToken);
+        if (sessionId is { } session)
+        {
+            await sessions.RevokeByIdAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
+        }
+    }
+}

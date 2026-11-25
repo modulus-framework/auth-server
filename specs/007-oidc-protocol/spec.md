@@ -1,0 +1,99 @@
+# Feature Specification: OIDC / OAuth 2.0 protocol layer
+
+**Spec ID**: `007-oidc-protocol`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready (spike S1 passed 2026-11-21; ADR-003 Accepted)  
+**BRS sources**: §5.7, SEC-005..007/015/019, BR-008/009/011/016/017/022, AC-004..009, AC-019  
+**Depends on**: 001, 004, 006, 008, 011, 012, 013  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+OpenIddict-based protocol endpoints per organization, flows, token issuance and validation, revocation and introspection, claims mapping, token storage and the resource-server validation helper.
+
+- **Owns:** protocol
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — SPA signs in with Authorization Code + PKCE (P0)
+As an application developer, I want standard OIDC so that I can use any certified client library.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Service obtains a token with client credentials (P0)
+As a service owner, I want machine-to-machine tokens so that backend services authenticate without users.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+### US3 — Refresh token theft is contained (P0)
+As a security administrator, I want rotation and reuse detection so that a stolen refresh token is revoked on reuse.
+**Independent test:** demonstrable on its own via `quickstart.md` step 3.
+
+### US4 — API validates tokens (P0)
+As an API developer, I want a validation helper so that I check issuer, audience and signature correctly.
+**Independent test:** demonstrable on its own via `quickstart.md`.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-OID-001** Discovery and JWKS per organization (issuer = organization host), with metadata reflecting only enabled features. ⇢ AC-004
+- **FR-OID-002** Authorization Code + PKCE (S256 only), confidential Authorization Code, Client Credentials, Refresh Token with rotation + reuse detection. Implicit and ROPC unavailable. ⇢ §5.7, AC-005–008 *(also ⇢ SEC-019)*
+- **FR-OID-003** Endpoints: authorize, token, userinfo, introspection, revocation, end-session in R1; device authorization in R1.1. PAR, mTLS client authentication and token exchange (RFC 8693) are **not** part of R1 or R1.1 (BRS-v1.1 A-09 resolved as deferred); the S1 feature matrix informs their later release. ⇢ §5.7, A-09
+- **FR-OID-004** Claims: standard claims by scope, custom claim mappers (user attribute, role, group, static, expression-free), audience from resource indicators. ⇢ §5.7, 5.9
+- **FR-OID-005** Per-application and per-organization token configuration within ceilings (F6). ⇢ §5.7 "Token configuration"
+- **FR-OID-006** Validation of requests: exact redirect URI, `response_type`/`grant_type` allowed for client, scope allowed for client, `resource` allowed, PKCE for public clients, `iss` response parameter. ⇢ BR-008/009, SEC-005/006/007 *(also ⇢ BR-016)*
+- **FR-OID-007** Revocation checks: disabled app (BR-011), suspended user (BR-012), revoked session, consent revoked (BR-022), deny-listed `kid`, and a suspended or revoked device when the session or refresh-token family is device-bound (FR-SES-008). ⇢ BR rules *(also ⇢ BR-011, BR-012, BR-013, BR-017, BR-022, SEC-015)*
+- **FR-OID-008** Token storage via OpenIddict stores with organization column, pruning job per retention policy, audit of issue/revoke (hashes/ids only, never token values). ⇢ §5.7, §9.3
+- **FR-OID-009** Resource-server helper package `Synvro.ResourceServer` (validation of signature, `iss` allow-list, `aud`, lifetime, with cached JWKS and `kid`-miss refresh), published as a NuGet from the repo. ⇢ AC-009
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-OID-01 [FR-OID-001] Given organization acme, when GET its discovery document, then issuer equals the organization issuer exactly, endpoints are on the organization host, and only enabled grants and algorithms are advertised.
+- AS-OID-02 [FR-OID-002] Given a public client, when authorize is called without PKCE or with plain, then error invalid_request; with S256 the code flow completes and the code is single-use.
+- AS-OID-03 [FR-OID-002] Given a request using response_type=token or grant_type=password, when sent, then rejected as unsupported for every client.
+- AS-OID-04 [FR-OID-002] Given a refresh token, when used twice, then the second use revokes the whole family and the linked session and emits refresh_token.reuse_detected.
+- AS-OID-05 [FR-OID-003] Given a revoked token, when introspected or used at userinfo, then active=false / 401.
+- AS-OID-06 [FR-OID-004] Given a claim mapper for department and a scope without profile, when issuing tokens, then the claim appears only if its scope is granted.
+- AS-OID-07 [FR-OID-005] Given an app-level access token lifetime above the organization ceiling, when saved, then rejected; within ceiling, tokens carry the configured exp.
+- AS-OID-08 [FR-OID-006] Given redirect_uri differing by a trailing slash or case, when authorize, then refused without redirecting; given a resource not allowed for the client, then invalid_target.
+- AS-OID-09 [FR-OID-006] Given an authorization response, when inspected, then it contains the iss parameter (RFC 9207).
+- AS-OID-10 [FR-OID-007] Given a disabled application, a suspended user, a revoked session or a revoked consent, when obtaining or refreshing tokens, then each is refused (BR-011/012/013/022).
+- AS-OID-11 [FR-OID-008] Given token issuance, when audit and logs are inspected, then only token ids/hashes appear and never token values; expired tokens are pruned per retention.
+- AS-OID-12 [FR-OID-009] Given a token signed for organization A presented to an API configured for organization B (or wrong aud, expired, bad signature), when validated with Synvro.ResourceServer, then each is rejected; an unknown kid triggers one JWKS refresh.
+- AS-OID-13 [FR-OID-001] Given the OpenID Foundation conformance suite (Basic OP, Config OP), when run against a test organization, then all required tests pass.
+- AS-OID-14 [FR-OID-002] Given the client credentials grant, when the client is authorised for scope orders.read only, then a token requesting orders.write is refused.
+- AS-OID-15 [FR-OID-007] Given a refresh-token family bound to a device, when the device is suspended or revoked, then the next refresh, introspection and userinfo calls fail (`active=false` / 401) even if Valkey is unavailable.
+
+**Conformance:** OpenID Foundation conformance suite (Basic OP, Config OP, Dynamic-less), plus a test SPA and a confidential web app in `tests/Conformance.Tests`.
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-002, NFR-PERF-003.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-02 | Cross-organization token replay (token from organization A accepted by B) | `iss` per organization, audience validation, `kid` organization-bound JWKS, resource-server lib checks `iss` allow-list |
+| AB-04 | Open redirect / redirect-URI confusion | Exact match, no wildcards, `iss` parameter in responses (RFC 9207), logout URI validation |
+| AB-05 | Authorization code interception / injection | PKCE `S256` mandatory, single-use short code, bound to client and redirect URI |
+| AB-06 | Refresh token theft and replay | Rotation, reuse detection revokes family and session, sender constraint optional (R2 DPoP) |
+
+## 7. Edge cases and design notes
+- See scenarios above; add edge cases found during clarification.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- None open. Spike S1 passed (2026-11-21): the single-instance design (ADR-003 option a) is confirmed; results and residual verification are in `research.md` and ADR-003.
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-OID-001 | AC-004 |
+| FR-OID-002 | §5.7, AC-005–008; SEC-019 |
+| FR-OID-003 | §5.7 |
+| FR-OID-004 | §5.7, 5.9 |
+| FR-OID-005 | §5.7 "Token configuration" |
+| FR-OID-006 | BR-008/009, SEC-005/006/007; BR-016 |
+| FR-OID-007 | BR rules; BR-011, BR-012, BR-013, BR-017, BR-022, SEC-015 |
+| FR-OID-008 | §5.7, §9.3 |
+| FR-OID-009 | AC-009 |

@@ -1,0 +1,162 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Web;
+using Synvro.Modules.Applications.Application;
+using Synvro.Modules.Applications.Contracts;
+
+namespace Synvro.Modules.Applications.Api;
+
+/// <summary>
+/// Admin API of module 008 (<c>contracts/openapi.yaml</c>). Endpoints contain no logic: authorization, step-up, idempotency, audit and the unit of work are in the command pipeline.
+/// The organization of the route must be the one of the request context, otherwise 404 (AS-RLM-14); the organization is never taken from a body.
+/// </summary>
+public static class ApplicationEndpoints
+{
+    /// <summary>Overlap of the old secret when a rotation does not say (24 hours, state-machines.md).</summary>
+    public const int DefaultOverlapHours = 24;
+
+    public static IEndpointRouteBuilder MapApplicationsApi(this IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/applications");
+
+        g.MapPost("/", async (Guid organizationId, ApplicationCreateRequest body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(
+                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris),
+                ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{result.Value.Application.Id}", result.Value);
+        });
+
+        g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ApplicationQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+
+        g.MapGet("/{appId:guid}", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ApplicationQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(appId, ct)));
+
+        g.MapPost("/{appId:guid}:activate", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: true), ct)));
+
+        g.MapPost("/{appId:guid}:deactivate", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: false), ct)));
+
+        // Optimistic concurrency: If-Match carries the ETag (row version) of the GET; missing is 422, stale is 409.
+        g.MapPatch("/{appId:guid}", async (Guid organizationId, Guid appId, ApplicationPatchRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await bus.SendAsync(new PatchApplicationCommand(appId, body?.Name, body?.GrantTypes, body?.Scopes, body?.FirstParty, IfMatch(http)), ct)));
+
+        g.MapPut("/{appId:guid}/redirect-uris", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: false, body?.Values), ct)));
+
+        g.MapPut("/{appId:guid}/post-logout-uris", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: true, body?.Values), ct)));
+
+        g.MapPut("/{appId:guid}/backchannel-logout", async (Guid organizationId, Guid appId, BackchannelLogoutRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetBackchannelLogoutCommand(appId, body?.Uri, body?.SessionRequired ?? false), ct)));
+
+        g.MapPut("/{appId:guid}/mfa-policy", async (Guid organizationId, Guid appId, MfaPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct)));
+
+        // A new secret; the previous one keeps working for the overlap (0 = it stops at once). The secret is in this response only (AS-APP-02).
+        g.MapPost("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, CredentialCreateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new RotateClientSecretCommand(appId, body?.OverlapHours ?? DefaultOverlapHours), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{appId}", new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret));
+        });
+
+        // Rotates one named credential: a new secret is issued and only the named one ends (after the overlap, 0 = at once). The secret is in this response only.
+        g.MapPost("/{appId:guid}/credentials/{credentialId:guid}:rotate", async (Guid organizationId, Guid appId, Guid credentialId, CredentialCreateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new RotateClientSecretCommand(appId, body?.OverlapHours ?? DefaultOverlapHours, credentialId), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : Results.Ok(new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret));
+        });
+
+        g.MapGet("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ApplicationQueries queries, IClock clock, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListCredentialsAsync(appId, clock.UtcNow, ct)));
+
+        // Ends one secret at once. Tokens already issued are not touched.
+        g.MapPost("/{appId:guid}/credentials/{credentialId:guid}:revoke", async (Guid organizationId, Guid appId, Guid credentialId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new RevokeCredentialCommand(appId, credentialId), ct);
+            return Map(result);
+        });
+
+        return app;
+    }
+
+    private static IResult WithEtag(Result<ApplicationDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult(result.Value);
+
+    /// <summary>Parses <c>If-Match</c> (<c>"3"</c> or <c>W/"3"</c>); a missing or malformed value gives null, which the command refuses.</summary>
+    private static int? IfMatch(HttpRequest http)
+    {
+        var raw = http.Headers.IfMatch.FirstOrDefault()?.Trim();
+        if (raw is null)
+        {
+            return null;
+        }
+
+        raw = raw.StartsWith("W/", StringComparison.Ordinal) ? raw[2..] : raw;
+        return int.TryParse(raw.Trim('"'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+    }
+
+    private sealed class EtagResult(ApplicationDto body) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.ETag = $"\"{body.RowVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"";
+            await Results.Ok(body).ExecuteAsync(httpContext);
+        }
+    }
+
+    private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+
+    private static IResult NotFound() => ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+
+    private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
+}
+
+/// <summary>Body of <c>putRedirectUris</c> and <c>putPostLogoutUris</c> (<c>UriList</c>).</summary>
+public sealed record UriListRequest(IReadOnlyList<string>? Values);
+
+/// <summary>Body of <c>putBackchannelLogout</c>; a null or absent <c>uri</c> clears the registration.</summary>
+/// <summary>Body of <c>putMfaPolicy</c>.</summary>
+public sealed record MfaPolicyRequest(bool Required);
+
+public sealed record BackchannelLogoutRequest(string? Uri, bool? SessionRequired);
+
+public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris);
+
+public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty);
+
+public sealed record CredentialCreateRequest(int? OverlapHours);
+
+/// <summary><c>ExpiresAt</c> is when the previous secret stops working (null when it stopped at once).</summary>
+public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, string Secret);

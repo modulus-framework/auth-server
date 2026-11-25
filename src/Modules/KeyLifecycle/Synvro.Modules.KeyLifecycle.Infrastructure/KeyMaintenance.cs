@@ -1,0 +1,93 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using Synvro.Modules.KeyLifecycle.Application;
+using Synvro.Modules.KeyLifecycle.Contracts;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+
+namespace Synvro.Modules.KeyLifecycle.Infrastructure;
+
+/// <summary>The worker job (FR-KEY-003): every minute, for every organization, create the first key, rotate by age and retire keys after the overlap. A failure in one organization never blocks the others.</summary>
+internal sealed partial class KeyMaintenanceService(KeyService keys, IOrganizationLister organizations, ILogger<KeyMaintenanceService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                foreach (var organization in await organizations.ListIdsAsync(stoppingToken))
+                {
+                    try
+                    {
+                        await keys.MaintainAsync(organization, stoppingToken);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        LogFailed(logger, organization, ex.GetType().Name);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                LogRunFailed(logger, ex.GetType().Name);
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    }
+
+    [LoggerMessage(EventId = 40, Level = LogLevel.Warning, Message = "Key maintenance failed for organization {OrganizationId}: {ErrorType}")]
+    private static partial void LogFailed(ILogger logger, Guid organizationId, string errorType);
+
+    [LoggerMessage(EventId = 41, Level = LogLevel.Error, Message = "Key maintenance run failed: {ErrorType}")]
+    private static partial void LogRunFailed(ILogger logger, string errorType);
+}
+
+public static class KeyLifecycleExtensions
+{
+    /// <summary>Registers module 006: migrations, the store, the OpenBao backend and the directory module 007 reads. Needs <c>AddSynvroPersistence</c>. Use <see cref="AddKeyMaintenanceJob"/> in the worker.</summary>
+    public static IServiceCollection AddKeyLifecycleModule(this IServiceCollection services, OpenBaoOptions openBao, KeyPolicy? policy = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(openBao);
+        if (string.IsNullOrWhiteSpace(openBao.Address) || string.IsNullOrWhiteSpace(openBao.Token))
+        {
+            throw new InvalidOperationException("OpenBao:Address and OpenBao:Token are required.");
+        }
+
+        services.AddSingleton(KeysMigrations.Source);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(openBao);
+        services.AddSingleton(policy ?? KeyPolicy.Default);
+        services.AddHttpClient<OpenBaoTransit>(client =>
+        {
+            client.BaseAddress = new Uri(openBao.Address.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(openBao.TimeoutSeconds);
+        });
+        services.AddSingleton<IKeyBackend>(sp => sp.GetRequiredService<OpenBaoTransit>());
+        services.AddHttpClient<OpenBaoKvVault>(client =>
+        {
+            client.BaseAddress = new Uri(openBao.Address.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(openBao.TimeoutSeconds);
+        });
+        services.AddSingleton<Synvro.BuildingBlocks.Application.Secrets.ISecretVault>(sp => sp.GetRequiredService<OpenBaoKvVault>());
+        services.AddSingleton<IKeyStore, PostgresKeyStore>();
+        services.AddSingleton<KeyService>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, KeysProvisioningConsumer>();
+        services.AddSingleton<IKeyDirectory, KeyDirectory>();
+        services.AddScoped<IKeyActivation, SessionKeyActivation>();
+        services.AddScoped<KeyQueries>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<RotateKeysCommand, KeyVersionDto>, RotateKeysHandler>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<RevokeKeyCommand, KeyVersionDto>, RevokeKeyHandler>();
+        return services;
+    }
+
+    public static IServiceCollection AddKeyMaintenanceJob(this IServiceCollection services) => services.AddHostedService<KeyMaintenanceService>();
+}

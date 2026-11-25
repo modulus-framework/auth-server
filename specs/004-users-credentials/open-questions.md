@@ -1,0 +1,3 @@
+
+## Invitation lifetime and admin surface (T-INV): RESOLVED 2026-11-24
+Owner decisions: lifetime 7 days by default, configurable per organization from 1 to 7 days (fixed when the invitation is issued); new permission `user.invite` for organization-owner, organization-admin and security-admin; one invitation resource with POST (send or resend), DELETE (revoke, idempotent) and GET (status `pending|expired|accepted|revoked`); `sendInvitation: true` supported at user creation (user kept if the mail cannot be queued); links on the organization's canonical host; invitation status and email delivery status stay separate. Written into spec.md ("Invitations") and `contracts/openapi.yaml`.

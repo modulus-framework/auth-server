@@ -1,0 +1,44 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "synvro.buildingblocks.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
+      "synvro.buildingblocks.domain": {
+        "type": "Project"
+      },
+      "synvro.buildingblocks.organizations": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.buildingblocks.web": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.keylifecycle.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.keylifecycle.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

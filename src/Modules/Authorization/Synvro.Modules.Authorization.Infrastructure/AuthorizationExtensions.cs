@@ -1,0 +1,42 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.Authorization.Application;
+using Synvro.Modules.Authorization.Application.Roles;
+using Synvro.Modules.Authorization.Contracts;
+using Synvro.Modules.PlatformBootstrap.Contracts;
+
+namespace Synvro.Modules.Authorization.Infrastructure;
+
+public static class AuthorizationExtensions
+{
+    /// <summary>Registers module 013 (requires <c>AddSynvroPersistence</c> and <c>AddSynvroCommands</c>). Replaces the deny-all permission authorizer with the RBAC one.</summary>
+    public static IServiceCollection AddAuthorizationModule(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(AuthorizationMigrations.Source);
+        services.AddSingleton<PostgresRoleReader>();
+        // Platform administrators (module 002) get their role in the Platform Organization; without module 002 registered only assignments count.
+        services.AddSingleton<ISubjectRoleDirectory>(sp => sp.GetService<IPlatformAdminRoleSource>() is { } source
+            ? new PlatformAwareRoleDirectory(sp.GetRequiredService<PostgresRoleReader>(), source)
+            : sp.GetRequiredService<PostgresRoleReader>());
+        services.AddSingleton<ICustomRoleStore>(sp => sp.GetRequiredService<PostgresRoleReader>());
+        services.TryAddSingleton<IDecisionLog, StructuredLogDecisionLog>();
+        services.RemoveAll<IPermissionAuthorizer>();
+        services.AddScoped<IPermissionAuthorizer, RbacPermissionAuthorizer>();
+        services.AddScoped<IRoleWriter, PostgresRoleWriter>();
+        services.AddSingleton<IBootstrapRolePort, BootstrapRolePort>();
+        services.AddScoped<ActorPermissions>();
+        services.AddScoped<IRoleReader, PostgresRoleQueryReader>();
+        services.AddScoped<RoleQueries>();
+        services.AddScoped<CapabilityQueries>();
+        services.AddScoped<ICommandHandler<CreateCustomRoleCommand, RoleDto>, CreateCustomRoleHandler>();
+        services.AddScoped<ICommandHandler<UpdateCustomRoleCommand, RoleRefDto>, UpdateCustomRoleHandler>();
+        services.AddScoped<ICommandHandler<DeleteCustomRoleCommand, RoleRefDto>, DeleteCustomRoleHandler>();
+        services.AddScoped<ICommandHandler<ReplaceRoleAssignmentsCommand, IReadOnlyList<RoleAssignmentDto>>, ReplaceRoleAssignmentsHandler>();
+        services.AddScoped<ICommandHandler<AssignRoleCommand, RoleAssignmentDto>, AssignRoleHandler>();
+        services.AddScoped<ICommandHandler<UnassignRoleCommand, RoleAssignmentDto>, UnassignRoleHandler>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, RbacDefaultsProvisioningConsumer>();
+        return services;
+    }
+}

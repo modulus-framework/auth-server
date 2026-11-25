@@ -1,0 +1,422 @@
+using Synvro.BuildingBlocks.Domain;
+
+namespace Synvro.Modules.Applications.Domain;
+
+/// <summary>Application types of FR-APP-001.</summary>
+public enum ApplicationType
+{
+    Web,
+    Spa,
+    Native,
+    Mobile,
+    M2m,
+    Service,
+    Api,
+}
+
+public enum ApplicationStatus
+{
+    Active,
+    Disabled,
+}
+
+/// <summary>States of a credential (docs/architecture/state-machines.md).</summary>
+public enum CredentialState
+{
+    Active,
+    Expiring,
+    Expired,
+    Revoked,
+}
+
+public static class GrantTypes
+{
+    public const string AuthorizationCode = "authorization_code";
+    public const string RefreshToken = "refresh_token";
+    public const string ClientCredentials = "client_credentials";
+}
+
+public static class ApplicationTypes
+{
+    public static string ToWire(ApplicationType type) => type.ToString().ToLowerInvariant();
+
+    public static bool TryParse(string? value, out ApplicationType type)
+    {
+        type = default;
+        return value is not null && Enum.TryParse(value, ignoreCase: true, out type) && Enum.IsDefined(type) && !value.All(char.IsDigit);
+    }
+
+    /// <summary>SPA, native and mobile clients are public: they cannot keep a secret (AS-APP-01).</summary>
+    public static bool AllowsSecret(ApplicationType type) => type is ApplicationType.Web or ApplicationType.M2m or ApplicationType.Service or ApplicationType.Api;
+
+    /// <summary>Grant types a type may use. Implicit, password and anything not listed are never allowed; machine-to-machine types have no user flows.</summary>
+    public static IReadOnlyList<string> AllowedGrants(ApplicationType type) => type switch
+    {
+        ApplicationType.Web => [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.ClientCredentials],
+        ApplicationType.Spa or ApplicationType.Native or ApplicationType.Mobile => [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
+        ApplicationType.M2m or ApplicationType.Service => [GrantTypes.ClientCredentials],
+        _ => [],
+    };
+
+    public static IReadOnlyList<string> DefaultGrants(ApplicationType type) => type switch
+    {
+        ApplicationType.Web or ApplicationType.Spa or ApplicationType.Native or ApplicationType.Mobile => [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
+        ApplicationType.M2m or ApplicationType.Service => [GrantTypes.ClientCredentials],
+        _ => [],
+    };
+}
+
+/// <summary>Redirect URI rules (FR-APP-003, AS-APP-05): exact URIs, https only except loopback, custom schemes only for native and mobile, no wildcard, fragment or userinfo.</summary>
+public static class RedirectUriRules
+{
+    public const int MaxLength = 2048;
+
+    private static readonly HashSet<string> BlockedSchemes = new(StringComparer.OrdinalIgnoreCase) { "javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss" };
+
+    public static Result Validate(string? value, ApplicationType type)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxLength || value.Contains('*', StringComparison.Ordinal) || value.Contains('#', StringComparison.Ordinal)
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return Fail();
+        }
+
+        if (uri.Scheme == Uri.UriSchemeHttps)
+        {
+            return string.IsNullOrEmpty(uri.Host) ? Fail() : Result.Success();
+        }
+
+        if (uri.Scheme == Uri.UriSchemeHttp)
+        {
+            return uri.IsLoopback ? Result.Success() : Fail();
+        }
+
+        // Custom scheme: native and mobile only, reverse-DNS style (contains a dot), never a scheme that can run code or read files.
+        var customOk = type is ApplicationType.Native or ApplicationType.Mobile && uri.Scheme.Contains('.', StringComparison.Ordinal) && !BlockedSchemes.Contains(uri.Scheme);
+        return customOk ? Result.Success() : Fail();
+    }
+
+    private static Result Fail() => Result.Failure(Error.Validation("application.redirect_uri_invalid", "A redirect URI must be an exact https URL (loopback http and native custom schemes excepted), with no wildcard, fragment or credentials."));
+}
+
+public static class ScopeNames
+{
+    public static bool IsValid(string? scope) =>
+        !string.IsNullOrEmpty(scope) && scope.Length <= 64 && char.IsAsciiLetterOrDigit(scope[0]) && scope.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '-');
+}
+
+/// <summary>A client credential. Only the keyed hash of the secret exists (HMAC-SHA-256 with a pepper, security-baseline); the plain secret is never stored.</summary>
+public sealed record ClientCredential(Guid Id, byte[] SecretHash, short PepperId, CredentialState State, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt)
+{
+    public bool IsUsableAt(DateTimeOffset now) =>
+        State is CredentialState.Active or CredentialState.Expiring && (ExpiresAt is null || ExpiresAt > now);
+}
+
+/// <summary>An OAuth client of one organization (FR-APP-001..003).</summary>
+public sealed class OAuthApplication
+{
+    public const int MaxOverlapHours = 168;
+
+    private readonly List<ClientCredential> _credentials;
+
+    private OAuthApplication(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string> postLogoutUris, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false)
+    {
+        Id = id;
+        OrganizationId = organizationId;
+        ClientId = clientId;
+        Name = name;
+        Type = type;
+        Status = status;
+        GrantTypes = grants;
+        RedirectUris = redirectUris;
+        PostLogoutUris = postLogoutUris;
+        BackchannelLogoutUri = backchannelLogoutUri;
+        BackchannelLogoutSessionRequired = backchannelLogoutSessionRequired;
+        MfaRequired = mfaRequired;
+        AllowedScopes = scopes;
+        _credentials = [.. credentials];
+        RowVersion = rowVersion;
+        FirstParty = firstParty;
+    }
+
+    public Guid Id { get; }
+
+    public Guid OrganizationId { get; }
+
+    public string ClientId { get; }
+
+    public string Name { get; private set; }
+
+    public ApplicationType Type { get; }
+
+    public ApplicationStatus Status { get; private set; }
+
+    public IReadOnlyList<string> GrantTypes { get; private set; }
+
+    public IReadOnlyList<string> RedirectUris { get; private set; }
+
+    /// <summary>Where the end-session endpoint may send the user back (RP-initiated logout); exact match, same rules as redirect URIs.</summary>
+    public IReadOnlyList<string> PostLogoutUris { get; private set; }
+
+    /// <summary>Where the OP posts a logout token when an SSO session of this application ends (OIDC Back-Channel Logout 1.0); null = the application is not notified. https, or loopback http.</summary>
+    public string? BackchannelLogoutUri { get; private set; }
+
+    /// <summary>Whether the application needs the <c>sid</c> claim in the logout token. Synvro always includes <c>sid</c>; the flag is kept for the registration metadata.</summary>
+    public bool BackchannelLogoutSessionRequired { get; private set; }
+
+    /// <summary>Everyone who signs in to this application needs a second factor (FR-MFA-004). A session that did not pass one is sent back to the login; a user without an authenticator enrols there.</summary>
+    public bool MfaRequired { get; private set; }
+
+    public IReadOnlyList<string> AllowedScopes { get; private set; }
+
+    public IReadOnlyList<ClientCredential> Credentials => _credentials;
+
+    public int RowVersion { get; }
+
+    /// <summary>A first-party application skips the consent screen. Until module 012 exists, only first-party applications can use the authorization endpoint.</summary>
+    public bool FirstParty { get; private set; }
+
+    public static Result<OAuthApplication> Create(Guid organizationId, string clientId, string? name, ApplicationType type, IReadOnlyList<string>? grants, IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? scopes, bool firstParty = false, IReadOnlyList<string>? postLogoutUris = null)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 100)
+        {
+            return Result.Failure<OAuthApplication>(Error.Validation("application.name_invalid", "A name of 1 to 100 characters is required."));
+        }
+
+        var grantList = (grants is { Count: > 0 } ? grants : ApplicationTypes.DefaultGrants(type)).Distinct(StringComparer.Ordinal).ToList();
+        var allowed = ApplicationTypes.AllowedGrants(type);
+        if (grantList.Any(g => !allowed.Contains(g)))
+        {
+            return Result.Failure<OAuthApplication>(Error.Validation("application.grant_not_allowed", "A grant type is not allowed for this application type."));
+        }
+
+        var uris = (redirectUris ?? []).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var uri in uris)
+        {
+            var valid = RedirectUriRules.Validate(uri, type);
+            if (valid.IsFailure)
+            {
+                return Result.Failure<OAuthApplication>(valid.Error);
+            }
+        }
+
+        var logoutUris = (postLogoutUris ?? []).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var uri in logoutUris)
+        {
+            var valid = RedirectUriRules.Validate(uri, type);
+            if (valid.IsFailure)
+            {
+                return Result.Failure<OAuthApplication>(valid.Error);
+            }
+        }
+
+        if (grantList.Contains(Domain.GrantTypes.AuthorizationCode) && uris.Count == 0)
+        {
+            return Result.Failure<OAuthApplication>(Error.Validation("application.redirect_uri_required", "An application using the authorization code flow needs at least one redirect URI."));
+        }
+
+        var scopeList = (scopes ?? []).Distinct(StringComparer.Ordinal).ToList();
+        if (scopeList.Any(s => !ScopeNames.IsValid(s)))
+        {
+            return Result.Failure<OAuthApplication>(Error.Validation("application.scope_invalid", "Scope names are letters, digits and . _ : - only; wildcards are not allowed."));
+        }
+
+        return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris));
+    }
+
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired);
+
+    /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
+    public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty)
+    {
+        var newName = name is null ? Name : name.Trim();
+        if (string.IsNullOrEmpty(newName) || newName.Length > 100)
+        {
+            return Result.Failure(Error.Validation("application.name_invalid", "A name of 1 to 100 characters is required."));
+        }
+
+        var newGrants = grants is null ? GrantTypes : [.. grants.Distinct(StringComparer.Ordinal)];
+        var allowed = ApplicationTypes.AllowedGrants(Type);
+        if (newGrants.Count == 0 || newGrants.Any(g => !allowed.Contains(g)))
+        {
+            return Result.Failure(Error.Validation("application.grant_not_allowed", "A grant type is not allowed for this application type."));
+        }
+
+        if (newGrants.Contains(Domain.GrantTypes.AuthorizationCode) && RedirectUris.Count == 0)
+        {
+            return Result.Failure(Error.Validation("application.redirect_uri_required", "An application using the authorization code flow needs at least one redirect URI."));
+        }
+
+        var newScopes = scopes is null ? AllowedScopes : [.. scopes.Distinct(StringComparer.Ordinal)];
+        if (newScopes.Any(s => !ScopeNames.IsValid(s)))
+        {
+            return Result.Failure(Error.Validation("application.scope_invalid", "Scope names are letters, digits and . _ : - only; wildcards are not allowed."));
+        }
+
+        Name = newName;
+        GrantTypes = newGrants;
+        AllowedScopes = newScopes;
+        FirstParty = firstParty ?? FirstParty;
+        return Result.Success();
+    }
+
+    public void AddCredential(ClientCredential credential) => _credentials.Add(credential);
+
+    /// <summary>Adds the new credential; existing active ones keep working for <paramref name="overlap"/> (Expiring) or stop at once (Revoked) when it is zero. Returns when the old secrets stop working.</summary>
+    public Result<DateTimeOffset?> RotateSecret(ClientCredential next, TimeSpan overlap, DateTimeOffset now)
+    {
+        if (!ApplicationTypes.AllowsSecret(Type))
+        {
+            return Result.Failure<DateTimeOffset?>(Error.Validation("application.secret_not_allowed", "This application type cannot have a client secret."));
+        }
+
+        if (overlap < TimeSpan.Zero || overlap > TimeSpan.FromHours(MaxOverlapHours))
+        {
+            return Result.Failure<DateTimeOffset?>(Error.Validation("application.overlap_invalid", $"The overlap is 0 to {MaxOverlapHours} hours."));
+        }
+
+        DateTimeOffset? until = overlap == TimeSpan.Zero ? null : now + overlap;
+        for (var i = 0; i < _credentials.Count; i++)
+        {
+            var state = _credentials[i].State;
+            if (until is null && state is CredentialState.Active or CredentialState.Expiring)
+            {
+                // Rotation without overlap is a hard cut: every older secret stops working, including ones still inside an earlier overlap window.
+                _credentials[i] = _credentials[i] with { State = CredentialState.Revoked };
+            }
+            else if (until is not null && state == CredentialState.Active)
+            {
+                _credentials[i] = _credentials[i] with { State = CredentialState.Expiring, ExpiresAt = until };
+            }
+        }
+
+        _credentials.Add(next);
+        return Result.Success(until);
+    }
+
+    /// <summary>
+    /// Adds <paramref name="next"/> and ends the named credential after <paramref name="overlap"/> (at once when zero); other credentials are untouched. Unknown id:
+    /// <c>application.credential_not_found</c>; a revoked or lapsed credential cannot be rotated (conflict). Returns when the named secret stops working.
+    /// </summary>
+    public Result<DateTimeOffset?> RotateCredential(Guid credentialId, ClientCredential next, TimeSpan overlap, DateTimeOffset now)
+    {
+        if (!ApplicationTypes.AllowsSecret(Type))
+        {
+            return Result.Failure<DateTimeOffset?>(Error.Validation("application.secret_not_allowed", "This application type cannot have a client secret."));
+        }
+
+        if (overlap < TimeSpan.Zero || overlap > TimeSpan.FromHours(MaxOverlapHours))
+        {
+            return Result.Failure<DateTimeOffset?>(Error.Validation("application.overlap_invalid", $"The overlap is 0 to {MaxOverlapHours} hours."));
+        }
+
+        var i = _credentials.FindIndex(c => c.Id == credentialId);
+        if (i < 0)
+        {
+            return Result.Failure<DateTimeOffset?>(Error.NotFound("application.credential_not_found", "No such credential."));
+        }
+
+        if (!_credentials[i].IsUsableAt(now))
+        {
+            return Result.Failure<DateTimeOffset?>(Error.Conflict("application.credential_revoked", "The credential is revoked or has expired."));
+        }
+
+        DateTimeOffset? until = overlap == TimeSpan.Zero ? null : now + overlap;
+        _credentials[i] = until is null
+            ? _credentials[i] with { State = CredentialState.Revoked }
+            : _credentials[i] with { State = CredentialState.Expiring, ExpiresAt = _credentials[i].ExpiresAt is { } e && e < until ? e : until };
+        _credentials.Add(next);
+        return Result.Success(until);
+    }
+
+    /// <summary>Ends one credential at once. Unknown id: <c>application.credential_not_found</c>; already revoked: a conflict. Tokens already issued are not touched.</summary>
+    public Result RevokeCredential(Guid credentialId)
+    {
+        var i = _credentials.FindIndex(c => c.Id == credentialId);
+        if (i < 0)
+        {
+            return Result.Failure(Error.NotFound("application.credential_not_found", "No such credential."));
+        }
+
+        if (_credentials[i].State == CredentialState.Revoked)
+        {
+            return Result.Failure(Error.Conflict("application.credential_revoked", "The credential is already revoked."));
+        }
+
+        _credentials[i] = _credentials[i] with { State = CredentialState.Revoked };
+        return Result.Success();
+    }
+
+    /// <summary>Replaces the redirect URIs (exact, https or loopback for native, no wildcards). An application using the authorization code flow keeps at least one.</summary>
+    public Result ReplaceRedirectUris(IReadOnlyList<string>? values)
+    {
+        var uris = (values ?? []).Distinct(StringComparer.Ordinal).ToList();
+        if (Validate(uris) is { IsFailure: true } invalid)
+        {
+            return invalid;
+        }
+
+        if (uris.Count == 0 && GrantTypes.Contains(Domain.GrantTypes.AuthorizationCode))
+        {
+            return Result.Failure(Error.Validation("application.redirect_uri_required", "An application using the authorization code flow needs at least one redirect URI."));
+        }
+
+        RedirectUris = uris;
+        return Result.Success();
+    }
+
+    /// <summary>Replaces the post-logout redirect URIs (same rules; may be empty).</summary>
+    public Result ReplacePostLogoutUris(IReadOnlyList<string>? values)
+    {
+        var uris = (values ?? []).Distinct(StringComparer.Ordinal).ToList();
+        if (Validate(uris) is { IsFailure: true } invalid)
+        {
+            return invalid;
+        }
+
+        PostLogoutUris = uris;
+        return Result.Success();
+    }
+
+    public void SetMfaRequired(bool required) => MfaRequired = required;
+
+    /// <summary>Sets or clears (null) the back-channel logout endpoint. The URI is absolute, https (http only on loopback), has no fragment, wildcard or credentials; custom schemes make no sense for a server-to-server call.</summary>
+    public Result SetBackchannelLogout(string? uri, bool sessionRequired)
+    {
+        if (uri is null)
+        {
+            BackchannelLogoutUri = null;
+            BackchannelLogoutSessionRequired = false;
+            return Result.Success();
+        }
+
+        if (RedirectUriRules.Validate(uri, Type).IsFailure || !Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https"))
+        {
+            return Result.Failure(Error.Validation("application.backchannel_logout_uri_invalid", "The back-channel logout URI must be an exact https URL (loopback http excepted), with no wildcard, fragment or credentials."));
+        }
+
+        BackchannelLogoutUri = uri;
+        BackchannelLogoutSessionRequired = sessionRequired;
+        return Result.Success();
+    }
+
+    private Result Validate(List<string> uris)
+    {
+        foreach (var uri in uris)
+        {
+            var valid = RedirectUriRules.Validate(uri, Type);
+            if (valid.IsFailure)
+            {
+                return valid;
+            }
+        }
+
+        return Result.Success();
+    }
+
+    public void Disable() => Status = ApplicationStatus.Disabled;
+
+    public void Activate() => Status = ApplicationStatus.Active;
+}

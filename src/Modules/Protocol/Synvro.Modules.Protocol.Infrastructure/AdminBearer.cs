@@ -1,0 +1,138 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OpenIddict.Abstractions;
+using OpenIddict.Server.AspNetCore;
+using Synvro.BuildingBlocks.Web;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.Modules.Protocol.Contracts;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+
+namespace Synvro.Modules.Protocol.Infrastructure;
+
+/// <summary>
+/// Bearer authentication of the admin API (FR-API-002, AS-API-02). The token is validated by OpenIddict against this organization's keys and stores (so a revoked, expired, foreign or
+/// forged token is 401). A valid token must carry the <c>admin</c> scope and the <c>synvro-admin</c> audience, otherwise the answer is 404 (the API does not exist for that token);
+/// a client-credentials token with the admin scope acts as that client (its roles come from RBAC; it can never satisfy step-up). Permissions are not decided here: the command pipeline asks RBAC (module 013).
+/// </summary>
+public static class AdminBearer
+{
+    public const string Scope = "admin";
+
+    public const string Audience = "synvro-admin";
+
+    /// <summary>Private claim of a client-credentials access token with the admin scope: the id of the application, the subject of its role assignments.</summary>
+    public const string ApplicationClaim = "synvro_app";
+
+    /// <summary>Step-up window of the admin API (AS-AUT-09: 300 seconds).</summary>
+    public static readonly TimeSpan StepUpMaxAge = TimeSpan.FromSeconds(300);
+
+    public static IServiceCollection AddAdminBearer(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<AdminCallerHolder>();
+        services.AddScoped<IAdminCallerAccessor>(sp => sp.GetRequiredService<AdminCallerHolder>());
+        services.TryAddSingleton(TimeProvider.System);
+        services.RemoveAll<Synvro.BuildingBlocks.Application.Commands.IStepUpVerifier>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.IStepUpVerifier, BearerStepUpVerifier>();
+        return services;
+    }
+
+    private const string Prefix = "/admin";
+
+    private const string OriginalPath = "synvro.admin.original_path";
+
+    private const string OriginalMethod = "synvro.admin.original_method";
+
+    /// <summary>
+    /// Before <c>UseAuthentication</c>: shows the OpenIddict server the request as a userinfo <b>GET</b>, so it extracts and validates the token. The method matters: the userinfo endpoint accepts
+    /// only GET and a form POST, so PATCH, PUT, DELETE and JSON bodies would be refused as a bad request. The body is not read for a GET. Undone by <see cref="UseAdminBearer"/>.
+    /// </summary>
+    internal static IApplicationBuilder UseAdminBearerRewrite(this IApplicationBuilder app) =>
+        app.Use(async (http, next) =>
+        {
+            if (http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal) && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                http.Items[OriginalPath] = http.Request.Path;
+                http.Items[OriginalMethod] = http.Request.Method;
+                http.Request.Path = "/connect/userinfo";
+                http.Request.Method = HttpMethods.Get;
+            }
+
+            await next(http);
+        });
+
+    /// <summary>After <c>UseAuthentication</c> (done by <c>UseProtocol</c>): authenticates every request under <c>/admin</c>.</summary>
+    internal static IApplicationBuilder UseAdminBearer(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.Use(async (http, next) =>
+        {
+            if (http.Items.Remove(OriginalPath, out var original))
+            {
+                http.Request.Path = (PathString)original!;
+            }
+
+            if (http.Items.Remove(OriginalMethod, out var method))
+            {
+                http.Request.Method = (string)method!;
+            }
+
+            if (!http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal))
+            {
+                await next(http);
+                return;
+            }
+
+            if (!http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                await ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required.")).ExecuteAsync(http);
+                return;
+            }
+
+            var result = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            if (result.Principal is not { } principal)
+            {
+                await ProblemResults.From(Error.Unauthorized("auth.invalid_token", "The bearer token is not valid.")).ExecuteAsync(http);
+                return;
+            }
+
+            AdminCaller? caller = null;
+            if (principal.HasScope(Scope) && principal.HasAudience(Audience))
+            {
+                if (Guid.TryParse(principal.GetClaim(ApplicationClaim), out var application))
+                {
+                    caller = new AdminCaller(application, principal.GetCreationDate() ?? DateTimeOffset.UtcNow, [], IsClient: true);
+                }
+                else if (Guid.TryParse(principal.GetClaim(Claims.Subject), out var user)
+                    && long.TryParse(principal.GetClaim(Claims.AuthenticationTime), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var authTime))
+                {
+                    caller = new AdminCaller(user, DateTimeOffset.FromUnixTimeSeconds(authTime), principal.GetClaims(Claims.AuthenticationMethodReference).ToArray());
+                }
+            }
+
+            if (caller is null)
+            {
+                await ProblemResults.From(Error.NotFound("api.not_found", "Not found.")).ExecuteAsync(http);
+                return;
+            }
+
+            http.RequestServices.GetRequiredService<AdminCallerHolder>().Current = caller;
+            await next(http);
+        });
+    }
+}
+
+internal sealed class AdminCallerHolder : IAdminCallerAccessor
+{
+    public AdminCaller? Current { get; set; }
+}
+
+/// <summary>Step-up for admin commands: the caller signed in with a second factor (<c>amr</c> has <c>mfa</c>) at most 300 seconds ago. A refresh keeps the original <c>auth_time</c>, so it never extends this.</summary>
+internal sealed class BearerStepUpVerifier(IAdminCallerAccessor caller, TimeProvider time) : Synvro.BuildingBlocks.Application.Commands.IStepUpVerifier
+{
+    public Task<bool> IsSatisfiedAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(caller.Current is { } c && c.Amr.Contains("mfa", StringComparer.Ordinal) && time.GetUtcNow() - c.AuthTime <= AdminBearer.StepUpMaxAge);
+}

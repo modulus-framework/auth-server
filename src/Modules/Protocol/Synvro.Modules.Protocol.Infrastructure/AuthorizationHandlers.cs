@@ -1,0 +1,111 @@
+using OpenIddict.Abstractions;
+using OpenIddict.Server;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.Protocol.Contracts;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+using static OpenIddict.Server.OpenIddictServerEvents;
+
+namespace Synvro.Modules.Protocol.Infrastructure;
+
+/// <summary>
+/// Authorization request, part 1 (FR-OID-006): the client must exist in <b>this organization</b>, be allowed the authorization code grant, and the <c>redirect_uri</c> must equal a registered one
+/// exactly. Only then is the redirect URI accepted, so every later error (bad PKCE, response type, scope) is returned to the client, while an unknown client or an unregistered URI never
+/// gets a redirect (open-redirect protection). Runs before OpenIddict's own parameter checks.
+/// </summary>
+public sealed class ValidateClientAndRedirectUri(IOrganizationContextAccessor context, IProtocolClientDirectory directory) : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
+{
+    /// <summary>Right after OpenIddict's <c>ValidateRedirectUriParameter</c> and before its response type, scope and PKCE checks.</summary>
+    public const int Order = -2_147_378_700;
+
+    internal const string ApplicationProperty = "synvro.protocol_application";
+
+    public async ValueTask HandleAsync(ValidateAuthorizationRequestContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        var current = context.Current ?? throw new OrganizationContextMissingException();
+        var application = string.IsNullOrEmpty(handlerContext.ClientId) ? null : await directory.FindAsync(current.OrganizationId.Value, handlerContext.ClientId, handlerContext.CancellationToken);
+        if (application is null)
+        {
+            handlerContext.Reject(Errors.InvalidClient, "The client is not registered.");
+            return;
+        }
+
+        if (!application.GrantTypes.Contains(GrantTypes.AuthorizationCode))
+        {
+            handlerContext.Reject(Errors.UnauthorizedClient, "The client may not use the authorization code flow.");
+            return;
+        }
+
+        var redirect = handlerContext.Request.RedirectUri;
+        if (string.IsNullOrEmpty(redirect) || !application.RedirectUris.Contains(redirect, StringComparer.Ordinal))
+        {
+            handlerContext.Reject(Errors.InvalidRequest, "The redirect_uri does not match a registered URI.");
+            return;
+        }
+
+        handlerContext.SetRedirectUri(redirect);
+        handlerContext.Transaction.Properties[ApplicationProperty] = application;
+    }
+}
+
+/// <summary>
+/// Authorization request, part 2: the requested scopes must be allowed for the application, and until the consent module (012) exists only first-party applications may receive a code
+/// (a third-party application would need the user's consent, so it fails closed with <c>access_denied</c>).
+/// </summary>
+public sealed class ValidateClientPolicy : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
+{
+    public ValueTask HandleAsync(ValidateAuthorizationRequestContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.Transaction.Properties.GetValueOrDefault(ValidateClientAndRedirectUri.ApplicationProperty) is not ProtocolApplication application)
+        {
+            context.Reject(Errors.ServerError, "The client was not validated.");
+            return default;
+        }
+
+        if (context.Request.GetScopes().Any(scope => !application.AllowedScopes.Contains(scope)))
+        {
+            context.Reject(Errors.InvalidScope, "A requested scope is not allowed for this client.");
+            return default;
+        }
+
+        if (!application.FirstParty)
+        {
+            context.Reject(Errors.AccessDenied, "User consent is required and is not available yet.");
+        }
+
+        return default;
+    }
+}
+
+/// <summary>
+/// FR-APP-007: OpenIddict authenticates the client from its own application row, so the application of module 008 is mirrored into the stores before OpenIddict's
+/// <c>ValidateAuthentication</c> runs, on the authorization and the token endpoint. An unknown or disabled application is not mirrored and fails there as an unknown client.
+/// </summary>
+public sealed class MirrorApplication(IOrganizationContextAccessor context, IProtocolClientDirectory directory, Stores.ApplicationMirror mirror) :
+    IOpenIddictServerHandler<ValidateAuthorizationRequestContext>,
+    IOpenIddictServerHandler<ValidateTokenRequestContext>
+{
+    /// <summary>Just before OpenIddict's <c>ValidateAuthentication</c> on each endpoint.</summary>
+    public const int AuthorizationOrder = -2_147_380_700;
+
+    public const int TokenOrder = -2_147_369_700;
+
+    public ValueTask HandleAsync(ValidateAuthorizationRequestContext handlerContext) => MirrorAsync(handlerContext?.ClientId, handlerContext!.CancellationToken);
+
+    public ValueTask HandleAsync(ValidateTokenRequestContext handlerContext) => MirrorAsync(handlerContext?.ClientId, handlerContext!.CancellationToken);
+
+    private async ValueTask MirrorAsync(string? clientId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(clientId))
+        {
+            return;
+        }
+
+        var current = context.Current ?? throw new OrganizationContextMissingException();
+        if (await directory.FindAsync(current.OrganizationId.Value, clientId, cancellationToken) is { } application)
+        {
+            await mirror.EnsureAsync(current.OrganizationId.Value, application, cancellationToken);
+        }
+    }
+}

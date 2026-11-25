@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <ProjectReference Include="..\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.OrganizationTenancy.Domain\Synvro.Modules.OrganizationTenancy.Domain.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Organizations\Synvro.BuildingBlocks.Organizations.csproj" />
+  </ItemGroup>
+</Project>

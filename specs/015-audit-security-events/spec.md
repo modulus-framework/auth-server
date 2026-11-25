@@ -1,0 +1,76 @@
+# Feature Specification: Audit and security events
+
+**Spec ID**: `015-audit-security-events`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready  
+**BRS sources**: §5.17, §9.3, §12, BR-014/025, SEC-017, AC-020  
+**Depends on**: 001 (consumes events from all modules)  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+Append-only, hash-chained audit trail written atomically with changes; search, export and retention; security event catalogue with severity and notifications (rules beyond thresholds are R2).
+
+- **Owns:** audit
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — Every admin action is traceable (P0)
+As an auditor, I want a tamper-evident record of who did what so that I can investigate and prove compliance.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Search and export (P0)
+As a security administrator, I want to filter and export audit records so that I can investigate incidents.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-AUD-001** Audit every event class in BRS 5.17, with actor, target, organization, outcome, IP, UA hash, correlation id, redacted data. Written in the same transaction as the change (outbox-backed for async handlers). ⇢ BR-014, SEC-017
+- **FR-AUD-002** Integrity per F7 and verify endpoint `POST /audit/v1/verify?from&to` returning chain status. ⇢ §5.17
+- **FR-AUD-003** Search/filter by user, application, event, outcome, time, correlation id with cursor paging. Export CSV/JSON (async, authorized, audited). ⇢ §5.17, §12 *(also ⇢ PLT-007)*
+- **FR-AUD-004** Retention by class with legal-hold override, partition-drop job, and per-organization configuration within platform floors. ⇢ §9.3
+- **FR-AUD-005** Security events (failed login bursts, refresh reuse, key events, admin anomalies) with severity, and surfaced in Console. Notifications to organization security admins. Detection rules beyond basic thresholds are in R2. ⇢ §5.17
+- **FR-AUD-006** Redaction corpus tests (NFR-SEC-003, BR-025). ⇢ BR-025
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-AUD-01 [FR-AUD-001] Given any privileged command, when it commits, then exactly one audit event exists with actor, target, organization, outcome, IP, correlation id; when it rolls back, then none exists.
+- AS-AUD-02 [FR-AUD-001] Given login success and failure, logout and a token revocation, when they occur, then each is audited with outcome and without credentials or token values.
+- AS-AUD-03 [FR-AUD-002] Given a stored chain, when one record is modified in the test database, then the verify endpoint reports the first broken link and the daily anchor mismatches.
+- AS-AUD-04 [FR-AUD-002] Given the application database role, when attempting UPDATE or DELETE on audit_events, then the database refuses.
+- AS-AUD-05 [FR-AUD-003] Given filters by user, application, event, outcome and time, when searching 10 M events, then results are cursor-paged and organization-scoped; an export is async, authorised and itself audited.
+- AS-AUD-06 [FR-AUD-004] Given a retention policy of 90 days with a legal hold on one organization, when the retention job runs, then expired partitions of other organizations are dropped and the held organization is untouched; the policy cannot go below the platform floor.
+- AS-AUD-07 [FR-AUD-005] Given 20 failed logins for an account in 5 min or a refresh-token reuse, when detected, then a security event with severity is raised, shown in the Console and notified to organization security administrators.
+- AS-AUD-08 [FR-AUD-006] Given canary secrets (password, bearer token, PEM header, recovery code) passed through all modules, when logs, traces and audit are searched, then none appear (BR-025).
+- AS-AUD-09 [FR-AUD-003] Given an auditor of organization A, when reading organization B events, then 404; the auditor role has no write permission anywhere.
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-DATA-001.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-15 | Audit tampering or deletion | Append-only role, hash chain, daily anchor, separate retention role |
+| AB-19 | Tenant resource exhaustion (noisy neighbor) | Per-organization rate and quota limits, bounded queries, job fairness |
+
+## 7. Edge cases and design notes
+- privileged action produces exactly one audit event, in the same transaction (rollback removes it); tamper test flips a byte and verify reports the chain break; auditor role is read-only and organization-scoped.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- None at drafting time.
+
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-AUD-001 | BR-014, SEC-017 |
+| FR-AUD-002 | §5.17 |
+| FR-AUD-003 | §5.17, §12; PLT-007 |
+| FR-AUD-004 | §9.3 |
+| FR-AUD-005 | §5.17 |
+| FR-AUD-006 | BR-025 |

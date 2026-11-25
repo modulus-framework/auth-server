@@ -1,0 +1,121 @@
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Contracts;
+using Synvro.Modules.UsersCredentials.Infrastructure;
+
+namespace Synvro.Isolation.Tests;
+
+/// <summary>The production idempotency store (FR-FND-006, FR-API-004) through the real command pipeline: an identical repeat replays the first answer without a second change, a different request under the same key is refused, and keys are per organization.</summary>
+[Collection("postgres")]
+[Trait("Category", "Isolation")]
+public sealed class IdempotencyStoreTests(PostgresFixture pg)
+{
+    private sealed class AllowAll : IPermissionAuthorizer, IStepUpVerifier
+    {
+        public Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class TestActor : ICurrentActor
+    {
+        public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
+    }
+
+    private sealed class Correlation : ICorrelationContext
+    {
+        public string Id => "it-idempotency";
+    }
+
+    private sealed class Clock : IClock
+    {
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
+
+    private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
+
+    private ServiceProvider Services()
+    {
+        var s = new ServiceCollection();
+        s.AddLogging();
+        s.AddSynvroCommands();
+        s.AddSynvroPersistence(pg.AppConnectionString); // registers the PostgreSQL idempotency store
+        s.AddUsersModule(new Pbkdf2Options(1000));
+        var allow = new AllowAll();
+        s.AddSingleton<IPermissionAuthorizer>(allow);
+        s.AddSingleton<IStepUpVerifier>(allow);
+        s.AddSingleton<ICurrentActor, TestActor>();
+        s.AddSingleton<ICorrelationContext, Correlation>();
+        s.AddSingleton<IClock, Clock>();
+        return s.BuildServiceProvider();
+    }
+
+    private static async Task<Result<UserDto>> CreateAsync(ServiceProvider sp, Guid organization, string username, string key)
+    {
+        await using var scope = sp.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(organization), "i", new Uri("https://i.auth.localhost/")));
+        return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateUserCommand(username, null, "Ada", null, key, null, null));
+    }
+
+    private async Task<long> CountAsync(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (n, v) in ps)
+        {
+            cmd.Parameters.AddWithValue(n, v);
+        }
+
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-006")]
+    public async Task An_identical_repeat_replays_the_first_answer_a_different_request_is_refused_and_organizations_do_not_share_keys()
+    {
+        await using var sp = Services();
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        var key = Guid.NewGuid().ToString();
+        var name = "idem" + Guid.NewGuid().ToString("N")[^10..];
+
+        var first = await CreateAsync(sp, a, name, key);
+        Assert.True(first.IsSuccess, first.IsFailure ? first.Error.Code : null);
+        var again = await CreateAsync(sp, a, name, key);
+        Assert.True(again.IsSuccess, again.IsFailure ? again.Error.Code : null);
+        Assert.Equal(first.Value.Id, again.Value.Id); // the same answer, not a second user
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM users.users WHERE organization_id = @o AND username = @u", ("o", a), ("u", name)));
+
+        var different = await CreateAsync(sp, a, name + "x", key);
+        Assert.Equal("idempotency.key_reuse", different.Error.Code);
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM users.users WHERE organization_id = @o AND username = @u", ("o", a), ("u", name + "x")));
+
+        var other = await CreateAsync(sp, b, name, key); // the same key in another organization is a different key
+        Assert.True(other.IsSuccess, other.IsFailure ? other.Error.Code : null);
+        Assert.NotEqual(first.Value.Id, other.Value.Id);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.idempotency_keys WHERE organization_id = @o AND key = @k", ("o", a), ("k", key)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-006")]
+    public async Task A_failed_command_leaves_no_record_so_the_same_key_can_be_used_after_a_fix()
+    {
+        await using var sp = Services();
+        var org = Guid.CreateVersion7();
+        var key = Guid.NewGuid().ToString();
+
+        var bad = await CreateAsync(sp, org, "not a valid username!", key);
+        Assert.True(bad.IsFailure);
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM core.idempotency_keys WHERE organization_id = @o", ("o", org)));
+
+        var good = await CreateAsync(sp, org, "fixed" + Guid.NewGuid().ToString("N")[^8..], key);
+        Assert.True(good.IsSuccess, good.IsFailure ? good.Error.Code : null);
+    }
+}

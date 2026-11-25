@@ -1,0 +1,12 @@
+{
+  "name": "synvro-web",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "console",
+    "account"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

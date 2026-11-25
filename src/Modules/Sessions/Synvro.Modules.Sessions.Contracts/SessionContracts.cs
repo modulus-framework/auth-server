@@ -1,0 +1,34 @@
+namespace Synvro.Modules.Sessions.Contracts;
+
+/// <summary>A valid session. <c>AuthTime</c> is when the user authenticated (becomes <c>auth_time</c>), <c>Amr</c> the methods used (<c>pwd</c>, <c>otp</c>, ...).</summary>
+public sealed record SessionInfo(Guid SessionId, Guid UserId, DateTimeOffset AuthTime, IReadOnlyList<string> Amr);
+
+/// <summary>The opaque token is shown once, to be set as the session cookie; only its hash is stored.</summary>
+public sealed record CreatedSession(string Token, SessionInfo Session);
+
+/// <summary>
+/// Server-side SSO sessions (module 011, FR-SES-001/002) for module 009 (login, logout) and module 007 (revocation checks). Every operation is scoped to one organization: a token of
+/// one organization is never valid in another.
+/// </summary>
+public interface ISessionService
+{
+    Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken);
+
+    /// <summary>The session when the token is known, not revoked, within its idle timeout and its absolute lifetime; null otherwise. Records activity.</summary>
+    Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
+
+    /// <summary>Ends the session (logout). False when the token was unknown or already revoked.</summary>
+    Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
+
+    /// <summary>Ends one session by id (module 007 on refresh-token reuse). False when unknown, of another organization or already ended.</summary>
+    Task<bool> RevokeByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+
+    /// <summary>Ends every session of a user (suspension, password reset). Returns how many were ended.</summary>
+    Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+}
+
+public static class SessionCookies
+{
+    /// <summary>The SSO session cookie. <c>__Host-</c> forces Secure, no Domain and Path=/ (AS-AUT-11).</summary>
+    public const string Name = "__Host-synvro_session";
+}

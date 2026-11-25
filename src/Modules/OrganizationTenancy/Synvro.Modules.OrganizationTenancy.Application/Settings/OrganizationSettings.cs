@@ -1,0 +1,262 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+
+namespace Synvro.Modules.OrganizationTenancy.Application.Settings;
+
+/// <summary>
+/// Platform policy that organization settings may not weaken (FR-RLM-005). The values are the <b>proposed</b> defaults listed in open-questions.md (spec is silent on the numbers):
+/// they are configuration, not constants, and the owner can change them without code changes.
+/// </summary>
+public sealed record PlatformCeilings(int MinPasswordLength = 10, bool MfaRequired = false, int MaxSessionLifetimeMinutes = 43200);
+
+public sealed record SettingsResult(OrganizationSettingsDto Settings, int RowVersion);
+
+public sealed record StoredSettings(string Json, int RowVersion);
+
+public static class SettingsDocument
+{
+    public const int SchemaVersion = 1;
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static OrganizationSettingsDto Default() => new(
+        new JsonObject { ["minLength"] = 12 },
+        new JsonObject { ["required"] = false },
+        new JsonObject { ["absoluteLifetimeMinutes"] = 720 },
+        new JsonObject { ["enabled"] = false },
+        new JsonObject { ["enabled"] = true },
+        [],
+        null,
+        SchemaVersion);
+
+    /// <summary>Reads a stored document; an empty <c>{}</c> (organization not configured yet) gives the defaults.</summary>
+    public static OrganizationSettingsDto Read(string json)
+    {
+        var node = JsonNode.Parse(json) as JsonObject;
+        return node is null or { Count: 0 } ? Default() : node.Deserialize<OrganizationSettingsDto>(Json) ?? Default();
+    }
+
+    public static string Write(OrganizationSettingsDto settings) => JsonSerializer.Serialize(settings, Json);
+
+    /// <summary>Dotted paths of the leaf values that differ. Names only: values never leave this method (Constitution IV).</summary>
+    public static IReadOnlyList<string> ChangedFields(OrganizationSettingsDto before, OrganizationSettingsDto after)
+    {
+        var a = Flatten(JsonSerializer.SerializeToNode(before, Json));
+        var b = Flatten(JsonSerializer.SerializeToNode(after, Json));
+        return a.Keys.Union(b.Keys).Where(k => a.GetValueOrDefault(k) != b.GetValueOrDefault(k)).Order(StringComparer.Ordinal).ToList();
+    }
+
+    private static Dictionary<string, string> Flatten(JsonNode? node)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        Walk(node, string.Empty, result);
+        return result;
+    }
+
+    private static void Walk(JsonNode? node, string path, Dictionary<string, string> into)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var (key, value) in o)
+                {
+                    Walk(value, path.Length == 0 ? key : $"{path}.{key}", into);
+                }
+
+                break;
+            default:
+                into[path] = node?.ToJsonString() ?? "null";
+                break;
+        }
+    }
+}
+
+/// <summary>Detects property names that look like secrets anywhere in a JSON tree. Used on settings and on configuration documents (Constitution IV).</summary>
+public static class SecretKeys
+{
+    private static readonly string[] Words = ["secret", "password", "passwd", "credential", "privatekey", "private_key", "apikey", "api_key", "signingkey", "signing_key"];
+
+    /// <summary>A key is secret-like when it contains one of the words, or is (or ends with) <c>token</c>. Lifetimes such as <c>accessTokenLifetime</c> are not secrets.</summary>
+    public static bool IsSecretName(string key) =>
+        Words.Any(w => key.Contains(w, StringComparison.OrdinalIgnoreCase)) || key.EndsWith("token", StringComparison.OrdinalIgnoreCase);
+
+    public static bool Contains(JsonNode node) => node switch
+    {
+        JsonObject o => o.Any(p => IsSecretName(p.Key) || (p.Value is not null && Contains(p.Value))),
+        JsonArray a => a.Any(i => i is not null && Contains(i)),
+        _ => false,
+    };
+}
+
+public static partial class SettingsValidator
+{
+    [GeneratedRegex(@"^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$", RegexOptions.None, matchTimeoutMilliseconds: 200)]
+    private static partial Regex Origin();
+
+    /// <summary>Validates a settings document. All problems are returned at once; weaker-than-ceiling values use <c>settings.below_platform_ceiling</c>.</summary>
+    public static IReadOnlyList<ErrorDetail> Validate(OrganizationSettingsDto s, PlatformCeilings ceilings)
+    {
+        var errors = new List<ErrorDetail>();
+        if (s.SettingsVersion != SettingsDocument.SchemaVersion)
+        {
+            errors.Add(new("settingsVersion", "settings.unsupported_schema_version"));
+        }
+
+        if (!TryInt(s.Password, "minLength", out var minLength) || minLength > 128)
+        {
+            errors.Add(new("password.minLength", "settings.invalid_value"));
+        }
+        else if (minLength < ceilings.MinPasswordLength)
+        {
+            errors.Add(new("password.minLength", "settings.below_platform_ceiling"));
+        }
+
+        if (!TryBool(s.Mfa, "required", out var mfa))
+        {
+            errors.Add(new("mfa.required", "settings.invalid_value"));
+        }
+        else if (ceilings.MfaRequired && !mfa)
+        {
+            errors.Add(new("mfa.required", "settings.below_platform_ceiling"));
+        }
+
+        if (!TryInt(s.Session, "absoluteLifetimeMinutes", out var lifetime) || lifetime <= 0)
+        {
+            errors.Add(new("session.absoluteLifetimeMinutes", "settings.invalid_value"));
+        }
+        else if (lifetime > ceilings.MaxSessionLifetimeMinutes)
+        {
+            errors.Add(new("session.absoluteLifetimeMinutes", "settings.above_platform_ceiling"));
+        }
+
+        if (s.Registration?["invitationLifetimeDays"] is { } days && !(days is JsonValue dv && dv.TryGetValue(out int dayCount) && dayCount is >= IOrganizationInvitationPolicy.MinDays and <= IOrganizationInvitationPolicy.MaxDays))
+        {
+            errors.Add(new("registration.invitationLifetimeDays", "settings.invalid_value", "Invitations stay valid for 1 to 7 days."));
+        }
+
+        if (s.AllowedOrigins is null or { Count: > 50 } || s.AllowedOrigins.Any(o => o is null || !Origin().IsMatch(o)))
+        {
+            errors.Add(new("allowedOrigins", "settings.invalid_origin", "Exact https origins only: no wildcards, paths or http."));
+        }
+
+        if (s.Email is not null && ContainsSecretKey(s.Email))
+        {
+            errors.Add(new("email", "settings.secret_not_allowed", "Secrets belong in the secret store, not in settings."));
+        }
+
+        return errors;
+    }
+
+    private static bool ContainsSecretKey(JsonNode node) => SecretKeys.Contains(node);
+
+    private static bool TryInt(JsonObject? o, string key, out int value)
+    {
+        value = 0;
+        return o?[key] is JsonValue v && v.TryGetValue(out value);
+    }
+
+    private static bool TryBool(JsonObject? o, string key, out bool value)
+    {
+        value = false;
+        return o?[key] is JsonValue v && v.TryGetValue(out value);
+    }
+}
+
+/// <summary>
+/// FR-RLM-005: replace the settings of the current organization. The organization comes from the context, never the body (Constitution I). <c>IfMatch</c> is the row version
+/// from the ETag the caller read; a stale value gives 409. The change event carries the names of the changed fields only.
+/// </summary>
+public sealed record UpdateOrganizationSettingsCommand(OrganizationSettingsDto? Settings, int? IfMatch)
+    : ICommand<SettingsResult>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "organization.settings.update";
+
+    string IAuditedCommand.AuditAction => "organization.settings.update";
+}
+
+public sealed class UpdateOrganizationSettingsHandler(
+    IOrganizationRepository repository,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation,
+    PlatformCeilings ceilings) : ICommandHandler<UpdateOrganizationSettingsCommand, SettingsResult>
+{
+    public async Task<Result<SettingsResult>> HandleAsync(UpdateOrganizationSettingsCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var id = context.Current?.OrganizationId ?? throw new OrganizationContextMissingException();
+        if (command.IfMatch is not { } expected)
+        {
+            return Result.Failure<SettingsResult>(Error.Validation("settings.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
+        if (command.Settings is null)
+        {
+            return Result.Failure<SettingsResult>(Error.Validation("settings.invalid", "A settings document is required."));
+        }
+
+        var details = SettingsValidator.Validate(command.Settings, ceilings);
+        if (details.Count > 0)
+        {
+            return Result.Failure<SettingsResult>(Error.Validation("settings.invalid", "The settings are invalid or weaker than the platform policy.", details));
+        }
+
+        var stored = await repository.GetSettingsAsync(id, cancellationToken);
+        if (stored is null)
+        {
+            return Result.Failure<SettingsResult>(Error.NotFound("organization.not_found", "No such organization."));
+        }
+
+        var before = SettingsDocument.Read(stored.Json);
+        if (!await repository.UpdateSettingsAsync(id, SettingsDocument.Write(command.Settings), expected, clock.UtcNow, cancellationToken))
+        {
+            return Result.Failure<SettingsResult>(Error.Conflict("settings.stale_version", "The settings were changed by someone else; reload and retry."));
+        }
+
+        await outbox.EnqueueAsync(
+            EventEnvelope.Create(
+                OrganizationEventTypes.SettingsChanged,
+                id,
+                correlation.Id,
+                actor.Actor,
+                new OrganizationSettingsChanged(id.Value, command.Settings.SettingsVersion, SettingsDocument.ChangedFields(before, command.Settings)),
+                clock),
+            cancellationToken);
+        return Result.Success(new SettingsResult(command.Settings, expected + 1));
+    }
+}
+
+/// <summary>Read side of FR-RLM-005 for the current organization; checks the read permission itself because queries do not pass through the command pipeline.</summary>
+public sealed class OrganizationSettingsReader(IOrganizationRepository repository, IOrganizationContextAccessor context, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
+{
+    public async Task<Result<SettingsResult>> GetAsync(CancellationToken cancellationToken)
+    {
+        var id = context.Current?.OrganizationId ?? throw new OrganizationContextMissingException();
+        if (!await authorizer.IsAllowedAsync("organization.settings.read", cancellationToken))
+        {
+            return Result.Failure<SettingsResult>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        // Read-only unit of work: sets the organization context for the database and ends without a commit.
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var stored = await repository.GetSettingsAsync(id, cancellationToken);
+            return stored is null
+                ? Result.Failure<SettingsResult>(Error.NotFound("organization.not_found", "No such organization."))
+                : Result.Success(new SettingsResult(SettingsDocument.Read(stored.Json), stored.RowVersion));
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+}

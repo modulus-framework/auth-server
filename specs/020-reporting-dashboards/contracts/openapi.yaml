@@ -1,0 +1,227 @@
+# OpenAPI 3.1 contract for module 020 (reporting-dashboards). Draft generated from contracts.md and spec.md on 2026-11-20; hand-maintained afterwards.
+openapi: 3.1.0
+info:
+  title: Synvro Reporting and dashboards API
+  version: 1.0.0-draft
+  description: 'Pre-aggregated hourly counters (no personal data). Report requests use the shared report endpoints
+    of module 016.
+
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match,
+    camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.'
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+- url: https://{organizationHost}
+  variables:
+    organizationHost:
+      default: acme.auth.localhost
+tags:
+- name: Stats
+paths:
+  /admin/v1/platform/stats/timeseries:
+    get:
+      tags:
+      - Stats
+      operationId: getPlatformTimeseries
+      summary: Platform-wide time series (aggregate only; the basic platform counts are served by module 002)
+      parameters:
+      - name: metric
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: platform.stats.read
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timeseries'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/stats:
+    get:
+      tags:
+      - Stats
+      operationId: getOrganizationStats
+      summary: Organization counters
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: stats.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Stats'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/stats/timeseries:
+    get:
+      tags:
+      - Stats
+      operationId: getOrganizationTimeseries
+      summary: Time series for a metric
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: metric
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: stats.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timeseries'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+components:
+  schemas:
+    Stats:
+      type: object
+      properties:
+        users:
+          type: integer
+        activeUsers:
+          type: integer
+        loginsByOutcome:
+          type: object
+          additionalProperties: true
+        mfaAdoptionPercent:
+          type: number
+        tokensIssued:
+          type: integer
+        tokensRevoked:
+          type: integer
+        registrations:
+          type: integer
+        asOf:
+          type: string
+          format: date-time
+      required:
+      - users
+      - activeUsers
+      - loginsByOutcome
+      - mfaAdoptionPercent
+      - tokensIssued
+      - tokensRevoked
+      - registrations
+      - asOf
+    Timeseries:
+      type: object
+      properties:
+        metric:
+          type: string
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        points:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      required:
+      - metric
+      - from
+      - to
+      - points
+  securitySchemes:
+    bearerAuth:
+      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/bearerAuth

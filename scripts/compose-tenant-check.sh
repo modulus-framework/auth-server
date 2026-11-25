@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Compose tenant checkpoint (FR-RLM-001/002, FR-PLT-001/002, ADR-007): a tenant organization is created through the real admin API by the first owner and becomes Active, its Account Portal
+# client exists, and the client secret is in OpenBao KV and in no log. Steps: first-run setup, token of the bootstrap client (creates a loopback PKCE client for the owner login), the owner signs
+# in on the login page and takes a code and a token (authorization code + PKCE, scope admin), POST /admin/v1/organizations, then PostgreSQL and OpenBao are read. Needs NOTIFICATIONS_PAYLOAD_KEY,
+# NOTIFICATIONS_RECIPIENT_SALT, APPLICATIONS_SECRET_PEPPER and OPENBAO_DEV_TOKEN in the environment or .env. Tears the stack down unless KEEP=1.
+set -euo pipefail
+cd "$(dirname "$0")/../deploy/compose"
+[ -f .env ] || cp .env.example .env
+PORT=$(grep -E '^SYNVRO_WEB_PORT=' .env | cut -d= -f2); PORT=${PORT:-18080}
+BAO_TOKEN=$(grep -E '^OPENBAO_DEV_TOKEN=' .env | cut -d= -f2)
+COMPOSE=${COMPOSE:-docker compose}
+CLI=${COMPOSE%% *}
+cleanup() { [ "${KEEP:-0}" = "1" ] || $COMPOSE down -v >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+fail() { echo "FAIL: $*"; exit 1; }
+URL="http://127.0.0.1:$PORT"
+HOST=platform.auth.localhost
+PASSWORD=correct-horse-battery
+PG() { $CLI exec -i "$($CLI ps --filter name=postgres --format '{{.Names}}' | head -1)" psql -U synvro_migrator synvro -tA "$@"; }
+logs() { $CLI logs "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" 2>&1; }
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+$COMPOSE up -d --build
+for i in $(seq 1 90); do curl -s -m 3 "$URL/health/ready" | grep -q '"status":"up"' && break; sleep 2; [ "$i" = 90 ] && fail "stack not ready"; done
+
+# 1. First-run setup, then the Platform Organization is Active and the bootstrap client is printed once.
+for i in $(seq 1 30); do
+  TOKEN=$(logs | sed -n 's/.*SETUP MODE: one-time setup token[^:]*: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1); [ -n "$TOKEN" ] && break; sleep 2
+done
+[ -n "${TOKEN:-}" ] || fail "no setup token"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"setupToken\":\"$TOKEN\",\"email\":\"owner@example.com\",\"displayName\":\"Owner\",\"password\":\"$PASSWORD\"}" "$URL/setup/owner")
+[ "$CODE" = 201 ] || fail "setup answered $CODE"
+for i in $(seq 1 60); do [ "$(PG -c "select status from organizations.organizations where slug='platform'")" = Active ] && break; sleep 1; [ "$i" = 60 ] && fail "platform organization did not become Active"; done
+ORG=$(PG -c "select id from organizations.organizations where slug='platform'")
+LINE=$(logs | grep 'BOOTSTRAP ADMIN CLIENT' | tail -1)
+CID=$(echo "$LINE" | sed -n 's/.*client_id=\([^ ]*\).*/\1/p'); SEC=$(echo "$LINE" | sed -n 's/.*client_secret=\([^ ]*\).*/\1/p')
+[ -n "$CID" ] && [ -n "$SEC" ] || fail "the bootstrap client was not printed"
+[ "$(PG -c "select count(*) from apps.applications where organization_id='$ORG'")" = 1 ] || fail "the platform organization must have only the bootstrap client (no portal client)"
+
+# 2. The bootstrap client creates a loopback PKCE client for the owner login.
+TOK=$(curl -s -m 10 -H "Host: $HOST" --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$CID" --data-urlencode "client_secret=$SEC" --data-urlencode scope=admin "$URL/connect/token" | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
+[ -n "$TOK" ] || fail "no access token for the bootstrap client"
+RESP=$(curl -s -m 15 -w '\n%{http_code}' -H "Host: $HOST" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -H "Idempotency-Key: spa-$$" \
+  -d '{"name":"Check login","type":"spa","firstParty":true,"scopes":["openid","admin"],"redirectUris":["http://127.0.0.1:9/cb"]}' "$URL/admin/v1/organizations/$ORG/applications")
+[ "$(echo "$RESP" | tail -1)" = 201 ] || fail "create client answered: $RESP"
+SPA=$(echo "$RESP" | head -n -1 | python3 -c "import sys,json;print(json.load(sys.stdin)['application']['clientId'])")
+
+# 3. The owner signs in (the pages are plain HTTP here, so the Secure cookies are passed by hand) and takes a code with PKCE.
+VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'); CHALLENGE=$(printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | b64url)
+AUTH="/connect/authorize?response_type=code&client_id=$SPA&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&scope=openid%20admin&state=s1&code_challenge=$CHALLENGE&code_challenge_method=S256"
+R=$(curl -s -D - -o /dev/null -H "Host: $HOST" "$URL$AUTH"); LOC=$(echo "$R" | sed -n 's/^[Ll]ocation: \(.*\)/\1/p' | tr -d '\r')
+case "$LOC" in *auth/login*) ;; *) fail "authorize must redirect to the login page, got: $R";; esac
+RETURN=$(python3 -c "import sys,urllib.parse as u;q=u.parse_qs(u.urlparse(sys.argv[1]).query);print(q['return_url'][0])" "$LOC" 2>/dev/null || true)
+[ -n "$RETURN" ] || fail "no return_url in $LOC"
+LOGIN=$(curl -s -D - -H "Host: $HOST" "$URL/auth/login?return_url=$(python3 -c "import sys,urllib.parse as u;print(u.quote(sys.argv[1],safe=''))" "$RETURN")")
+T=$(echo "$LOGIN" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1); K=$(echo "$LOGIN" | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-synvro_csrf=[^;]*\).*/\1/p' | head -1 | tr -d '\r')
+[ -n "$T" ] && [ -n "$K" ] || fail "login page gave no CSRF token"
+POSTED=$(curl -s -D - -o /dev/null -H "Host: $HOST" -H "Cookie: $K" --data-urlencode "csrf=$T" --data-urlencode "return_url=$RETURN" --data-urlencode "username=owner@example.com" --data-urlencode "password=$PASSWORD" "$URL/auth/login")
+COOKIES=$(echo "$POSTED" | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' | tr -d '\r' | paste -sd';' | sed 's/;/; /g')
+[ -n "$COOKIES" ] || fail "sign-in set no session cookie: $POSTED"
+CB=$(curl -s -D - -o /dev/null -H "Host: $HOST" -H "Cookie: $COOKIES" "$URL$RETURN" | sed -n 's/^[Ll]ocation: \(.*\)/\1/p' | tr -d '\r')
+case "$CB" in http://127.0.0.1:9/cb?*code=*) ;; *) fail "authorize after sign-in must return a code, got: $CB";; esac
+AC=$(python3 -c "import sys,urllib.parse as u;print(u.parse_qs(u.urlparse(sys.argv[1]).query)['code'][0])" "$CB")
+OWNER_TOK=$(curl -s -m 10 -H "Host: $HOST" --data-urlencode grant_type=authorization_code --data-urlencode "client_id=$SPA" --data-urlencode "code=$AC" --data-urlencode "code_verifier=$VERIFIER" --data-urlencode "redirect_uri=http://127.0.0.1:9/cb" "$URL/connect/token" | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
+[ -n "$OWNER_TOK" ] || fail "no access token for the owner"
+
+# 4. The owner creates a tenant organization; it becomes Active through the outbox.
+SLUG=acme$$
+RESP=$(curl -s -m 15 -w '\n%{http_code}' -H "Host: $HOST" -H "Authorization: Bearer $OWNER_TOK" -H 'Content-Type: application/json' -H "Idempotency-Key: org-$$" -d "{\"name\":\"Acme\",\"slug\":\"$SLUG\",\"primaryHostname\":\"$SLUG.auth.localhost\"}" "$URL/admin/v1/organizations")
+[ "$(echo "$RESP" | tail -1)" = 202 ] || fail "create organization answered: $RESP"
+for i in $(seq 1 90); do [ "$(PG -c "select status from organizations.organizations where slug='$SLUG'")" = Active ] && break; sleep 1; [ "$i" = 90 ] && fail "tenant organization did not become Active: $(PG -c "select step, completed_at from organizations.provisioning_steps ps join organizations.organizations o on o.id=ps.organization_id where o.slug='$SLUG'" 2>&1 | tr '\n' ' ')"; done
+TID=$(PG -c "select id from organizations.organizations where slug='$SLUG'")
+
+# 5. The Account Portal client exists, and its secret is in OpenBao and in no log.
+[ "$(PG -c "select count(*) from apps.applications where organization_id='$TID' and name='Account Portal' and first_party")" = 1 ] || fail "no Account Portal client"
+KV=$($CLI exec "$($CLI ps --filter name=openbao --format '{{.Names}}' | head -1)" wget -qO- --header "X-Vault-Token: $BAO_TOKEN" "http://127.0.0.1:8200/v1/secret/data/organizations/$TID/account-portal-client")
+PSEC=$(echo "$KV" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['data']['client_secret'])") || fail "secret not in OpenBao: $KV"
+[ -n "$PSEC" ] || fail "empty secret in OpenBao"
+logs | grep -qF "$PSEC" && fail "the portal client secret is in the web log"
+echo "OK: tenant $SLUG is Active, its Account Portal client exists and its secret is in OpenBao only"

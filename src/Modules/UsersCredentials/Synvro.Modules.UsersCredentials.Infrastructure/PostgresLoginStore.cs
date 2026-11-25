@@ -1,0 +1,133 @@
+using Npgsql;
+using NpgsqlTypes;
+using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Domain;
+
+namespace Synvro.Modules.UsersCredentials.Infrastructure;
+
+/// <summary>
+/// Login persistence. The login runs before any unit of work, so each call uses its own transaction as <c>synvro_app</c> with <c>app.organization_id</c> set: RLS limits every row to
+/// the organization. The failure counter is incremented atomically in SQL, so parallel guesses cannot undercount.
+/// </summary>
+public sealed class PostgresLoginStore(NpgsqlDataSource dataSource) : ILoginStore
+{
+    public async Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken cancellationToken)
+    {
+        await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: true, cancellationToken);
+        await using var cmd = scope.Command(
+            """
+            SELECT u.id, u.username, u.display_name, u.status, c.hash, COALESCE(c.failed_attempts, 0), u.locked_until
+            FROM users.users u LEFT JOIN users.password_credentials c ON c.user_id = u.id
+            WHERE lower(u.username) = @id
+               OR EXISTS (SELECT 1 FROM users.user_emails e WHERE e.user_id = u.id AND e.email_normalized = @id AND e.verified_at IS NOT NULL)
+            LIMIT 2
+            """);
+        cmd.Parameters.AddWithValue("id", identifier);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<LoginRecord>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new LoginRecord(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                Enum.Parse<UserStatus>(reader.GetString(3)),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.GetInt32(5),
+                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6)));
+        }
+
+        // Two different users match (a username equal to another user's verified email): ambiguous, so nobody logs in with it.
+        return rows.Count == 1 ? rows[0] : null;
+    }
+
+    public async Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken)
+    {
+        await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
+        int stored;
+        await using (var cmd = scope.Command(
+            "UPDATE users.password_credentials SET failed_attempts = GREATEST(failed_attempts + 1, @attempts), last_failed_at = now() WHERE user_id = @id RETURNING failed_attempts"))
+        {
+            cmd.Parameters.AddWithValue("attempts", attempts);
+            cmd.Parameters.AddWithValue("id", userId);
+            if (await cmd.ExecuteScalarAsync(cancellationToken) is not int value)
+            {
+                return;
+            }
+
+            stored = value;
+        }
+
+        // The caller computed the lock from what it read; if parallel failures raised the counter further, lock by the stored value.
+        var until = stored == attempts ? lockedUntil : LockoutPolicy.LockedUntil(stored, DateTimeOffset.UtcNow);
+        await using (var cmd = scope.Command("UPDATE users.users SET locked_until = @until, updated_at = now() WHERE id = @id"))
+        {
+            cmd.Parameters.Add(new NpgsqlParameter("until", NpgsqlDbType.TimestampTz) { Value = (object?)until ?? DBNull.Value });
+            cmd.Parameters.AddWithValue("id", userId);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await scope.CommitAsync(cancellationToken);
+    }
+
+    public async Task RecordSuccessAsync(Guid organizationId, Guid userId, string? newHash, string? newAlgorithm, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
+        await using (var cmd = scope.Command(
+            """
+            UPDATE users.password_credentials
+            SET failed_attempts = 0, last_failed_at = NULL,
+                hash = COALESCE(@hash, hash), algorithm = COALESCE(@algorithm, algorithm), needs_rehash = false,
+                changed_at = CASE WHEN @hash IS NULL THEN changed_at ELSE @now END
+            WHERE user_id = @id
+            """))
+        {
+            cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Text) { Value = (object?)newHash ?? DBNull.Value });
+            cmd.Parameters.Add(new NpgsqlParameter("algorithm", NpgsqlDbType.Text) { Value = (object?)newAlgorithm ?? DBNull.Value });
+            cmd.Parameters.AddWithValue("now", now);
+            cmd.Parameters.AddWithValue("id", userId);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var cmd = scope.Command("UPDATE users.users SET locked_until = NULL, last_login_at = @now, updated_at = now() WHERE id = @id"))
+        {
+            cmd.Parameters.AddWithValue("now", now);
+            cmd.Parameters.AddWithValue("id", userId);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await scope.CommitAsync(cancellationToken);
+    }
+
+    internal sealed class Scope : IAsyncDisposable
+    {
+        private readonly NpgsqlConnection _connection;
+        private readonly NpgsqlTransaction _transaction;
+
+        private Scope(NpgsqlConnection connection, NpgsqlTransaction transaction)
+        {
+            _connection = connection;
+            _transaction = transaction;
+        }
+
+        public static async Task<Scope> OpenAsync(NpgsqlDataSource dataSource, Guid organizationId, bool readOnly, CancellationToken cancellationToken)
+        {
+            var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            await using var setup = new NpgsqlCommand((readOnly ? "SET TRANSACTION READ ONLY; " : string.Empty) + "SELECT set_config('app.organization_id', @org, true)", connection, transaction);
+            setup.Parameters.AddWithValue("org", organizationId.ToString());
+            await setup.ExecuteNonQueryAsync(cancellationToken);
+            return new Scope(connection, transaction);
+        }
+
+        public NpgsqlCommand Command(string sql) => new(sql, _connection, _transaction);
+
+        public Task CommitAsync(CancellationToken cancellationToken) => _transaction.CommitAsync(cancellationToken);
+
+        public async ValueTask DisposeAsync()
+        {
+            await _transaction.DisposeAsync();
+            await _connection.DisposeAsync();
+        }
+    }
+}

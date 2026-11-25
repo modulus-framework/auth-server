@@ -1,0 +1,26 @@
+// FR-CON-002: menu items and routes are generated from the effective permission set
+// (GET /admin/v1/me/capabilities). A route the caller cannot use does not exist in the UI.
+// Tag: FR=FR-CON-002
+import { describe, expect, it } from "vitest";
+import { consoleRoutes, visibleRoutes } from "../src/nav.js";
+
+describe("visibleRoutes [FR=FR-CON-002]", () => {
+  it("shows only routes backed by a capability the caller has", () => {
+    const routes = visibleRoutes(["platform.stats.read", "user.read"]);
+    const ids = routes.map((r) => r.id);
+    expect(ids).toContain("dashboard");
+    expect(ids).toContain("users");
+    expect(ids).not.toContain("organizations");
+    expect(ids).not.toContain("keys");
+  });
+
+  it("returns no routes for an empty capability set", () => {
+    expect(visibleRoutes([])).toHaveLength(0);
+  });
+
+  it("every declared route requires a capability", () => {
+    for (const route of consoleRoutes) {
+      expect(route.capability).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
+    }
+  });
+});

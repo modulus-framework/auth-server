@@ -1,0 +1,167 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Domain;
+
+namespace Synvro.BuildingBlocks.Application.Commands;
+
+public static class CommandBusExtensions
+{
+    /// <summary>Registers the command bus and the deny-all default authorizer (module 013 replaces it).</summary>
+    public static IServiceCollection AddSynvroCommands(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<ICommandBus, CommandBus>();
+        services.TryAddSingleton<IPermissionAuthorizer, DenyAllPermissionAuthorizer>();
+        services.TryAddSingleton<IStepUpVerifier, DenyAllStepUpVerifier>();
+        services.TryAddSingleton<IPlatformCaller, DenyAllPlatformCaller>();
+        return services;
+    }
+}
+
+internal sealed class CommandBus(IServiceProvider services) : ICommandBus
+{
+    internal static readonly Meter CommandMeter = new("Synvro.Commands");
+
+    /// <summary>Commands by type and outcome. Labels are the command type name and <c>success</c> or the error kind: no ids, no organization, no user data (low cardinality, Constitution IV).</summary>
+    internal static readonly Counter<long> Commands = CommandMeter.CreateCounter<long>("synvro.commands.total", description: "Commands by type and outcome");
+
+    private static readonly ConcurrentDictionary<(Type Command, Type Response), object> Invokers = new();
+
+    public Task<Result<TResponse>> SendAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var invoker = (CommandInvoker<TResponse>)Invokers.GetOrAdd(
+            (command.GetType(), typeof(TResponse)),
+            key => Activator.CreateInstance(typeof(CommandInvoker<,>).MakeGenericType(key.Command, key.Response))!);
+        return MeasureAsync(invoker.InvokeAsync(services, command, cancellationToken), command.GetType().Name);
+    }
+
+    private static async Task<Result<TResponse>> MeasureAsync<TResponse>(Task<Result<TResponse>> pending, string commandName)
+    {
+        try
+        {
+            var result = await pending;
+            Commands.Add(1, new KeyValuePair<string, object?>("command", commandName), new KeyValuePair<string, object?>("outcome", result.IsSuccess ? "success" : result.Error.Kind.ToString()));
+            return result;
+        }
+        catch
+        {
+            Commands.Add(1, new KeyValuePair<string, object?>("command", commandName), new KeyValuePair<string, object?>("outcome", "exception"));
+            throw;
+        }
+    }
+}
+
+internal abstract class CommandInvoker<TResponse>
+{
+    public abstract Task<Result<TResponse>> InvokeAsync(IServiceProvider services, ICommand<TResponse> command, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The command pipeline (FR-FND-006), in this order: organization context, validation, authorization, step-up, idempotency,
+/// unit of work (handler, then audit in the same transaction, then commit).
+/// </summary>
+internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResponse>
+    where TCommand : ICommand<TResponse>
+{
+    public override async Task<Result<TResponse>> InvokeAsync(IServiceProvider services, ICommand<TResponse> command, CancellationToken cancellationToken)
+    {
+        var typed = (TCommand)command;
+
+        // 1. Organization context: fail closed before anything else runs.
+        var organization = services.GetService<IOrganizationContextAccessor>()?.Current;
+        if (command is IOrganizationScopedCommand && organization is null)
+        {
+            throw new OrganizationContextMissingException();
+        }
+
+        // 2. Validation: no transaction, no audit on failure.
+        var details = services.GetServices<IValidator<TCommand>>().SelectMany(v => v.Validate(typed)).ToList();
+        if (details.Count > 0)
+        {
+            return Result.Failure<TResponse>(Error.Validation("validation.failed", "One or more fields are invalid.", details));
+        }
+
+        // 3. Authorization: deny by default.
+        if (command is IPermissionGuarded required)
+        {
+            var authorizer = services.GetRequiredService<IPermissionAuthorizer>();
+            if (!await authorizer.IsAllowedAsync(required.Permission, cancellationToken))
+            {
+                return Result.Failure<TResponse>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            }
+        }
+
+        if (command is ISystemCommand && services.GetRequiredService<ICurrentActor>().Actor.Type != ISystemCommand.SystemActorType)
+        {
+            return Result.Failure<TResponse>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        // 3b. Step-up: privileged commands need a recent strong authentication.
+        if (command is IRequiresStepUp && !await services.GetRequiredService<IStepUpVerifier>().IsSatisfiedAsync(cancellationToken))
+        {
+            return Result.Failure<TResponse>(Error.Forbidden("auth.step_up_required", "A recent strong authentication is required for this action."));
+        }
+
+        // 4. Idempotency.
+        var key = (command as IIdempotentCommand)?.IdempotencyKey;
+        var hash = string.IsNullOrEmpty(key) ? null : RequestHash(command);
+        IIdempotencyStore? store = null;
+        if (hash is not null)
+        {
+            store = services.GetRequiredService<IIdempotencyStore>();
+            var existing = await store.FindAsync(key!, cancellationToken);
+            if (existing is not null)
+            {
+                return existing.RequestHash == hash
+                    ? Result.Success((TResponse)existing.Response)
+                    : Result.Failure<TResponse>(Error.Validation("idempotency.key_reuse", "The idempotency key was already used with a different request."));
+            }
+        }
+
+        // 5. Unit of work: handler, audit and idempotency record commit or roll back together.
+        var uow = services.GetRequiredService<IUnitOfWork>();
+        await uow.BeginAsync(cancellationToken);
+        try
+        {
+            var handler = services.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
+            var result = await handler.HandleAsync(typed, cancellationToken);
+            if (result.IsFailure)
+            {
+                await uow.RollbackAsync(cancellationToken);
+                return result;
+            }
+
+            if (command is IAuditedCommand audited)
+            {
+                var record = new AuditRecord(
+                    audited.AuditAction,
+                    organization?.OrganizationId,
+                    services.GetRequiredService<ICurrentActor>().Actor,
+                    services.GetRequiredService<ICorrelationContext>().Id,
+                    services.GetRequiredService<IClock>().UtcNow);
+                await services.GetRequiredService<IAuditWriter>().WriteAsync(record, cancellationToken);
+            }
+
+            if (store is not null)
+            {
+                await store.SaveAsync(key!, new IdempotencyRecord(hash!, result.Value!), cancellationToken);
+            }
+
+            await uow.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch
+        {
+            await uow.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    private static string RequestHash(ICommand<TResponse> command) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(command, command.GetType())));
+}

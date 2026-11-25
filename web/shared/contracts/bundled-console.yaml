@@ -1,0 +1,479 @@
+openapi: 3.1.0
+info:
+  title: 'Synvro Identity Console: static SPA and BFF'
+  version: 1.0.0-draft
+  description: |-
+    The Console is a static React SPA served under /console/ on the Platform Organization host. The BFF performs the OIDC code flow as a confidential client, keeps tokens server-side, sets a __Host- session cookie and proxies /bff/api/* to /admin/v1/*. No token is ever reachable from JavaScript.
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match, camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://{organizationHost}
+    variables:
+      organizationHost:
+        default: acme.auth.localhost
+tags:
+  - name: BFF
+paths:
+  /bff/login:
+    get:
+      tags:
+        - BFF
+      operationId: bffLogin
+      summary: Start login (redirects to the organization authorize endpoint with PKCE)
+      parameters:
+        - name: returnTo
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /bff/callback:
+    get:
+      tags:
+        - BFF
+      operationId: bffCallback
+      summary: OIDC callback; creates the session cookie
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /bff/logout:
+    get:
+      tags:
+        - BFF
+      operationId: bffLogout
+      summary: Logout (RP-initiated, back-channel aware)
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /bff/user:
+    get:
+      tags:
+        - BFF
+      operationId: bffUser
+      summary: Current user and antiforgery token
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BffUser'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /bff/api/{path}:
+    post:
+      tags:
+        - BFF
+      operationId: bffProxyPost
+      summary: Proxy a state-changing call to /admin/v1/* (requires the session cookie and the X-CSRF-Token header)
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Antiforgery token from GET /bff/user; missing or wrong returns 403 csrf.invalid.
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      tags:
+        - BFF
+      operationId: bffProxyPut
+      summary: Proxy a state-changing call to /admin/v1/* (requires the session cookie and the X-CSRF-Token header)
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Antiforgery token from GET /bff/user; missing or wrong returns 403 csrf.invalid.
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags:
+        - BFF
+      operationId: bffProxyPatch
+      summary: Proxy a state-changing call to /admin/v1/* (requires the session cookie and the X-CSRF-Token header)
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Antiforgery token from GET /bff/user; missing or wrong returns 403 csrf.invalid.
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - BFF
+      operationId: bffProxyDelete
+      summary: Proxy a state-changing call to /admin/v1/* (requires the session cookie and the X-CSRF-Token header)
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Antiforgery token from GET /bff/user; missing or wrong returns 403 csrf.invalid.
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags:
+        - BFF
+      operationId: bffProxyGet
+      summary: Proxy a read call to /admin/v1/* (session cookie; no antiforgery token needed for safe methods)
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/{path}:
+    get:
+      tags:
+        - BFF
+      operationId: consoleStatic
+      summary: Static assets (SPA fallback to index.html)
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    BffUser:
+      type: object
+      properties:
+        authenticated:
+          type: boolean
+        displayName:
+          type: string
+        organization:
+          type: string
+        csrfToken:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+      required:
+        - authenticated
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+        - traceId
+        - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable code, e.g. organization.slug_taken, user.last_owner, rate_limit.exceeded.
+        traceId:
+          type: string
+        correlationId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+              - field
+              - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by the Platform Organization (admin API) or the organization host (account API, authz.evaluate with client credentials).
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-synvro_session
+      description: Server-side session cookie for browser (server-rendered) flows; HttpOnly, Secure, SameSite per security-baseline.md. State-changing requests also require the antiforgery token and Origin checks.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9._-]{8,64}$
+      description: Accepted if well-formed, otherwise generated; echoed in the response.
+  headers:
+    RetryAfter:
+      schema:
+        type: integer
+      description: Seconds to wait.
+    ETag:
+      schema:
+        type: string
+      description: Version of the resource (derived from row_version).
+  responses:
+    TooManyRequests:
+      description: Rate limited (`rate_limit.exceeded`).
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    BadRequest:
+      description: Malformed request (code `request.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Missing or invalid credentials (code `auth.unauthenticated`), or step-up required (`auth.step_up_required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Authenticated but not permitted (`authz.denied`; denial is audited) or antiforgery failure on a BFF call (`csrf.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Resource not found, or belongs to another organization (never revealed).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Dependency unavailable or maintenance mode (`service.unavailable`, `platform.maintenance`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: State conflict (for example `user.last_owner`, `organization.slug_taken`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionFailed:
+      description: If-Match does not match the current version (`concurrency.stale`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: Semantically invalid (`validation.failed`, `idempotency.key_reuse`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

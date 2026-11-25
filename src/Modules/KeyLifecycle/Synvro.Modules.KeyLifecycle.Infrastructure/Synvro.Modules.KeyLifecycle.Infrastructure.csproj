@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations\Sql\*.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Synvro.Modules.KeyLifecycle.Application\Synvro.Modules.KeyLifecycle.Application.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.KeyLifecycle.Contracts\Synvro.Modules.KeyLifecycle.Contracts.csproj" />
+    <ProjectReference Include="..\..\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
+  </ItemGroup>
+</Project>

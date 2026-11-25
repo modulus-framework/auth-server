@@ -1,0 +1,439 @@
+# OpenAPI 3.1 contract for module 010 (mfa-totp). Draft generated from contracts.md and spec.md on 2026-11-20; hand-maintained afterwards.
+openapi: 3.1.0
+info:
+  title: Synvro MFA, TOTP and recovery codes API
+  version: 1.0.0-draft
+  description: 'TOTP enrollment and verification, recovery codes, MFA policy and admin reset. The authenticator
+    contract (IAuthenticator, FR-MFA-008) is an in-process contract documented in contracts.md, not an HTTP API.
+
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match,
+    camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.'
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+- url: https://{organizationHost}
+  variables:
+    organizationHost:
+      default: acme.auth.localhost
+tags:
+- name: Account
+- name: Admin
+paths:
+  /account/v1/mfa/totp:begin:
+    post:
+      tags:
+      - Account
+      operationId: beginTotp
+      summary: Begin TOTP enrollment (requires recent re-authentication)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpBegin'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /account/v1/mfa/totp:confirm:
+    post:
+      tags:
+      - Account
+      operationId: confirmTotp
+      summary: Confirm with a valid code; factor becomes Active
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /account/v1/mfa/totp:
+    delete:
+      tags:
+      - Account
+      operationId: removeTotp
+      summary: Remove TOTP (requires recent re-authentication)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /account/v1/mfa/recovery-codes:regenerate:
+    post:
+      tags:
+      - Account
+      operationId: regenerateRecoveryCodes
+      summary: Regenerate 10 single-use codes (old ones invalidated; shown once)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /auth/mfa:
+    post:
+      tags:
+      - Account
+      operationId: submitMfaChallenge
+      summary: MFA challenge during login
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MfaChallengeForm'
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /admin/v1/organizations/{organizationId}/users/{userId}/mfa:reset:
+    post:
+      tags:
+      - Admin
+      operationId: resetUserMfa
+      summary: Admin MFA reset (step-up, audited, user notified)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: user.mfa.reset
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/mfa-policy:
+    get:
+      tags:
+      - Admin
+      operationId: getMfaPolicy
+      summary: Get MFA policy
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: mfa.policy.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaPolicy'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    put:
+      tags:
+      - Admin
+      operationId: putMfaPolicy
+      summary: Replace MFA policy
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: mfa.policy.update
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaPolicy'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaPolicy'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+        '412':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
+  /admin/v1/organizations/{organizationId}/users/{userId}/mfa-history:
+    get:
+      tags:
+      - Admin
+      operationId: getMfaHistory
+      summary: MFA audit history
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: mfa.history.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageMfaHistoryItem'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+components:
+  schemas:
+    TotpBegin:
+      type: object
+      properties:
+        secretUri:
+          type: string
+        qrSvg:
+          type: string
+        enrollmentId:
+          type: string
+          format: uuid
+      required:
+      - secretUri
+      - enrollmentId
+    TotpConfirm:
+      type: object
+      properties:
+        enrollmentId:
+          type: string
+          format: uuid
+        code:
+          type: string
+      required:
+      - enrollmentId
+      - code
+    RecoveryCodes:
+      type: object
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
+        generatedAt:
+          type: string
+          format: date-time
+      required:
+      - codes
+      - generatedAt
+    MfaPolicy:
+      type: object
+      properties:
+        requiredFor:
+          type: string
+          enum:
+          - none
+          - admins
+          - all
+        applications:
+          type: array
+          items:
+            type: string
+            format: uuid
+        groups:
+          type: array
+          items:
+            type: string
+            format: uuid
+        trustedBrowserDays:
+          type: integer
+        allowedMethods:
+          type: array
+          items:
+            type: string
+      required:
+      - requiredFor
+      - applications
+      - groups
+      - trustedBrowserDays
+      - allowedMethods
+    MfaHistoryItem:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+        event:
+          type: string
+        methodId:
+          type: string
+        actor:
+          type: string
+          format: uuid
+      required:
+      - at
+      - event
+      - methodId
+    Reason:
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+      - reason
+    MfaChallengeForm:
+      type: object
+      properties:
+        methodId:
+          type: string
+        code:
+          type: string
+        csrf:
+          type: string
+      required:
+      - methodId
+      - code
+      - csrf
+    PageMfaHistoryItem:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MfaHistoryItem'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor; null on the last page.
+  securitySchemes:
+    bearerAuth:
+      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/bearerAuth

@@ -1,0 +1,1002 @@
+# OpenAPI 3.1 contract for module 005 (units-groups). Draft generated from contracts.md and spec.md on 2026-11-20; hand-maintained afterwards.
+openapi: 3.1.0
+info:
+  title: Synvro Units and groups API
+  version: 1.0.0-draft
+  description: 'Unit hierarchy, membership and invitations, nested groups, group-based role and application
+    assignment, unit policy (tighten only).
+
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match,
+    camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.'
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+- url: https://{organizationHost}
+  variables:
+    organizationHost:
+      default: acme.auth.localhost
+tags:
+- name: Units
+- name: Groups
+paths:
+  /admin/v1/organizations/{organizationId}/units:
+    post:
+      tags:
+      - Units
+      operationId: createUnit
+      summary: Create a unit (depth ≤ 5, acyclic)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.create
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitWrite'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unit'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    get:
+      tags:
+      - Units
+      operationId: listUnits
+      summary: List units
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageUnit'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/units/{unitId}:
+    get:
+      tags:
+      - Units
+      operationId: getUnit
+      summary: Get
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unit'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    patch:
+      tags:
+      - Units
+      operationId: updateUnit
+      summary: Update
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.update
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitWrite'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unit'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+        '412':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
+    delete:
+      tags:
+      - Units
+      operationId: deleteUnit
+      summary: Delete
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.delete
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/units/{unitId}/members:
+    post:
+      tags:
+      - Units
+      operationId: addUnitMember
+      summary: Add a member
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.member.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    delete:
+      tags:
+      - Units
+      operationId: removeUnitMember
+      summary: Remove a member
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.member.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/units/{unitId}/invitations:
+    post:
+      tags:
+      - Units
+      operationId: inviteToUnit
+      summary: Invite by email (single use, expiring, bound to the email)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.member.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Invitation'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationResult'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/accept-invitation:
+    post:
+      tags:
+      - Units
+      operationId: acceptInvitation
+      summary: Accept an invitation
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitation'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /admin/v1/organizations/{organizationId}/groups:
+    post:
+      tags:
+      - Groups
+      operationId: createGroup
+      summary: Create a group (cycle-checked)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.create
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupWrite'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    get:
+      tags:
+      - Groups
+      operationId: listGroups
+      summary: List groups
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageGroup'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/groups/{groupId}:
+    patch:
+      tags:
+      - Groups
+      operationId: updateGroup
+      summary: Update
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.update
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupWrite'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+        '412':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
+    delete:
+      tags:
+      - Groups
+      operationId: deleteGroup
+      summary: Delete
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.delete
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/groups/{groupId}/members:
+    post:
+      tags:
+      - Groups
+      operationId: addGroupMember
+      summary: Add a member
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.member.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupMember'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMember'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    delete:
+      tags:
+      - Groups
+      operationId: removeGroupMember
+      summary: Remove a member
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.member.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments:
+    put:
+      tags:
+      - Groups
+      operationId: putGroupRoleAssignments
+      summary: Replace role assignments of a group (grant ceiling applies)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: role.assign
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdList'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdList'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/groups/{groupId}/application-assignments:
+    put:
+      tags:
+      - Groups
+      operationId: putGroupApplicationAssignments
+      summary: Replace application assignments of a group
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: app.assign
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdList'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdList'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/units/{unitId}/policy:
+    put:
+      tags:
+      - Units
+      operationId: putUnitPolicy
+      summary: Set unit policy (can only tighten organization policy)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.policy.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitPolicy'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnitPolicy'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+components:
+  schemas:
+    Unit:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        parentId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - Active
+          - Disabled
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - name
+      - status
+      - createdAt
+    UnitWrite:
+      type: object
+      properties:
+        name:
+          type: string
+        parentId:
+          type: string
+          format: uuid
+      required:
+      - name
+    Member:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        role:
+          type: string
+      required:
+      - userId
+      - role
+    Invitation:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+      required:
+      - email
+    InvitationResult:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - expiresAt
+    AcceptInvitation:
+      type: object
+      properties:
+        token:
+          type: string
+      required:
+      - token
+    Group:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        unitId:
+          type: string
+          format: uuid
+        parentId:
+          type: string
+          format: uuid
+      required:
+      - id
+      - name
+    GroupWrite:
+      type: object
+      properties:
+        name:
+          type: string
+        unitId:
+          type: string
+          format: uuid
+        parentId:
+          type: string
+          format: uuid
+      required:
+      - name
+    GroupMember:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+      required:
+      - userId
+    IdList:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - ids
+    UnitPolicy:
+      type: object
+      properties:
+        mfaRequired:
+          type: boolean
+        sessionMaxMinutes:
+          type: integer
+        allowedAuthMethods:
+          type: array
+          items:
+            type: string
+    PageUnit:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Unit'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor; null on the last page.
+    PageGroup:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Group'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor; null on the last page.
+  securitySchemes:
+    bearerAuth:
+      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/bearerAuth

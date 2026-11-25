@@ -1,0 +1,651 @@
+# OpenAPI 3.1 contract for module 009 (authentication-flows). Draft generated from contracts.md and spec.md on 2026-11-20; hand-maintained afterwards.
+openapi: 3.1.0
+info:
+  title: Synvro Authentication flows and Auth Portal
+  version: 1.0.0-draft
+  description: 'Server-rendered authentication pages (nonce CSP, antiforgery, no tenant JavaScript), step-up and
+    the device-lock steps. Pages return HTML; error pages never reveal whether an account exists or why a device
+    was refused.
+
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match,
+    camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.'
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+- url: https://{organizationHost}
+  variables:
+    organizationHost:
+      default: acme.auth.localhost
+tags:
+- name: Pages
+- name: Step-up
+- name: Device lock
+paths:
+  /auth/login:
+    get:
+      tags:
+      - Pages
+      operationId: getLogin
+      summary: Login (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postLogin
+      summary: Login (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginForm'
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/mfa:
+    get:
+      tags:
+      - Pages
+      operationId: getMfa
+      summary: MFA challenge (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postMfa
+      summary: MFA challenge (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MfaForm'
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/consent:
+    get:
+      tags:
+      - Pages
+      operationId: getConsent
+      summary: Consent (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postConsent
+      summary: Consent (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConsentForm'
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/logout:
+    get:
+      tags:
+      - Pages
+      operationId: getLogout
+      summary: Logout confirmation page
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+    post:
+      tags:
+      - Pages
+      operationId: postLogout
+      summary: Logout (ends SSO session, sends back-channel logout)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LogoutForm'
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /auth/register:
+    get:
+      tags:
+      - Pages
+      operationId: getRegister
+      summary: Self-registration (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postRegister
+      summary: Self-registration (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/forgot-password:
+    get:
+      tags:
+      - Pages
+      operationId: getForgotPassword
+      summary: Forgot password (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postForgotPassword
+      summary: Forgot password (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/reset-password:
+    get:
+      tags:
+      - Pages
+      operationId: getResetPassword
+      summary: Reset password (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postResetPassword
+      summary: Reset password (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/verify-email:
+    get:
+      tags:
+      - Pages
+      operationId: getVerifyEmail
+      summary: Verify email (page)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    post:
+      tags:
+      - Pages
+      operationId: postVerifyEmail
+      summary: Verify email (form post)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/reauthenticate:
+    post:
+      tags:
+      - Step-up
+      operationId: reauthenticate
+      summary: Step-up re-authentication for Console/Account sensitive actions (max_age)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReauthRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthResult'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /auth/device/challenge:
+    get:
+      tags:
+      - Device lock
+      operationId: getDeviceChallenge
+      summary: Issue a single-use device challenge (60 s)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceChallenge'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/device/proof:
+    post:
+      tags:
+      - Device lock
+      operationId: postDeviceProof
+      summary: Submit a signature over the challenge from an Approved device
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      description: Generic failure for every reason (unknown device, wrong user, replay, revoked).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProof'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /auth/device/enrollment-request:
+    post:
+      tags:
+      - Device lock
+      operationId: postEnrollmentRequest
+      summary: Request enrollment after full authentication; creates Pending, never a session
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentRequest'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentPending'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+components:
+  schemas:
+    LoginForm:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        csrf:
+          type: string
+      required:
+      - username
+      - password
+      - csrf
+    MfaForm:
+      type: object
+      properties:
+        methodId:
+          type: string
+        code:
+          type: string
+        csrf:
+          type: string
+      required:
+      - methodId
+      - csrf
+    ConsentForm:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum:
+          - allow
+          - deny
+        scopes:
+          type: array
+          items:
+            type: string
+        csrf:
+          type: string
+      required:
+      - decision
+      - scopes
+      - csrf
+    LogoutForm:
+      type: object
+      properties:
+        csrf:
+          type: string
+      required:
+      - csrf
+    ReauthRequest:
+      type: object
+      properties:
+        maxAgeSeconds:
+          type: integer
+        returnTo:
+          type: string
+      required:
+      - maxAgeSeconds
+      - returnTo
+    ReauthResult:
+      type: object
+      properties:
+        authTime:
+          type: string
+          format: date-time
+        acr:
+          type: string
+      required:
+      - authTime
+      - acr
+    DeviceChallenge:
+      type: object
+      properties:
+        challengeId:
+          type: string
+        nonce:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        rpId:
+          type: string
+      required:
+      - challengeId
+      - nonce
+      - expiresAt
+      - rpId
+    DeviceProof:
+      type: object
+      properties:
+        challengeId:
+          type: string
+        deviceId:
+          type: string
+          format: uuid
+        signature:
+          type: string
+        alg:
+          type: string
+          enum:
+          - ES256
+      required:
+      - challengeId
+      - deviceId
+      - signature
+      - alg
+    EnrollmentRequest:
+      type: object
+      properties:
+        publicKeyJwk:
+          type: object
+          additionalProperties: true
+        label:
+          type: string
+        challengeId:
+          type: string
+        signature:
+          type: string
+      required:
+      - publicKeyJwk
+      - label
+      - challengeId
+      - signature
+    EnrollmentPending:
+      type: object
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - Pending
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - registrationId
+      - state
+      - expiresAt
+  securitySchemes:
+    bearerAuth:
+      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/bearerAuth
+    sessionCookie:
+      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/sessionCookie

@@ -1,0 +1,473 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Api;
+using Synvro.Modules.Applications.Application;
+using Synvro.Modules.Applications.Contracts;
+using Synvro.Modules.Applications.Infrastructure;
+using Synvro.Modules.Protocol.Infrastructure;
+
+namespace Synvro.Isolation.Tests;
+
+/// <summary>Modules 008 and 007 together on a real database and HTTP: an application created by command authenticates at the token endpoint of its own organization only (FR-APP-001/002, FR-OID-002).</summary>
+[Collection("postgres")]
+public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
+{
+    private static readonly Guid OrgA = Guid.CreateVersion7();
+    private static readonly Guid OrgB = Guid.CreateVersion7();
+
+    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
+    {
+        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(true);
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
+    }
+
+    private sealed class Admin : ICurrentActor
+    {
+        public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
+    }
+
+    private sealed class Correlation : ICorrelationContext
+    {
+        public string Id => "it-apps";
+    }
+
+    private sealed class UtcClock : IClock
+    {
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
+
+    private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
+
+    private IHost _host = null!;
+
+    public async Task InitializeAsync()
+    {
+        _host = await new HostBuilder()
+            .ConfigureWebHost(web => web
+                .UseTestServer()
+                .ConfigureServices(s =>
+                {
+                    s.AddLogging();
+                    s.AddRouting();
+                    s.AddSynvroCommands();
+                    s.AddSynvroPersistence(pg.AppConnectionString);
+                    s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())));
+                    s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    var allow = new Allow();
+                    s.AddSingleton<IPermissionAuthorizer>(allow);
+                    s.AddSingleton<IStepUpVerifier>(allow);
+                    s.AddSingleton<ICurrentActor, Admin>();
+                    s.AddSingleton<ICorrelationContext, Correlation>();
+                    s.AddSingleton<IClock, UtcClock>();
+                    s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+                })
+                .Configure(app =>
+                {
+                    // Stand-in for module 001's resolution: organization from the request host.
+                    app.Use(async (http, next) =>
+                    {
+                        var (org, slug) = http.Request.Host.Host switch
+                        {
+                            "a.auth.localhost" => (OrgA, "a"),
+                            "b.auth.localhost" => (OrgB, "b"),
+                            _ => (Guid.Empty, string.Empty),
+                        };
+                        if (org == Guid.Empty)
+                        {
+                            http.Response.StatusCode = 421;
+                            return;
+                        }
+
+                        http.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(org), slug, new Uri($"https://{slug}.auth.localhost/")));
+                        await next(http);
+                    });
+                    app.UseRouting();
+                    app.UseEndpoints(e => e.MapApplicationsApi());
+                    app.UseProtocol();
+                }))
+            .StartAsync();
+    }
+
+    public Task DisposeAsync()
+    {
+        _host.Dispose();
+        return Task.CompletedTask;
+    }
+
+    private async Task<Result<T>> SendAsync<T>(Guid org, ICommand<T> command)
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(org), "x", new Uri("https://x.auth.localhost/")));
+        return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(command);
+    }
+
+    private async Task<HttpResponseMessage> TokenAsync(string organization, string clientId, string secret, string? scope = null)
+    {
+        var client = _host.GetTestClient();
+        client.BaseAddress = new Uri($"https://{organization}.auth.localhost");
+        var form = new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["client_id"] = clientId, ["client_secret"] = secret };
+        if (scope is not null) { form["scope"] = scope; }
+        return await client.PostAsync("/connect/token", new FormUrlEncodedContent(form));
+    }
+
+    private async Task<long> CountAsync(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (n, v) in ps) { cmd.Parameters.AddWithValue(n, v); }
+        return (long)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    private async Task<CreatedApplicationDto> CreateM2mAsync(Guid org, params string[] scopes)
+    {
+        var created = await SendAsync(org, new CreateApplicationCommand("Orders service", "m2m", [], scopes, null, true, null));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
+        return created.Value;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("FR", "FR-OID-002")]
+    [Trait("AS", "AS-APP-02")]
+    public async Task A_created_application_gets_a_token_from_its_own_organization_and_only_a_hash_is_stored()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+
+        var response = await TokenAsync("a", created.Application.ClientId, created.ClientSecret!, "orders.read");
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, body);
+
+        var token = JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
+        var client = _host.GetTestClient();
+        client.BaseAddress = new Uri("https://a.auth.localhost");
+        var jwks = new JsonWebKeySet(await (await client.GetAsync("/connect/jwks")).Content.ReadAsStringAsync());
+        var valid = await new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters { ValidIssuer = "https://a.auth.localhost/", IssuerSigningKeys = jwks.GetSigningKeys(), ValidateAudience = false });
+        Assert.True(valid.IsValid, valid.Exception?.Message);
+        Assert.Equal(created.Application.ClientId, ((JsonWebToken)valid.SecurityToken).Subject);
+
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM apps.applications WHERE settings_jsonb::text LIKE '%' || @s || '%' OR name LIKE '%' || @s || '%'", ("s", created.ClientSecret!)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM apps.application_credentials WHERE application_id = @a AND length(secret_hash) = 32 AND encode(secret_hash, 'escape') <> @s", ("a", created.Application.Id), ("s", created.ClientSecret!)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'application.created' AND payload::text LIKE '%' || @a || '%'", ("o", OrgA), ("a", created.Application.Id.ToString())));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE payload::text LIKE '%' || @s || '%'", ("s", created.ClientSecret!)));
+    }
+
+    // BR / BRS-v1.1 A-03: the client of organization A does not exist in B.
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("FR", "FR-OID-002")]
+    public async Task The_client_of_one_organization_cannot_authenticate_at_another()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await TokenAsync("b", created.Application.ClientId, created.ClientSecret!)).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("FR", "FR-OID-002")]
+    public async Task A_scope_the_application_is_not_allowed_is_refused_at_the_token_endpoint()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+
+        var response = await TokenAsync("a", created.Application.ClientId, created.ClientSecret!, "orders.write");
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // AS-APP-03 (overlap) and BR-010 on the real stack.
+    [Fact]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("AS", "AS-APP-03")]
+    public async Task Rotation_keeps_the_old_secret_during_the_overlap_and_revokes_it_without_one()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+        var id = created.Application.Id;
+
+        var rotated = await SendAsync(OrgA, new RotateClientSecretCommand(id, 24));
+        Assert.True(rotated.IsSuccess, rotated.IsFailure ? rotated.Error.Code : null);
+        Assert.True((await TokenAsync("a", created.Application.ClientId, created.ClientSecret!)).IsSuccessStatusCode);
+        Assert.True((await TokenAsync("a", created.Application.ClientId, rotated.Value.ClientSecret)).IsSuccessStatusCode);
+
+        var hard = await SendAsync(OrgA, new RotateClientSecretCommand(id, 0));
+        Assert.True(hard.IsSuccess);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await TokenAsync("a", created.Application.ClientId, created.ClientSecret!)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await TokenAsync("a", created.Application.ClientId, rotated.Value.ClientSecret)).StatusCode);
+        Assert.True((await TokenAsync("a", created.Application.ClientId, hard.Value.ClientSecret)).IsSuccessStatusCode);
+    }
+
+    // BR-011 on the real stack.
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    public async Task A_disabled_application_is_refused_and_works_again_when_reactivated()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+
+        Assert.True((await SendAsync(OrgA, new SetApplicationStatusCommand(created.Application.Id, false))).IsSuccess);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await TokenAsync("a", created.Application.ClientId, created.ClientSecret!)).StatusCode);
+
+        Assert.True((await SendAsync(OrgA, new SetApplicationStatusCommand(created.Application.Id, true))).IsSuccess);
+        Assert.True((await TokenAsync("a", created.Application.ClientId, created.ClientSecret!)).IsSuccessStatusCode);
+    }
+
+    // Constitution I on the apps schema.
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("Category", "Isolation")]
+    public async Task Applications_of_another_organization_are_invisible_and_cannot_be_changed()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+
+        var other = await SendAsync(OrgB, new SetApplicationStatusCommand(created.Application.Id, false));
+        Assert.Equal(ErrorKind.NotFound, other.Error.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await SendAsync(OrgB, new RotateClientSecretCommand(created.Application.Id, 0))).Error.Kind);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM apps.applications WHERE id = @a AND status = 'Active'", ("a", created.Application.Id)));
+    }
+
+    // AS-APP-12 on the real database.
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-12")]
+    [Trait("Category", "Isolation")]
+    public async Task The_same_client_id_is_allowed_in_two_organizations_but_not_twice_in_one()
+    {
+        const string Sql = "INSERT INTO apps.applications (id, organization_id, client_id, name, type, status, grant_types) VALUES (@id, @org, 'shared-id', 'x', 'm2m', 'Active', ARRAY['client_credentials'])";
+        async Task InsertAsync(Guid org)
+        {
+            await using var c = await pg.Migrator.OpenConnectionAsync();
+            await using var cmd = new NpgsqlCommand(Sql, c);
+            cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            cmd.Parameters.AddWithValue("org", org);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        await InsertAsync(a);
+        await InsertAsync(b);
+        await Assert.ThrowsAsync<PostgresException>(() => InsertAsync(a));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-003")]
+    public async Task Redirect_uris_and_scopes_are_stored_for_a_web_application()
+    {
+        var created = await SendAsync(OrgA, new CreateApplicationCommand("Portal", "web", ["https://portal.example.com/cb"], ["openid", "profile"], null, true, null));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
+        var id = created.Value.Application.Id;
+
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM apps.redirect_uris WHERE application_id = @a AND uri = 'https://portal.example.com/cb'", ("a", id)));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM apps.application_scopes WHERE application_id = @a", ("a", id)));
+    }
+
+    private HttpClient ApiClient(string organization) => new(_host.GetTestServer().CreateHandler()) { BaseAddress = new Uri($"https://{organization}.auth.localhost") };
+
+    // FR-APP-001/002, AS-APP-02: the admin API shows the secret once, never in reads, and only inside the route's own organization.
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("AS", "AS-APP-02")]
+    public async Task The_admin_api_creates_lists_rotates_and_deactivates_applications_of_its_own_organization()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+
+        var created = await client.PostAsJsonAsync(baseUrl, new { name = "Orders service", type = "m2m", scopes = (string[])["orders.read"] });
+        var createdBody = await created.Content.ReadAsStringAsync();
+        Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
+        var json = JsonDocument.Parse(createdBody).RootElement;
+        var id = json.GetProperty("application").GetProperty("id").GetString()!;
+        Assert.False(string.IsNullOrEmpty(json.GetProperty("clientSecret").GetString()));
+
+        var read = await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("secret", read, StringComparison.OrdinalIgnoreCase);
+        // Paging one at a time walks every application of the organization, and only of the organization.
+        var seen = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var page = JsonDocument.Parse(await (await client.GetAsync(baseUrl + "?limit=1" + (cursor is null ? string.Empty : "&cursor=" + cursor))).Content.ReadAsStringAsync()).RootElement;
+            Assert.Single(page.GetProperty("items").EnumerateArray());
+            seen.Add(page.GetProperty("items")[0].GetProperty("id").GetString()!);
+            cursor = page.TryGetProperty("nextCursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+        }
+        while (cursor is not null);
+        Assert.Contains(id, seen);
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+
+        var rotated = await client.PostAsJsonAsync($"{baseUrl}/{id}/credentials", new { overlapHours = 0 });
+        Assert.Equal(System.Net.HttpStatusCode.Created, rotated.StatusCode);
+        Assert.False(string.IsNullOrEmpty(JsonDocument.Parse(await rotated.Content.ReadAsStringAsync()).RootElement.GetProperty("secret").GetString()));
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PostAsync($"{baseUrl}/{id}:deactivate", null)).StatusCode);
+        Assert.Equal("Disabled", JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement.GetProperty("status").GetString());
+
+        // Another organization: the route of A on B's host is 404, and B's own route cannot see A's application.
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.GetAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.GetAsync($"/admin/v1/organizations/{OrgB}/applications/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PostAsync($"/admin/v1/organizations/{OrgB}/applications/{id}:deactivate", null)).StatusCode);
+
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.GetAsync(baseUrl + "?cursor=%25%25")).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-003")]
+    [Trait("AS", "AS-APP-04")]
+    public async Task The_admin_api_replaces_redirect_and_post_logout_uris_under_the_same_rules_as_creation()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+        var created = await client.PostAsJsonAsync(baseUrl, new { name = "Portal", type = "spa", redirectUris = (string[])["https://portal.example.com/cb"] });
+        Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
+        Assert.False(JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.TryGetProperty("clientSecret", out var secret) && secret.ValueKind == JsonValueKind.String); // a public client has no secret
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("application").GetProperty("id").GetString()!;
+
+        var put = await client.PutAsJsonAsync($"{baseUrl}/{id}/redirect-uris", new { values = (string[])["https://portal.example.com/cb", "https://portal.example.com/silent"] });
+        Assert.Equal(System.Net.HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(2, JsonDocument.Parse(await put.Content.ReadAsStringAsync()).RootElement.GetProperty("values").GetArrayLength());
+        var read = JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(2, read.GetProperty("redirectUris").GetArrayLength());
+
+        // Plain http, wildcards, an empty list for the code flow and a missing body are refused and change nothing.
+        foreach (var bad in new[] { (string[])["http://portal.example.com/cb"], ["https://*.example.com/cb"], []})
+        {
+            Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PutAsJsonAsync($"{baseUrl}/{id}/redirect-uris", new { values = bad })).StatusCode);
+        }
+
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PutAsJsonAsync($"{baseUrl}/{id}/redirect-uris", new { })).StatusCode);
+        Assert.Equal(2, JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement.GetProperty("redirectUris").GetArrayLength());
+
+        // Post-logout URIs follow the same rules and may be emptied.
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = (string[])["https://portal.example.com/bye"] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = (string[])["https://*.example.com/bye"] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = Array.Empty<string>() })).StatusCode);
+
+        // Another organization cannot change them, by route or by host; an unknown application is 404.
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"{baseUrl}/{id}/redirect-uris", new { values = (string[])["https://evil.example.com/cb"] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"/admin/v1/organizations/{OrgB}/applications/{id}/redirect-uris", new { values = (string[])["https://evil.example.com/cb"] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"{baseUrl}/{Guid.NewGuid()}/redirect-uris", new { values = (string[])["https://x.example.com/cb"] })).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("AS", "AS-APP-02")]
+    public async Task The_admin_api_lists_and_revokes_credentials_without_exposing_secrets()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+        var created = JsonDocument.Parse(await (await client.PostAsJsonAsync(baseUrl, new { name = "Job", type = "m2m" })).Content.ReadAsStringAsync()).RootElement;
+        var id = created.GetProperty("application").GetProperty("id").GetString()!;
+        var clientId = created.GetProperty("application").GetProperty("clientId").GetString()!;
+        var first = created.GetProperty("clientSecret").GetString()!;
+
+        var rotated = JsonDocument.Parse(await (await client.PostAsJsonAsync($"{baseUrl}/{id}/credentials", new { overlapHours = 24 })).Content.ReadAsStringAsync()).RootElement;
+        var secondId = rotated.GetProperty("id").GetString()!;
+        var second = rotated.GetProperty("secret").GetString()!;
+        Assert.NotEqual(Guid.Empty.ToString(), secondId);
+
+        var listText = await (await client.GetAsync($"{baseUrl}/{id}/credentials")).Content.ReadAsStringAsync();
+        var list = JsonDocument.Parse(listText).RootElement;
+        Assert.Equal(2, list.GetArrayLength());
+        Assert.DoesNotContain(first, listText, StringComparison.Ordinal);
+        Assert.DoesNotContain(second, listText, StringComparison.Ordinal);
+        Assert.DoesNotContain("secretHash", listText, StringComparison.OrdinalIgnoreCase);
+        var firstId = list.EnumerateArray().Single(c => c.GetProperty("state").GetString() == "Expiring").GetProperty("id").GetString()!;
+
+        // Both work during the overlap; revoking the old one ends it at once and leaves the new one.
+        Assert.True((await TokenAsync("a", clientId, first)).IsSuccessStatusCode);
+        var revoked = await client.PostAsync($"{baseUrl}/{id}/credentials/{firstId}:revoke", null);
+        Assert.Equal(System.Net.HttpStatusCode.OK, revoked.StatusCode);
+        Assert.Equal("Revoked", JsonDocument.Parse(await revoked.Content.ReadAsStringAsync()).RootElement.GetProperty("state").GetString());
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await TokenAsync("a", clientId, first)).StatusCode);
+        Assert.True((await TokenAsync("a", clientId, second)).IsSuccessStatusCode);
+
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsync($"{baseUrl}/{id}/credentials/{firstId}:revoke", null)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PostAsync($"{baseUrl}/{id}/credentials/{Guid.CreateVersion7()}:revoke", null)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PostAsync($"{baseUrl}/{Guid.CreateVersion7()}/credentials/{firstId}:revoke", null)).StatusCode);
+
+        // Another organization cannot list or revoke them, by host or by route.
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.GetAsync($"{baseUrl}/{id}/credentials")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PostAsync($"{baseUrl}/{id}/credentials/{secondId}:revoke", null)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PostAsync($"/admin/v1/organizations/{OrgB}/applications/{id}/credentials/{secondId}:revoke", null)).StatusCode);
+        Assert.True((await TokenAsync("a", clientId, second)).IsSuccessStatusCode);
+
+        // Rotating one named credential ends only that one: the new secret works, the untouched one still works, the rotated one stops at once.
+        var named = await client.PostAsJsonAsync($"{baseUrl}/{id}/credentials/{secondId}:rotate", new { overlapHours = 0 });
+        Assert.Equal(System.Net.HttpStatusCode.OK, named.StatusCode);
+        var third = JsonDocument.Parse(await named.Content.ReadAsStringAsync()).RootElement.GetProperty("secret").GetString()!;
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await TokenAsync("a", clientId, second)).StatusCode);
+        Assert.True((await TokenAsync("a", clientId, third)).IsSuccessStatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"{baseUrl}/{id}/credentials/{secondId}:rotate", new { overlapHours = 0 })).StatusCode); // already ended
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"{baseUrl}/{id}/credentials/{Guid.CreateVersion7()}:rotate", new { overlapHours = 0 })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await ApiClient("b").PostAsJsonAsync($"{baseUrl}/{id}/credentials/{secondId}:rotate", new { })).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-01")]
+    public async Task The_admin_api_patches_name_scopes_grants_and_first_party_with_merge_semantics()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+        var created = await client.PostAsJsonAsync(baseUrl, new { name = "Portal", type = "web", redirectUris = (string[])["https://portal.example.com/cb"], scopes = (string[])["openid"] });
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("application").GetProperty("id").GetString()!;
+
+        async Task<string> ETagAsync() => (await client.GetAsync($"{baseUrl}/{id}")).Headers.ETag!.Tag;
+        async Task<HttpResponseMessage> PatchAsync(object body, string? etag)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"{baseUrl}/{id}") { Content = JsonContent.Create(body) };
+            if (etag is not null) { request.Headers.TryAddWithoutValidation("If-Match", etag); }
+            return await client.SendAsync(request);
+        }
+
+        var first = await ETagAsync();
+        var patched = await PatchAsync(new { name = "Portal 2", scopes = (string[])["openid", "profile"], firstParty = true }, first);
+        Assert.Equal(System.Net.HttpStatusCode.OK, patched.StatusCode);
+        var second = patched.Headers.ETag!.Tag;
+        Assert.NotEqual(first, second);
+        Assert.Equal(second, await ETagAsync()); // the ETag of the patch response is the one a later GET shows
+        var read = JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Portal 2", read.GetProperty("name").GetString());
+        Assert.Equal(2, read.GetProperty("allowedScopes").GetArrayLength());
+        Assert.True(read.GetProperty("firstParty").GetBoolean());
+        Assert.Equal("web", read.GetProperty("type").GetString()); // untouched
+        Assert.False(read.TryGetProperty("rowVersion", out _)); // the version is the ETag only
+
+        // A stale ETag is 409, a missing one 422; neither changes anything.
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await PatchAsync(new { name = "Lost update" }, first)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await PatchAsync(new { name = "No header" }, null)).StatusCode);
+
+        // Invalid values are refused and change nothing; an empty patch and an unknown application are refused too.
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await PatchAsync(new { scopes = (string[])["*"] }, second)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await PatchAsync(new { grantTypes = (string[])["password"] }, second)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await PatchAsync(new { name = "" }, second)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await PatchAsync(new { }, second)).StatusCode);
+        Assert.Equal("Portal 2", JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement.GetProperty("name").GetString());
+        using (var unknown = new HttpRequestMessage(HttpMethod.Patch, $"{baseUrl}/{Guid.NewGuid()}") { Content = JsonContent.Create(new { name = "x" }) })
+        {
+            unknown.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.SendAsync(unknown)).StatusCode);
+        }
+
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PatchAsJsonAsync($"{baseUrl}/{id}", new { name = "hijack" })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PatchAsJsonAsync($"/admin/v1/organizations/{OrgB}/applications/{id}", new { name = "hijack" })).StatusCode);
+    }
+}

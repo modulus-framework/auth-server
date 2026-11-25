@@ -1,0 +1,255 @@
+using Npgsql;
+using Synvro.BuildingBlocks.Application;
+using Synvro.Modules.Notifications.Contracts;
+using Synvro.Modules.Protocol.Contracts;
+using Synvro.Modules.Sessions.Contracts;
+using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Infrastructure;
+
+namespace Synvro.Isolation.Tests;
+
+/// <summary>FR-USR-003 password reset on a real PostgreSQL: single-use hashed token, uniform request, policy, revocation, notice, audit and organization isolation.</summary>
+[Collection("postgres")]
+[Trait("Category", "Isolation")]
+public class PasswordResetTests(PostgresFixture pg)
+{
+    private const string OldPassword = "old-password-123456";
+    private const string NewPassword = "brand-new-password-9876";
+    private static readonly Uri Base = new("https://acme.auth.localhost/");
+    private static readonly Pbkdf2PasswordHasher Hasher = new(new Pbkdf2Options(1000));
+
+    private sealed class Notifier : INotificationSender
+    {
+        public List<NotificationRequest> Sent { get; } = [];
+
+        public Task<bool> EnqueueAsync(NotificationRequest request, CancellationToken cancellationToken)
+        {
+            Sent.Add(request);
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class Sessions : ISessionService
+    {
+        public List<Guid> Revoked { get; } = [];
+
+        public Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> RevokeByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+        {
+            Revoked.Add(userId);
+            return Task.FromResult(1);
+        }
+    }
+
+    private sealed class Tokens : IUserTokenRevoker
+    {
+        public List<Guid> Revoked { get; } = [];
+
+        public Task<int> RevokeForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+        {
+            Revoked.Add(userId);
+            return Task.FromResult(1);
+        }
+    }
+
+    private sealed class Correlation : ICorrelationContext
+    {
+        public string Id => "corr-1";
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build()
+    {
+        var notifier = new Notifier();
+        var sessions = new Sessions();
+        var tokens = new Tokens();
+        var clock = new Clock();
+        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
+    }
+
+    private async Task<(Guid Id, string Email)> SeedAsync(Guid org, string username, string status = "Active")
+    {
+        var id = Guid.CreateVersion7();
+        var email = $"{username}@mail.example";
+        await ExecAsync("INSERT INTO users.users (id, organization_id, username, status, display_name, locale) VALUES (@id, @org, @u, @s, 'Ada', 'fr')", ("id", id), ("org", org), ("u", username), ("s", status));
+        await ExecAsync("INSERT INTO users.user_emails (id, organization_id, user_id, email, email_normalized, is_primary, verified_at) VALUES (@e, @org, @id, @m, @m, true, now())", ("e", Guid.CreateVersion7()), ("org", org), ("id", id), ("m", email));
+        await ExecAsync("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm) VALUES (@id, @org, @h, 'pbkdf2-sha256')", ("id", id), ("org", org), ("h", Hasher.Hash(OldPassword)));
+        return (id, email);
+    }
+
+    private async Task ExecAsync(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (n, v) in ps)
+        {
+            cmd.Parameters.AddWithValue(n, v);
+        }
+
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private async Task<T> ScalarAsync<T>(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (n, v) in ps)
+        {
+            cmd.Parameters.AddWithValue(n, v);
+        }
+
+        return (T)Convert.ChangeType((await cmd.ExecuteScalarAsync())!, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string TokenOf(NotificationRequest request) => request.Variables["link"][(request.Variables["link"].IndexOf("token=", StringComparison.Ordinal) + 6)..];
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-07")]
+    public async Task A_request_for_an_unknown_address_answers_the_same_and_sends_and_stores_nothing()
+    {
+        var (service, notifier, _, _, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (_, email) = await SeedAsync(org, "ada");
+
+        await service.RequestAsync(org, Base, "nobody@mail.example", default);
+        await service.RequestAsync(org, Base, "not an email", default);
+        await service.RequestAsync(org, Base, null, default);
+        Assert.Empty(notifier.Sent);
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM users.password_reset_tokens WHERE organization_id = @o", ("o", org)));
+
+        await service.RequestAsync(org, Base, email, default);
+        var mail = Assert.Single(notifier.Sent);
+        Assert.Equal(TemplateKeys.Reset, mail.TemplateKey);
+        Assert.Equal("fr", mail.Locale);
+        Assert.StartsWith("https://acme.auth.localhost/auth/reset-password?token=", mail.Variables["link"], StringComparison.Ordinal);
+        Assert.Equal("60", mail.Variables["expires_in_minutes"]);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AB-09")]
+    public async Task A_sixth_request_within_the_hour_sends_nothing_and_a_later_one_is_allowed_again()
+    {
+        var (service, notifier, _, _, clock) = Build();
+        var org = Guid.CreateVersion7();
+        var (_, email) = await SeedAsync(org, "ada");
+        var other = await SeedAsync(org, "bob");
+
+        for (var i = 0; i < 7; i++)
+        {
+            await service.RequestAsync(org, Base, email, default);
+        }
+
+        Assert.Equal(5, notifier.Sent.Count);
+        await service.RequestAsync(org, Base, other.Email, default);
+        Assert.Equal(6, notifier.Sent.Count);
+
+        clock.Now = clock.Now.AddMinutes(61);
+        await service.RequestAsync(org, Base, email, default);
+        Assert.Equal(7, notifier.Sent.Count);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-08")]
+    public async Task A_reset_sets_the_password_once_ends_sessions_and_tokens_notifies_and_audits()
+    {
+        var (service, notifier, sessions, tokens, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "grace");
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(notifier.Sent[0]);
+
+        // Only the hash is stored: the token itself is nowhere in the database.
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM users.password_reset_tokens WHERE encode(token_hash, 'escape') LIKE '%' || @t || '%'", ("t", token)));
+
+        var done = await service.CompleteAsync(org, token, NewPassword, default);
+
+        Assert.True(done.IsSuccess);
+        var hash = await ScalarAsync<string>("SELECT hash FROM users.password_credentials WHERE user_id = @u", ("u", user));
+        Assert.True(Hasher.Verify(hash, NewPassword));
+        Assert.False(Hasher.Verify(hash, OldPassword));
+        Assert.Equal([user], sessions.Revoked);
+        Assert.Equal([user], tokens.Revoked);
+        Assert.Equal(TemplateKeys.SecurityAlert, notifier.Sent[^1].TemplateKey);
+        Assert.Equal("password_changed", notifier.Sent[^1].Variables["event"]);
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'user.password.reset'", ("o", org)));
+
+        var again = await service.CompleteAsync(org, token, "another-password-4567", default);
+        Assert.True(again.IsFailure);
+        Assert.Equal("password_reset.invalid_token", again.Error.Code);
+        Assert.True(Hasher.Verify(await ScalarAsync<string>("SELECT hash FROM users.password_credentials WHERE user_id = @u", ("u", user)), NewPassword));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-06")]
+    public async Task A_weak_password_is_refused_with_the_reason_and_does_not_use_up_the_link()
+    {
+        var (service, notifier, sessions, _, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (_, email) = await SeedAsync(org, "alan");
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(notifier.Sent[0]);
+
+        var weak = await service.CompleteAsync(org, token, "short", default);
+        Assert.Equal("user.password_too_short", weak.Error.Code);
+        Assert.Empty(sessions.Revoked);
+
+        Assert.True((await service.CompleteAsync(org, token, NewPassword, default)).IsSuccess);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    public async Task Expired_foreign_superseded_and_unknown_tokens_are_all_the_same_invalid_answer()
+    {
+        var (service, notifier, _, _, clock) = Build();
+        var org = Guid.CreateVersion7();
+        var other = Guid.CreateVersion7();
+        var (_, email) = await SeedAsync(org, "edsger");
+
+        await service.RequestAsync(org, Base, email, default);
+        var first = TokenOf(notifier.Sent[0]);
+        await service.RequestAsync(org, Base, email, default);
+        var second = TokenOf(notifier.Sent[1]);
+
+        Assert.Equal("password_reset.invalid_token", (await service.CompleteAsync(org, first, NewPassword, default)).Error.Code);
+        Assert.Equal("password_reset.invalid_token", (await service.CompleteAsync(other, second, NewPassword, default)).Error.Code);
+        Assert.Equal("password_reset.invalid_token", (await service.CompleteAsync(org, "made-up", NewPassword, default)).Error.Code);
+        Assert.Equal("password_reset.invalid_token", (await service.CompleteAsync(org, null, NewPassword, default)).Error.Code);
+
+        clock.Now = clock.Now.AddMinutes(61);
+        Assert.Equal("password_reset.invalid_token", (await service.CompleteAsync(org, second, NewPassword, default)).Error.Code);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    public async Task A_suspended_user_gets_no_reset_mail_and_a_token_issued_earlier_stops_working()
+    {
+        var (service, notifier, _, _, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "barbara");
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(notifier.Sent[0]);
+
+        await ExecAsync("UPDATE users.users SET status = 'Suspended' WHERE id = @u", ("u", user));
+        await service.RequestAsync(org, Base, email, default);
+
+        Assert.Single(notifier.Sent);
+        Assert.Equal("password_reset.invalid_token", (await service.CompleteAsync(org, token, NewPassword, default)).Error.Code);
+    }
+}

@@ -1,0 +1,63 @@
+// Dashboard (FR-CON-004): platform stats from /admin/v1/platform/stats (module 002).
+import { parseProblem } from "@synvro/shared/problem-details";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { CsrfProvider } from "@synvro/shared/api";
+import { createProxiedAdminPlatformClient } from "../adminClient.js";
+
+interface Stats {
+  [key: string]: unknown;
+}
+
+export function DashboardScreen({ getCsrfToken }: { getCsrfToken: CsrfProvider }): ReactNode {
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [problem, setProblem] = useState<{ title: string; correlationId?: string } | null>(null);
+  const client = useMemo(() => createProxiedAdminPlatformClient({ getCsrfToken }), [getCsrfToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const res = await client.GET("/admin/v1/platform/stats");
+      if (cancelled) return;
+      if (res.error !== undefined) {
+        const p = parseProblem(res.error ?? null, res.response.status, res.response.headers.get("retry-after") ?? undefined);
+        setProblem({ title: p.title, ...(p.correlationId !== undefined ? { correlationId: p.correlationId } : {}) });
+        return;
+      }
+      setStats((res.data ?? {}) as Stats);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  if (problem !== null) {
+    return (
+      <div role="alert">
+        <p>{problem.title}</p>
+        {problem.correlationId !== undefined && (
+          <p>
+            Error reference: <code>{problem.correlationId}</code>
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (stats === null) {
+    return <p aria-busy="true">Loading…</p>;
+  }
+
+  return (
+    <section aria-labelledby="dashboard-heading">
+      <h2 id="dashboard-heading">Dashboard</h2>
+      <dl>
+        {Object.entries(stats).map(([key, value]) => (
+          <div key={key}>
+            <dt>{key}</dt>
+            <dd>{typeof value === "object" ? JSON.stringify(value) : String(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

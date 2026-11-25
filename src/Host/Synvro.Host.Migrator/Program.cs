@@ -1,0 +1,52 @@
+using Microsoft.Extensions.Configuration;
+using Npgsql;
+using Synvro.BuildingBlocks.Infrastructure.Configuration;
+using Synvro.BuildingBlocks.Infrastructure.Migrations;
+using Synvro.Modules.OrganizationTenancy.Infrastructure;
+using Synvro.Modules.Authorization.Infrastructure;
+using Synvro.Modules.UsersCredentials.Infrastructure;
+using Synvro.Modules.Applications.Infrastructure;
+using Synvro.Modules.MfaTotp.Infrastructure;
+using Synvro.Modules.KeyLifecycle.Infrastructure;
+using Synvro.Modules.Notifications.Infrastructure;
+using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.Protocol.Infrastructure;
+using Synvro.Modules.PlatformBootstrap.Infrastructure;
+
+// One-shot migrator: waits for PostgreSQL, applies pending migrations as the owner role, exits 0.
+// Settings (environment, prefix SYNVRO_): Database__MigratorConnectionString, Database__AppPassword, Database__RetentionPassword.
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cts.Cancel();
+};
+
+var configuration = await ConfigurationLoader.LoadAsync(new Dictionary<string, string?>(), [], "SYNVRO_", resolver: null, cts.Token);
+var settings = configuration.GetSection("Database").Get<DatabaseSettings>() ?? new DatabaseSettings();
+if (string.IsNullOrWhiteSpace(settings.MigratorConnectionString))
+{
+    Console.Error.WriteLine("Setting 'Database:MigratorConnectionString' is required.");
+    return 2;
+}
+
+var runner = new MigrationRunner(
+    settings.MigratorConnectionString,
+    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source],
+    new RolePasswords(settings.AppPassword, settings.RetentionPassword));
+
+var deadline = DateTime.UtcNow.AddSeconds(90);
+while (true)
+{
+    try
+    {
+        var applied = await runner.ApplyAsync(cts.Token);
+        Console.WriteLine(applied.Count == 0 ? "Migrations: nothing to apply." : $"Migrations applied: {string.Join(", ", applied)}");
+        return 0;
+    }
+    catch (Exception ex) when (ex is NpgsqlException or System.Net.Sockets.SocketException or IOException && DateTime.UtcNow < deadline)
+    {
+        Console.WriteLine("Waiting for PostgreSQL...");
+        await Task.Delay(TimeSpan.FromSeconds(2), cts.Token);
+    }
+}

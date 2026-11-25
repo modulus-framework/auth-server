@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Authorization\Synvro.Modules.Authorization.Application\Synvro.Modules.Authorization.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Authorization\Synvro.Modules.Authorization.Domain\Synvro.Modules.Authorization.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Authorization\Synvro.Modules.Authorization.Contracts\Synvro.Modules.Authorization.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

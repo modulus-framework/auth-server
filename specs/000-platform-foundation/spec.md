@@ -1,0 +1,81 @@
+# Feature Specification: Platform foundation
+
+**Spec ID**: `000-platform-foundation`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready  
+**BRS sources**: §6.3, §6.5, §7, §16, SEC-012  
+**Depends on**: none  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+Solution layout, module template, shared building blocks (Result, domain events, pipeline behaviours, outbox, clock, redaction), CI/CD gates, Docker Compose, configuration, observability baseline, error model and API conventions. Owns no business data.
+
+- **Owns:** `core` (transactional outbox, consumed-event bookkeeping) and `quartz` (job store) schemas; no business schema.
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — Developer adds a module without breaking boundaries (P0)
+As a developer, I want a module template with enforced boundaries so that new modules cannot couple to each other's internals.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Operator starts the stack (P0)
+As an operator, I want one command to start every dependency with migrations applied so that I can run Synvro locally and on a single VPS.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-FND-001** The system shall be a single solution with the module layout in F1 and arch-tests that fail the build on boundary violation. ⇢ §7.1, 7.3, 6.5
+- **FR-FND-002** The system shall expose `/health/live`, `/health/ready` (checks PostgreSQL, Valkey, OpenBao, migrations) and shall drain gracefully on SIGTERM (stop accepting, finish in-flight ≤ 30 s). ⇢ §6.3
+- **FR-FND-003** All errors shall be RFC 9457 `application/problem+json` with stable `code`, `traceId`, `correlationId`. ⇢ §5.20
+- **FR-FND-004** Every request shall have a correlation id (accept `X-Correlation-Id` if well-formed, else generate; well-formed = 8-64 characters of `A-Za-z0-9._-` that do not look like a JWT, so a token sent in this header is never echoed or logged), propagated to logs, traces, audit, outbound webhooks. ⇢ §5.20, 5.17
+- **FR-FND-005** Configuration shall be layered (defaults → file → env → OpenBao), validated at startup (fail fast), no secrets in files. ⇢ §6.5, 5.14
+- **FR-FND-006** The pipeline shall provide behaviours: validation, authorization, organization-context, unit-of-work, audit, idempotency. ⇢ §7.2
+- **FR-FND-007** The CI shall run build, unit/integration/arch/isolation tests, license gate, vuln scan, secret scan, SBOM, OpenAPI lint and breaking-change diff. ⇢ §6.5, 13.1 *(also ⇢ SEC-010)*
+- **FR-FND-008** `docker compose up` shall start PostgreSQL, Valkey, OpenBao (dev mode only in dev profile), the web host, worker and an OTel collector, then run migrations. ⇢ §7.4
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-FND-01 [FR-FND-001] Given a module project that references another module's Domain assembly, when the architecture tests run, then the build fails naming the offending reference.
+- AS-FND-02 [FR-FND-002] Given all dependencies up, when GET /health/ready, then 200 and each component reported; given PostgreSQL stopped, then 503 identifies postgres as failing while /health/live stays 200.
+- AS-FND-03 [FR-FND-002] Given a request in flight and SIGTERM sent, when the host shuts down, then the request completes, new requests are refused, and the process exits within 30 s.
+- AS-FND-04 [FR-FND-003] Given any failing request, when the response is inspected, then it is application/problem+json with stable code, traceId and correlationId and no stack trace.
+- AS-FND-05 [FR-FND-004] Given a request with a malformed X-Correlation-Id, when processed, then a new id is generated and appears in logs, traces, audit and outbound webhook headers.
+- AS-FND-06 [FR-FND-005] Given a required setting missing or invalid, when the host starts, then it fails fast with a message naming the setting and exposes no secret values.
+- AS-FND-07 [FR-FND-006] Given a command that fails validation, when dispatched, then no transaction opens and no audit event is written; given a command that throws after validation, then the transaction rolls back including the audit row.
+- AS-FND-08 [FR-FND-007] Given a PR adding a dependency not in the license allow-list, when CI runs, then the license gate fails.
+- AS-FND-09 [FR-FND-007] Given a PR that removes a field from an OpenAPI response, when CI runs, then the breaking-change check fails.
+- AS-FND-10 [FR-FND-008] Given a clean checkout, when `docker compose up`, then PostgreSQL, Valkey, OpenBao (dev profile), web host, worker and OTel collector start and migrations complete.
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-MAINT-001, NFR-LIC-001.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-19 | Tenant resource exhaustion (noisy neighbor) | Per-organization rate and quota limits, bounded queries, job fairness |
+| AB-20 | Supply-chain compromise | Pinned versions, lock files, signed images, SBOM, license/vuln gate, reproducible builds target |
+
+## 7. Edge cases and design notes
+- boundary violation fails arch test; readiness flips unready when PostgreSQL is stopped; SIGTERM during request completes it.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- None at drafting time.
+
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-FND-001 | §7.1, 7.3, 6.5 |
+| FR-FND-002 | §6.3 |
+| FR-FND-003 | §5.20 |
+| FR-FND-004 | §5.20, 5.17 |
+| FR-FND-005 | §6.5, 5.14 |
+| FR-FND-006 | §7.2 |
+| FR-FND-007 | §6.5, 13.1; SEC-010 |
+| FR-FND-008 | §7.4 |

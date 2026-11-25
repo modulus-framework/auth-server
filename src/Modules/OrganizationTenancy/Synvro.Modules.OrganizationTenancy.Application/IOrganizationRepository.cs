@@ -1,0 +1,55 @@
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.OrganizationTenancy.Application.Settings;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.OrganizationTenancy.Domain;
+
+namespace Synvro.Modules.OrganizationTenancy.Application;
+
+/// <summary>Persistence port of module 001. The implementation enters PlatformScope itself, because the tenant-root tables are platform-scope (ADR-002).</summary>
+public interface IOrganizationRepository
+{
+    /// <summary>Slugs that cannot be used: the reserved list (FR-RLM-008) plus tombstoned slugs still inside their reservation period.</summary>
+    Task<IReadOnlySet<string>> ReservedSlugsAsync(CancellationToken cancellationToken);
+
+    Task<bool> SlugExistsAsync(string slug, CancellationToken cancellationToken);
+
+    Task<bool> HostnameExistsAsync(string hostname, CancellationToken cancellationToken);
+
+    /// <summary>Inserts the organization, its primary domain and the pending provisioning steps.</summary>
+    Task AddAsync(Organization organization, CancellationToken cancellationToken);
+
+    Task<Organization?> FindAsync(OrganizationId id, CancellationToken cancellationToken);
+
+    /// <summary>Persists the status, reason and deletion schedule after a lifecycle transition.</summary>
+    Task UpdateStatusAsync(Organization organization, CancellationToken cancellationToken);
+
+    /// <summary>Ids of organizations in <c>PendingDeletion</c> whose grace period has elapsed.</summary>
+    Task<IReadOnlyList<Guid>> DueForDeletionAsync(DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Hard delete: removes the organization row, its domains and provisioning runs and writes the tombstone (id, slug, hostnames; slug reserved until the given time).</summary>
+    Task DeleteWithTombstoneAsync(Organization organization, DateTimeOffset slugReservedUntil, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ProvisioningStep>> GetProvisioningStepsAsync(OrganizationId id, CancellationToken cancellationToken);
+
+    /// <summary>Sets the state of one provisioning step. <c>Failed</c> increments the attempt counter and stores a short, secret-free error.</summary>
+    Task SetProvisioningStepAsync(OrganizationId id, string step, ProvisioningStepState state, string? error, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Compensation of a failed provisioning: removes the organization, its domains and its provisioning runs. No tombstone (it never became Active).</summary>
+    Task DiscardAsync(Organization organization, CancellationToken cancellationToken);
+
+    Task<StoredSettings?> GetSettingsAsync(OrganizationId id, CancellationToken cancellationToken);
+
+    /// <summary>Writes the settings if the row version still equals <paramref name="expectedRowVersion"/>; returns false when it does not (optimistic concurrency).</summary>
+    Task<bool> UpdateSettingsAsync(OrganizationId id, string json, int expectedRowVersion, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ReservedSlugDto>> ListReservedSlugsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Makes the reserved list equal to the given one (adds, updates, removes) inside the current unit of work.</summary>
+    Task ReplaceReservedSlugsAsync(IReadOnlyList<ReservedSlugDto> slugs, CancellationToken cancellationToken);
+
+    /// <summary>Keyset page of organizations ordered by id (UUIDv7, so by creation time). Platform callers only.</summary>
+    Task<IReadOnlyList<Organization>> ListAsync(int limit, Guid? afterId, CancellationToken cancellationToken);
+
+    /// <summary>Renames if the row version still equals the expected one; false when stale.</summary>
+    Task<bool> UpdateNameAsync(OrganizationId id, string name, int expectedRowVersion, DateTimeOffset now, CancellationToken cancellationToken);
+}

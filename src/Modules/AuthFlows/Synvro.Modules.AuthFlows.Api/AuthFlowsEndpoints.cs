@@ -1,0 +1,407 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.MfaTotp.Contracts;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.Sessions.Contracts;
+using Synvro.Modules.UsersCredentials.Contracts;
+
+namespace Synvro.Modules.AuthFlows.Api;
+
+/// <summary>
+/// The server-rendered login and logout pages (FR-AUT-001, FR-AUT-004, FR-AUT-005). No framework, no script: every value is HTML-encoded, the page carries a per-request nonce CSP and
+/// is never cached, the CSRF token is a double-submit value in a <c>__Host-</c> cookie (no key ring to share between instances), and a successful login revokes any existing session
+/// before creating the new one (no fixation, AS-AUT-11). Tenant theming and localisation come later through a same-origin stylesheet and message catalogues.
+/// </summary>
+public static class AuthFlowsEndpoints
+{
+    public const string CsrfCookie = "__Host-synvro_csrf";
+
+    /// <summary>Holds the login challenge of module 010 between the password and the second step; short-lived, HttpOnly, never sent cross-site.</summary>
+    public const string MfaCookie = "__Host-synvro_mfa";
+    public const int MaxCodeLength = 32;
+    public const string MfaFailure = "The code is incorrect or has expired.";
+    public const int MaxIdentifierLength = 254;
+    public const int MaxPasswordLength = 128;
+    public const string GenericFailure = "The username or password is incorrect.";
+
+    public static IEndpointRouteBuilder MapAuthFlowsEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        endpoints.MapGet("/auth/login", ShowLogin).ExcludeFromDescription();
+        endpoints.MapPost("/auth/login", SubmitLogin).ExcludeFromDescription().DisableAntiforgery().Limited();
+        endpoints.MapPost("/auth/login/enroll", SubmitEnrollment).ExcludeFromDescription().DisableAntiforgery();
+        endpoints.MapPost("/auth/login/mfa", SubmitMfa).ExcludeFromDescription().DisableAntiforgery();
+        endpoints.MapAccountSecurityEndpoints();
+        endpoints.MapPasswordResetEndpoints();
+        endpoints.MapInvitationEndpoints();
+        endpoints.MapPost("/auth/logout", Logout).ExcludeFromDescription().DisableAntiforgery();
+        return endpoints;
+    }
+
+    private static IResult ShowLogin(HttpContext http, IOrganizationContextAccessor organization, string? return_url)
+    {
+        if (organization.Current is null)
+        {
+            return Results.StatusCode(StatusCodes.Status421MisdirectedRequest);
+        }
+
+        return IsSafeReturnUrl(return_url) ? Render(http, return_url!, string.Empty, error: null) : Results.BadRequest();
+    }
+
+    private static async Task<IResult> SubmitLogin(HttpContext http, IOrganizationContextAccessor organization, IPasswordAuthenticator authenticator, ISessionService sessions)
+    {
+        if (organization.Current is not { } current)
+        {
+            return Results.StatusCode(StatusCodes.Status421MisdirectedRequest);
+        }
+
+        if (!http.Request.HasFormContentType)
+        {
+            return Results.BadRequest();
+        }
+
+        var form = await http.Request.ReadFormAsync(http.RequestAborted);
+        var returnUrl = form["return_url"].ToString();
+        var username = form["username"].ToString();
+        var password = form["password"].ToString();
+        if (!CsrfValid(http, form["csrf"].ToString()) || !IsSafeReturnUrl(returnUrl) || username.Length > MaxIdentifierLength || password.Length > MaxPasswordLength)
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await authenticator.AuthenticateAsync(current.OrganizationId.Value, username, password, http.RequestAborted);
+        if (result.IsFailure)
+        {
+            // One message for every failure: unknown user, wrong password, inactive and locked accounts look the same (AS-AUT-01).
+            return Render(http, returnUrl, username, GenericFailure);
+        }
+
+        var organizationId = current.OrganizationId.Value;
+        // A user with an active authenticator is not signed in by the password alone: no session exists until the second step succeeds (FR-MFA-001, deny by default).
+        // Every enrolled user is challenged. When the organization requires MFA (FR-MFA-004, settings.mfa.required) a user without an authenticator must set one up now: no session exists until that succeeds.
+        // When it does not require MFA, a user without an authenticator signs in with the password alone.
+        if (http.RequestServices.GetService(typeof(IMfaService)) is IMfaService mfa)
+        {
+            var userId = result.Value.UserId;
+            if (await mfa.HasActiveTotpAsync(organizationId, userId, http.RequestAborted))
+            {
+                SetChallengeCookie(http, await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted));
+                return Render(http, returnUrl, string.Empty, error: null, mfa: true);
+            }
+
+            if (await MfaRequiredAsync(http, organizationId, returnUrl))
+            {
+                var enrollment = await mfa.BeginTotpEnrollmentAsync(organizationId, userId, current.Slug, username.Trim(), http.RequestAborted);
+                if (enrollment is null)
+                {
+                    return Render(http, returnUrl, username, GenericFailure);
+                }
+
+                SetChallengeCookie(http, await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted));
+                return EnrollmentPage(http, returnUrl, enrollment, error: null);
+            }
+        }
+
+        return await CompleteAsync(http, sessions, organizationId, result.Value.UserId, ["pwd"], returnUrl);
+    }
+
+    /// <summary>MFA is required when the organization says so, or the application this sign-in is for does (FR-MFA-004). The application comes from the <c>client_id</c> of the validated return URL, never from a separate field.</summary>
+    private static async Task<bool> MfaRequiredAsync(HttpContext http, Guid organizationId, string returnUrl)
+    {
+        if (http.RequestServices.GetService(typeof(IOrganizationAuthPolicy)) is IOrganizationAuthPolicy policy && await policy.IsMfaRequiredAsync(organizationId, http.RequestAborted))
+        {
+            return true;
+        }
+
+        var query = returnUrl.IndexOf('?', StringComparison.Ordinal) is var i and >= 0 ? System.Web.HttpUtility.ParseQueryString(returnUrl[(i + 1)..]) : null;
+        return query?["client_id"] is { Length: > 0 } clientId
+            && http.RequestServices.GetService(typeof(Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory)) is Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory directory
+            && (await directory.FindAsync(organizationId, clientId, http.RequestAborted))?.MfaRequired == true;
+    }
+
+    private static void SetChallengeCookie(HttpContext http, string challenge) =>
+        http.Response.Cookies.Append(MfaCookie, challenge, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            MaxAge = TimeSpan.FromMinutes(5),
+            IsEssential = true,
+        });
+
+    private static IResult EnrollmentPage(HttpContext http, string returnUrl, TotpEnrollment? enrollment, string? error)
+    {
+        var csrf = NewCsrf(http);
+        static string E(string value) => WebUtility.HtmlEncode(value);
+        var key = enrollment is null
+            ? string.Empty
+            : $"""
+              <p>Your organization requires two-step verification. Add this key to your authenticator app, then enter the 6-digit code it shows.</p>
+              <p class="note"><strong>Key</strong><br><code>{E(string.Join(' ', Enumerable.Range(0, (enrollment.Secret.Length + 3) / 4).Select(i => enrollment.Secret.Substring(i * 4, Math.Min(4, enrollment.Secret.Length - i * 4)))))}</code></p>
+              <p><a href="{E(enrollment.OtpAuthUri)}">Open in your authenticator app</a></p>
+              """;
+        return Page(http, "Set up two-step verification", $"""
+            {(error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>")}
+            {key}
+            <form method="post" action="/auth/login/enroll">
+            <input type="hidden" name="csrf" value="{csrf}">
+            <input type="hidden" name="return_url" value="{E(returnUrl)}">
+            <label for="code">6-digit code</label>
+            <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="32" required autofocus>
+            <button type="submit">Confirm and sign in</button>
+            </form>
+            """);
+    }
+
+    /// <summary>
+    /// Enrol-at-login (FR-MFA-004). The challenge cookie decides who is enrolling (set only after the password succeeded); the form carries the code. Success activates the authenticator, creates the recovery codes,
+    /// uses up the challenge and creates the session with <c>pwd</c>, <c>otp</c>, <c>mfa</c>; the codes are shown once, with a link to continue. The key is not shown again on a wrong code (the app already has it).
+    /// </summary>
+    private static async Task<IResult> SubmitEnrollment(HttpContext http, IOrganizationContextAccessor organization, ISessionService sessions)
+    {
+        if (organization.Current is not { } current)
+        {
+            return Results.StatusCode(StatusCodes.Status421MisdirectedRequest);
+        }
+
+        if (!http.Request.HasFormContentType || http.RequestServices.GetService(typeof(IMfaService)) is not IMfaService mfa)
+        {
+            return Results.BadRequest();
+        }
+
+        var form = await http.Request.ReadFormAsync(http.RequestAborted);
+        var returnUrl = form["return_url"].ToString();
+        var code = form["code"].ToString().Trim();
+        if (!CsrfValid(http, form["csrf"].ToString()) || !IsSafeReturnUrl(returnUrl) || code.Length > MaxCodeLength)
+        {
+            return Results.BadRequest();
+        }
+
+        var organizationId = current.OrganizationId.Value;
+        var challenge = http.Request.Cookies[MfaCookie];
+        if (await mfa.ResolveEnrollmentChallengeAsync(organizationId, challenge, http.RequestAborted) is not { } userId)
+        {
+            http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
+            return Results.Redirect("/auth/login?return_url=" + Uri.EscapeDataString(returnUrl));
+        }
+
+        if (await mfa.ConfirmTotpEnrollmentAsync(organizationId, userId, code, http.RequestAborted) != MfaOutcome.Success)
+        {
+            return EnrollmentPage(http, returnUrl, enrollment: null, MfaFailure);
+        }
+
+        if (!await mfa.CompleteEnrollmentChallengeAsync(organizationId, challenge, http.RequestAborted))
+        {
+            return Results.Redirect("/auth/login?return_url=" + Uri.EscapeDataString(returnUrl));
+        }
+
+        var codes = await mfa.RegenerateRecoveryCodesAsync(organizationId, userId, http.RequestAborted) ?? [];
+        http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
+        await StartSessionAsync(http, sessions, organizationId, userId, ["pwd", "otp", "mfa"]);
+        return Page(http, "Recovery codes", $"""
+            <p class="note">Save these codes somewhere safe. Each works once, and they are not shown again.</p>
+            <pre>{string.Join("\n", codes.Select(WebUtility.HtmlEncode))}</pre>
+            <p><a href="{WebUtility.HtmlEncode(returnUrl)}">Continue</a></p>
+            """);
+    }
+
+    /// <summary>The second step. The challenge cookie decides who is being verified; the form only carries the code. Every failure shows one message.</summary>
+    private static async Task<IResult> SubmitMfa(HttpContext http, IOrganizationContextAccessor organization, ISessionService sessions)
+    {
+        if (organization.Current is not { } current)
+        {
+            return Results.StatusCode(StatusCodes.Status421MisdirectedRequest);
+        }
+
+        if (!http.Request.HasFormContentType || http.RequestServices.GetService(typeof(IMfaService)) is not IMfaService mfa)
+        {
+            return Results.BadRequest();
+        }
+
+        var form = await http.Request.ReadFormAsync(http.RequestAborted);
+        var returnUrl = form["return_url"].ToString();
+        var code = form["code"].ToString().Trim();
+        if (!CsrfValid(http, form["csrf"].ToString()) || !IsSafeReturnUrl(returnUrl) || code.Length > MaxCodeLength)
+        {
+            return Results.BadRequest();
+        }
+
+        var organizationId = current.OrganizationId.Value;
+        var result = await mfa.VerifyLoginChallengeAsync(organizationId, http.Request.Cookies[MfaCookie], code, http.RequestAborted);
+        switch (result.Outcome)
+        {
+            case MfaOutcome.Success:
+                http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
+                return await CompleteAsync(http, sessions, organizationId, result.UserId!.Value, ["pwd", .. result.Amr], returnUrl);
+            case MfaOutcome.ChallengeInvalid or MfaOutcome.NotEnrolled:
+                // Expired, used or missing: the password has to be entered again.
+                http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
+                return Results.Redirect("/auth/login?return_url=" + Uri.EscapeDataString(returnUrl));
+            default:
+                // Wrong, replayed or locked look the same.
+                return Render(http, returnUrl, string.Empty, MfaFailure, mfa: true);
+        }
+    }
+
+    private static async Task<IResult> CompleteAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr, string returnUrl)
+    {
+        await StartSessionAsync(http, sessions, organizationId, userId, amr);
+        return Results.Redirect(returnUrl);
+    }
+
+    /// <summary>Ends any session the browser has, creates the new one and sets its cookie (no fixation, AS-AUT-11).</summary>
+    private static async Task StartSessionAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr)
+    {
+        if (http.Request.Cookies[SessionCookies.Name] is { Length: > 0 } existing)
+        {
+            await sessions.RevokeAsync(organizationId, existing, http.RequestAborted);
+        }
+
+        var created = await sessions.CreateAsync(organizationId, userId, amr, http.RequestAborted);
+        http.Response.Cookies.Append(SessionCookies.Name, created.Token, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Lax,
+            Path = "/",
+            IsEssential = true,
+        });
+        http.Response.Cookies.Delete(CsrfCookie, new CookieOptions { Secure = true, Path = "/" });
+    }
+
+    private static async Task<IResult> Logout(HttpContext http, IOrganizationContextAccessor organization, ISessionService sessions)
+    {
+        if (organization.Current is not { } current)
+        {
+            return Results.StatusCode(StatusCodes.Status421MisdirectedRequest);
+        }
+
+        var form = http.Request.HasFormContentType ? await http.Request.ReadFormAsync(http.RequestAborted) : null;
+        if (form is null || !CsrfValid(http, form["csrf"].ToString()))
+        {
+            return Results.BadRequest();
+        }
+
+        if (http.Request.Cookies[SessionCookies.Name] is { Length: > 0 } token)
+        {
+            // The session id is needed to end the token families created under it (AS-AUT-05); an invalid or ended session has none.
+            var revoker = http.RequestServices.GetService(typeof(Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker)) as Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker;
+            var session = revoker is null ? null : await sessions.ValidateAsync(current.OrganizationId.Value, token, http.RequestAborted);
+            await sessions.RevokeAsync(current.OrganizationId.Value, token, http.RequestAborted);
+            if (session is not null)
+            {
+                await revoker!.RevokeForSessionAsync(current.OrganizationId.Value, session.SessionId, http.RequestAborted);
+            }
+        }
+
+        http.Response.Cookies.Delete(SessionCookies.Name, new CookieOptions { Secure = true, Path = "/", SameSite = SameSiteMode.Lax, HttpOnly = true });
+        return Results.Redirect("/");
+    }
+
+    /// <summary>Only the authorize endpoint of this host (a relative URL), so the login can never redirect elsewhere (open redirect).</summary>
+    public static bool IsSafeReturnUrl(string? url)
+    {
+        const string Prefix = "/connect/authorize";
+        return !string.IsNullOrEmpty(url) && url.Length <= 2048
+            && url.StartsWith(Prefix, StringComparison.Ordinal)
+            && (url.Length == Prefix.Length || url[Prefix.Length] == '?')
+            && !url.Any(c => c is '\\' or '\r' or '\n' || char.IsControl(c));
+    }
+
+    private static bool CsrfValid(HttpContext http, string field)
+    {
+        var cookie = http.Request.Cookies[CsrfCookie];
+        return !string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(field)
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(cookie), Encoding.UTF8.GetBytes(field));
+    }
+
+    private static string Token(int bytes) => Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static IResult Render(HttpContext http, string returnUrl, string username, string? error, bool mfa = false)
+    {
+        var csrf = NewCsrf(http);
+        static string E(string value) => WebUtility.HtmlEncode(value);
+        var form = mfa
+            ? $"""
+              <form method="post" action="/auth/login/mfa">
+              <input type="hidden" name="csrf" value="{csrf}">
+              <input type="hidden" name="return_url" value="{E(returnUrl)}">
+              <label for="code">Authentication code or recovery code</label>
+              <input id="code" name="code" type="text" inputmode="text" autocomplete="one-time-code" maxlength="32" required autofocus>
+              <button type="submit">Verify</button>
+              </form>
+              """
+            : $"""
+              <form method="post" action="/auth/login">
+              <input type="hidden" name="csrf" value="{csrf}">
+              <input type="hidden" name="return_url" value="{E(returnUrl)}">
+              <label for="username">Username or email</label>
+              <input id="username" name="username" type="text" autocomplete="username" maxlength="254" required autofocus value="{E(username)}">
+              <label for="password">Password</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+              <button type="submit">Sign in</button>
+              </form>
+              <p><a href="/auth/forgot-password">Forgot your password?</a></p>
+              """;
+        return Page(http, mfa ? "Verify your sign-in" : "Sign in", (error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>\n") + form);
+    }
+
+    /// <summary>Sets a fresh double-submit CSRF cookie and returns its value for the form.</summary>
+    internal static string NewCsrf(HttpContext http)
+    {
+        var csrf = Token(32);
+        http.Response.Cookies.Append(CsrfCookie, csrf, new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", IsEssential = true });
+        return csrf;
+    }
+
+    internal static bool HasValidCsrf(HttpContext http, string field) => CsrfValid(http, field);
+
+    /// <summary>The shared page shell: per-request nonce CSP, no caching, no script. <paramref name="content"/> must already be HTML-encoded by the caller.</summary>
+    internal static IResult Page(HttpContext http, string title, string content)
+    {
+        var nonce = Token(16);
+        var headers = http.Response.Headers;
+
+        // No form-action: Chrome applies it to the whole redirect chain after the POST, which ends at the client's redirect URI. All output is encoded and there is no script, so there is no injection path to abuse.
+        headers.ContentSecurityPolicy = $"default-src 'none'; style-src 'nonce-{nonce}'; base-uri 'none'; frame-ancestors 'none'";
+        headers.CacheControl = "no-store";
+        headers.Pragma = "no-cache";
+        headers.XContentTypeOptions = "nosniff";
+        headers["Referrer-Policy"] = "no-referrer";
+
+        var html = $$"""
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>{{WebUtility.HtmlEncode(title)}}</title>
+            <style nonce="{{nonce}}">
+            body{font-family:system-ui,sans-serif;background:#f4f5f7;color:#1b1f23;margin:0;display:grid;min-height:100vh;place-items:center}
+            main{background:#fff;padding:2rem;border-radius:.5rem;width:min(24rem,90vw);box-shadow:0 1px 4px rgba(0,0,0,.15)}
+            label{display:block;margin:1rem 0 .25rem;font-weight:600}
+            input{width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #6b7280;border-radius:.25rem;font-size:1rem}
+            input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+            button{margin-top:1.5rem;width:100%;padding:.7rem;border:0;border-radius:.25rem;background:#1d4ed8;color:#fff;font-size:1rem;cursor:pointer}
+            .error{margin-top:1rem;padding:.6rem;background:#fde8e8;color:#8a1c1c;border-radius:.25rem}
+            .note{margin-top:1rem;padding:.6rem;background:#eef2ff;border-radius:.25rem}
+            code,pre{font-family:ui-monospace,monospace;word-break:break-all;white-space:pre-wrap}
+            </style>
+            </head>
+            <body>
+            <main>
+            <h1>{{WebUtility.HtmlEncode(title)}}</h1>
+            {{content}}
+            </main>
+            </body>
+            </html>
+            """;
+        return Results.Content(html, "text/html; charset=utf-8");
+    }
+}

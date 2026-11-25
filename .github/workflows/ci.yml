@@ -1,0 +1,51 @@
+name: ci
+# Merge gates of FR-FND-007. Assumes GitHub Actions; the same steps run locally with the commands in CLAUDE.md.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - name: Build (warnings are errors; NuGet audit fails on high or critical advisories)
+        run: dotnet build Synvro.slnx --configuration Release
+      - name: Unit, architecture, gate and host tests
+        run: dotnet test Synvro.slnx --configuration Release --no-build
+      - name: Licence gate (allow-list and inventory)
+        run: dotnet run --project tools/Synvro.Gates --configuration Release -- license
+      - name: OpenAPI breaking-change diff against the base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p /tmp/base && git archive origin/${{ github.base_ref }} specs | tar -x -C /tmp/base
+          dotnet run --project tools/Synvro.Gates --configuration Release -- openapi-diff-dir /tmp/base/specs specs
+      - name: SBOM (CycloneDX)
+        run: |
+          dotnet tool install --global CycloneDX
+          dotnet CycloneDX Synvro.slnx -o sbom -j
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: sbom }
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source /repo --no-banner --redact
+
+  openapi-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Spectral lint of every module contract
+        run: npx --yes @stoplight/spectral-cli lint "specs/*/contracts/openapi.yaml" --ruleset .spectral.yaml

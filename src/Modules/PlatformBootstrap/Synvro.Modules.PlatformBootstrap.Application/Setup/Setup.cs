@@ -1,0 +1,138 @@
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.PlatformBootstrap.Domain;
+
+namespace Synvro.Modules.PlatformBootstrap.Application.Setup;
+
+/// <summary>Where the Platform Organization lives. Set per installation (<c>Platform:Hostname</c>).</summary>
+public sealed record PlatformOptions(string Hostname = "platform.auth.localhost", string OrganizationName = "Platform");
+
+/// <summary>
+/// FR-PLT-001 / FR-PLT-002: complete first-run setup. Unauthenticated by design: the one-time token is the credential. In one transaction it verifies the token under a row lock,
+/// creates the Platform Organization through module 001 (normal provisioning saga), creates the owner through the identity port, records the owner and marks setup completed.
+/// A failure anywhere rolls everything back, so a failed attempt does not burn the token and a second attempt after success is 409.
+/// </summary>
+public sealed record CompleteSetupCommand(string? SetupToken, string? Email, string? DisplayName, string? Password) : ICommand<SetupResult>, IAuditedCommand
+{
+    public const int MinPasswordLength = 12;
+
+    string IAuditedCommand.AuditAction => "platform.setup.complete";
+}
+
+public sealed class CompleteSetupHandler(
+    IPlatformRepository repository,
+    IOrganizationCreator organizations,
+    IEnumerable<IPlatformIdentityPort> identity,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation,
+    PlatformOptions options) : ICommandHandler<CompleteSetupCommand, SetupResult>
+{
+    public async Task<Result<SetupResult>> HandleAsync(CompleteSetupCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var state = await repository.LockSetupStateAsync(cancellationToken);
+        var now = clock.UtcNow;
+        var verified = state.Verify(command.SetupToken, now);
+        if (verified.IsFailure)
+        {
+            return Result.Failure<SetupResult>(verified.Error);
+        }
+
+        var problems = Validate(command);
+        if (problems.Count > 0)
+        {
+            return Result.Failure<SetupResult>(Error.Validation("setup.invalid", "The request is invalid.", problems));
+        }
+
+        var port = identity.FirstOrDefault();
+        if (port is null)
+        {
+            return Result.Failure<SetupResult>(Error.Unavailable("setup.identity_unavailable", "The identity service is not available yet; setup cannot complete."));
+        }
+
+        var organization = await organizations.CreatePlatformOrganizationAsync(options.OrganizationName, options.Hostname, cancellationToken);
+        if (organization.IsFailure)
+        {
+            return Result.Failure<SetupResult>(organization.Error);
+        }
+
+        var owner = await port.CreateOwnerAsync(organization.Value.Id, command.Email!.Trim(), command.DisplayName!.Trim(), command.Password!, cancellationToken);
+        if (owner.IsFailure)
+        {
+            return Result.Failure<SetupResult>(owner.Error);
+        }
+
+        await repository.AddAdminAsync(PlatformAdmin.FirstOwner(owner.Value), cancellationToken);
+        state.Complete(now);
+        await repository.SaveSetupStateAsync(state, organization.Value.Id, cancellationToken);
+        await outbox.EnqueueAsync(
+            EventEnvelope.Create(
+                PlatformEventTypes.SetupCompleted,
+                new Synvro.BuildingBlocks.Organizations.OrganizationId(organization.Value.Id),
+                correlation.Id,
+                actor.Actor,
+                new PlatformSetupCompleted(organization.Value.Id, owner.Value),
+                clock),
+            cancellationToken);
+        return Result.Success(new SetupResult(organization.Value.Id));
+    }
+
+    private static List<ErrorDetail> Validate(CompleteSetupCommand c)
+    {
+        var errors = new List<ErrorDetail>();
+        if (string.IsNullOrWhiteSpace(c.Email) || c.Email.Length > 254 || !c.Email.Contains('@', StringComparison.Ordinal) || c.Email.StartsWith('@') || c.Email.EndsWith('@'))
+        {
+            errors.Add(new("email", "setup.email_invalid"));
+        }
+
+        if (string.IsNullOrWhiteSpace(c.DisplayName) || c.DisplayName.Trim().Length > 120)
+        {
+            errors.Add(new("displayName", "setup.display_name_invalid"));
+        }
+
+        if (c.Password is null || c.Password.Length < CompleteSetupCommand.MinPasswordLength || c.Password.Length > 256)
+        {
+            errors.Add(new("password", "setup.password_too_weak"));
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// Issues the one-time setup token on start (FR-PLT-001). The plaintext is returned once to the caller (written to the console, not to logs); only the hash is stored. Every start
+/// while setup is open replaces the token, so an expired token is fixed by a restart (AS-PLT-03).
+/// </summary>
+public sealed class SetupTokenIssuer(IPlatformRepository repository, IUnitOfWork unitOfWork, IClock clock)
+{
+    /// <summary>Returns the new token, or null when setup is already completed.</summary>
+    public async Task<string?> IssueIfSetupOpenAsync(CancellationToken cancellationToken)
+    {
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var state = await repository.LockSetupStateAsync(cancellationToken);
+            var token = state.IssueToken(clock.UtcNow);
+            if (token.IsFailure)
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return null;
+            }
+
+            await repository.SaveSetupStateAsync(state, null, cancellationToken);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return token.Value;
+        }
+        catch
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+}

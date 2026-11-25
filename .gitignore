@@ -1,0 +1,15 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+TestResults/
+*.log
+.env
+.env.*
+!.env.example
+node_modules/
+# Front-end build output
+dist/
+*.tsbuildinfo
+coverage/

@@ -1,0 +1,80 @@
+# Feature Specification: Authorization: RBAC and basic ABAC
+
+**Spec ID**: `013-authorization`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready  
+**BRS sources**: §5.10, SEC-016, BR-019, AC-014, AC-015  
+**Depends on**: 001, 004, 005  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+Roles, permissions, hierarchy and assignments; control-plane authorisation catalogue and built-in roles; versioned ABAC policy engine with test/publish/rollback and decision logging; evaluation API for resource servers.
+
+- **Owns:** authz
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — Administrators are limited by role (P0)
+As the platform owner, I want fixed built-in roles with a grant ceiling so that no admin can escalate privileges.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Application roles in tokens (P0)
+As an application developer, I want roles and permissions in tokens so that my API can authorise requests.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+### US3 — Author, test and publish a policy (P1)
+As a security administrator, I want to test a policy against fixtures before publishing so that I do not break access.
+**Independent test:** demonstrable on its own via `quickstart.md` step 3.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-AZ-001** Roles, permissions, hierarchy, assignments (user/group, scoped organization/org/app), resolution API for token claims (`roles`, `permissions` claims with size guard, and a `groups` claim option). ⇢ §5.10
+- **FR-AZ-002** Control-plane authorization (admin catalogue, built-in roles, grant-ceiling rule) enforced in the application-layer pipeline for every command and query. ⇢ SEC-016, BR-019, AB-14
+- **FR-AZ-003** ABAC engine per F5: validated schema, deterministic evaluation, time budget, versioned lifecycle (draft/test/publish/rollback), simulation endpoint, decision log. ⇢ §5.10
+- **FR-AZ-004** `evaluate` API for resource servers, authenticated with client credentials and an `authz.evaluate` scope, organization-bound, rate-limited. ⇢ §5.10
+- **FR-AZ-005** Policies are organization-isolated, and no policy can reference another organization's attributes (validated at publish). ⇢ §5.10 "Prevent cross-organization policy leakage"
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-AZ-01 [FR-AZ-001] Given role R1 inherits R2 and a group holds R1, when a member requests a token, then permissions of both appear (with size guard) and removal from the group removes them.
+- AS-AZ-02 [FR-AZ-001] Given a role hierarchy cycle or depth > 5, when saved, then rejected.
+- AS-AZ-03 [FR-AZ-002] Given an organization administrator without user.suspend, when suspending a user, then 403 and the denial is audited.
+- AS-AZ-04 [FR-AZ-002] Given an admin holding role R, when granting a permission they do not hold themselves, then rejected (grant ceiling); built-in roles cannot be edited.
+- AS-AZ-05 [FR-AZ-003] Given a policy allowing orders.read when subject.department_id equals resource.department_id, when evaluating same-department, then allow; different department, then deny; attribute absent, then deny.
+- AS-AZ-06 [FR-AZ-003] Given an explicit deny policy and an allow policy both matching, when evaluated, then deny wins.
+- AS-AZ-07 [FR-AZ-003] Given a draft policy failing its fixture tests, when publish is requested, then rejected; after publishing v2 and rolling back, v1 behaviour returns as a new published version and history is immutable.
+- AS-AZ-08 [FR-AZ-003] Given a policy exceeding depth/size/time budget, when submitted, then rejected or aborted with deny.
+- AS-AZ-09 [FR-AZ-004] Given a resource server token without scope authz.evaluate, when calling evaluate, then 403; a request exceeding the rate limit gets 429.
+- AS-AZ-10 [FR-AZ-005] Given a policy referencing a resource attribute marked organization B while evaluated in organization A, when published or evaluated, then it is rejected or ignored and no cross-organization data is used.
+- AS-AZ-11 [FR-AZ-001] Given 100 concurrent decision requests after a publish, when the policy-set version changes, then no request uses the superseded policy after the cache TTL (≤ 5 s).
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-003.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-14 | Privilege escalation in admin plane (role self-grant, organization-admin to platform) | Fixed catalogue, grant-ceiling rule (cannot grant more than you hold), built-in roles immutable, step-up |
+| AB-02 | Cross-organization token replay (token from organization A accepted by B) | `iss` per organization, audience validation, `kid` organization-bound JWKS, resource-server lib checks `iss` allow-list |
+
+## 7. Edge cases and design notes
+- same-department read allowed, different-department denied, absence of attribute denies, explicit deny overrides allow, rollback restores previous behaviour, cross-organization resource attribute ignored.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- None at drafting time.
+
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-AZ-001 | §5.10 |
+| FR-AZ-002 | SEC-016, BR-019, AB-14 |
+| FR-AZ-003 | §5.10 |
+| FR-AZ-004 | §5.10 |
+| FR-AZ-005 | §5.10 "Prevent cross-organization policy leakage" |

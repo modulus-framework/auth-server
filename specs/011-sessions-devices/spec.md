@@ -1,0 +1,110 @@
+# Feature Specification: Sessions and devices
+
+**Spec ID**: `011-sessions-devices`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready  
+**BRS sources**: §5.11, BR-013, AC-016, BRS-v1.1 A-15  
+**Depends on**: 004  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+Server-side sessions with idle/absolute lifetimes and concurrency limits, listing and revocation, unusual-session detection, login notifications, and cryptographically-enrolled device registration with an administrator-controlled **device lock** (BRS-v1.1 A-15, ADR-019): when enabled, a user can sign in or obtain tokens only from an enrolled, approved device.
+
+- **Owns:** sessions (sessions, device registrations, device policies, enrollment codes)
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — View and revoke my sessions (P0)
+As an end user, I want to see where I am signed in and revoke a session so that I can cut off a lost device.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Admin revokes sessions (P0)
+As a security administrator, I want to revoke a user's sessions so that I can contain an incident.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+### US3 — Lock access to approved devices (P0)
+As a security administrator, I want to require that users sign in only from enrolled and approved devices so that stolen credentials or session cookies are useless on an attacker's machine.
+**Independent test:** demonstrable on its own via `quickstart.md` step 4.
+
+### US4 — Enroll a new device (P0)
+As an end user on a new device, I want to request enrollment and have it approved so that I can get back in without weakening the lock.
+**Independent test:** demonstrable on its own via `quickstart.md` step 5.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-SES-001** Server-side sessions in PostgreSQL with a Valkey cache. Created at authentication, rotated on privilege change, carrying `auth_time`, `amr`, `acr`. ⇢ §5.11 *(also ⇢ SEC-004)*
+- **FR-SES-002** Organization policies: idle timeout, absolute lifetime, concurrent-session limit with strategy (`block|evict-oldest`), remember-me. ⇢ §5.11
+- **FR-SES-003** List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when a local offline GeoIP database file is configured by the operator** (no third-party lookup; Synvro bundles none), revoke one/all, logout everywhere. Revocation propagates to refresh tokens and back-channel logout. ⇢ §5.11, BR-013 *(also ⇢ PLT-009)*
+- **FR-SES-004** Unusual-session flag (new device fingerprint hash + IP network + UA) and new-login notification. ⇢ §5.11
+- **FR-SES-005** Device registration uses a server-issued enrollment challenge, a device public key and a proof-of-possession signature; a client-generated identifier alone is never accepted as proof of a device. Registrations follow the **Device registration** state machine (`Pending → Approved ⇄ Suspended → Revoked`; `Pending → Rejected | Expired`). ⇢ §5.11, A-15
+- **FR-SES-006** Device lock policy: `mode` is `off` (default), `monitor` or `enforce`, set per organization and tightenable (never loosenable) per unit, group, application and user; the policy also holds `approval_mode` (`admin` default, `existing-device` or `enrollment-code`) and `max_devices_per_user` (default 3 **(proposed)**). Switching to `enforce` needs step-up and a reason, is audited, and is refused if it would leave the acting administrator without an `Approved` device (self-lockout guard). ⇢ A-15
+- **FR-SES-007** Where the effective policy is `enforce`, no session, SSO continuation, authorization code or token is issued unless the request carries valid proof of possession from an `Approved` device registered to that same user; otherwise the outcome is a generic `device_not_authorized` and no session exists. The check runs after primary credentials and MFA (so it reveals nothing about accounts), applies to password, federated and refresh paths, and returns `login_required` for `prompt=none`. It fails closed: if device state cannot be determined, access is denied. ⇢ A-15, AB-23
+- **FR-SES-008** Sessions and refresh-token families record the `device_id` they were issued to. Every token issuance and refresh re-checks the device state, and suspending or revoking a device revokes its sessions and refresh-token families immediately and publishes `session.revoked`. ⇢ A-15, BR-013
+- **FR-SES-009** A user on an unauthorized device who has fully authenticated may submit an enrollment request, which creates a `Pending` registration and no session. Approval follows `approval_mode`: an administrator holding `device.approve`; an already `Approved` device of the same user proving possession (a device can never approve itself); or a single-use enrollment code issued by an administrator, bound to the user, stored hashed and expiring after 24 h **(proposed)**. Pending registrations expire after 72 h **(proposed)**, and the user and eligible approvers are notified. ⇢ A-15, AB-24
+- **FR-SES-010** Administrators holding `device.read`, `device.approve` or `device.revoke` can list, approve, reject, suspend, reinstate and revoke a user's devices. Users can list and revoke their own devices. Enrolling beyond `max_devices_per_user` is refused, and revoking a user's last `Approved` device under `enforce` warns first; recovery then needs an administrator-issued enrollment code. ⇢ A-15
+- **FR-SES-011** In `monitor` mode access is allowed but every would-be denial is recorded as `device.access_denied` with `enforced=false`, and a report lists users with no `Approved` device. An organization owner or security administrator can switch `enforce` to `monitor` or `off` (step-up, audited), which takes effect for new requests immediately. ⇢ A-15
+- **FR-SES-012** Every policy change, device transition, enrollment code issue or use, and denial is audited with ids only; public keys, labels and enrollment codes never appear in logs or events, and deleting a user deletes the user's device registrations (ADR-018). ⇢ A-15, SEC-003
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-SES-01 [FR-SES-001] Given a login, when a session is created, then it stores auth_time, amr, acr, and the session id changes at privilege change (no fixation).
+- AS-SES-02 [FR-SES-002] Given idle timeout 30 min and absolute 8 h, when idle for 31 min on any instance, then the session is expired; at 8 h it ends regardless of activity.
+- AS-SES-03 [FR-SES-002] Given a concurrent limit of 1 with evict-oldest, when a second login occurs, then the first session is revoked; with block, then the second login is refused.
+- AS-SES-04 [FR-SES-003] Given a revoked session, when its refresh token or SSO cookie is used, then refused, back-channel logout is sent, and the session cannot be restored without new authentication (BR-013).
+- AS-SES-05 [FR-SES-003] Given no offline GeoIP database configured, when listing sessions, then no location is shown and no third-party lookup occurs.
+- AS-SES-06 [FR-SES-004] Given a login from a new device fingerprint hash and network, when it succeeds, then the session is flagged unusual and the user receives a notification.
+- AS-SES-07 [FR-SES-005] Given a client-generated device id with no server enrollment proof, when used to claim a trusted device, then refused; an enrolled device must prove possession of its registered key.
+
+- AS-SES-08 [FR-SES-006] Given device lock `off`, when an administrator sets `enforce` without step-up or reason, then it is refused; when the acting administrator has no `Approved` device, then it is refused; when set, then it is audited and a lower scope (unit, group, application or user) can tighten it but an attempt to set `off` below an organization that enforces is rejected.
+- AS-SES-09 [FR-SES-007] Given `enforce`, when a user with valid credentials and MFA signs in from a browser with no `Approved` device, then no session, code or token is issued and the response is the generic `device_not_authorized`; from an `Approved` device with valid proof, then sign-in succeeds.
+- AS-SES-10 [FR-SES-007] Given `enforce`, when a wrong password is used from an unauthorized device, then the response is the same generic failure as for any wrong password, and a replayed challenge, a signature from another user's device, or a session cookie presented without device proof is refused; with `prompt=none` and no proof, then `login_required`.
+- AS-SES-11 [FR-SES-007] Given `enforce` and Valkey unavailable, when a user signs in from an `Approved` device, then device state is read from PostgreSQL and sign-in works; given PostgreSQL also unavailable, then access is denied.
+- AS-SES-12 [FR-SES-008] Given a session and refresh-token family bound to an `Approved` device, when the device is suspended or revoked, then the session and family are revoked immediately, the next refresh fails, and `session.revoked` is published.
+- AS-SES-13 [FR-SES-009] Given `enforce` and `approval_mode=admin`, when a fully authenticated user on a new device requests enrollment, then a `Pending` registration exists with no session, the user and approvers are notified, and after approval the same device can sign in; a device cannot approve itself, and an unapproved request becomes `Expired` after 72 h.
+- AS-SES-14 [FR-SES-009] Given `approval_mode=enrollment-code`, when a code is used twice, after expiry, or by another user, then it is refused; the code is stored hashed and shown once.
+- AS-SES-15 [FR-SES-010] Given a user with `max_devices_per_user` approved devices, when another enrollment is requested, then it is refused; a user can revoke their own device; an administrator without `device.approve` gets 403 and the denial is audited; revoking the last `Approved` device under `enforce` warns first.
+- AS-SES-16 [FR-SES-011] Given `monitor`, when a user signs in from an unknown device, then access is allowed, `device.access_denied` is recorded with `enforced=false`, and the report lists the user; when an organization owner switches `enforce` to `monitor` (step-up), then new sign-ins succeed immediately.
+- AS-SES-17 [FR-SES-012] Given any device lifecycle transition or policy change, when it completes, then an audit event exists, no key material or enrollment code appears in logs or events, and deleting the user removes the device registrations.
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-SCAL-002.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-06 | Refresh token theft and replay | Rotation, reuse detection revokes family and session, sender constraint optional (R2 DPoP) |
+| AB-18 | Session fixation / CSRF on session endpoints | Session id rotation on auth, antiforgery, `SameSite`, origin checks |
+| AB-23 | Stolen credentials, cookie or refresh token used from an unauthorized device | Device proof under `enforce`, device re-check on every refresh, fail closed (FR-SES-007/008) |
+| AB-24 | Device enrollment abuse (self-approval, stolen approval or code, flooding) | No self-approval, single-use hashed codes with TTL, `max_devices_per_user`, notifications, audit (FR-SES-009/010) |
+
+## 7. Edge cases and design notes
+- A non-extractable browser key cannot be copied to another machine, but malware on the enrolled device can still use it; device lock reduces credential-theft risk, it does not make a compromised endpoint trustworthy. A stolen access token stays valid until it expires unless the resource uses reference tokens (ADR-005).
+- Device flow (R1.1) under `enforce`: the browser where the user approves the code must itself be an `Approved` device.
+- revoke → next token refresh fails, SSO cookie invalid, back-channel logout sent; concurrent limit evicts oldest; idle expiry honoured across instances.
+
+## 8. Out of scope
+- Hardware attestation of devices (Apple App Attest, Play Integrity, TPM), MDM/EDR compliance signals and DPoP sender-constrained access tokens: R2, as additional proof types behind the same gate (ADR-019).
+- Device lock for machine clients (`client_credentials`): it applies to interactive user access only.
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- GeoIP: optional and operator-supplied. Synvro reads a configured MMDB-format file (a permissively licensed reader library is verified at version lock); no database is bundled or redistributed. DB-IP Lite (attribution licence) or MaxMind GeoLite2 (the operator accepts its terms) are examples *(decided by owner delegation 2026-11-20)*.
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-SES-001 | §5.11; SEC-004 |
+| FR-SES-002 | §5.11 |
+| FR-SES-003 | §5.11, BR-013; PLT-009 |
+| FR-SES-004 | §5.11 |
+| FR-SES-005 | §5.11; A-15 |
+| FR-SES-006 | A-15 |
+| FR-SES-007 | A-15; AB-23 |
+| FR-SES-008 | A-15; BR-013 |
+| FR-SES-009 | A-15; AB-24 |
+| FR-SES-010 | A-15 |
+| FR-SES-011 | A-15 |
+| FR-SES-012 | A-15; SEC-003 |

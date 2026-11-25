@@ -1,0 +1,183 @@
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.PlatformBootstrap.Domain;
+
+namespace Synvro.Modules.PlatformBootstrap.Application.Admins;
+
+internal static class AdminMapper
+{
+    public static PlatformAdminDto ToDto(PlatformAdmin a) => new(a.Id, a.UserRef, PlatformRoles.ToWire(a.Role), a.Status.ToString());
+}
+
+/// <summary>FR-PLT-003: invite a platform administrator. Needs <c>platform.admin.manage</c>, step-up, is audited and idempotent.</summary>
+public sealed record InvitePlatformAdminCommand(string? Email, string? Role, string? IdempotencyKey)
+    : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand, IIdempotentCommand
+{
+    string IPermissionGuarded.Permission => "platform.admin.manage";
+
+    string IAuditedCommand.AuditAction => "platform.admin.invite";
+}
+
+public sealed class InvitePlatformAdminHandler(
+    IPlatformRepository repository,
+    IEnumerable<IPlatformIdentityPort> identity,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<InvitePlatformAdminCommand, PlatformAdminDto>
+{
+    public async Task<Result<PlatformAdminDto>> HandleAsync(InvitePlatformAdminCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!PlatformRoles.TryParse(command.Role, out var role) || string.IsNullOrWhiteSpace(command.Email) || !command.Email.Contains('@', StringComparison.Ordinal) || command.Email.Length > 254)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Validation("platform.admin_invalid", "A valid email and one of the four platform roles are required."));
+        }
+
+        var port = identity.FirstOrDefault();
+        var platformOrganization = await repository.PlatformOrganizationIdAsync(cancellationToken);
+        if (port is null || platformOrganization is null)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Unavailable("platform.identity_unavailable", "The identity service is not available."));
+        }
+
+        var user = await port.InviteAsync(platformOrganization.Value, command.Email.Trim(), cancellationToken);
+        if (user.IsFailure)
+        {
+            return Result.Failure<PlatformAdminDto>(user.Error);
+        }
+
+        var admin = PlatformAdmin.Invite(user.Value, role, actor.Actor.Id);
+        await repository.AddAdminAsync(admin, cancellationToken);
+        await Publish.ChangedAsync(outbox, admin, platformOrganization.Value, correlation, actor, clock, cancellationToken);
+        return Result.Success(AdminMapper.ToDto(admin));
+    }
+}
+
+/// <summary>FR-PLT-003: change the role of, or disable, a platform administrator. The last active owner can be neither demoted nor disabled (409 <c>owner.last_owner</c>).</summary>
+public sealed record UpdatePlatformAdminCommand(Guid AdminId, string? Role, string? Status, int? IfMatch)
+    : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "platform.admin.manage";
+
+    string IAuditedCommand.AuditAction => "platform.admin.update";
+}
+
+public sealed class UpdatePlatformAdminHandler(
+    IPlatformRepository repository,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>
+{
+    public async Task<Result<PlatformAdminDto>> HandleAsync(UpdatePlatformAdminCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (command.IfMatch is not { } expected)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Validation("platform.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
+        PlatformRole? newRole = null;
+        if (command.Role is not null)
+        {
+            if (!PlatformRoles.TryParse(command.Role, out var parsed))
+            {
+                return Result.Failure<PlatformAdminDto>(Error.Validation("platform.admin_invalid", "Unknown platform role."));
+            }
+
+            newRole = parsed;
+        }
+
+        if (command.Status is not null and not "Disabled")
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Validation("platform.admin_invalid", "The only status change allowed here is Disabled."));
+        }
+
+        if (newRole is null && command.Status is null)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Validation("platform.admin_invalid", "Nothing to change."));
+        }
+
+        // Lock the owner rows first: two concurrent demotions of the last two owners must not both pass the check.
+        var owners = await repository.CountActiveOwnersLockedAsync(cancellationToken);
+        var admin = await repository.FindAdminAsync(command.AdminId, cancellationToken);
+        if (admin is null)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.NotFound("platform.admin_not_found", "No such administrator."));
+        }
+
+        if (newRole is { } role)
+        {
+            var changed = admin.ChangeRole(role, owners);
+            if (changed.IsFailure)
+            {
+                return Result.Failure<PlatformAdminDto>(changed.Error);
+            }
+        }
+
+        if (command.Status is not null)
+        {
+            var disabled = admin.Disable(owners);
+            if (disabled.IsFailure)
+            {
+                return Result.Failure<PlatformAdminDto>(disabled.Error);
+            }
+        }
+
+        if (!await repository.UpdateAdminAsync(admin, expected, cancellationToken))
+        {
+            return Result.Failure<PlatformAdminDto>(Error.PreconditionFailed("concurrency.stale", "The administrator was changed by someone else; reload and retry."));
+        }
+
+        // Administrators exist only after setup, so the platform organization is set; if it is not, the data is inconsistent and nothing is changed.
+        if (await repository.PlatformOrganizationIdAsync(cancellationToken) is not { } platformOrganization)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Unavailable("platform.not_set_up", "The platform has not been set up."));
+        }
+
+        await Publish.ChangedAsync(outbox, admin, platformOrganization, correlation, actor, clock, cancellationToken);
+        return Result.Success(AdminMapper.ToDto(admin));
+    }
+}
+
+internal static class Publish
+{
+    public static Task ChangedAsync(IEventOutbox outbox, PlatformAdmin admin, Guid platformOrganization, ICorrelationContext correlation, ICurrentActor actor, IClock clock, CancellationToken ct) =>
+        outbox.EnqueueAsync(
+            EventEnvelope.Create(
+                PlatformEventTypes.AdminChanged,
+                new OrganizationId(platformOrganization),
+                correlation.Id,
+                actor.Actor,
+                new PlatformAdminChanged(admin.Id, admin.UserRef, PlatformRoles.ToWire(admin.Role), admin.Status.ToString()),
+                clock),
+            ct);
+}
+
+/// <summary>Read side: platform administrators (<c>platform.admin.read</c>).</summary>
+public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
+{
+    public async Task<Result<IReadOnlyList<PlatformAdminDto>>> ListAsync(int? limit, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("platform.admin.read", cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<PlatformAdminDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var admins = await repository.ListAdminsAsync(Math.Clamp(limit ?? 50, 1, 100), null, cancellationToken);
+            return Result.Success<IReadOnlyList<PlatformAdminDto>>(admins.Select(AdminMapper.ToDto).ToList());
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+}

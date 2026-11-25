@@ -1,0 +1,177 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Synvro.Modules.Protocol.Infrastructure.Stores;
+using OpenIddict.Abstractions;
+using OpenIddict.Server;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+using Synvro.Modules.Protocol.Contracts;
+using static OpenIddict.Server.OpenIddictServerEvents;
+
+namespace Synvro.Modules.Protocol.Infrastructure;
+
+/// <param name="RequireHttps">Production: true. Only tests (TestServer) turn it off.</param>
+/// <param name="RefreshTokenLifetime">Default 30 days.</param>
+/// <param name="AccessTokenLifetime">Default 10 minutes (plan section 5); per-application settings within ceilings come with FR-OID-005.</param>
+public sealed record ProtocolOptions(bool RequireHttps = true, TimeSpan? AccessTokenLifetime = null, TimeSpan? RefreshTokenLifetime = null);
+
+public static class ProtocolExtensions
+{
+    /// <summary>
+    /// Registers module 007 on OpenIddict (the only project allowed to reference it, Constitution III). First slice: discovery, JWKS and client credentials per organization.
+    /// Degraded mode (no OpenIddict stores) is used until module 008 provides applications and the token stores of FR-OID-008.
+    /// </summary>
+    public static IServiceCollection AddProtocolModule(this IServiceCollection services, ProtocolOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        options ??= new ProtocolOptions();
+        services.AddSingleton(options);
+        services.AddAdminBearer();
+        services.TryAddSingleton<IOrganizationKeyProvider, InMemoryOrganizationKeyProvider>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<LogoutTokenFactory>();
+        services.TryAddSingleton<IProtocolClientDirectory, DenyAllClientDirectory>();
+        services.TryAddSingleton<Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader, DenyAllProfileReader>();
+        services.AddSingleton<OrganizationOptionsCache>();
+        services.AddSingleton(ProtocolMigrations.Source);
+        services.AddDbContext<ProtocolDbContext>((sp, db) => db
+            .UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>())
+            .UseOpenIddict<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>()
+            .AddInterceptors(new OrganizationConnectionInterceptor()));
+        services.AddScoped<ApplicationMirror>();
+        services.AddScoped<ISessionTokenRevoker, SessionTokenRevoker>();
+        services.AddScoped<IUserTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
+        services.AddScoped<IClientTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
+        var openIddict = services.AddOpenIddict();
+        openIddict.AddCore(core => core.UseEntityFrameworkCore().UseDbContext<ProtocolDbContext>().ReplaceDefaultEntities<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>());
+        openIddict.AddServer(server =>
+        {
+            server.SetConfigurationEndpointUris("/.well-known/openid-configuration")
+                .SetJsonWebKeySetEndpointUris("/connect/jwks")
+                .SetTokenEndpointUris("/connect/token")
+                .SetUserInfoEndpointUris("/connect/userinfo")
+                .SetIntrospectionEndpointUris("/connect/introspect")
+                .SetRevocationEndpointUris("/connect/revoke")
+                .SetEndSessionEndpointUris("/connect/logout");
+            server.SetAuthorizationEndpointUris("/connect/authorize");
+            server.AllowClientCredentialsFlow().AllowAuthorizationCodeFlow().AllowRefreshTokenFlow();
+            // Refresh tokens rotate on every use; a second use of the same token is reuse and revokes the whole family at once (AS-OID-04), so no leeway.
+            server.SetRefreshTokenLifetime(options.RefreshTokenLifetime ?? TimeSpan.FromDays(30)).SetRefreshTokenReuseLeeway(TimeSpan.Zero);
+            // Client authentication, grants, scopes and redirect URIs are enforced from module 008's data by our own handlers; OpenIddict's per-application permission and secret checks are off.
+            server.IgnoreEndpointPermissions().IgnoreGrantTypePermissions().IgnoreResponseTypePermissions().IgnoreScopePermissions();
+            // PKCE is mandatory for every client and S256 is the only method (AS-OID-02); implicit, hybrid and password stay disabled (AS-OID-03).
+            server.RequireProofKeyForCodeExchange();
+            server.Configure(o => o.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
+            server.SetAuthorizationCodeLifetime(TimeSpan.FromSeconds(60));
+            server.SetAccessTokenLifetime(options.AccessTokenLifetime ?? TimeSpan.FromMinutes(10));
+            server.DisableAccessTokenEncryption();
+
+            // Placeholders so OpenIddict's own option validation passes at start-up; replaced per organization by OrganizationServerOptionsMonitor.
+            server.AddEphemeralSigningKey().AddEphemeralEncryptionKey();
+            // Scopes are per organization and per application (module 008), not a static registry: ValidateTokenRequest enforces them against the client's allowed scopes.
+            server.DisableScopeValidation();
+            // Client type and secret are checked by module 008 through ValidateTokenRequest (the mirrored rows carry no secret), so OpenIddict's own two checks are removed.
+            server.RemoveEventHandler(OpenIddictServerHandlers.ValidateClientType.Descriptor);
+            server.RemoveEventHandler(OpenIddictServerHandlers.ValidateClientSecret.Descriptor);
+            // Post-logout redirect URIs are module 008 data, matched exactly by the end-session endpoint (not by the mirrored rows, which can be stale).
+            server.RemoveEventHandler(OpenIddictServerHandlers.Session.ValidateClientPostLogoutRedirectUri.Descriptor);
+            var aspNet = server.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableUserInfoEndpointPassthrough().EnableEndSessionEndpointPassthrough();
+            if (!options.RequireHttps)
+            {
+                aspNet.DisableTransportSecurityRequirement();
+            }
+
+            server.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(b => b.UseInlineHandler(context =>
+            {
+                // OIDC Back-Channel Logout 1.0 section 2.1; every logout token carries a sid.
+                context.Metadata["backchannel_logout_supported"] = true;
+                context.Metadata["backchannel_logout_session_supported"] = true;
+                return default;
+            }));
+            server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.AuthorizationOrder));
+            server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.TokenOrder));
+            server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientAndRedirectUri>().SetOrder(ValidateClientAndRedirectUri.Order));
+            server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientPolicy>());
+            server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
+            server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
+            server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<ValidateTokenRequest>());
+            server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<HandleTokenRequest>());
+            server.AddEventHandler<ValidateTokenContext>(b => b.UseScopedHandler<EndSessionOnRefreshReuse>().SetOrder(EndSessionOnRefreshReuse.Order));
+        });
+        services.AddScoped<OrganizationServerOptionsMonitor>();
+        services.AddScoped<IOptionsMonitor<OpenIddictServerOptions>>(sp => sp.GetRequiredService<OrganizationServerOptionsMonitor>());
+        return services;
+    }
+
+    /// <summary>Adds the OpenIddict request handler. Call after organization resolution and routing.</summary>
+    private static bool ContainsKeysUnavailable(Exception? exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is Synvro.Modules.KeyLifecycle.Contracts.KeysUnavailableException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static IApplicationBuilder UseProtocol(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        // Defense in depth behind organization resolution (module 001): without an organization context OpenIddict is never reached, so it cannot build options for nobody.
+        app.Use(async (http, next) =>
+        {
+            if (http.RequestServices.GetRequiredService<Synvro.BuildingBlocks.Application.Commands.IOrganizationContextAccessor>().Current is null)
+            {
+                // Paths that organization resolution lets through without an organization (health, metrics, first-run setup) are not protocol requests: pass them on.
+                var path = http.Request.Path;
+                if (path.StartsWithSegments("/health") || path.StartsWithSegments("/metrics") || http.RequestServices.GetServices<Synvro.BuildingBlocks.Infrastructure.Http.IOrganizationResolutionExemption>().Any(e => e.Exempts(path)))
+                {
+                    await next(http);
+                    return;
+                }
+
+                http.Response.StatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status421MisdirectedRequest;
+                return;
+            }
+
+            await next(http);
+        });
+        // UseAuthentication is called inside the branch below, whose builder is a copy, so the host would add a second, unconditional authentication middleware at the end of the
+        // pipeline. That one would reach OpenIddict for organization-less requests. This is the marker ASP.NET Core itself sets (AuthAppBuilderExtensions).
+        app.Properties["__AuthenticationMiddlewareSet"] = true;
+        // Requests that passed above without an organization (health, metrics, setup) skip the OpenIddict stack, which cannot build its options for nobody.
+        return app.UseWhen(
+            http => http.RequestServices.GetRequiredService<Synvro.BuildingBlocks.Application.Commands.IOrganizationContextAccessor>().Current is not null,
+            branch =>
+            {
+            // OpenBao down, sealed or too slow, or an organization without a signing key: issuance answers 503 at once, with no fallback to weaker crypto (AS-KEY-10).
+            branch.Use(async (http, next) =>
+            {
+                try
+                {
+                    await next(http);
+                }
+                catch (Exception ex) when (!http.Response.HasStarted && ContainsKeysUnavailable(ex))
+                {
+                    http.Response.Headers.Clear();
+                    http.Response.StatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status503ServiceUnavailable;
+                    http.Response.Headers.RetryAfter = "5";
+                    http.Response.Headers.CacheControl = "no-store";
+                    http.Response.ContentType = "application/problem+json";
+                    await Microsoft.AspNetCore.Http.HttpResponseWritingExtensions.WriteAsync(http.Response, "{\"type\":\"about:blank\",\"title\":\"Signing keys are unavailable\",\"status\":503,\"code\":\"keys.unavailable\"}");
+                }
+            });
+            // The admin API (FR-API-002) is not an OpenIddict endpoint, so its bearer token is validated by the server stack as if it were presented at userinfo: same keys, same store checks.
+            branch.UseAdminBearerRewrite();
+            branch.UseAuthentication();
+            branch.UseAdminBearer();
+            });
+    }
+}

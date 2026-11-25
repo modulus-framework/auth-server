@@ -1,0 +1,105 @@
+using Synvro.Modules.Applications.Api;
+using Synvro.Modules.UsersCredentials.Api;
+using Synvro.Modules.Authorization.Api;
+using Synvro.Modules.MfaTotp.Api;
+using Synvro.Host.Web;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.Modules.OrganizationTenancy.Api;
+using Synvro.Modules.Authorization.Infrastructure;
+using Synvro.Modules.UsersCredentials.Infrastructure;
+using Synvro.Modules.Applications.Infrastructure;
+using Synvro.Modules.MfaTotp.Infrastructure;
+using Synvro.Modules.Notifications.Api;
+using Synvro.Modules.Notifications.Infrastructure;
+using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.AuthFlows.Api;
+using Synvro.Modules.KeyLifecycle.Api;
+using Synvro.Modules.KeyLifecycle.Infrastructure;
+using Synvro.Modules.Protocol.Infrastructure;
+using Synvro.Modules.PlatformBootstrap.Api;
+using Synvro.Modules.PlatformBootstrap.Application.Setup;
+using Synvro.Modules.PlatformBootstrap.Infrastructure;
+using Synvro.Modules.OrganizationTenancy.Infrastructure;
+using Synvro.BuildingBlocks.Infrastructure.Health;
+using Synvro.BuildingBlocks.Infrastructure.Http;
+using Synvro.BuildingBlocks.Infrastructure.Metrics;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddEnvironmentVariables("SYNVRO_");
+builder.ConfigureSynvroShutdown();
+builder.Services.AddSynvroHttp();
+builder.Services.AddSynvroMetrics();
+builder.Services.AddSynvroPlatformDependencies();
+builder.Services.AddSingleton<IClock, SystemClock>();
+builder.Services.AddSynvroCommands();
+// Until authentication lands (modules 002/013) every caller is anonymous and the deny-all authorizer refuses every admin call: fail closed.
+builder.Services.AddScoped<Synvro.Host.Web.RequestActor>();
+builder.Services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICurrentActor>(sp => sp.GetRequiredService<Synvro.Host.Web.RequestActor>());
+builder.Services.AddScoped<Synvro.BuildingBlocks.Application.Events.IEventScopeInitializer, Synvro.Host.Web.SystemEventScope>();
+builder.Services.AddSynvroPersistence(builder.Configuration.GetSection("Database")["ConnectionString"] ?? throw new InvalidOperationException("Setting 'Database:ConnectionString' is required."));
+builder.Services.AddOrganizationTenancy();
+builder.Services.AddPlatformBootstrap(new PlatformOptions(builder.Configuration.GetSection("Platform")["Hostname"] ?? "platform.auth.localhost"));
+builder.Services.AddAuthorizationModule();
+builder.Services.AddUsersModule();
+// The pepper keys the hash of client secrets; without it no client secret can be issued or verified (fail closed). OpenBao-backed once module 006 lands.
+builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(builder.Configuration.GetSection("Applications")["SecretPepper"]));
+builder.Services.AddSessionsModule();
+// Queued notifications: payloads are sealed (Notifications:PayloadKey) and recipients fingerprinted (Notifications:RecipientSalt); missing or malformed secrets stop startup (fail closed).
+builder.Services.AddNotificationsModule(builder.Configuration);
+// Seals TOTP secrets (AES-256-GCM); without the key nobody can enrol or verify an authenticator (fail closed). OpenBao-backed once module 006 lands.
+builder.Services.AddMfaTotpModule(new MfaSecretKeyOptions(builder.Configuration.GetSection("Mfa")["SecretKey"]));
+// Signing keys live in OpenBao Transit (module 006, ADR-006). Without OpenBao only Development may run, on interim in-memory keys that are lost on restart (fail closed elsewhere).
+var openBao = builder.Configuration.GetSection(OpenBaoOptions.Section).Get<OpenBaoOptions>() ?? new OpenBaoOptions();
+if (!string.IsNullOrWhiteSpace(openBao.Address))
+{
+    builder.Services.AddKeyLifecycleModule(openBao);
+    builder.Services.AddPortalClientProvisioning(); // tenant console-client step: the secret goes to OpenBao KV
+    builder.Services.AddTransitSigningKeys();
+}
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("Setting 'OpenBao:Address' is required outside Development: signing keys live in OpenBao.");
+}
+
+builder.Services.AddAuthPageRateLimit(
+    builder.Configuration.GetValue("AuthFlows:PageRateLimit:PermitLimit", AuthPageRateLimit.DefaultPermits),
+    TimeSpan.FromSeconds(builder.Configuration.GetValue("AuthFlows:PageRateLimit:WindowSeconds", (int)AuthPageRateLimit.DefaultWindow.TotalSeconds)));
+// HTTPS is required outside Development. `Protocol:RequireHttps=false` exists only for the development Compose stack, which has no TLS in front of it; never set it in production.
+builder.Services.AddProtocolModule(new ProtocolOptions(RequireHttps: builder.Configuration.GetValue("Protocol:RequireHttps", !builder.Environment.IsDevelopment())));
+
+// The outbox dispatcher runs here, in the one host that has every module's consumers: a message counts as dispatched when all consumers of its process succeeded, so consumers must not be split
+// across hosts. Several web instances are fine (messages are claimed with SKIP LOCKED).
+builder.Services.AddOutboxDispatcher();
+
+var app = builder.Build();
+app.UseSynvroHttp();
+app.UseOrganizationResolution(); // first after correlation and error handling: unknown host 421, non-Active organization 403 (health and metrics bypass)
+app.UseSynvroMetrics();
+app.UseProtocol(); // OpenIddict: discovery, JWKS, token (organization host = issuer)
+app.UseBearerActor();
+app.UseRateLimiter();
+app.MapSynvroHealth();
+app.MapSynvroMetrics();
+app.MapOrganizationTenancyApi();
+app.MapPlatformBootstrapApi();
+app.MapApplicationsApi();
+app.MapNotificationsApi();
+if (!string.IsNullOrWhiteSpace(openBao.Address))
+{
+    app.MapKeysApi();
+}
+app.MapUsersApi();
+app.MapAuthorizationApi();
+app.MapMfaAdminApi();
+app.MapProtocolEndpoints(); // /connect/authorize (OpenIddict passthrough)
+app.MapAuthFlowsEndpoints(); // /auth/login, /auth/logout
+
+await app.RunAsync();
+
+// Marker so integration tests can use WebApplicationFactory<Program>.
+#pragma warning disable CA1050
+public partial class Program;
+#pragma warning restore CA1050

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+.git/
+.github/
+tests/
+tools/
+web/
+docs/
+specs/
+deploy/
+*.md
+.env
+.env.*

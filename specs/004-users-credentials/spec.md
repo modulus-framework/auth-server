@@ -1,0 +1,112 @@
+# Feature Specification: Users and credentials
+
+**Spec ID**: `004-users-credentials`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready  
+**BRS sources**: §5.3, USR-001..018, SEC-002/003/013, BR-012, BR-024, AC-010, AC-011  
+**Depends on**: 001, 003  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+User lifecycle and status machine, profile and attributes, password credentials and policy, lockout, registration, email/phone verification, recovery, import/export, deletion and anonymisation.
+
+- **Owns:** users
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — Self-registration with verification (P0)
+As a visitor, I want to register and verify my email so that I can use applications of this organization.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Password reset (P0)
+As a user, I want to reset a forgotten password via email so that I can regain access securely.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+### US3 — Admin manages users (P0)
+As an organization administrator, I want to create, search, suspend and delete users so that I control who has access.
+**Independent test:** demonstrable on its own via `quickstart.md` step 3.
+
+### US4 — Bulk import (P1)
+As an organization administrator, I want to import users from CSV/JSON so that migration from another system is possible.
+**Independent test:** demonstrable on its own via `quickstart.md`.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-USR-001** CRUD, search (prefix, email, status, attribute filters, cursor paging), activate/deactivate/suspend/archive/delete/restore per F3 state machine, optimistic concurrency. ⇢ USR-002/009/012/013, §5.3 *(also ⇢ BR-001)*
+- **FR-USR-002** Self-registration when organization policy allows. Flow: validate → create `Pending` → send verification (single-use, 24 h, hashed token) → on verify, `Active` or `PendingApproval` per policy. Resending is rate-limited. ⇢ USR-001/004/018, §10.3
+- **FR-USR-003** Password policy (F7), change (requires current password or recent auth), reset via emailed single-use token (1 h, hashed, invalidated by password change), history, optional expiry, `must_change`. Reset revokes all sessions and refresh tokens (configurable). The breached-password list is supplied by the operator (Synvro bundles none): the platform loads a local list file; when none is loaded the breached check is skipped with an operator warning while length, username and history rules still apply. ⇢ USR-006/007, SEC-002/003
+- **FR-USR-004** Lockout and unlock (automatic expiry or admin unlock). ⇢ USR-008, SEC-013 *(also ⇢ BR-012)*
+- **FR-USR-005** Profile and custom attributes: organization-defined attribute schema (type, required, validation, visibility `user-editable|admin-only`), included in tokens only via explicit claim mappers. ⇢ USR-003/011/014
+- **FR-USR-006** Email/phone change requires verification of the new value, notifies the old, keeps old valid until confirmed. ⇢ §5.3 *(also ⇢ USR-005)*
+- **FR-USR-007** Import (CSV/JSON, up to 10 k rows per job, async, dry-run, per-row error report, password hash import for Argon2/PBKDF2/bcrypt with rehash on login) and export (authorized, audited, async). ⇢ USR-010, BR-024
+- **FR-USR-008** Bulk operations (suspend, delete, assign role/group) with per-item result. ⇢ USR-017
+- **FR-USR-009** Account deletion: self-request → grace 14 d **(proposed)** → anonymize (PII removed, tombstone retained) → emit `user.deleted`. Data-subject export of personal data. ⇢ USR-013, §8.3, F-10
+- **FR-USR-010** Account activity history (own and admin view). ⇢ USR-015
+
+**Invitations (owner decision, 2026-11-24; part of FR-USR-001 and FR-USR-002).** An administrator invites a `Pending` user who has an email address.
+- *Resource:* `POST|DELETE|GET /admin/v1/organizations/{org}/users/{userId}/invitation`. POST issues the invitation or sends it again (the earlier one is ended; an expired one can be sent again); DELETE revokes the open one and is idempotent; GET returns the newest invitation's lifecycle status `pending`, `expired`, `accepted` or `revoked`, never the token. POST honours `Idempotency-Key`.
+- *Permission:* `user.invite` (organization-owner, organization-admin, security-admin); nothing implies it, not even `user.create`. Reading the status needs `user.read`.
+- *Lifetime:* the organization chooses 1 to 7 days (`settings.registration.invitationLifetimeDays`), default 7. The expiry is fixed when the invitation is issued, so changing the setting never changes invitations already sent. Timestamps are UTC.
+- *Token:* 32 random bytes, single use, only its SHA-256 stored, bound to the invited address (compared normalized). Changing the user's address ends the invitation; a new one is needed. The link is built on the organization's own canonical host, never on a request header.
+- *Acceptance* (`/auth/accept-invitation`, module 009): the password policy is checked before the token is used; success sets the password, marks the invited address verified, makes the user `Active` and ends other invitations.
+- *`sendInvitation: true` at user creation:* the user is created first, then the same invitation service is used as a separate step. A failure to issue or to queue never undoes the user; the response says whether the invitation was issued and queued, and the administrator can retry through the resource. Queued is never reported as delivered.
+- *Separate lifecycles:* the invitation's status (above) and the delivery of its email (module 003, `GET .../notifications/deliveries`) are independent: a dead-lettered email leaves the invitation `pending`.
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-USR-01 [FR-USR-001] Given 1 M users in an organization, when listing with email prefix filter and cursor paging, then p95 < 500 ms and results are organization-scoped.
+- AS-USR-02 [FR-USR-001] Given a stale row_version on PATCH, when applied, then 409; given an invalid status transition (Deleted→Active), then 422.
+- AS-USR-03 [FR-USR-002] Given registration enabled, when a visitor registers and verifies within 24 h, then the account becomes Active (or Pending-approval per policy).
+- AS-USR-04 [FR-USR-002] Given a used or expired verification token, when presented, then rejected with a uniform error and nothing changes.
+- AS-USR-05 [FR-USR-002] Given the same email registered in organization A and organization B, when both register, then both succeed; given a duplicate verified email in one organization, then rejected.
+- AS-USR-06 [FR-USR-003] Given a password on the breached list, shorter than 12 chars, or equal to the username, when set, then rejected with policy reasons.
+- AS-USR-07 [FR-USR-003] Given a reset for an unknown email, when requested, then the response and timing equal those for a known email and no email is sent.
+- AS-USR-08 [FR-USR-003] Given a successful reset, when completed, then the token is single-use, all sessions and refresh tokens are revoked per policy, and a notification is sent.
+- AS-USR-09 [FR-USR-004] Given 5 failures in 15 min, when the 6th login is attempted, then the account is Locked for 15 min (doubling to 24 h) and the correct password is also refused while locked; an admin unlock restores access.
+- AS-USR-10 [FR-USR-005] Given an admin-only attribute, when the user edits their profile, then the attribute cannot be changed; given a custom attribute not mapped to a claim, then it never appears in tokens.
+- AS-USR-11 [FR-USR-006] Given an email change, when requested, then the old address stays valid and is notified until the new one is verified.
+- AS-USR-12 [FR-USR-007] Given a 10 000-row import with 12 invalid rows, when run, then a per-row error report is produced and valid rows are created; a dry-run changes nothing; imported bcrypt hashes are rehashed to Argon2id on first login.
+- AS-USR-13 [FR-USR-008] Given a bulk suspend of 100 users with 3 missing ids, when run, then 97 succeed and 3 fail with per-item results.
+- AS-USR-14 [FR-USR-009] Given an account deletion request, when the 14-day grace passes, then PII is anonymised, a tombstone remains and user.deleted is emitted; within grace the user may cancel.
+- AS-USR-15 [FR-USR-010] Given logins and a password change, when the user opens activity history, then those events appear and only the user's own events are visible.
+- AS-USR-16 [FR-USR-004] Given a Suspended user, when login, token refresh or introspection occurs, then each is refused (BR-012).
+- AS-USR-17 [FR-USR-003] Given no breached-password list is loaded, when a password is set, then the breached check is skipped, an operator warning exists in the health view, and the other policy rules still apply; given a loaded list, a password on it is rejected.
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-004.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-09 | User enumeration (login, reset, registration) | Uniform responses and timing, rate limits |
+| AB-10 | Credential stuffing / brute force | Progressive lockout, IP and account counters, breached password check |
+
+## 7. Edge cases and design notes
+- uniform response for reset on unknown email; reused reset token rejected; suspended user rejected at login, at token refresh and at introspection (BR-012); duplicate verified email in same organization rejected, same email in another organization allowed.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- Breached-password list: operator-supplied, no bundled list, update cadence set by the operator (quarterly recommended); an offline k-anonymity-style list such as the Pwned Passwords download is the recommended source, and the operator checks its licence terms *(decided by owner delegation 2026-11-20)*.
+- Account-deletion grace of 14 days: **confirmed** *(decided by owner delegation 2026-11-20)*.
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-USR-001 | USR-002/009/012/013, §5.3; BR-001 |
+| FR-USR-002 | USR-001/004/018, §10.3 |
+| FR-USR-003 | USR-006/007, SEC-002/003 |
+| FR-USR-004 | USR-008, SEC-013; BR-012 |
+| FR-USR-005 | USR-003/011/014 |
+| FR-USR-006 | §5.3; USR-005 |
+| FR-USR-007 | USR-010, BR-024 |
+| FR-USR-008 | USR-017 |
+| FR-USR-009 | USR-013, §8.3, F-10 |
+| FR-USR-010 | USR-015 |
+
+## Planned extension (R1.1), not yet specified
+- **Signup items and avatar.** Configurable signup items per organization (which profile fields are asked, required, order, validation) and a user avatar (upload through the 019 storage provider, size and type limits, scanned and re-encoded). To be specified as new FRs before R1.1 starts (BRS-v1.1 A-18).

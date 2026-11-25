@@ -1,0 +1,93 @@
+// Console shell: BFF session, capability-driven navigation, organization banner.
+import { useEffect, useState } from "react";
+import { createTranslator, getCatalog } from "@synvro/shared/i18n";
+import { ErrorBoundary } from "./ErrorBoundary.js";
+import { visibleRoutes } from "./nav.js";
+import { OrganizationBanner } from "./OrganizationBanner.js";
+import { redirectToLogin, useSession } from "./session.js";
+import { DashboardScreen } from "./screens/DashboardScreen.js";
+import { OrganizationsScreen } from "./screens/OrganizationsScreen.js";
+import { UsersScreen } from "./screens/UsersScreen.js";
+
+export function App() {
+  const session = useSession();
+  const [hash, setHash] = useState(() => window.location.hash);
+
+  useEffect(() => {
+    const onHashChange = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (session.status === "unauthenticated") {
+      redirectToLogin();
+    }
+  }, [session.status]);
+
+  if (session.status === "loading") {
+    return <p aria-busy="true">Loading…</p>;
+  }
+
+  if (session.status === "unauthenticated") {
+    return <p>Redirecting to sign-in…</p>;
+  }
+
+  if (session.status === "error") {
+    const p = session.problem!;
+    return (
+      <div role="alert">
+        <p>{p.title}</p>
+        {p.correlationId !== undefined && (
+          <p>
+            Error reference: <code>{p.correlationId}</code>
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const user = session.user!;
+  const routes = visibleRoutes(user.capabilities);
+  const routeId = currentRouteId(hash);
+  const t = createTranslator(getCatalog("en"));
+
+  return (
+    <ErrorBoundary>
+      <OrganizationBanner user={user} />
+      <nav aria-label="Primary">
+        <ul>
+          {routes.map((r) => (
+            <li key={r.id} aria-current={r.id === routeId ? "page" : undefined}>
+              <a href={r.id === "dashboard" ? "/console/" : `/console/#${r.path.slice(1)}`}>{t(r.labelKey)}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <main id="main">{renderScreen(routeId, user, session.getCsrfToken)}</main>
+    </ErrorBoundary>
+  );
+}
+
+/** R1 screens; the rest arrive with backend milestones M2+. */
+function renderScreen(routeId: string, user: { displayName: string; organization: { id: string; name: string } }, getCsrfToken: () => string | null) {
+  switch (routeId) {
+    case "organizations":
+      return <OrganizationsScreen getCsrfToken={getCsrfToken} />;
+    case "users":
+      return <UsersScreen getCsrfToken={getCsrfToken} organizationId={user.organization.id} />;
+    default:
+      return (
+        <>
+          <DashboardScreen getCsrfToken={getCsrfToken} />
+          <p>Signed in as {user.displayName}.</p>
+        </>
+      );
+  }
+}
+
+/** Route id from the URL hash; defaults to the dashboard. */
+function currentRouteId(hash: string): string {
+  const id = hash.replace(/^#/, "");
+  return id.length > 0 ? id : "dashboard";
+}

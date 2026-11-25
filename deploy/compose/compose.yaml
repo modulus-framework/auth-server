@@ -1,0 +1,140 @@
+# Synvro development stack (FR-FND-008): PostgreSQL, Valkey, OpenBao (dev mode, profile "dev"), migrations, web host, worker, OTel collector.
+#   cp .env.example .env && docker compose up --build
+# Only the web host publishes a port. OpenBao in dev mode is in-memory and unsealed: development only.
+name: synvro
+
+x-app-env: &app-env
+  SYNVRO_Database__ConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_app;Password=${APP_DB_PASSWORD}"
+  SYNVRO_Valkey__Host: valkey
+  SYNVRO_Valkey__Password: ${VALKEY_PASSWORD}
+  SYNVRO_OpenBao__Address: http://openbao:8200
+  SYNVRO_OpenBao__Token: ${OPENBAO_DEV_TOKEN}
+  SYNVRO_OpenBao__EnsureMount: "true" # development only: mounts the Transit engine
+  SYNVRO_Notifications__PayloadKey: ${NOTIFICATIONS_PAYLOAD_KEY} # base64, exactly 32 bytes
+  SYNVRO_Notifications__RecipientSalt: ${NOTIFICATIONS_RECIPIENT_SALT} # base64, at least 16 bytes
+  SYNVRO_Protocol__RequireHttps: "false" # development stack only: no TLS in front of the web host; production keeps the default (HTTPS required)
+  SYNVRO_Applications__SecretPepper: ${APPLICATIONS_SECRET_PEPPER} # base64, at least 32 bytes: keys the hash of client secrets (without it no client secret can be issued)
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: synvro_migrator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: synvro
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synvro_migrator -d synvro"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  valkey:
+    image: docker.io/valkey/valkey:8
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--appendonly", "yes"]
+    environment:
+      REDISCLI_AUTH: ${VALKEY_PASSWORD}
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  openbao:
+    profiles: ["dev"]
+    image: docker.io/openbao/openbao:2
+    command: ["server", "-dev", "-dev-root-token-id=${OPENBAO_DEV_TOKEN}", "-dev-listen-address=0.0.0.0:8200"]
+    cap_add:
+      - IPC_LOCK
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8200/v1/sys/health >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Development mail catcher (profile "dev"): SMTP on 1025 inside the stack, web UI on 8025 is not published; use `docker compose exec` or add a port locally.
+  mailpit:
+    profiles: ["dev"]
+    image: docker.io/axllent/mailpit:v1.21
+
+  otel-collector:
+    image: docker.io/otel/opentelemetry-collector:0.140.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../otel/collector.yaml:/etc/otelcol/config.yaml:ro
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        PROJECT: Synvro.Host.Migrator
+    environment:
+      SYNVRO_Database__MigratorConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_migrator;Password=${POSTGRES_PASSWORD}"
+      SYNVRO_Database__AppPassword: ${APP_DB_PASSWORD}
+      SYNVRO_Database__RetentionPassword: ${RETENTION_DB_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    <<: *hardened
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        PROJECT: Synvro.Host.Web
+    environment:
+      <<: *app-env
+    ports:
+      - "${SYNVRO_WEB_PORT:-18080}:8080"
+      # Internal /metrics listener: loopback only, never behind the public proxy.
+      - "127.0.0.1:${SYNVRO_METRICS_PORT:-19464}:9464"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/live HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    <<: *hardened
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        PROJECT: Synvro.Host.Worker
+    environment:
+      <<: *app-env
+      SYNVRO_Notifications__Smtp__Host: mailpit # development: the Mailpit catcher; production sets a real relay and its credentials
+      SYNVRO_Notifications__Smtp__Port: "1025"
+      SYNVRO_Notifications__Smtp__Security: None
+      SYNVRO_Notifications__Smtp__FromAddress: no-reply@synvro.localhost
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    <<: *hardened
+
+volumes:
+  pgdata:
+  valkeydata:

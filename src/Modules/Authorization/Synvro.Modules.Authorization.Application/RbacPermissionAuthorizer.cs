@@ -1,0 +1,75 @@
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.Modules.Authorization.Domain;
+using Synvro.Modules.PlatformBootstrap.Contracts;
+
+namespace Synvro.Modules.Authorization.Application;
+
+/// <summary>Role ids held by an actor in an organization: direct assignments plus those inherited through group membership (module 005). Implemented by infrastructure.</summary>
+public interface ISubjectRoleDirectory
+{
+    Task<IReadOnlyList<string>> RoleIdsAsync(Guid organizationId, EventActor actor, CancellationToken cancellationToken);
+}
+
+/// <summary>Custom roles of an organization (built-in roles are code-defined).</summary>
+public interface ICustomRoleStore
+{
+    Task<IReadOnlyList<RoleDefinition>> ListAsync(Guid organizationId, CancellationToken cancellationToken);
+}
+
+/// <summary>Decision log: every denial is recorded (allows are sampled elsewhere). Never receives tokens or request bodies.</summary>
+public interface IDecisionLog
+{
+    Task RecordDenyAsync(string permission, Guid organizationId, EventActor actor, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The real <see cref="IPermissionAuthorizer"/> (FR-AZ-002): deny by default; no organization, no identified actor or a permission outside the catalogue is denied without any lookup.
+/// Roles are only asked for the current organization.
+/// </summary>
+public sealed class RbacPermissionAuthorizer(
+    ICurrentActor actor,
+    IOrganizationContextAccessor context,
+    ISubjectRoleDirectory directory,
+    ICustomRoleStore customRoles,
+    IDecisionLog decisions) : IPermissionAuthorizer
+{
+    public async Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken)
+    {
+        if (context.Current is not { } current || actor.Actor.Id is null || !PermissionCatalogue.Exists(permission))
+        {
+            return false;
+        }
+
+        var organizationId = current.OrganizationId.Value;
+        var roleIds = await directory.RoleIdsAsync(organizationId, actor.Actor, cancellationToken);
+        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken));
+        if (roles.EffectivePermissions(roleIds).Contains(permission))
+        {
+            return true;
+        }
+
+        await decisions.RecordDenyAsync(permission, organizationId, actor.Actor, cancellationToken);
+        return false;
+    }
+}
+
+/// <summary>
+/// Adds the role of a platform administrator (module 002) to the assigned roles. Only for actors of type <c>platform_admin</c>, and the source itself answers only for the
+/// Platform Organization, so platform power never reaches a customer organization (BR-019).
+/// </summary>
+public sealed class PlatformAwareRoleDirectory(ISubjectRoleDirectory inner, IPlatformAdminRoleSource source) : ISubjectRoleDirectory
+{
+    public async Task<IReadOnlyList<string>> RoleIdsAsync(Guid organizationId, EventActor actor, CancellationToken cancellationToken)
+    {
+        var assigned = await inner.RoleIdsAsync(organizationId, actor, cancellationToken);
+        if (actor.Type != "platform_admin" || actor.Id is not { } userRef
+            || await source.RoleOfAsync(organizationId, userRef, cancellationToken) is not { } platformRole
+            || !PlatformRoleMapping.TryMap(platformRole, out var role))
+        {
+            return assigned;
+        }
+
+        return assigned.Contains(role) ? assigned : [.. assigned, role];
+    }
+}

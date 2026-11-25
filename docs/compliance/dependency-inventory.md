@@ -1,0 +1,89 @@
+# Dependency and licence inventory
+
+**Status legend:** *Per BRS* = licence as stated in BRS §2, not independently verified · *Claimed* = stated by the author from general knowledge, **not verified** · *Declared* = SPDX expression read from the exact version's package metadata (nuspec); licence text not yet read · *Verified* = licence text of the exact version checked (fill in version, date, reviewer). **Nothing is Verified yet.** All entries must be verified at version-lock time (M0) and re-verified on upgrade.
+
+## Runtime and platform
+| Component | Purpose | Licence (claimed) | Status | Version (locked) | Notes |
+|---|---|---|---|---|---|
+| .NET 10 / ASP.NET Core | Backend | MIT | Per BRS | | LTS |
+| Entity Framework Core (`Microsoft.EntityFrameworkCore`) | Persistence | MIT | Verified | 10.0.15 | locked 2026-11-21 (nuspec SPDX `MIT`); transitive packages checked MIT |
+| Npgsql.EntityFrameworkCore.PostgreSQL | EF Core PostgreSQL provider | PostgreSQL licence | Verified | 10.0.4 | locked 2026-11-21 (nuspec SPDX `PostgreSQL`); same version line as Npgsql |
+| YamlDotNet | OpenAPI diff gate (tools/Synvro.Gates); contract body checks (tests/Isolation.Tests) | MIT | Declared | 18.1.0 | locked 2026-11-21 (nuspec SPDX `MIT`); build-time tool and tests only |
+| Npgsql | PostgreSQL driver | PostgreSQL licence | Declared | 10.0.4 | locked 2026-11-20 (nuspec SPDX `PostgreSQL`) |
+| Dapper | Read queries | Apache-2.0 | Declared | 2.1.100 | locked 2026-11-21 (nuspec SPDX `Apache-2.0`); BRS §16 |
+| OpenIddict (`OpenIddict.AspNetCore`, `OpenIddict.EntityFrameworkCore`) | OAuth/OIDC engine | Apache-2.0 | Verified | 7.9.0 | referenced by `Synvro.Modules.Protocol.Infrastructure` since 2026-11-22; locked 2026-11-21 for spike S1 (nuspec SPDX `Apache-2.0`, net10.0 targets); transitives Microsoft.IdentityModel.* 8.23.0 are MIT; Protocol module Infrastructure only |
+| PostgreSQL | Database | PostgreSQL licence | Per BRS | | |
+| Valkey | Cache | BSD-3-Clause | Per BRS | | |
+| StackExchange.Redis (or Valkey-compatible client) | Valkey client | MIT | Claimed | | verify compatibility |
+| OpenBao | Secrets/keys | MPL-2.0 | Per BRS | | unmodified |
+| Otp.NET | TOTP | MIT | Per BRS | | |
+| fido2-net-lib | Passkeys and security keys (R2) | MIT | Per BRS | | |
+| FIDO Metadata Service data | Not used at R2 (manual AAGUID allow-list); possible later | terms to verify | Claimed | | verify before any use |
+| SMS/voice provider adapters | Phone OTP (R2): generic HTTP adapter first, no vendor SDK | to verify per provider | Claimed | | vendor terms to verify before any vendor adapter |
+| APNs / FCM | Mobile push (R3): called through their HTTP APIs, no vendor SDK | service terms to verify | Claimed | | verify before use |
+| iOS and Android push SDKs | Synvro-authored SDKs (R3) | MIT (ADR-015) | Not applicable | | Synvro-authored |
+| Argon2 library (e.g. Konscious.Security.Cryptography or libsodium binding) | Password hashing | to verify | Claimed | | choose in M2; verify |
+| PBKDF2-HMAC-SHA256 (`System.Security.Cryptography`, .NET BCL) | Interim password hasher (module 004) | n/a (framework) | Verified | MIT (runtime) | No package added; replaced or complemented by Argon2id once the library above is verified. Format is self-describing, so hashes upgrade on login. |
+| MailKit | SMTP client of module 003 | MIT | Declared | 4.18.1 | locked 2026-11-23 (nuspec SPDX `MIT`); transitives MimeKit 4.18.1 (MIT), BouncyCastle.Cryptography 2.7.0 (MIT), System.Formats.Asn1 (MIT); `System.Security.Cryptography.Pkcs` pinned to 10.0.15 (MIT) because 10.0.0 has advisory GHSA-846f-f764-76mx |
+| Quartz.NET | Scheduling | Apache-2.0 | Claimed | | |
+| LDAP client (e.g. Novell.Directory.Ldap.NETStandard) | LDAP/AD sync (spec 107, R2) | MIT (to verify) | Claimed | | choose and verify before 107 starts |
+| OAuth provider adapters (own, or e.g. AspNet.Security.OAuth.Providers) | Social login presets (spec 022, R1.1) | to verify | Claimed | | prefer own thin adapters |
+| RADIUS client | RADIUS authenticator (spec 109, R2) | to verify | Claimed | | or own implementation |
+| Microsoft.AspNetCore.Authentication.Negotiate | Kerberos/SPNEGO (spec 203, R3) | MIT (to verify) | Claimed | | needs system Kerberos libraries; verify their licence |
+| Fluid.Core | Template engine for 003, 009, 019 (spike S4 decision 2026-11-21); in use by module 003 since 2026-11-23 | MIT | Declared | 3.0.0 | locked 2026-11-21 (nuspec SPDX `MIT`); transitives Parlot (BSD-3-Clause), TimeZoneConverter (MIT), Microsoft.Bcl.* (MIT); used only behind the `SafeModel` whitelist converter |
+| Scriban | Rejected candidate in spike S4; referenced only by the throwaway `spikes/s4` project, never shipped | BSD-2-Clause | Declared | 7.6.1 | remove from `Directory.Packages.props` when `spikes/s4` is archived |
+| Serilog | Logging | Apache-2.0 | Per BRS | | |
+| OpenTelemetry .NET | Telemetry | Apache-2.0 | Per BRS | | |
+| SAML library | R3 | **unknown** | **Unverified** | | spike S5 |
+| PDF library | Reports R1.1 | **unknown** | **Unverified** | | exclude non-OSI community licences |
+| Offline GeoIP database | Session location (optional) | **unknown** | **Unverified** | | check redistribution terms |
+| Breached-password list | Password policy | **unknown** | **Unverified** | | check redistribution terms |
+
+## Frontend
+| Component | Purpose | Licence (claimed) | Status |
+|---|---|---|---|
+| React, react-dom | UI | MIT | Declared | 19.3.1 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| TypeScript | Language | Apache-2.0 | Per BRS |
+| Radix UI (`@radix-ui/react-*`) | Accessible primitives | MIT | Declared | 1.x (dialog 1.3.1 latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| Tailwind CSS | Styling | MIT | Declared | 4.3.5 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| Vite, @vitejs/plugin-react | Build | MIT | Declared | 8.3.8 / 6.3.0 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| OpenAPI client generator | API client | to verify | Claimed |
+| Playwright (`@playwright/test`) | E2E tests | Apache-2.0 | Declared | 1.65.1 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| axe-core, @axe-core/playwright | Accessibility tests | MPL-2.0 | Declared | 4.14.1 / 4.14.0 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text; MPL-2.0 is allowed unmodified; test tooling only, not shipped |
+
+## Infrastructure and tooling (not linked into the product)
+| Component | Purpose | Licence (claimed) | Status | Notes |
+|---|---|---|---|---|
+| HAProxy | Reverse proxy | GPL-2.0 (community) | Claimed | separate service; BRS lists "open-source editions" |
+| Nginx | Reverse proxy | BSD-2-Clause | Claimed | |
+| Prometheus | Metrics (scrapes the in-process `/metrics` endpoint; no Prometheus client package: the host uses `System.Diagnostics.Metrics` and a small text exporter) | Apache-2.0 | Per BRS | |
+| Grafana OSS | Dashboards | AGPL-3.0 | Per BRS | optional, separate, unmodified |
+| Docker Engine / Podman | Containers | Apache-2.0 | Per BRS | |
+| Open Policy Agent | Advanced policy (R2) | Apache-2.0 | Per BRS | optional |
+| Testcontainers, Testcontainers.PostgreSql | Evaluated for integration tests (module 001) and **not adopted**: its container start call hangs on Podman; the isolation fixture starts a container through the CLI instead | MIT | Declared | 4.17.0 | removed from `Directory.Packages.props` 2026-11-21; revisit if CI uses Docker |
+| xunit | Tests | Apache-2.0 | Declared | 2.9.3 | locked in `Directory.Packages.props` 2026-11-20 |
+| xunit.runner.visualstudio | Test runner | Apache-2.0 | Declared | 3.1.5 | locked 2026-11-20 |
+| Microsoft.NET.Test.Sdk | Test host | MIT | Declared | 17.14.1 | locked 2026-11-20 |
+| coverlet.collector | Coverage | MIT | Declared | 6.0.4 | locked 2026-11-20 |
+| Microsoft.AspNetCore.TestHost | In-memory HTTP host for tests | MIT | Declared | 10.0.15 | locked 2026-11-21 |
+| Microsoft.Extensions.Hosting | Worker host | MIT | Declared | 10.0.15 | locked 2026-11-20 |
+| Microsoft.Extensions.DependencyInjection(.Abstractions) | DI for building blocks and tests | MIT | Declared | 10.0.15 | locked 2026-11-21 |
+| .NET SDK 10.0.403 | Build | MIT | Per BRS | 10.0.403 | pinned in `global.json` |
+| NetArchTest / ArchUnitNET | Architecture tests (type-level rules, later) | MIT / Apache-2.0 | Claimed | | NetArchTest.Rules 1.3.2 carries no licence in its package metadata, so it is **not** added; the module boundary rules parse project references instead (tests/Architecture.Tests). Verify the licence text before adding either library |
+| k6 or NBomber | Load tests | AGPL-3.0 (k6) / to verify | Claimed | tool only, not distributed |
+| PgBouncer | Optional connection pooler; used in spike S3 to test transaction pooling, not part of the reference topology | ISC (to verify) | Claimed | | spike tool only until verified |
+| gitleaks, Trivy / OSV-Scanner, CycloneDX tooling | Supply-chain checks | MIT / Apache-2.0 | Claimed | |
+| Mailpit | Dev mail catcher | MIT | Claimed | dev only |
+| OWASP ZAP | DAST baseline | Apache-2.0 | Claimed | |
+| TypeScript | Language (web) | Apache-2.0 | Declared | 7.0.2 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| @tanstack/react-table (TanStack Table) | Headless data grid over semantic `<table>` | MIT | Declared | 9.3.1 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text; accessibility checked in spike S4 supporting check, fallback is a plain paginated table |
+| openapi-typescript, openapi-fetch | Typed API client generated from the OpenAPI contracts | MIT | Declared | 7.13.0 / 0.17.0 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| @redocly/cli | Bundles the OpenAPI contracts (external $refs to openapi-common.yaml) before openapi-typescript | MIT | Declared | 2.5.x (latest seen) | owner-approved 2026-11-21 (build-time tool only, not shipped); lock the exact version in `web/package-lock.json` and re-check its licence text |
+| msw (Mock Service Worker) | API mocks for development and tests | MIT | Declared | 3.0.7 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| Vitest, @testing-library/react | Web unit and component tests | MIT | Declared | 5.1.1 / 16.3.3 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
+| OIDF conformance suite | OIDC conformance | to verify | Claimed | tool only |
+
+## Review log
+| Date | Reviewer | Scope | Result |
+|---|---|---|---|
+| 2026-11-21 | Owner (via backend agent) | Transitive npm licences found by the new `license-npm` gate: MIT-0 (@csstools/*), Python-2.0 (argparse), BlueOak-1.0.0 (graceful-fs, lru-cache), CC0-1.0 (mdn-data) | Approved; allow-list extended in license-policy.md, AGENTS.md/CLAUDE.md and LicenseGate.DefaultAllowList; `license-npm` gate green on `web/package-lock.json` |

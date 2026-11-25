@@ -1,0 +1,25 @@
+# Tasks: Identity Console (React)
+
+**Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
+
+## Phase 1 — Setup
+- [ ] T001 Create the `web/console` React + TypeScript + Vite project and the BFF endpoint group in `Synvro.Host.Web` (no module .NET projects; boundary per ADR-007). *Done-check:* `dotnet build`, `dotnet test tests/Architecture.Tests` and the SPA build pass.
+- [ ] T002 [P] Generate the typed API client in `web/shared` from the admin OpenAPI (016). *Done-check:* build and client regeneration is deterministic in CI.
+- [ ] T003 [P] Test: AS-CON-01, AS-CON-08 `[FR-CON-001]`. *Done-check:* tests exist, tagged `FR=FR-CON-001`, and fail for the right reason
+- [ ] T004 Implement `FR-CON-001`: The Console is a static SPA behind a BFF: it holds no tokens, uses the `__Host-` session cookie, and has an... *Done-check:* `dotnet test --filter "FR=FR-CON-001"` green
+- [ ] T005 [P] Test: AS-CON-02 `[FR-CON-002]`. *Done-check:* tests exist, tagged `FR=FR-CON-002`, and fail for the right reason
+- [ ] T006 Implement `FR-CON-002`: Navigation per §8.1, but **menu items and routes are generated from the effective permission set** returned... *Done-check:* `dotnet test --filter "FR=FR-CON-002"` green
+- [ ] T007 [P] Test: AS-CON-03 `[FR-CON-003]`. *Done-check:* tests exist, tagged `FR=FR-CON-003`, and fail for the right reason
+- [ ] T008 Implement `FR-CON-003`: Organization switcher with explicit context banner, so every screen shows which organization is being administered. *Done-check:* `dotnet test --filter "FR=FR-CON-003"` green
+- [ ] T009 [P] Test: AS-CON-04 `[FR-CON-004]`. *Done-check:* tests exist, tagged `FR=FR-CON-004`, and fail for the right reason
+- [ ] T010 Implement `FR-CON-004`: Screens (R1): dashboard, organizations, organization settings, users, units, groups, applications, scopes, roles/permissio... *Done-check:* `dotnet test --filter "FR=FR-CON-004"` green
+- [ ] T011 [P] Test: AS-CON-05, AS-CON-06 `[FR-CON-005]`. *Done-check:* tests exist, tagged `FR=FR-CON-005`, and fail for the right reason
+- [ ] T012 Implement `FR-CON-005`: UX standards: Radix primitives + Tailwind tokens, keyboard-accessible, WCAG 2.2 AA, i18n-ready, error bound... *Done-check:* `dotnet test --filter "FR=FR-CON-005"` green
+- [ ] T013 [P] Test: AS-CON-07 `[FR-CON-006]`. *Done-check:* tests exist, tagged `FR=FR-CON-006`, and fail for the right reason
+- [ ] T014 Implement `FR-CON-006`: API client generated from OpenAPI (no hand-written fetch types). Playwright e2e suite for core flows. *Done-check:* `dotnet test --filter "FR=FR-CON-006"` green
+
+## Final phase — Hardening and checkpoint
+- [ ] T015 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
+- [ ] T016 Extend redaction canary corpus; verify audit and metrics for every privileged command
+- [ ] T017 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
+- [ ] T018 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory

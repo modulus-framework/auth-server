@@ -1,0 +1,30 @@
+{
+  "name": "@synvro/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./api": "./src/api/index.ts",
+    "./problem-details": "./src/problem-details/index.ts",
+    "./i18n": "./src/i18n/index.ts",
+    "./mocks": "./src/mocks/index.ts",
+    "./step-up": "./src/step-up/index.ts"
+  },
+  "scripts": {
+    "generate:api": "npm run bundle:contracts && openapi-typescript contracts/bundled-console.yaml -o src/api/schema-console.ts && openapi-typescript contracts/bundled-account.yaml -o src/api/schema-account.ts && openapi-typescript contracts/bundled-admin-organizations.yaml -o src/api/schema-admin-organizations.ts && openapi-typescript contracts/bundled-admin-platform.yaml -o src/api/schema-admin-platform.ts && openapi-typescript contracts/bundled-admin-users.yaml -o src/api/schema-admin-users.ts",
+    "bundle:contracts": "redocly bundle ../../specs/017-identity-console/contracts/openapi.yaml -o contracts/bundled-console.yaml && redocly bundle ../../specs/018-account-portal/contracts/openapi.yaml -o contracts/bundled-account.yaml && redocly bundle ../../specs/001-organization-tenancy/contracts/openapi.yaml -o contracts/bundled-admin-organizations.yaml && redocly bundle ../../specs/002-platform-bootstrap/contracts/openapi.yaml -o contracts/bundled-admin-platform.yaml && redocly bundle ../../specs/004-users-credentials/contracts/openapi.yaml -o contracts/bundled-admin-users.yaml",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.5.0",
+    "openapi-typescript": "7.13.0",
+    "msw": "3.0.7",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.1"
+  }
+}

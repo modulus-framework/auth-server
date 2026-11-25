@@ -1,0 +1,49 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.UsersCredentials.Contracts;
+using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.UsersCredentials.Application;
+
+namespace Synvro.Modules.UsersCredentials.Infrastructure;
+
+public static class UsersExtensions
+{
+    /// <summary>Registers module 004 (requires <c>AddSynvroPersistence</c>). Provides <see cref="IPlatformIdentityPort"/>, so first-run setup and administrator invitations work.</summary>
+    public static IServiceCollection AddUsersModule(this IServiceCollection services, Pbkdf2Options? hashing = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(UsersMigrations.Source);
+        services.AddSingleton<IPasswordHasher>(new Pbkdf2PasswordHasher(hashing ?? new Pbkdf2Options()));
+        services.AddScoped<IUserStore, PostgresUserStore>();
+        services.AddSingleton<ILoginStore, PostgresLoginStore>();
+        services.AddSingleton<IUserProfileReader, PostgresUserProfileReader>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IPasswordAuthenticator, PasswordAuthenticator>();
+        services.AddSingleton<IPasswordResetStore, PostgresPasswordResetStore>();
+        services.AddScoped<PasswordResetService>();
+        services.AddScoped<IPasswordResetPort>(sp => sp.GetRequiredService<PasswordResetService>());
+        services.AddSingleton<IInvitationStore, PostgresInvitationStore>();
+        services.AddScoped<InvitationService>();
+        services.AddScoped<IInvitationPort>(sp => sp.GetRequiredService<InvitationService>());
+        services.AddScoped<InvitationHandlers>();
+        services.AddScoped<ICommandHandler<SendInvitationCommand, InvitationDto>>(sp => sp.GetRequiredService<InvitationHandlers>());
+        services.AddScoped<ICommandHandler<RevokeInvitationCommand, InvitationDto>>(sp => sp.GetRequiredService<InvitationHandlers>());
+        services.AddScoped<InvitationQueries>();
+        services.AddScoped<IUserReader, PostgresUserReader>();
+        services.AddScoped<UserQueries>();
+        services.AddScoped<ICommandHandler<CreateUserCommand, UserDto>, CreateUserHandler>();
+        services.AddScoped<ICommandHandler<PatchUserCommand, UserDto>, PatchUserHandler>();
+        services.AddScoped<ICommandHandler<SuspendUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<ICommandHandler<DeactivateUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<ICommandHandler<ArchiveUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<ICommandHandler<RestoreUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<ICommandHandler<UnlockUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<ICommandHandler<ReactivateUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<IPlatformIdentityPort, PlatformIdentityService>();
+        services.AddSingleton<IUserContactStore, PostgresUserContactStore>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaResetNoticeConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaRecoveryCodeNoticeConsumer>();
+        return services;
+    }
+}

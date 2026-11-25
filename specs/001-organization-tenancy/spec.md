@@ -1,0 +1,91 @@
+# Feature Specification: Organization and tenancy
+
+**Spec ID**: `001-organization-tenancy`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready (spike S3 passed 2026-11-21; ADR-002 Accepted)  
+**BRS sources**: §4, §5.2, BR-001..006, BR-020, BR-021, AC-001..003  
+**Depends on**: none (provisioning completes via 001's own `organization.provisioning_step_completed` event; no reference to 006 or 013)  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+Organization identity, hostname-based resolution, lifecycle state machine, per-organization settings, isolation context and the cross-cutting organization guard used by every other module.
+
+- **Owns:** organizations
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — Platform admin creates an organization (P0)
+As a platform administrator, I want to create an organization with its own hostname and default policies so that a customer gets an isolated identity environment.
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Unknown or disabled organization is refused (P0)
+As the platform owner, I want requests for unknown or non-active organizations rejected before any authentication so that no data can leak across organizations.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+### US3 — Export and import organization configuration (P1)
+As a platform administrator, I want to export an organization configuration and import it elsewhere so that environments are reproducible.
+**Independent test:** demonstrable on its own via `quickstart.md` step 3.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-RLM-001** Create organization with `name`, `slug` (`^[a-z][a-z0-9-]{2,30}[a-z0-9]$`), hostname, template of default policies; slug and hostname must be unique and not reserved or tombstoned. ⇢ RLM-001/006/021/022, BR-002/003/021 *(also ⇢ RLM-002)*
+- **FR-RLM-002** Provisioning shall be an idempotent saga (create rows → keys → defaults → roles → verify → Active) with compensation. ⇢ §10.1
+- **FR-RLM-003** Lifecycle transitions per F3, each requiring a reason and step-up, each audited, each triggering session/token invalidation where specified. ⇢ RLM-003/004/005, BR-020 *(also ⇢ PLT-003, RLM-022)*
+- **FR-RLM-004** Organization resolution per F2, with negative-lookup caching, unknown host `421`, non-Active refusal. ⇢ §4.3, BR-004/005, AC-003 *(also ⇢ BR-001, BR-006, SEC-011)*
+- **FR-RLM-005** Per-organization settings (password, MFA, session, registration, recovery, allowed origins, issuer, email) with schema version, validation against platform ceilings, optimistic concurrency, change audit with before/after diff (secrets redacted). ⇢ RLM-007/010/011/012/013/017/018 *(also ⇢ RLM-002)*
+- **FR-RLM-006** Export/import of organization configuration as a versioned JSON/YAML document (no secrets, no users by default), with dry-run diff. ⇢ RLM-020, PLT-015/016
+- **FR-RLM-007** Organization statistics read model. ⇢ RLM-019
+- **FR-RLM-008** Reserved slug list (platform, admin, api, auth, www, static, health, scim, saml, …) is configurable by platform owner only. ⇢ RLM-021
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-RLM-01 [FR-RLM-001] Given a slug in the reserved list, when a platform admin creates the organization, then 422 with code organization.slug_reserved and nothing persisted.
+- AS-RLM-02 [FR-RLM-001] Given a hostname already bound to another organization (or a tombstoned slug), when creating, then 409 with a stable error code.
+- AS-RLM-03 [FR-RLM-002] Given key creation fails mid-provisioning, when the saga retries or compensates, then the organization never becomes Active with missing keys and no orphan rows remain after rollback.
+- AS-RLM-04 [FR-RLM-002] Given the same create request replayed with the same Idempotency-Key, when processed, then one organization exists.
+- AS-RLM-05 [FR-RLM-003] Given an Active organization, when suspended with a reason after step-up, then auth, token, introspection and userinfo are refused within 5 s and an audit event is written; when re-activated, then service resumes.
+- AS-RLM-06 [FR-RLM-003] Given an organization admin of organization A, when attempting to delete organization A or any organization, then 403 (platform-only transition, BR-019).
+- AS-RLM-07 [FR-RLM-003] Given an organization in PendingDeletion, when the grace period elapses, then data and keys are destroyed, a tombstone remains and the slug stays reserved for the configured period.
+- AS-RLM-08 [FR-RLM-004] Given an unknown Host header, when any request arrives, then 421 and no organization fallback occurs.
+- AS-RLM-09 [FR-RLM-004] Given X-Forwarded-Host from an untrusted peer, when processed, then the header is ignored and the real Host is used.
+- AS-RLM-10 [FR-RLM-005] Given an MFA policy weaker than the platform ceiling, when saved, then 422; given a concurrent edit with stale row_version, then 409; the audit diff redacts secrets.
+- AS-RLM-11 [FR-RLM-006] Given an exported configuration, when imported in dry-run into a new organization, then a diff is returned without changes; exported files contain no secrets or users.
+- AS-RLM-12 [FR-RLM-007] Given activity in organization A, when an organization-A admin views statistics, then only organization-A counts are returned.
+- AS-RLM-13 [FR-RLM-008] Given a non-owner platform admin, when editing the reserved slug list, then 403.
+- AS-RLM-14 [FR-RLM-004] Given a token or id from organization B used in a path for organization A, when the request is made, then 404 and the Isolation suite records zero leaks.
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-005, NFR-AVAIL-002.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-01 | Host header spoofing to reach another organization | Trusted-proxy rule, strict host match, 421 on unknown, no fallback |
+| AB-02 | Cross-organization token replay (token from organization A accepted by B) | `iss` per organization, audience validation, `kid` organization-bound JWKS, resource-server lib checks `iss` allow-list |
+| AB-03 | IDOR across organizations through admin API IDs | Organization in path, L2/L4 isolation, 404 not 403 for foreign ids |
+| AB-19 | Tenant resource exhaustion (noisy neighbor) | Per-organization rate and quota limits, bounded queries, job fairness |
+
+## 7. Edge cases and design notes
+- reserved slug rejected; duplicate hostname rejected; suspend blocks login and token endpoint within cache TTL ≤ 5 s (push invalidation via Valkey pub/sub); cross-organization admin attempt returns 404; delete → slug reserved for configured period.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- None open. Spike S3 passed (2026-11-21): the RLS design (`set_config(..., true)` per transaction, `NULLIF` policy, non-owner role) is confirmed; the constraints it added are in ADR-002 and `research.md`.
+- Slug reservation 365 days and PendingDeletion grace 30 days: **confirmed** *(decided by owner delegation 2026-11-20)*.
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-RLM-001 | RLM-001/006/021/022, BR-002/003/021; RLM-002 |
+| FR-RLM-002 | §10.1 |
+| FR-RLM-003 | RLM-003/004/005, BR-020; PLT-003, RLM-022 |
+| FR-RLM-004 | §4.3, BR-004/005, AC-003; BR-001, BR-006, SEC-011 |
+| FR-RLM-005 | RLM-007/010/011/012/013/017/018; RLM-002 |
+| FR-RLM-006 | RLM-020, PLT-015/016 |
+| FR-RLM-007 | RLM-019 |
+| FR-RLM-008 | RLM-021 |

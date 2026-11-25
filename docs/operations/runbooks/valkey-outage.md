@@ -1,0 +1,18 @@
+# Runbook: Valkey outage
+
+- **Trigger:** Readiness shows valkey failing; cache miss ratio 0; rate-limit errors.
+- **Roles:** Operator.
+- **Last reviewed:** 2026-11-19 (draft; validate in a game day before R1)
+
+## Procedure
+1. Confirm platform is in degraded mode per ADR-009: caches fail open to PostgreSQL; security counters fall back to the conservative per-instance limiter; strict-mode organizations may refuse logins.
+   Revocation is not weakened: session, token-family, `kid` and device state are read from PostgreSQL (authoritative, ADR-005/009 updates), so authorize, token, userinfo, introspection and the device gate stay correct, only slower. If PostgreSQL is also down they deny.
+2. Restart or fail over Valkey; check memory/eviction and persistence.
+3. After recovery, counters restart from zero: temporarily raise monitoring on lockout and OTP failures.
+4. Verify organization-status and policy caches repopulate; pub/sub invalidation works (suspend/activate a test organization).
+
+## Verification
+readiness green; per-instance limiter alerts cleared; test organization suspend propagates ≤ 5 s.
+
+## Escalation
+If the procedure does not restore service within the RTO, escalate to the platform owner and open a full-platform recovery (see `../backup-recovery-dr.md`).

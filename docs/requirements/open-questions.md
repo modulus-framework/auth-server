@@ -1,0 +1,68 @@
+# Open questions and decisions
+
+Generated 2026-11-19 from module specs plus owner decisions. All `[NEEDS CLARIFICATION]` items in R1 specs must reach zero before the corresponding `plan.md` is accepted.
+
+## Owner decisions required
+
+| # | Decision | Recommendation | Needed by |
+|---|---|---|---|
+| D1 | Synvro's own licence (ADR-015) | **Decided: MIT** (owner, 2026-11-20) | done |
+| D2 | NFR targets (availability, RPO/RTO, capacity) | **Decided:** catalogue accepted; NFR-PERF-001 revised to 25 logins/s, NFR-PERF-006/007 added, Argon2id tuned for ≈100 ms; NFR-AVAIL-002 reworded 2026-11-21 after spike S2 (OpenBao down stops issuance immediately) | done |
+| D3 | R1 scope definition (F-01) | **Decided:** confirmed; all specified R1 scope stays, no cut line (roadmap §1.1); schedule re-validated at M0 exit | done |
+| D4 | Admin access to organization user data only via break-glass (F-09) | **Decided:** yes; two distinct non-requester approvers (one a platform owner), 4 h, organization owner notified and can revoke, credentials never exposed | done |
+| D5 | Product name/domain defaults for dev | **Decided:** `*.auth.localhost` default (see deployment.md), `localtest.me` as fallback | done |
+
+## Spikes
+
+See `docs/architecture/spikes/` (S1 OpenIddict multi-organization, S2 OpenBao keys, S3 RLS + EF, S4 auth portal topology, plus the R3 SAML library spike).
+
+## Per-module open questions
+
+- **001 Organization and tenancy:** S3 result: **resolved 2026-11-21.** `set_config(..., true)` per transaction works under Npgsql pooling; PgBouncer transaction mode was not tested and is not part of the reference topology (see ADR-002).
+- **001 Organization and tenancy:** Confirm slug reservation default of 365 days and PendingDeletion grace of 30 days (proposed).
+- **003 Notifications:** `retryDelivery` (retry of a dead-lettered delivery) conflicts with FR-NTF-004: the sealed payload, which holds the reset or invitation link, is deleted when a message is dead-lettered, so there is nothing to resend. Options: (a) drop the endpoint and let the originating flow (password reset, invitation) issue a fresh message, (b) keep the payload of dead letters for a short, fixed period (a link that is still valid is then stored longer than the history rule allows). The endpoint is not built; proposed: (a). Owner to decide.
+- **003 Notifications:** Verify licence/version of the dev mail-capture tool (Mailpit) and MailKit before adding to the inventory.
+- **004 Users and credentials:** Choose breached-password list source and update cadence (offline k-anonymity file; licence of the list must allow redistribution).
+- **004 Users and credentials:** Confirm account-deletion grace of 14 days (proposed).
+- **011 Sessions and devices (device lock, A-15, ADR-019):** Confirm proposed defaults: default `mode=off` and `approval_mode=admin`; `max_devices_per_user=3`; pending enrollment expires after 72 h; enrollment code TTL 24 h; browsers supported through a WebCrypto non-extractable key (R1), native attestation and DPoP in R2.
+- **006 Key lifecycle:** S2 result: **resolved 2026-11-21.** Transit signing (ADR-006); NFR-AVAIL-002 reworded by owner decision. E6 (revocation propagation across instances) and E9 (Data Protection key ring) move into module 006 and 000 tests.
+- **006 Key lifecycle:** Define platform-level dual-approval mechanics for key revocation.
+- **007 OIDC / OAuth 2.0 protocol layer:** S1 result: **resolved 2026-11-21.** Option (a) (ADR-003). Built in: PAR, mTLS client authentication, device flow and token exchange (enable by configuration in their releases). Custom: back-channel logout sender, dynamic client registration. Not available: DPoP.
+- **009 Authentication flows and Auth Portal:** S4 result: **resolved 2026-11-21.** Option (b) (ADR-007); Fluid is the shared template engine; residual browser-level checks move into the 009, 017 and 018 test plans.
+- **011 Sessions and devices:** Choose an offline GeoIP database and check its licence terms for redistribution.
+- **016 Management API and platform services:** Select the PDF generation library after licence review (QuestPDF is excluded as it is not OSI-licensed).
+- **017 Identity Console (React):** Confirm UI component set: Radix primitives + Tailwind; check the accessibility of the chosen data-grid component.
+- **010 MFA (R1):** the authenticator contract (FR-MFA-008) is frozen in R1 (replaces the earlier "extension point must be stable" question); review it against the R2 and R3 outlines before accepting the plan.
+- **101 SCIM 2.0 provisioning (R2):** Interoperability test targets (Entra ID, Okta developer tenants).
+- **101 SCIM 2.0 provisioning (R2):** Filter grammar parser: custom, needs a fuzz-test plan.
+- **102 Advanced ABAC and OPA seam (R2):** OPA deployment model and latency budget.
+- **103 Advanced security monitoring (R2):** Requires a stable R1 security-event schema.
+- **200 SAML 2.0 IdP and SP (R3):** Library and licence selection (ADR-017) must complete first.
+- **201 Advanced enterprise federation (R3):** Isolation proof obligations for BR-006.
+- **202 Risk-based authentication (R3):** Privacy impact assessment; offline GeoIP dependency.
+
+## Decisions taken by owner delegation (2026-11-20): confirm or override
+The owner asked the assistant to decide these. They are recorded in the outline specs and ADR-020; reverse any you disagree with.
+
+| Spec | Decision |
+|---|---|
+| 105 Mobile push | Open protocol plus iOS and Android SDKs and a reference sample app; no store-published authenticator app. Each organization supplies its own APNs and FCM credentials; adapters use plain HTTP APIs. Number matching mandatory. Release R3. |
+| 100 Passkeys and security keys | RP ID = exact organization primary hostname; hostname change is a guarded operation with user-impact warning; attestation `none` (default), `packed`, `fido-u2f` with a manual AAGUID allow-list; FIDO Metadata Service not used at R2. |
+| 104 Phone OTP | Organization brings its own provider; generic HTTP adapter first, at most one vendor adapter after licence check; cost and regulation on the organization operator. |
+| 106 Authentication policy | `acr`: `urn:synvro:acr:sf`, `urn:synvro:acr:mfa`, `urn:synvro:acr:phr`; platform admins require `phr` after an enrollment grace period, organization admins `mfa` by default. |
+| Release placement | 100, 104, 106 in R2; 105 in R3 (promotable). |
+| Licences | No unverified dependency or provider enters the build; each stays "to verify" in the dependency inventory until its licence text is checked. |
+
+All owner decisions D1–D5 are now decided.
+
+## Casdoor-parity extension (BRS-v1.1 A-18, 2026-11-21)
+- **022 Social login providers:** which presets ship in R1.1; own adapters or a provider package (licence check first).
+- **107 LDAP/AD sync:** LDAP client library and licence; is the read-only LDAP facade in R2.
+- **108 External DB syncers:** fixed query templates or free SQL; supported databases and driver licences.
+- **109 RADIUS:** library or own implementation; RadSec by default.
+- **110 MCP and dynamic client registration:** depends on spike S1; default policy for dynamically registered public clients.
+- **203 Kerberos, 204 CAS:** demand check before specifying.
+
+- **001 Settings ceilings (FR-RLM-005):** the spec names "platform ceilings" without numbers. Implemented as configuration with proposed values: minimum password length 10, MFA not forced, maximum session lifetime 30 days (43200 min). Owner to confirm or change; the organization default is minLength 12, MFA off, session 12 h.
+
+- **003 Organization default notification language (FR-NTF-003):** the fallback chain names an "organization default", but no organization setting (module 001) holds a language. Proposed: add `settings.defaultLocale` (BCP 47, default `en`) to module 001 and implement `IOrganizationDefaultLocale` from it. Until then the chain is user locale, its language, `en`.

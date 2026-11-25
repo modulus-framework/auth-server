@@ -1,0 +1,212 @@
+// Organizations screen (FR-CON-004, M1): semantic table, cursor pagination (limit/cursor/
+// nextCursor), problem-details surfaced with correlation id.
+import { parseProblem } from "@synvro/shared/problem-details";
+import { retryOnceOnCsrfInvalid, runWithStepUp } from "@synvro/shared/step-up";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
+import type { CsrfProvider } from "@synvro/shared/api";
+
+type OrganizationsClient = ReturnType<typeof createProxiedAdminOrganizationsClient>;
+
+interface Organization {
+  id: string;
+  slug: string;
+  name: string;
+  status: string;
+  primaryHostname: string;
+}
+
+interface OrganizationsPage {
+  items: Organization[];
+  nextCursor?: string | null;
+}
+
+const PAGE_SIZE = 25;
+
+export interface OrganizationsScreenProps {
+  getCsrfToken: CsrfProvider;
+  /** Re-authentication (step-up); defaults to the BFF login redirect. */
+  reauthenticate?: () => Promise<void>;
+  /** Re-fetch the session (new CSRF token) after csrf.invalid. */
+  refreshSession?: () => Promise<void>;
+}
+
+export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReauthenticate, refreshSession = async () => undefined }: OrganizationsScreenProps): ReactNode {
+  const [page, setPage] = useState<OrganizationsPage | null>(null);
+  const [confirmOrganization, setConfirmOrganization] = useState<Organization | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursors, setCursors] = useState<string[]>([]); // stack for "previous"
+  const [problem, setProblem] = useState<{ title: string; correlationId?: string } | null>(null);
+
+  const client: OrganizationsClient = useMemo(() => createProxiedAdminOrganizationsClient({ getCsrfToken }), [getCsrfToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const res = await client.GET("/admin/v1/organizations", {
+        params: { query: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) } },
+      });
+      if (cancelled) return;
+      if (res.error !== undefined) {
+        // openapi-fetch has already consumed and parsed the error body.
+        const p = parseProblem(res.error ?? null, res.response.status, res.response.headers.get("retry-after") ?? undefined);
+        setProblem({ title: p.title, ...(p.correlationId !== undefined ? { correlationId: p.correlationId } : {}) });
+        return;
+      }
+      setPage((res.data ?? { items: [] }) as OrganizationsPage);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, cursor]);
+
+  const reload = async (): Promise<void> => {
+    setCursor((c) => c);
+    setPage(null);
+    const res = await client.GET("/admin/v1/organizations", {
+      params: { query: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) } },
+    });
+    if (res.error === undefined) {
+      setPage((res.data ?? { items: [] }) as OrganizationsPage);
+    }
+  };
+
+  const suspendOrganization = async (target: Organization): Promise<boolean> => {
+    setBusy(true);
+    try {
+      type SuspendResult = { ok: true; value: unknown } | { ok: false; response: Response; error: unknown };
+      const op = async (): Promise<SuspendResult> => {
+        const res = await client.POST("/admin/v1/organizations/{organizationId}:suspend", {
+          params: { path: { organizationId: target.id } },
+          body: { reason },
+        } as unknown as Parameters<typeof client.POST>[1]);
+        if (res.error === undefined) {
+          return { ok: true, value: res.data };
+        }
+        // openapi-fetch has consumed the error body; carry the parsed error along.
+        return { ok: false, response: res.response, error: res.error };
+      };
+      const result = await runWithStepUp(() => retryOnceOnCsrfInvalid(op, refreshSession), reauthenticate);
+      if (result.ok) {
+        await reload();
+        return true;
+      }
+      // step_up_required / csrf.invalid keep the dialog open for the retry;
+      // other problems surface in the main area.
+      const p = parseProblem(result.error ?? null, result.response.status, result.response.headers.get("retry-after") ?? undefined);
+      if (p.code === "auth.step_up_required" || p.code === "csrf.invalid") {
+        return false;
+      }
+      setProblem({ title: p.title, ...(p.correlationId !== undefined ? { correlationId: p.correlationId } : {}) });
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (problem !== null) {
+    return (
+      <div role="alert">
+        <p>{problem.title}</p>
+        {problem.correlationId !== undefined && (
+          <p>
+            Error reference: <code>{problem.correlationId}</code>
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (page === null) {
+    return <p aria-busy="true">Loading…</p>;
+  }
+
+  const goToNext = () => {
+    if (page.nextCursor) {
+      setCursors((stack) => [...stack, cursor ?? ""]);
+      setCursor(page.nextCursor);
+    }
+  };
+  const goToPrevious = () => {
+    const stack = [...cursors];
+    const last = stack.pop();
+    setCursors(stack);
+    setCursor(last === "" || last === undefined ? null : last);
+  };
+
+  return (
+    <section aria-labelledby="organizations-heading">
+      <h2 id="organizations-heading">Organizations</h2>
+      <table>
+        <caption>Organizations in this platform</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Hostname</th>
+            <th scope="col">Status</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {page.items.map((organization) => (
+            <tr key={organization.id}>
+              <td>{organization.name}</td>
+              <td>{organization.primaryHostname}</td>
+              <td>{organization.status}</td>
+              <td>
+                {organization.status === "Active" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReason("");
+                      setConfirmOrganization(organization);
+                    }}
+                  >
+                    Suspend
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {confirmOrganization !== null && (
+        <ConfirmDialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) setConfirmOrganization(null);
+          }}
+          title={`Suspend ${confirmOrganization.name}`}
+          body="All authentication for this organization will be refused and its sessions invalidated."
+          confirmationText={confirmOrganization.slug}
+          confirmLabel="Suspend"
+          extraField={{ label: "Reason", value: reason, onValueChange: setReason, required: true }}
+          onConfirm={() => suspendOrganization(confirmOrganization)}
+        />
+      )}
+      <nav aria-label="Pagination">
+        {cursors.length > 0 && (
+          <button type="button" onClick={goToPrevious}>
+            Previous
+          </button>
+        )}
+        {page.nextCursor !== null && page.nextCursor !== undefined && (
+          <button type="button" onClick={goToNext}>
+            Next
+          </button>
+        )}
+      </nav>
+    </section>
+  );
+}
+
+/** Default step-up: send the user through BFF login (re-authentication). */
+function defaultReauthenticate(): Promise<void> {
+  return new Promise((resolve) => {
+    window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}`);
+    resolve();
+  });
+}

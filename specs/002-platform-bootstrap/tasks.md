@@ -1,0 +1,37 @@
+# Tasks: Platform bootstrap and administrators
+
+**Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
+
+## Phase 1 — Setup
+- [x] T001 Create module projects `Synvro.Modules.PlatformBootstrap.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 Add schema `platform` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [x] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+
+## Phase 2 — Foundational
+- [x] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
+- [x] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+
+## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
+- [x] T006 [P] Test: AS-PLT-01, AS-PLT-02, AS-PLT-03 `[FR-PLT-001]`. *Done-check:* tests exist, tagged `FR=FR-PLT-001`, and fail for the right reason
+- [x] T007 *(`Application/Setup`: token issued on start by `SetupTokenService` (console only, hash stored, 15 min), `CompleteSetupCommand` verifies under a row lock and completes exactly once; the identity (user + password) goes through `IPlatformIdentityPort`, implemented by module 004, so until then setup fails closed with 503 and the token is not consumed.)* Implement `FR-PLT-001`: On first start with an empty database the system shall enter *setup mode*, emit a one-time setup token to t... *Done-check:* `dotnet test --filter "FR=FR-PLT-001"` green
+- [x] T008 [P] Test: AS-PLT-04 `[FR-PLT-002]`. *Done-check:* tests exist, tagged `FR=FR-PLT-002`, and fail for the right reason
+- [ ] T009 *(partly done: the Platform Organization is created through the normal provisioning saga of module 001 with the reserved slug `platform` allowed; it stays `Provisioning` until the modules owning the `keys`, `rbac-defaults`, `console-client` and `notifications-defaults` steps report them. **Update 2026-11-24: `keys` (006), `rbac-defaults` (013) and `notifications-defaults` (003) now report through the outbox dispatcher (verified on the Compose stack); only `console-client` (007/008) is missing.** AS-PLT-04 (Active, Console client registered) therefore waits for those modules.)* Implement `FR-PLT-002`: The Platform Organization shall be created automatically, with the Identity Console registered as its confidential... *Done-check:* `dotnet test --filter "FR=FR-PLT-002"` green
+- [x] T010 [P] Test: AS-PLT-05, AS-PLT-06 `[FR-PLT-003]`. *Done-check:* tests exist, tagged `FR=FR-PLT-003`, and fail for the right reason
+- [ ] T011 *(partly done: list, invite and update (role change, disable) with step-up, audit, ETag and the last-owner rule under row locks (AS-PLT-05, concurrency tested); invitations need module 004. Open: AS-PLT-06, forced MFA enrolment (module 010).)* Implement `FR-PLT-003`: Platform administrators: invite, role-assign (owner/admin/security/auditor), disable. Platform owner count ... *Done-check:* `dotnet test --filter "FR=FR-PLT-003"` green
+- [ ] T012 [P] Test: AS-PLT-07, AS-PLT-08 `[FR-PLT-004]`. *Done-check:* tests exist, tagged `FR=FR-PLT-004`, and fail for the right reason
+- [ ] T013 Implement `FR-PLT-004`: Global settings, security policy ceilings, maintenance mode (read-only API + banner; auth continues unless ... *Done-check:* `dotnet test --filter "FR=FR-PLT-004"` green
+- [ ] T014 [P] Test: AS-PLT-09 `[FR-PLT-005]`. *Done-check:* tests exist, tagged `FR=FR-PLT-005`, and fail for the right reason
+- [ ] T015 Implement `FR-PLT-005`: System health and component status view. *Done-check:* `dotnet test --filter "FR=FR-PLT-005"` green
+- [ ] T016 [P] Test: AS-PLT-10 `[FR-PLT-006]`. *Done-check:* tests exist, tagged `FR=FR-PLT-006`, and fail for the right reason
+- [ ] T017 Implement `FR-PLT-006`: Platform dashboard statistics. *Done-check:* `dotnet test --filter "FR=FR-PLT-006"` green
+- [ ] T018 [P] Test: AS-PLT-11, AS-PLT-12, AS-PLT-13, AS-PLT-14 `[FR-PLT-007]`. *Done-check:* tests exist, tagged `FR=FR-PLT-007`, and fail for the right reason
+- [ ] T019 Implement `FR-PLT-007`: Break-glass: time-boxed, dual-approved, audited access grant to an organization's user data. *Done-check:* `dotnet test --filter "FR=FR-PLT-007"` green
+
+## Final phase — Hardening and checkpoint
+- [ ] T020 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
+- [ ] T021 Add every new organization-scoped endpoint to `Isolation.Tests`
+- [ ] T022 Extend redaction canary corpus; verify audit and metrics for every privileged command
+- [ ] T023 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
+- [ ] T024 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+**Slice (2026-11-24): bootstrap client.** Setup completion creates one first-party client (`admin` scope, machine to machine) with the `organization-owner` role assignment (`subject_type = client`) for the platform organization. The secret is shown once through `IBootstrapSecretSink`, stored hashed, and appears in no event. The repeat of the same event creates nothing. Test: `BootstrapAdminClientTests` (AS-PLT-04). Open: tenant organizations have no `console-client` reporter yet.

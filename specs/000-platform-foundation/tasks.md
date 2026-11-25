@@ -1,0 +1,36 @@
+# Tasks: Platform foundation
+
+**Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
+
+## Phase 1 — Setup
+- [x] T001 Create the solution (`Synvro.slnx`), `global.json`, `Directory.Build.props`, central package management, the building-block projects `Synvro.BuildingBlocks.{Domain,Application,Infrastructure,Organizations,Observability}`, the hosts `Synvro.Host.Web` and `Synvro.Host.Worker`, and `tests/Architecture.Tests` (no business module projects: this is the foundation). *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 [P] Add the shared contracts of the foundation: `Result<T>`/`Error` (Domain), `IClock`, `IOrganizationContext`/`OrganizationId` (Organizations), the integration event envelope and the module template used by later modules. *Done-check:* build
+
+## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
+- [x] T003 [P] Test: AS-FND-01 `[FR-FND-001]`. *Done-check:* tests exist, tagged `FR=FR-FND-001`, and fail for the right reason
+- [x] T004 Implement `FR-FND-001`: The system shall be a single solution with the module layout in F1 and arch-tests that fail the build on bo... *Done-check:* `dotnet test --filter "FR=FR-FND-001"` green
+- [x] T005 [P] Test: AS-FND-02, AS-FND-03 `[FR-FND-002]`. *Done-check:* tests exist, tagged `FR=FR-FND-002`, and fail for the right reason
+- [x] T006 Implement `FR-FND-002`: The system shall expose `/health/live`, `/health/ready` (checks PostgreSQL, Valkey, OpenBao, migrations) an... *Done-check:* `dotnet test --filter "FR=FR-FND-002"` green
+- [x] T007 [P] Test: AS-FND-04 `[FR-FND-003]`. *Done-check:* tests exist, tagged `FR=FR-FND-003`, and fail for the right reason
+- [x] T008 Implement `FR-FND-003`: All errors shall be RFC 9457 `application/problem+json` with stable `code`, `traceId`, `correlationId`. *Done-check:* `dotnet test --filter "FR=FR-FND-003"` green
+- [x] T009 [P] Test: AS-FND-05 `[FR-FND-004]`. *Done-check:* tests exist, tagged `FR=FR-FND-004`, and fail for the right reason
+- [x] T010 Implement `FR-FND-004`: Every request shall have a correlation id (accept `X-Correlation-Id` if well-formed, else generate), propag... *Done-check:* `dotnet test --filter "FR=FR-FND-004"` green
+- [x] T011 [P] Test: AS-FND-06 `[FR-FND-005]`. *Done-check:* tests exist, tagged `FR=FR-FND-005`, and fail for the right reason
+- [x] T012 Implement `FR-FND-005`: Configuration shall be layered (defaults → file → env → OpenBao), validated at startup (fail fast), no secr... *Done-check:* `dotnet test --filter "FR=FR-FND-005"` green
+- [x] T013 [P] Test: AS-FND-07 `[FR-FND-006]`. *Done-check:* tests exist, tagged `FR=FR-FND-006`, and fail for the right reason
+- [x] T014 Implement `FR-FND-006`: The pipeline shall provide behaviours: validation, authorization, organization-context, unit-of-work, audit, idemp... *Done-check:* `dotnet test --filter "FR=FR-FND-006"` green
+- [x] T015 [P] Test: AS-FND-08, AS-FND-09 `[FR-FND-007]`. *Done-check:* tests exist, tagged `FR=FR-FND-007`, and fail for the right reason
+- [x] T016 Implement `FR-FND-007`: The CI shall run build, unit/integration/arch/isolation tests, license gate, vuln scan, secret scan, SBOM, ... *Done-check:* `dotnet test --filter "FR=FR-FND-007"` green
+- [x] T017 [P] Test: AS-FND-10 `[FR-FND-008]`. *Done-check:* tests exist, tagged `FR=FR-FND-008`, and fail for the right reason
+- [x] T018 Implement `FR-FND-008`: `docker compose up` shall start PostgreSQL, Valkey, OpenBao (dev mode only in dev profile), the web host, w... *Done-check:* `dotnet test --filter "FR=FR-FND-008"` green
+
+## Final phase — Hardening and checkpoint
+- [x] T019 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
+- [x] T020 Extend redaction canary corpus; verify audit and metrics for every privileged command *(done for the surfaces module 000 owns: canary corpus over error bodies, `/metrics` and logs; `/metrics` RED series on the internal listener. Module 000 has no privileged commands; later modules extend `RedactionCanaryTests.Corpus` and verify their own audit events)*
+- [x] T021 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
+- [x] T022 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+**Outbox dispatcher (2026-11-24, added after T022; Constitution V, ADR "transactional outbox").** `IIntegrationEventConsumer` (Application: consumer name, event type, `HandleAsync(EventMessage)`) and `OutboxDispatcher` + `OutboxDispatcherService` (Infrastructure, registered in the worker with `AddOutboxDispatcher`). It claims due `Pending` messages that a consumer subscribes to with `FOR UPDATE SKIP LOCKED` (several workers are safe), calls each subscribed consumer once (`core.consumed_events`, so a retry skips consumers that already succeeded), marks the message `Dispatched`, retries a failure with a growing delay (5 s doubling to 15 min) and dead-letters after 8 attempts, keeping only the error type name. Messages nobody subscribes to stay `Pending` (audit events, for example, until an audit consumer exists). Ordering is by creation time within one worker, not guaranteed across workers: consumers must be idempotent and order-tolerant. Tests: `OutboxDispatcherTests` (5, PostgreSQL: delivery with content, unsubscribed left alone, retry/backoff/dead letter, per-consumer idempotence, two racing workers). Before this nothing consumed the outbox, so no module could react to another module's event; the provisioning steps of modules 006, 013 and 007 build on it.
+
+
+**Slice (2026-11-24): idempotency store.** `PostgresIdempotencyStore` backs `ICommandBus` idempotency (two tests). Dev stack: `APPLICATIONS_SECRET_PEPPER` and `Protocol:RequireHttps=false` added to Compose.

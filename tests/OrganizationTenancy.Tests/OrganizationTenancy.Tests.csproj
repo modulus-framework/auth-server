@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Infrastructure\Synvro.Modules.OrganizationTenancy.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Api\Synvro.Modules.OrganizationTenancy.Api.csproj" />
+    <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Domain\Synvro.Modules.OrganizationTenancy.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Application\Synvro.Modules.OrganizationTenancy.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

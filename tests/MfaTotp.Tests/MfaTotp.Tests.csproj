@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\MfaTotp\Synvro.Modules.MfaTotp.Infrastructure\Synvro.Modules.MfaTotp.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\MfaTotp\Synvro.Modules.MfaTotp.Application\Synvro.Modules.MfaTotp.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\MfaTotp\Synvro.Modules.MfaTotp.Contracts\Synvro.Modules.MfaTotp.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

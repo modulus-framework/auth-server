@@ -1,0 +1,50 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Synvro.Modules.MfaTotp.Application;
+using Synvro.Modules.MfaTotp.Contracts;
+
+namespace Synvro.Modules.MfaTotp.Infrastructure;
+
+public static partial class MfaTotpExtensions
+{
+    /// <summary>Registers module 010's TOTP service (requires <c>AddSynvroPersistence</c>, which provides the data source).</summary>
+    public static IServiceCollection AddMfaTotpModule(this IServiceCollection services, MfaSecretKeyOptions key, MfaPolicy? policy = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(key);
+        services.AddSingleton(MfaTotpMigrations.Source);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(policy ?? new MfaPolicy());
+        services.AddSingleton<ISecretProtector>(new AesGcmSecretProtector(key));
+        // Scoped so that what the store writes to the outbox carries the request's correlation id.
+        services.AddScoped<ITotpStore, PostgresTotpStore>();
+        services.AddSingleton<IMfaSecurityEvents, LoggingSecurityEvents>();
+        services.AddScoped<IMfaService, MfaService>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<ResetUserMfaCommand, MfaResetDto>, ResetUserMfaHandler>();
+        return services;
+    }
+
+    private sealed partial class LoggingSecurityEvents(ILogger<LoggingSecurityEvents> logger) : IMfaSecurityEvents
+    {
+        public void TotpLocked(Guid organizationId, Guid userId, DateTimeOffset lockedUntil) => LogLocked(logger, organizationId, userId, lockedUntil);
+
+        public void RecoveryCodeUsed(Guid organizationId, Guid userId, int remaining) => LogUsed(logger, organizationId, userId, remaining);
+
+        public void TotpRemoved(Guid organizationId, Guid userId) => LogRemoved(logger, organizationId, userId);
+
+        [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "mfa.totp_removed organization {OrganizationId} user {UserId}")]
+        private static partial void LogRemoved(ILogger logger, Guid organizationId, Guid userId);
+
+        public void RecoveryCodesRegenerated(Guid organizationId, Guid userId) => LogRegenerated(logger, organizationId, userId);
+
+        [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "mfa.recovery_code_used organization {OrganizationId} user {UserId} remaining {Remaining}")]
+        private static partial void LogUsed(ILogger logger, Guid organizationId, Guid userId, int remaining);
+
+        [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "mfa.recovery_codes_regenerated organization {OrganizationId} user {UserId}")]
+        private static partial void LogRegenerated(ILogger logger, Guid organizationId, Guid userId);
+
+        [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "mfa.totp_locked organization {OrganizationId} user {UserId} until {LockedUntil}")]
+        private static partial void LogLocked(ILogger logger, Guid organizationId, Guid userId, DateTimeOffset lockedUntil);
+    }
+}

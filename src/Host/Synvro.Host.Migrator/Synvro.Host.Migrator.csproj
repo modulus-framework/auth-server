@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Modules\KeyLifecycle\Synvro.Modules.KeyLifecycle.Infrastructure\Synvro.Modules.KeyLifecycle.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
+    <ProjectReference Include="..\..\Modules\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Infrastructure\Synvro.Modules.PlatformBootstrap.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Authorization\Synvro.Modules.Authorization.Infrastructure\Synvro.Modules.Authorization.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\UsersCredentials\Synvro.Modules.UsersCredentials.Infrastructure\Synvro.Modules.UsersCredentials.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Applications\Synvro.Modules.Applications.Infrastructure\Synvro.Modules.Applications.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Notifications\Synvro.Modules.Notifications.Infrastructure\Synvro.Modules.Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Infrastructure\Synvro.Modules.MfaTotp.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Protocol\Synvro.Modules.Protocol.Infrastructure\Synvro.Modules.Protocol.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Infrastructure\Synvro.Modules.OrganizationTenancy.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

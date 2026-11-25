@@ -1,0 +1,226 @@
+# Shared OpenAPI components. Referenced by every specs/NNN-*/contracts/openapi.yaml.
+openapi: 3.1.0
+info:
+  title: Synvro common API components
+  version: 1.0.0-draft
+  license:
+    name: MIT
+    identifier: MIT
+  description: 'Shared components referenced by every module contract (`specs/NNN/contracts/openapi.yaml`). Conventions
+    (ADR-012, FR-FND-003/004):
+
+    - JSON for admin and account APIs is **camelCase**; OAuth/OIDC wire formats (`/connect/*`, discovery) are **snake_case**
+    per the RFCs.
+
+    - Errors are RFC 9457 `application/problem+json` with a stable `code`, `traceId` and `correlationId`.
+
+    - Lists use **cursor pagination** (`limit`, `cursor`, response `nextCursor`).
+
+    - Creating POSTs accept `Idempotency-Key` (24 h window; same key + same body returns the original response,
+    different body returns 422 `idempotency.key_reuse`).
+
+    - Updates use optimistic concurrency: responses carry `ETag`, writes send `If-Match`; a stale value returns
+    412.
+
+    - Organization-scoped admin routes carry the organization in the path (`/admin/v1/organizations/{organizationId}/...`); a foreign organization
+    id returns 404, never 403 (AB-03). `organizationId` is never read from a request body.
+
+    - Identifiers are UUIDv7; timestamps are ISO-8601 UTC.
+
+    - Operations carry `x-required-permission` (catalogue in `specs/013-authorization/contracts/permission-catalogue.md`),
+    `x-organization-scoped`, `x-step-up` (re-authentication within `max_age_seconds`) and `x-audit` where the command writes
+    an audit event in the same transaction.
+
+    - No secret, token, recovery code or key material appears in any response except where the operation is explicitly
+    a "shown once" creation.'
+paths: {}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by the Platform Organization (admin API) or the organization host (account API, authz.evaluate
+        with client credentials).
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-synvro_session
+      description: Server-side session cookie for browser (server-rendered) flows; HttpOnly, Secure, SameSite per
+        security-baseline.md. State-changing requests also require the antiforgery token and Origin checks.
+  parameters:
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Organization identifier (UUIDv7).
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Opaque cursor from a previous response.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+      description: Makes a creating POST safe to retry (24 h).
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+      description: ETag of the version being modified.
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9._-]{8,64}$
+      description: Accepted if well-formed, otherwise generated; echoed in the response.
+  headers:
+    ETag:
+      schema:
+        type: string
+      description: Version of the resource (derived from row_version).
+    RetryAfter:
+      schema:
+        type: integer
+      description: Seconds to wait.
+  schemas:
+    Problem:
+      type: object
+      required:
+      - type
+      - title
+      - status
+      - code
+      - traceId
+      - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable code, e.g. organization.slug_taken, user.last_owner, rate_limit.exceeded.
+        traceId:
+          type: string
+        correlationId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
+    Id:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    ResourceRef:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+  responses:
+    BadRequest:
+      description: Malformed request (code `request.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Missing or invalid credentials (code `auth.unauthenticated`), or step-up required (`auth.step_up_required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Authenticated but not permitted (`authz.denied`; denial is audited) or antiforgery failure on
+        a BFF call (`csrf.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Resource not found, or belongs to another organization (never revealed).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: State conflict (for example `user.last_owner`, `organization.slug_taken`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionFailed:
+      description: If-Match does not match the current version (`concurrency.stale`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: Semantically invalid (`validation.failed`, `idempotency.key_reuse`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Rate limited (`rate_limit.exceeded`).
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Dependency unavailable or maintenance mode (`service.unavailable`, `platform.maintenance`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

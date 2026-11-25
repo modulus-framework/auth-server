@@ -1,0 +1,85 @@
+# Feature Specification: Applications and scopes/resources
+
+**Spec ID**: `008-applications-scopes`  
+**Release**: R1  
+**Status**: Accepted, implementation-ready  
+**BRS sources**: §5.8, §5.9, §10.2, BR-007/009/010/011  
+**Depends on**: 001  
+**Last updated**: 2026-11-20
+
+> Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
+
+## 1. Purpose and boundary
+Application (client) registration and credentials, redirect/logout URIs and CORS, per-app policies, scopes, resources/audiences and their mapping to the protocol layer.
+
+- **Owns:** apps
+- **Does not own:** anything assigned to another module in `docs/architecture/modules-and-boundaries.md`.
+
+## 2. User stories
+### US1 — Register an application (P0)
+As an application administrator, I want to register an app by type so that safe defaults apply and I get a client id (and secret once).
+**Independent test:** demonstrable on its own via `quickstart.md` step 1.
+
+### US2 — Rotate a client secret (P0)
+As an application administrator, I want to rotate a secret with overlap so that deployments do not break.
+**Independent test:** demonstrable on its own via `quickstart.md` step 2.
+
+### US3 — Define scopes and resources (P0)
+As an organization administrator, I want to define scopes and map them to audiences so that tokens target the right APIs.
+**Independent test:** demonstrable on its own via `quickstart.md` step 3.
+
+## 3. Functional requirements
+Format: `FR-id` — requirement `⇢ BRS reference`.
+
+- **FR-APP-001** Register/edit/delete/activate/deactivate apps by type (web, SPA, native, mobile, M2M, service, API/resource) with type-based defaults and locked-down options (SPA/native cannot have secrets, M2M cannot use user flows). ⇢ §5.8, §10.2 *(also ⇢ BR-007)*
+- **FR-APP-002** Client credentials: secret (shown once; HMAC stored), `private_key_jwt` (registered JWKS or JWKS URI with SSRF-safe fetch), rotation with overlap, expiry, revocation. mTLS only if S1 confirms support. ⇢ §5.8, BR-010
+- **FR-APP-003** Redirect URIs, post-logout URIs, allowed CORS origins: validated (https only except loopback/native schemes), no wildcards, per-organization. CORS is evaluated per application from `Origin`. ⇢ SEC-005, RLM-017 *(also ⇢ BR-009)*
+- **FR-APP-004** Per-application policies: MFA required, allowed auth methods, token lifetimes (≤ organization ceilings), consent mode, session limits, group/role access requirement ("assignment required"). ⇢ §5.8, BR-015
+- **FR-APP-005** Scopes: CRUD, display names/descriptions (localized), consent-required flag, claim mappings, scope-to-permission and resource/audience mapping. Built-in scopes protected. ⇢ §5.9
+- **FR-APP-006** Application usage and authentication history views. ⇢ §5.8
+- **FR-APP-007** Synchronization between `apps` and OpenIddict rows is transactional and verified by a reconciliation job. ⇢ §7.3
+
+## 4. Acceptance scenarios (Given / When / Then)
+Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
+
+- AS-APP-01 [FR-APP-001] Given application type SPA or native, when requesting a client secret, then refused; given M2M type, when enabling user flows, then refused.
+- AS-APP-02 [FR-APP-002] Given a created confidential app, when the secret is read later through any API, then it is never returned; only a hash/HMAC is stored.
+- AS-APP-03 [FR-APP-002] Given a rotation with a 24 h overlap, when authenticating with the old then the new secret, then both succeed until expiry and then only the new one.
+- AS-APP-04 [FR-APP-002] Given a private_key_jwt client with a JWKS URI resolving to a private address, when registering, then rejected by the SSRF-safe fetcher.
+- AS-APP-05 [FR-APP-003] Given a wildcard, http (non-loopback) or fragment redirect URI, when saved, then 422; given a loopback native URI with port, then accepted.
+- AS-APP-06 [FR-APP-003] Given a request Origin not registered for the app, when a CORS preflight arrives, then no CORS headers are returned.
+- AS-APP-07 [FR-APP-004] Given an app requiring MFA while the organization does not, when a user logs in for that app, then an MFA step is enforced.
+- AS-APP-08 [FR-APP-004] Given 'assignment required' on an app, when an unassigned user authorises, then access_denied.
+- AS-APP-09 [FR-APP-005] Given a built-in scope (openid), when deleting, then rejected; given a scope with consent-required, then consent is requested at authorisation.
+- AS-APP-10 [FR-APP-006] Given authentications for an app, when viewing usage and history, then counts and recent events are shown for that app only.
+- AS-APP-11 [FR-APP-007] Given a failure between the apps write and the protocol write, when the reconciliation job runs, then rows are repaired or the operation is rolled back, with an alert on drift.
+- AS-APP-12 [FR-APP-001] Given the same client_id in two organizations, when created, then both are allowed; within one organization, a duplicate is rejected (F-02).
+
+## 5. Non-functional requirements
+Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.
+
+## 6. Security and abuse cases
+| Abuse case | Description | Primary controls |
+|---|---|---|
+| AB-04 | Open redirect / redirect-URI confusion | Exact match, no wildcards, `iss` parameter in responses (RFC 9207), logout URI validation |
+| AB-16 | SSRF through federation discovery, webhooks, logo URLs | Egress allow-list/deny private ranges, DNS-rebinding-safe fetcher, size/time caps |
+
+## 7. Edge cases and design notes
+- secret never retrievable after creation; rotation allows both for overlap; disabled app cannot obtain tokens (incl. refresh); redirect URI with trailing-slash difference rejected.
+
+## 8. Out of scope
+- Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
+
+## 9. Open questions
+- None at drafting time.
+
+## 10. BRS coverage
+| FR | BRS reference |
+|---|---|
+| FR-APP-001 | §5.8, §10.2; BR-007 |
+| FR-APP-002 | §5.8, BR-010 |
+| FR-APP-003 | SEC-005, RLM-017; BR-009 |
+| FR-APP-004 | §5.8, BR-015 |
+| FR-APP-005 | §5.9 |
+| FR-APP-006 | §5.8 |
+| FR-APP-007 | §7.3 |

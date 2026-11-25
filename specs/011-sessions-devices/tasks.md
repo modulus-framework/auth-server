@@ -1,0 +1,50 @@
+# Tasks: Sessions and devices
+
+**Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
+
+## Phase 1 — Setup
+- [ ] T001 Create module projects `Synvro.Modules.SessionsDevices.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [ ] T002 Add schema `sessions` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+
+## Phase 2 — Foundational
+- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
+- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+
+## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
+- [~] T006 (first slice done, see below) [P] Test: AS-SES-01 `[FR-SES-001]`. *Done-check:* tests exist, tagged `FR=FR-SES-001`, and fail for the right reason
+- [~] T007 (first slice done, see below) Implement `FR-SES-001`: Server-side sessions in PostgreSQL with a Valkey cache. Created at authentication, rotated on privilege cha... *Done-check:* `dotnet test --filter "FR=FR-SES-001"` green
+- [~] T008 (first slice done, see below) [P] Test: AS-SES-02, AS-SES-03 `[FR-SES-002]`. *Done-check:* tests exist, tagged `FR=FR-SES-002`, and fail for the right reason
+- [~] T009 (first slice done, see below) Implement `FR-SES-002`: Organization policies: idle timeout, absolute lifetime, concurrent-session limit with strategy (`block|evict-oldes... *Done-check:* `dotnet test --filter "FR=FR-SES-002"` green
+- [ ] T010 [P] Test: AS-SES-04, AS-SES-05 `[FR-SES-003]`. *Done-check:* tests exist, tagged `FR=FR-SES-003`, and fail for the right reason
+- [ ] T011 Implement `FR-SES-003`: List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when... *Done-check:* `dotnet test --filter "FR=FR-SES-003"` green
+- [ ] T012 [P] Test: AS-SES-06 `[FR-SES-004]`. *Done-check:* tests exist, tagged `FR=FR-SES-004`, and fail for the right reason
+- [ ] T013 Implement `FR-SES-004`: Unusual-session flag (new device fingerprint hash + IP network + UA) and new-login notification. *Done-check:* `dotnet test --filter "FR=FR-SES-004"` green
+- [ ] T014 [P] Test: AS-SES-07 `[FR-SES-005]`. *Done-check:* tests exist, tagged `FR=FR-SES-005`, and fail for the right reason
+- [ ] T015 Implement `FR-SES-005`: Device registration is optional in R1; where present it uses a server-issued enrollment credential with a p... *Done-check:* `dotnet test --filter "FR=FR-SES-005"` green
+
+- [ ] T016 [P] Test: AS-SES-08 `[FR-SES-006]`. *Done-check:* tests exist, tagged `FR=FR-SES-006`, and fail for the right reason
+- [ ] T017 Implement `FR-SES-006`: Device lock policy (`off|monitor|enforce`, per-scope tightening, approval mode, max devices, self-lockout guard, step-up). *Done-check:* `dotnet test --filter "FR=FR-SES-006"` green
+- [ ] T018 [P] Test: AS-SES-09, AS-SES-10, AS-SES-11 `[FR-SES-007]`. *Done-check:* tests exist, tagged `FR=FR-SES-007`, and fail for the right reason
+- [ ] T019 Implement `FR-SES-007`: Enforcement at authentication: device proof from an `Approved` device or generic `device_not_authorized`; fail closed; `IDeviceGate`. *Done-check:* `dotnet test --filter "FR=FR-SES-007"` green
+- [ ] T020 [P] Test: AS-SES-12 `[FR-SES-008]`. *Done-check:* tests exist, tagged `FR=FR-SES-008`, and fail for the right reason
+- [ ] T021 Implement `FR-SES-008`: Bind sessions and refresh-token families to `device_id`; re-check on issue and refresh; revoke on suspend/revoke. *Done-check:* `dotnet test --filter "FR=FR-SES-008"` green
+- [ ] T022 [P] Test: AS-SES-13, AS-SES-14 `[FR-SES-009]`. *Done-check:* tests exist, tagged `FR=FR-SES-009`, and fail for the right reason
+- [ ] T023 Implement `FR-SES-009`: Enrollment requests and approval (admin, existing device, enrollment code), pending expiry, notifications. *Done-check:* `dotnet test --filter "FR=FR-SES-009"` green
+- [ ] T024 [P] Test: AS-SES-15 `[FR-SES-010]`. *Done-check:* tests exist, tagged `FR=FR-SES-010`, and fail for the right reason
+- [ ] T025 Implement `FR-SES-010`: Device management for administrators and users, device limit, last-device warning. *Done-check:* `dotnet test --filter "FR=FR-SES-010"` green
+- [ ] T026 [P] Test: AS-SES-16 `[FR-SES-011]`. *Done-check:* tests exist, tagged `FR=FR-SES-011`, and fail for the right reason
+- [ ] T027 Implement `FR-SES-011`: `monitor` mode reporting and emergency switch to `monitor`/`off`. *Done-check:* `dotnet test --filter "FR=FR-SES-011"` green
+- [ ] T028 [P] Test: AS-SES-17 `[FR-SES-012]`. *Done-check:* tests exist, tagged `FR=FR-SES-012`, and fail for the right reason
+- [ ] T029 Implement `FR-SES-012`: Audit, redaction and erasure of device data. *Done-check:* `dotnet test --filter "FR=FR-SES-012"` green
+
+## First slice (2026-11-22)
+Done: `Synvro.Modules.Sessions.{Contracts,Application,Infrastructure}`, schema `sessions.sessions` with RLS (no DELETE for the app role), `ISessionService`: create, validate, revoke, revoke all for a user; idle and absolute lifetimes; hash-only token storage. 14 unit and 5 real-database tests.
+Open: per-organization policies (FR-SES-002), concurrent-session limit with `block` or `evict-oldest`, listing and admin revoke, device parsing and approximate location, device registry and `IDeviceGate`, login notifications, back-channel logout feed, retention pruning, Api project and OpenAPI.
+
+## Final phase — Hardening and checkpoint
+- [ ] T030 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
+- [ ] T031 Add every new organization-scoped endpoint to `Isolation.Tests`
+- [ ] T032 Extend redaction canary corpus; verify audit and metrics for every privileged command
+- [ ] T033 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
+- [ ] T034 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory

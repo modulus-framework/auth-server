@@ -1,0 +1,241 @@
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.Modules.MfaTotp.Application;
+using Synvro.Modules.MfaTotp.Contracts;
+
+namespace Synvro.Modules.MfaTotp.Infrastructure;
+
+/// <summary>Each call is its own transaction as <c>synvro_app</c> with <c>app.organization_id</c> set, so row-level security limits it to the organization. Step and failure updates are single statements: the row lock serialises concurrent attempts.</summary>
+public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationContext? correlation = null) : ITotpStore
+{
+    public async Task<TotpFactor?> FindAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT id, user_id, secret_cipher, status, last_step, locked_until FROM mfa.totp_factors WHERE user_id = @user", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("user", userId);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        if (!await r.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return new TotpFactor(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<byte[]>(2), r.GetString(3) == "Active", r.IsDBNull(4) ? null : r.GetInt64(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5));
+    }
+
+    public async Task<bool> UpsertPendingAsync(Guid organizationId, Guid userId, byte[] secretCipher, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            INSERT INTO mfa.totp_factors (id, organization_id, user_id, secret_cipher, status) VALUES (@id, @org, @user, @cipher, 'Pending')
+            ON CONFLICT (organization_id, user_id) DO UPDATE
+              SET secret_cipher = EXCLUDED.secret_cipher, last_step = NULL, failures = 0, locked_until = NULL, created_at = now()
+              WHERE mfa.totp_factors.status = 'Pending'
+            """,
+            connection.Connection,
+            connection.Transaction);
+        cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        cmd.Parameters.AddWithValue("org", organizationId);
+        cmd.Parameters.AddWithValue("user", userId);
+        cmd.Parameters.Add(new NpgsqlParameter("cipher", NpgsqlDbType.Bytea) { Value = secretCipher });
+        var changed = await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+        await connection.Transaction.CommitAsync(cancellationToken);
+        return changed;
+    }
+
+    public async Task<bool> AcceptStepAsync(Guid organizationId, Guid factorId, long step, bool activate, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE mfa.totp_factors
+            SET last_step = @step, failures = 0,
+                status = CASE WHEN @activate THEN 'Active' ELSE status END,
+                confirmed_at = CASE WHEN @activate THEN now() ELSE confirmed_at END
+            WHERE id = @id AND (last_step IS NULL OR last_step < @step)
+            """,
+            connection.Connection,
+            connection.Transaction);
+        cmd.Parameters.AddWithValue("id", factorId);
+        cmd.Parameters.AddWithValue("step", step);
+        cmd.Parameters.AddWithValue("activate", activate);
+        var accepted = await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+        await connection.Transaction.CommitAsync(cancellationToken);
+        return accepted;
+    }
+
+    public async Task<int> RecordFailureAsync(Guid organizationId, Guid factorId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET failures = failures + 1 WHERE id = @id RETURNING failures", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("id", factorId);
+        var failures = (int)(await cmd.ExecuteScalarAsync(cancellationToken) ?? 0);
+        await connection.Transaction.CommitAsync(cancellationToken);
+        return failures;
+    }
+
+    public async Task LockAsync(Guid organizationId, Guid factorId, DateTimeOffset until, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET locked_until = GREATEST(locked_until, @until) WHERE id = @id", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("id", factorId);
+        cmd.Parameters.AddWithValue("until", until);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await connection.Transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task RemoveFactorAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        foreach (var table in new[] { "mfa.recovery_codes", "mfa.login_challenges", "mfa.totp_factors" })
+        {
+            await using var cmd = new NpgsqlCommand($"DELETE FROM {table} WHERE user_id = @user", connection.Connection, connection.Transaction);
+            cmd.Parameters.AddWithValue("user", userId);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await connection.Transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task AddChallengeAsync(Guid organizationId, Guid userId, byte[] tokenHash, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("INSERT INTO mfa.login_challenges (id, organization_id, user_id, token_hash, expires_at) VALUES (@id, @org, @user, @hash, @exp)", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        cmd.Parameters.AddWithValue("org", organizationId);
+        cmd.Parameters.AddWithValue("user", userId);
+        cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = tokenHash });
+        cmd.Parameters.AddWithValue("exp", expiresAt);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await connection.Transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<Guid?> FindChallengeAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT user_id FROM mfa.login_challenges WHERE token_hash = @hash AND consumed_at IS NULL AND expires_at > @now", connection.Connection, connection.Transaction);
+        cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = tokenHash });
+        cmd.Parameters.AddWithValue("now", now);
+        return await cmd.ExecuteScalarAsync(cancellationToken) as Guid?;
+    }
+
+    public async Task<bool> ConsumeChallengeAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("UPDATE mfa.login_challenges SET consumed_at = @now WHERE token_hash = @hash AND consumed_at IS NULL AND expires_at > @now", connection.Connection, connection.Transaction);
+        cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = tokenHash });
+        cmd.Parameters.AddWithValue("now", now);
+        var consumed = await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+        await connection.Transaction.CommitAsync(cancellationToken);
+        return consumed;
+    }
+
+    public async Task ResetFailuresAsync(Guid organizationId, Guid factorId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET failures = 0 WHERE id = @id", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("id", factorId);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await connection.Transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task ReplaceRecoveryCodesAsync(Guid organizationId, Guid userId, IReadOnlyList<byte[]> hashes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hashes);
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using (var delete = new NpgsqlCommand("DELETE FROM mfa.recovery_codes WHERE user_id = @user", connection.Connection, connection.Transaction))
+        {
+            delete.Parameters.AddWithValue("user", userId);
+            await delete.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var hash in hashes)
+        {
+            await using var insert = new NpgsqlCommand("INSERT INTO mfa.recovery_codes (id, organization_id, user_id, code_hash) VALUES (@id, @org, @user, @hash)", connection.Connection, connection.Transaction);
+            insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            insert.Parameters.AddWithValue("org", organizationId);
+            insert.Parameters.AddWithValue("user", userId);
+            insert.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = hash });
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await connection.Transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<bool> ConsumeRecoveryCodeAsync(Guid organizationId, Guid userId, byte[] hash, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("UPDATE mfa.recovery_codes SET used_at = now() WHERE user_id = @user AND code_hash = @hash AND used_at IS NULL", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("user", userId);
+        cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = hash });
+        var consumed = await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+        if (consumed)
+        {
+            await RecordUseAsync(connection, organizationId, userId, cancellationToken);
+        }
+
+        await connection.Transaction.CommitAsync(cancellationToken);
+        return consumed;
+    }
+
+    private async Task RecordUseAsync(Scope connection, Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        // The code is presented by the user themself, after the password (or from their signed-in account page).
+        var actor = new EventActor("user", userId);
+        var correlationId = correlation?.Id ?? Guid.CreateVersion7().ToString("N");
+        var now = DateTimeOffset.UtcNow;
+        var records = new (string Type, object Payload)[]
+        {
+            ("audit.recorded", new { action = "user.mfa.recovery_code.use", actor, target = new { Type = "user", Id = userId } }),
+            (MfaEventTypes.RecoveryCodeUsed, new { actor, data = new MfaRecoveryCodeUsed(userId) }),
+        };
+        foreach (var (type, payload) in records)
+        {
+            await using var insert = new NpgsqlCommand(
+                "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, @type, @payload::jsonb, @cid, @at)",
+                connection.Connection,
+                connection.Transaction);
+            insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            insert.Parameters.AddWithValue("org", organizationId);
+            insert.Parameters.AddWithValue("type", type);
+            insert.Parameters.AddWithValue("payload", JsonSerializer.Serialize(payload));
+            insert.Parameters.AddWithValue("cid", correlationId);
+            insert.Parameters.AddWithValue("at", now);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    public async Task<int> CountRecoveryCodesAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM mfa.recovery_codes WHERE user_id = @user AND used_at IS NULL", connection.Connection, connection.Transaction);
+        cmd.Parameters.AddWithValue("user", userId);
+        return (int)(long)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    private async Task<Scope> OpenAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var set = new NpgsqlCommand("SELECT set_config('app.organization_id', @org, true)", connection, transaction);
+        set.Parameters.AddWithValue("org", organizationId.ToString());
+        await set.ExecuteNonQueryAsync(cancellationToken);
+        return new Scope(connection, transaction);
+    }
+
+    private sealed class Scope(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
+    {
+        public NpgsqlConnection Connection { get; } = connection;
+
+        public NpgsqlTransaction Transaction { get; } = transaction;
+
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await Connection.DisposeAsync();
+        }
+    }
+}

@@ -1,0 +1,61 @@
+using Microsoft.Extensions.DependencyInjection;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.OrganizationTenancy.Application;
+using Microsoft.AspNetCore.Builder;
+using Synvro.Modules.OrganizationTenancy.Application.Config;
+using Synvro.Modules.OrganizationTenancy.Application.Create;
+using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
+using Synvro.Modules.OrganizationTenancy.Application.Provisioning;
+using Synvro.Modules.OrganizationTenancy.Application.Queries;
+using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
+using Synvro.Modules.OrganizationTenancy.Application.Settings;
+using Synvro.Modules.OrganizationTenancy.Application.Statistics;
+using Synvro.Modules.OrganizationTenancy.Application.Resolution;
+using Synvro.Modules.OrganizationTenancy.Infrastructure.Resolution;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+
+namespace Synvro.Modules.OrganizationTenancy.Infrastructure;
+
+public static class OrganizationTenancyExtensions
+{
+    /// <summary>Registers module 001: migrations, repository and command handlers. Requires <c>AddSynvroPersistence</c> and <c>AddSynvroCommands</c>.</summary>
+    public static IServiceCollection AddOrganizationTenancy(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(OrganizationTenancyMigrations.Source);
+        services.AddScoped<IOrganizationRepository, OrganizationRepository>();
+        services.AddSingleton<IOrganizationDirectory, PostgresOrganizationDirectory>();
+        services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();
+        services.AddSingleton<IOrganizationAuthPolicy, PostgresOrganizationAuthPolicy>();
+        services.AddSingleton<IOrganizationInvitationPolicy, PostgresOrganizationInvitationPolicy>();
+        services.AddSingleton<OrganizationResolver>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, Provisioning.ProvisioningStepConsumer>();
+        services.AddScoped<CreateOrganizationHandler>();
+        services.AddScoped<ICommandHandler<CreateOrganizationCommand, OrganizationDto>>(sp => sp.GetRequiredService<CreateOrganizationHandler>());
+        services.AddScoped<IOrganizationCreator, OrganizationCreator>();
+        services.AddSingleton(new OrganizationLifecycleOptions());
+        services.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
+        services.AddScoped<ICommandHandler<PurgeOrganizationCommand, PurgeResult>, PurgeOrganizationHandler>();
+        services.AddSingleton<OrganizationPurgeJob>();
+        services.AddSingleton(new PlatformCeilings());
+        services.AddScoped<ICommandHandler<ReplaceReservedSlugsCommand, IReadOnlyList<ReservedSlugDto>>, ReplaceReservedSlugsHandler>();
+        services.AddScoped<ICommandHandler<ExportOrganizationConfigCommand, ConfigDocumentDto>, ExportOrganizationConfigHandler>();
+        services.AddScoped<ICommandHandler<ImportOrganizationConfigCommand, ImportResult>, ImportOrganizationConfigHandler>();
+        services.AddScoped<ICommandHandler<RenameOrganizationCommand, OrganizationResource>, RenameOrganizationHandler>();
+        services.AddScoped<OrganizationQueries>();
+        services.AddScoped<ReservedSlugReader>();
+        services.AddScoped<OrganizationStatisticsReader>();
+        services.AddScoped<ICommandHandler<UpdateOrganizationSettingsCommand, SettingsResult>, UpdateOrganizationSettingsHandler>();
+        services.AddScoped<OrganizationSettingsReader>();
+        services.AddScoped<ICommandHandler<CompleteProvisioningStepCommand, ProvisioningOutcome>, CompleteProvisioningStepHandler>();
+        services.AddScoped<ICommandHandler<FailProvisioningStepCommand, ProvisioningOutcome>, FailProvisioningStepHandler>();
+        return services;
+    }
+
+    /// <summary>Adds organization resolution (FR-RLM-004). Call it right after <c>UseSynvroHttp()</c> so unknown and unavailable organizations are refused before anything else runs.</summary>
+    public static IApplicationBuilder UseOrganizationResolution(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.UseMiddleware<OrganizationResolutionMiddleware>();
+    }
+}

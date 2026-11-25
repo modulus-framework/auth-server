@@ -1,0 +1,42 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Web;
+using Synvro.Modules.KeyLifecycle.Application;
+
+namespace Synvro.Modules.KeyLifecycle.Api;
+
+/// <summary>Admin API of module 006 (<c>contracts/openapi.yaml</c>): key metadata and rotation. No private material and no vault reference ever leaves; the organization of the route must be the one of the request (404 otherwise).</summary>
+public static class KeyEndpoints
+{
+    public static IEndpointRouteBuilder MapKeysApi(this IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}");
+
+        g.MapGet("/keys", async (Guid organizationId, IOrganizationContextAccessor ctx, KeyQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(ct)));
+
+        g.MapPost("/keys:rotate", async (Guid organizationId, RotateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RotateKeysCommand(body?.Reason, body?.Purpose, body?.Algorithm), ct)));
+
+        g.MapPost("/keys/{kid}:revoke", async (Guid organizationId, string kid, RevokeRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RevokeKeyCommand(kid, body?.Reason), ct)));
+
+        return app;
+    }
+
+    private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+
+    private static IResult NotFound() => ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+
+    private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
+}
+
+/// <summary>Body of <c>revokeKey</c>. <c>approvalId</c> is for platform-level keys (second approver), which do not exist yet, and is ignored.</summary>
+public sealed record RevokeRequest(string? Reason, string? ApprovalId);
+
+/// <summary>Body of <c>rotateKeys</c>. Only ES256 signing keys exist in this slice: any other purpose or algorithm is a 422.</summary>
+public sealed record RotateRequest(string? Purpose, string? Algorithm, string? Reason);

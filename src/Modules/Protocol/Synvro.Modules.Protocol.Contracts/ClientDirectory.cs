@@ -1,0 +1,61 @@
+namespace Synvro.Modules.Protocol.Contracts;
+
+/// <summary>An authenticated OAuth client of one organization and the scopes it may request.</summary>
+public sealed record ProtocolClient(string ClientId, IReadOnlySet<string> AllowedScopes, Guid? ApplicationId = null);
+
+/// <summary>A registered, active application as the protocol layer sees it (FR-APP-001/003).</summary>
+public sealed record ProtocolApplication(
+    string ClientId,
+    bool IsConfidential,
+    bool FirstParty,
+    IReadOnlyList<string> RedirectUris,
+    IReadOnlySet<string> AllowedScopes,
+    IReadOnlySet<string> GrantTypes,
+    IReadOnlyList<string>? PostLogoutUris = null,
+    string? BackchannelLogoutUri = null,
+    bool MfaRequired = false);
+
+/// <summary>
+/// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,
+/// BRS-v1.1 A-03). Returns null for an unknown, disabled or expired client or a wrong secret, so all of them look the same. Without an implementation every client is refused.
+/// </summary>
+public interface IProtocolClientDirectory
+{
+    Task<ProtocolClient?> AuthenticateAsync(Guid organizationId, string clientId, string? clientSecret, CancellationToken cancellationToken);
+
+    /// <summary>The <b>active</b> application of this organization with that client id, or null (unknown or disabled).</summary>
+    Task<ProtocolApplication?> FindAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Ends the token families (authorizations, with their codes, access and refresh tokens) created under an SSO session (FR-OID-007, AS-AUT-05). Called when the session ends
+/// (logout, suspension, password reset). Scoped to one organization; returns how many families were revoked.
+/// </summary>
+public interface ISessionTokenRevoker
+{
+    Task<int> RevokeForSessionAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Ends every token family and token of one client (FR-OID-007, BR-011): called when an application is disabled. Scoped to one organization; returns how many families and loose
+/// tokens (client credentials) were revoked. An unknown client revokes nothing.
+/// </summary>
+public interface IUserTokenRevoker
+{
+    /// <summary>Revokes every token family and token of one user in one organization (suspension, BR-012). Returns how many families were revoked.</summary>
+    Task<int> RevokeForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+}
+
+public interface IClientTokenRevoker
+{
+    Task<int> RevokeForClientAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);
+}
+
+/// <summary>The caller behind a valid admin-API bearer token (FR-API-002): a user, or (<see cref="IsClient"/>) an integration client from a client-credentials token, in which case <c>UserId</c> is the application id, <c>AuthTime</c> is the issue time and <c>Amr</c> is empty (so step-up is never satisfied).</summary>
+public sealed record AdminCaller(Guid UserId, DateTimeOffset AuthTime, IReadOnlyList<string> Amr, bool IsClient = false);
+
+/// <summary>The caller of the current admin-API request, or null when the request carries no acceptable bearer token. Filled by the bearer middleware of module 007.</summary>
+public interface IAdminCallerAccessor
+{
+    AdminCaller? Current { get; }
+}

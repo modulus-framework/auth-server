@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\..\Modules\KeyLifecycle\Synvro.Modules.KeyLifecycle.Infrastructure\Synvro.Modules.KeyLifecycle.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Observability\Synvro.BuildingBlocks.Observability.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Organizations\Synvro.BuildingBlocks.Organizations.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
+    <ProjectReference Include="..\..\Modules\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Api\Synvro.Modules.PlatformBootstrap.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Infrastructure\Synvro.Modules.PlatformBootstrap.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Authorization\Synvro.Modules.Authorization.Infrastructure\Synvro.Modules.Authorization.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\UsersCredentials\Synvro.Modules.UsersCredentials.Infrastructure\Synvro.Modules.UsersCredentials.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Applications\Synvro.Modules.Applications.Infrastructure\Synvro.Modules.Applications.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\KeyLifecycle\Synvro.Modules.KeyLifecycle.Api\Synvro.Modules.KeyLifecycle.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\Applications\Synvro.Modules.Applications.Api\Synvro.Modules.Applications.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\Notifications\Synvro.Modules.Notifications.Api\Synvro.Modules.Notifications.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\UsersCredentials\Synvro.Modules.UsersCredentials.Api\Synvro.Modules.UsersCredentials.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\Authorization\Synvro.Modules.Authorization.Api\Synvro.Modules.Authorization.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Api\Synvro.Modules.MfaTotp.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\Notifications\Synvro.Modules.Notifications.Infrastructure\Synvro.Modules.Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Infrastructure\Synvro.Modules.MfaTotp.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\AuthFlows\Synvro.Modules.AuthFlows.Api\Synvro.Modules.AuthFlows.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\Protocol\Synvro.Modules.Protocol.Infrastructure\Synvro.Modules.Protocol.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Api\Synvro.Modules.OrganizationTenancy.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Infrastructure\Synvro.Modules.OrganizationTenancy.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,594 @@
+using System.Security.Cryptography;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Contracts;
+using Synvro.Modules.Applications.Domain;
+using Synvro.Modules.Protocol.Contracts;
+
+namespace Synvro.Modules.Applications.Application;
+
+/// <summary>A secret key used to key the hash of client secrets (security-baseline: HMAC-SHA-256 with a pepper).</summary>
+public sealed record Pepper(short Id, byte[] Key);
+
+/// <summary>Source of peppers. Module 006/OpenBao provides the production one; until then it is configured. No pepper means no secret can be issued or verified (fail closed).</summary>
+public interface IClientSecretPepperSource
+{
+    Pepper? Current { get; }
+
+    Pepper? Find(short id);
+}
+
+/// <summary>Generates and verifies client secrets: 256-bit random values, stored only as HMAC-SHA-256(pepper, secret), compared in constant time.</summary>
+public sealed class ClientSecrets(IClientSecretPepperSource peppers)
+{
+    public bool IsAvailable => peppers.Current is not null;
+
+    /// <summary>A new secret and its credential, or null without a pepper.</summary>
+    public (string Secret, ClientCredential Credential)? Issue(DateTimeOffset now)
+    {
+        if (peppers.Current is not { } pepper)
+        {
+            return null;
+        }
+
+        var secret = Base64Url(RandomNumberGenerator.GetBytes(32));
+        return (secret, new ClientCredential(Guid.CreateVersion7(), Hash(secret, pepper), pepper.Id, CredentialState.Active, null, now));
+    }
+
+    public bool Verify(string presented, ClientCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        return peppers.Find(credential.PepperId) is { } pepper && CryptographicOperations.FixedTimeEquals(Hash(presented, pepper), credential.SecretHash);
+    }
+
+    private static byte[] Hash(string secret, Pepper pepper) => HMACSHA256.HashData(pepper.Key, System.Text.Encoding.UTF8.GetBytes(secret));
+
+    public static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+/// <summary>Authenticates a client: the application must be Active and one usable credential must match. Every usable credential is checked so timing does not reveal which one matched.</summary>
+public static class ClientAuthenticator
+{
+    public static bool Authenticate(OAuthApplication application, string? secret, DateTimeOffset now, ClientSecrets secrets)
+    {
+        ArgumentNullException.ThrowIfNull(application);
+        ArgumentNullException.ThrowIfNull(secrets);
+        if (application.Status != ApplicationStatus.Active || string.IsNullOrEmpty(secret))
+        {
+            return false;
+        }
+
+        var matched = false;
+        foreach (var credential in application.Credentials.Where(c => c.IsUsableAt(now)))
+        {
+            matched |= secrets.Verify(secret, credential);
+        }
+
+        return matched;
+    }
+}
+
+public interface IApplicationStore
+{
+    /// <summary>Adds the application with its redirect URIs, scopes and credentials. False when the <c>client_id</c> is taken in this organization.</summary>
+    Task<bool> AddAsync(OAuthApplication application, CancellationToken cancellationToken);
+
+    Task<OAuthApplication?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Applications of the current organization in id order, after <paramref name="after"/> when given.</summary>
+    Task<IReadOnlyList<OAuthApplication>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken);
+
+    /// <summary>Persists status and credential changes.</summary>
+    Task<bool> UpdateAsync(OAuthApplication application, CancellationToken cancellationToken, int? expectedVersion = null);
+}
+
+internal static class AppMapper
+{
+    public static ApplicationDto ToDto(OAuthApplication a) =>
+        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion);
+
+    public static Guid Org(IOrganizationContextAccessor context) => (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+
+    public static Task PublishAsync(IEventOutbox outbox, string type, object data, Guid organization, ICorrelationContext correlation, ICurrentActor actor, IClock clock, CancellationToken ct) =>
+        outbox.EnqueueAsync(EventEnvelope.Create(type, new OrganizationId(organization), correlation.Id, actor.Actor, data, clock), ct);
+
+    public static Error PepperUnavailable() => Error.Unavailable("application.pepper_unavailable", "Client secrets cannot be issued: no secret pepper is configured.");
+}
+
+/// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
+public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null)
+    : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
+{
+    string IPermissionGuarded.Permission => "app.create";
+
+    string IAuditedCommand.AuditAction => "application.create";
+}
+
+public sealed class CreateApplicationHandler(
+    IApplicationStore store,
+    ClientSecrets secrets,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<CreateApplicationCommand, CreatedApplicationDto>
+{
+    public async Task<Result<CreatedApplicationDto>> HandleAsync(CreateApplicationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!ApplicationTypes.TryParse(command.Type, out var type))
+        {
+            return Result.Failure<CreatedApplicationDto>(Error.Validation("application.type_invalid", "Unknown application type."));
+        }
+
+        if (command.GenerateSecret == true && !ApplicationTypes.AllowsSecret(type))
+        {
+            return Result.Failure<CreatedApplicationDto>(Error.Validation("application.secret_not_allowed", "This application type cannot have a client secret."));
+        }
+
+        var organization = AppMapper.Org(context);
+        var clientId = ClientSecrets.Base64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
+        var created = OAuthApplication.Create(organization, clientId, command.Name, type, command.GrantTypes, command.RedirectUris, command.AllowedScopes, command.FirstParty, command.PostLogoutUris);
+        if (created.IsFailure)
+        {
+            return Result.Failure<CreatedApplicationDto>(created.Error);
+        }
+
+        var application = created.Value;
+        string? secret = null;
+        if (command.GenerateSecret ?? ApplicationTypes.AllowsSecret(type))
+        {
+            if (secrets.Issue(clock.UtcNow) is not { } issued)
+            {
+                return Result.Failure<CreatedApplicationDto>(AppMapper.PepperUnavailable());
+            }
+
+            secret = issued.Secret;
+            application.AddCredential(issued.Credential);
+        }
+
+        if (!await store.AddAsync(application, cancellationToken))
+        {
+            return Result.Failure<CreatedApplicationDto>(Error.Conflict("application.client_id_taken", "An application with this client id already exists."));
+        }
+
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationCreated, new ApplicationCreated(application.Id, application.ClientId, ApplicationTypes.ToWire(type)), organization, correlation, actor, clock, cancellationToken);
+        return Result.Success(new CreatedApplicationDto(AppMapper.ToDto(application), secret));
+    }
+}
+
+/// <summary>FR-APP-002: rotate the client secret. The old secret keeps working for the overlap (0 to 168 hours), then only the new one. With <c>CredentialId</c> only that credential is ended; without, every active one.</summary>
+public sealed record RotateClientSecretCommand(Guid ApplicationId, int OverlapHours, Guid? CredentialId = null)
+    : ICommand<RotatedSecretDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.secret.rotate";
+
+    string IAuditedCommand.AuditAction => "application.secret.rotate";
+}
+
+public sealed class RotateClientSecretHandler(
+    IApplicationStore store,
+    ClientSecrets secrets,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<RotateClientSecretCommand, RotatedSecretDto>
+{
+    public async Task<Result<RotatedSecretDto>> HandleAsync(RotateClientSecretCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var application = await store.FindAsync(command.ApplicationId, cancellationToken);
+        if (application is null)
+        {
+            return Result.Failure<RotatedSecretDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (secrets.Issue(clock.UtcNow) is not { } issued)
+        {
+            return Result.Failure<RotatedSecretDto>(AppMapper.PepperUnavailable());
+        }
+
+        var rotated = command.CredentialId is { } named
+            ? application.RotateCredential(named, issued.Credential, TimeSpan.FromHours(command.OverlapHours), clock.UtcNow)
+            : application.RotateSecret(issued.Credential, TimeSpan.FromHours(command.OverlapHours), clock.UtcNow);
+        if (rotated.IsFailure)
+        {
+            return Result.Failure<RotatedSecretDto>(rotated.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ClientSecretRotated, new ClientSecretRotated(application.Id, issued.Credential.Id), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        return Result.Success(new RotatedSecretDto(application.Id, issued.Secret, rotated.Value, issued.Credential.Id));
+    }
+}
+
+/// <summary>FR-APP-002: end one client secret at once (a leaked secret). Existing tokens stay valid; disable the application to end them.</summary>
+public sealed record RevokeCredentialCommand(Guid ApplicationId, Guid CredentialId)
+    : ICommand<CredentialInfoDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.secret.rotate";
+
+    string IAuditedCommand.AuditAction => "application.secret.revoke";
+}
+
+public sealed class RevokeCredentialHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<RevokeCredentialCommand, CredentialInfoDto>
+{
+    public async Task<Result<CredentialInfoDto>> HandleAsync(RevokeCredentialCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var application = await store.FindAsync(command.ApplicationId, cancellationToken);
+        if (application is null)
+        {
+            return Result.Failure<CredentialInfoDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        var revoked = application.RevokeCredential(command.CredentialId);
+        if (revoked.IsFailure)
+        {
+            return Result.Failure<CredentialInfoDto>(revoked.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ClientSecretRevoked, new ClientSecretRevoked(application.Id, command.CredentialId), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        var c = application.Credentials.First(x => x.Id == command.CredentialId);
+        return Result.Success(new CredentialInfoDto(c.Id, "secret", c.State.ToString(), c.ExpiresAt, c.CreatedAt));
+    }
+}
+
+/// <summary>FR-APP-003: replace the redirect URIs or the post-logout URIs of an application (exact match, no wildcards). The new list applies to the next request.</summary>
+public sealed record ReplaceApplicationUrisCommand(Guid ApplicationId, bool PostLogout, IReadOnlyList<string>? Values)
+    : ICommand<UriListDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.update";
+
+    string IAuditedCommand.AuditAction => PostLogout ? "application.post_logout_uris.replace" : "application.redirect_uris.replace";
+}
+
+public sealed class ReplaceApplicationUrisHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<ReplaceApplicationUrisCommand, UriListDto>
+{
+    public const int MaxUris = 50;
+
+    public async Task<Result<UriListDto>> HandleAsync(ReplaceApplicationUrisCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (command.Values is null || command.Values.Count > MaxUris)
+        {
+            return Result.Failure<UriListDto>(Error.Validation("application.uris_invalid", $"A list of at most {MaxUris} URIs is required."));
+        }
+
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<UriListDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        var changed = command.PostLogout ? application.ReplacePostLogoutUris(command.Values) : application.ReplaceRedirectUris(command.Values);
+        if (changed.IsFailure)
+        {
+            return Result.Failure<UriListDto>(changed.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(
+            outbox,
+            ApplicationEventTypes.ApplicationUpdated,
+            new ApplicationUpdated(application.Id, application.Status.ToString(), [command.PostLogout ? "postLogoutUris" : "redirectUris"]),
+            AppMapper.Org(context),
+            correlation,
+            actor,
+            clock,
+            cancellationToken);
+        return Result.Success(new UriListDto(command.PostLogout ? application.PostLogoutUris : application.RedirectUris));
+    }
+}
+
+/// <summary>FR-APP-003, FR-AUT-004: set (or, with a null URI, clear) the back-channel logout endpoint of an application. Applies to the next session that ends.</summary>
+public sealed record SetBackchannelLogoutCommand(Guid ApplicationId, string? Uri, bool SessionRequired)
+    : ICommand<BackchannelLogoutDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.update";
+
+    string IAuditedCommand.AuditAction => "application.backchannel_logout.set";
+}
+
+public sealed class SetBackchannelLogoutHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<SetBackchannelLogoutCommand, BackchannelLogoutDto>
+{
+    public async Task<Result<BackchannelLogoutDto>> HandleAsync(SetBackchannelLogoutCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<BackchannelLogoutDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        var changed = application.SetBackchannelLogout(command.Uri, command.SessionRequired);
+        if (changed.IsFailure)
+        {
+            return Result.Failure<BackchannelLogoutDto>(changed.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(
+            outbox,
+            ApplicationEventTypes.ApplicationUpdated,
+            new ApplicationUpdated(application.Id, application.Status.ToString(), ["backchannelLogout"]),
+            AppMapper.Org(context),
+            correlation,
+            actor,
+            clock,
+            cancellationToken);
+        return Result.Success(new BackchannelLogoutDto(application.BackchannelLogoutUri, application.BackchannelLogoutSessionRequired));
+    }
+}
+
+/// <summary>FR-MFA-004: require (or stop requiring) a second factor of everyone who signs in to the application. Applies to the next authorization request.</summary>
+public sealed record SetApplicationMfaPolicyCommand(Guid ApplicationId, bool Required)
+    : ICommand<MfaPolicyDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.update";
+
+    string IAuditedCommand.AuditAction => "application.mfa_policy.set";
+}
+
+public sealed class SetApplicationMfaPolicyHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<SetApplicationMfaPolicyCommand, MfaPolicyDto>
+{
+    public async Task<Result<MfaPolicyDto>> HandleAsync(SetApplicationMfaPolicyCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<MfaPolicyDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        application.SetMfaRequired(command.Required);
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(
+            outbox,
+            ApplicationEventTypes.ApplicationUpdated,
+            new ApplicationUpdated(application.Id, application.Status.ToString(), ["mfaRequired"]),
+            AppMapper.Org(context),
+            correlation,
+            actor,
+            clock,
+            cancellationToken);
+        return Result.Success(new MfaPolicyDto(application.MfaRequired));
+    }
+}
+
+/// <summary>FR-APP-001: change an application (merge semantics: an absent field is unchanged). Last write wins; the application type cannot change.</summary>
+public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null)
+    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.update";
+
+    string IAuditedCommand.AuditAction => "application.update";
+}
+
+public sealed class PatchApplicationHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<PatchApplicationCommand, ApplicationDto>
+{
+    public async Task<Result<ApplicationDto>> HandleAsync(PatchApplicationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<ApplicationDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (command.IfMatch is not { } expected)
+        {
+            return Result.Failure<ApplicationDto>(Error.Validation("application.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
+        if (command.Name is null && command.GrantTypes is null && command.Scopes is null && command.FirstParty is null)
+        {
+            return Result.Failure<ApplicationDto>(Error.Validation("application.patch_empty", "At least one field to change is required."));
+        }
+
+        if (application.RowVersion != expected)
+        {
+            return Result.Failure<ApplicationDto>(Error.Conflict("application.stale_version", "The application was changed by someone else; reload and retry."));
+        }
+
+        var changed = application.Update(command.Name, command.GrantTypes, command.Scopes, command.FirstParty);
+        if (changed.IsFailure)
+        {
+            return Result.Failure<ApplicationDto>(changed.Error);
+        }
+
+        if (!await store.UpdateAsync(application, cancellationToken, expected))
+        {
+            return Result.Failure<ApplicationDto>(Error.Conflict("application.stale_version", "The application was changed by someone else; reload and retry."));
+        }
+
+        var fields = new List<string>();
+        if (command.Name is not null) { fields.Add("name"); }
+        if (command.GrantTypes is not null) { fields.Add("grantTypes"); }
+        if (command.Scopes is not null) { fields.Add("scopes"); }
+        if (command.FirstParty is not null) { fields.Add("firstParty"); }
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), fields), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        return Result.Success(AppMapper.ToDto(application) with { RowVersion = expected + 1 });
+    }
+}
+
+/// <summary>FR-APP-001 / BR-011: activate or deactivate an application. A disabled application cannot authenticate.</summary>
+public sealed record SetApplicationStatusCommand(Guid ApplicationId, bool Active)
+    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+{
+    string IPermissionGuarded.Permission => "app.update";
+
+    string IAuditedCommand.AuditAction => Active ? "application.activate" : "application.deactivate";
+}
+
+public sealed class SetApplicationStatusHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation,
+    IClientTokenRevoker? tokens = null) : ICommandHandler<SetApplicationStatusCommand, ApplicationDto>
+{
+    public async Task<Result<ApplicationDto>> HandleAsync(SetApplicationStatusCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var application = await store.FindAsync(command.ApplicationId, cancellationToken);
+        if (application is null)
+        {
+            return Result.Failure<ApplicationDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (command.Active)
+        {
+            application.Activate();
+        }
+        else
+        {
+            application.Disable();
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        if (!command.Active && tokens is not null)
+        {
+            // BR-011: a disabled application's tokens stop working now, not when they expire (FR-OID-007).
+            await tokens.RevokeForClientAsync(application.OrganizationId, application.ClientId, cancellationToken);
+        }
+
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString()), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        return Result.Success(AppMapper.ToDto(application));
+    }
+}
+
+
+/// <summary>Read side of module 008 (permission <c>app.read</c>). Never returns a secret or a hash.</summary>
+public sealed class ApplicationQueries(IApplicationStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
+{
+    public const int MaxPageSize = 100;
+
+    public async Task<Result<ApplicationDto>> GetAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("app.read", cancellationToken))
+        {
+            return Result.Failure<ApplicationDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            return await store.FindAsync(id, cancellationToken) is { } application
+                ? Result.Success(AppMapper.ToDto(application))
+                : Result.Failure<ApplicationDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    public async Task<Result<IReadOnlyList<CredentialInfoDto>>> ListCredentialsAsync(Guid applicationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("app.read", cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<CredentialInfoDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            if (await store.FindAsync(applicationId, cancellationToken) is not { } application)
+            {
+                return Result.Failure<IReadOnlyList<CredentialInfoDto>>(Error.NotFound("application.not_found", "No such application."));
+            }
+
+            IReadOnlyList<CredentialInfoDto> items = [.. application.Credentials
+                .OrderByDescending(c => c.CreatedAt)
+                .Select(c => new CredentialInfoDto(c.Id, "secret", c.State != CredentialState.Revoked && c.ExpiresAt is { } e && e <= now ? nameof(CredentialState.Expired) : c.State.ToString(), c.ExpiresAt, c.CreatedAt))];
+            return Result.Success(items);
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    public async Task<Result<ApplicationPage>> ListAsync(int? limit, string? cursor, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("app.read", cancellationToken))
+        {
+            return Result.Failure<ApplicationPage>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        Guid? after = null;
+        if (!string.IsNullOrEmpty(cursor))
+        {
+            if (!TryDecode(cursor, out var decoded))
+            {
+                return Result.Failure<ApplicationPage>(Error.Validation("request.invalid_cursor", "The cursor is not valid."));
+            }
+
+            after = decoded;
+        }
+
+        var size = Math.Clamp(limit ?? 50, 1, MaxPageSize);
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var rows = await store.ListAsync(size + 1, after, cancellationToken);
+            var items = rows.Take(size).Select(AppMapper.ToDto).ToList();
+            return Result.Success(new ApplicationPage(items, rows.Count > size ? Encode(items[^1].Id) : null));
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    private static string Encode(Guid id) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(id.ToString("N"))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static bool TryDecode(string cursor, out Guid id)
+    {
+        id = default;
+        try
+        {
+            var padded = cursor.Replace('-', '+').Replace('_', '/');
+            padded = padded.PadRight(padded.Length + ((4 - (padded.Length % 4)) % 4), '=');
+            return Guid.TryParseExact(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(padded)), "N", out id);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+}
