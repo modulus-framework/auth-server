@@ -229,6 +229,8 @@ paths:
             text/html:
               schema:
                 type: string
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
@@ -252,6 +254,8 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '422':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
@@ -358,6 +362,8 @@ paths:
             text/html:
               schema:
                 type: string
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
@@ -381,6 +387,8 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '422':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':

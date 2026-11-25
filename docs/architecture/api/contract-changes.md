@@ -63,3 +63,8 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Added:** optional query parameter `reauthenticate` on `GET /bff/login` (step-up); response 422 on `GET /bff/callback` (codes `bff.sign_in_invalid`, `bff.sign_in_failed`).
 - **Implementation notes:** `GET /bff/user` answers 200 `{"authenticated": false}` without a session; `organization` is the organization id; `capabilities` is not sent (the Console reads `/bff/api/me/capabilities`, FR-CON-002).
 - **Module 001:** suspend, archive and delete now answer 409 `organization.platform_protected` for the Platform Organization (the 409 response already exists in the contract).
+
+## 2026-11-25: self-registration (modules 001, 004, 009; additive or relaxing)
+- 001: documented the optional setting `registration.selfRegistration` (boolean). Any other type is now refused with `settings.invalid_value`.
+- 004: `Register.username` is no longer required: the username of a self-registered user is the email address.
+- 009: `/auth/register` and `/auth/verify-email` can answer 404 (registration not allowed).

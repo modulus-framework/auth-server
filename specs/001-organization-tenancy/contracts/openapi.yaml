@@ -892,7 +892,7 @@ components:
         registration:
           type: object
           additionalProperties: true
-          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued.'
+          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization.'
         recovery:
           type: object
           additionalProperties: true

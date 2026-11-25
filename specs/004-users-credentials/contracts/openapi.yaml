@@ -1297,7 +1297,6 @@ components:
         displayName:
           type: string
       required:
-      - username
       - email
       - password
     TokenAction:
