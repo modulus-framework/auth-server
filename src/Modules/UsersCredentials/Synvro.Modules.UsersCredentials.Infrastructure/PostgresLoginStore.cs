@@ -122,6 +122,9 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource) : ILoginStor
 
         public NpgsqlCommand Command(string sql) => new(sql, _connection, _transaction);
 
+        /// <summary>For another module's contract that has to take part in this transaction (owner invitation acceptance).</summary>
+        public NpgsqlTransaction Transaction => _transaction;
+
         public Task CommitAsync(CancellationToken cancellationToken) => _transaction.CommitAsync(cancellationToken);
 
         public async ValueTask DisposeAsync()

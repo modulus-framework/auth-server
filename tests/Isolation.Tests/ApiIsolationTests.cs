@@ -84,7 +84,7 @@ public class ApiIsolationTests(PostgresFixture pg)
     {
         // Created by a platform command (no organization context), so it goes through a scope of its own.
         await using var scope = host.Services.CreateAsyncScope();
-        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand(slug, slug, $"{slug}.auth.localhost", null));
+        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand(slug, slug, $"{slug}.auth.localhost", null, "owner@example.test"));
         await using var c = await pg.Migrator.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand("UPDATE organizations.organizations SET status = 'Active' WHERE id = @id", c);
         cmd.Parameters.AddWithValue("id", created.Value.Id);

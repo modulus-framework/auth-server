@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Synvro.Modules.OrganizationTenancy.Application.Config;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Application.Provisioning;
 using Synvro.Modules.OrganizationTenancy.Application.Queries;
 using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
@@ -25,6 +26,9 @@ public static class OrganizationTenancyExtensions
         services.AddSingleton(OrganizationTenancyMigrations.Source);
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
         services.AddSingleton<IOrganizationDirectory, PostgresOrganizationDirectory>();
+        services.AddSingleton<IOrganizationOwnerInvitations, PostgresOrganizationOwnerInvitations>();
+        services.AddScoped<ICommandHandler<ResendOwnerInvitationCommand, OwnerInvitationDto>, ResendOwnerInvitationHandler>();
+        services.AddScoped<ICommandHandler<ReplaceOwnerInvitationCommand, OwnerInvitationDto>, ReplaceOwnerInvitationHandler>();
         services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();
         services.AddSingleton<IOrganizationAuthPolicy, PostgresOrganizationAuthPolicy>();
         services.AddSingleton<IOrganizationInvitationPolicy, PostgresOrganizationInvitationPolicy>();

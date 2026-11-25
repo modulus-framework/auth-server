@@ -178,7 +178,7 @@ public class ConfigTests
         var exported = (await h.Bus.SendAsync(new ExportOrganizationConfigCommand())).Value;
         exported.Settings["password"]!["minLength"] = 24;
 
-        var result = await h.Bus.SendAsync(new ImportOrganizationConfigCommand(Retarget(exported, "copy"), DryRun: false, "import-1"));
+        var result = await h.Bus.SendAsync(new ImportOrganizationConfigCommand(Retarget(exported, "copy"), DryRun: false, "import-1", "owner@example.test"));
 
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
         var id = result.Value.CreatedOrganizationId!.Value;
@@ -195,7 +195,7 @@ public class ConfigTests
         var exported = (await h.Bus.SendAsync(new ExportOrganizationConfigCommand())).Value;
 
         var dry = await h.Bus.SendAsync(new ImportOrganizationConfigCommand(exported, DryRun: true, null));
-        var real = await h.Bus.SendAsync(new ImportOrganizationConfigCommand(exported, DryRun: false, null));
+        var real = await h.Bus.SendAsync(new ImportOrganizationConfigCommand(exported, DryRun: false, null, "owner@example.test"));
 
         Assert.Equal("organization.slug_taken", dry.Error.Code);
         Assert.Equal("organization.slug_taken", real.Error.Code);

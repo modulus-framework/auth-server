@@ -42,6 +42,8 @@ public static class UsersExtensions
         services.AddScoped<ICommandHandler<ReactivateUserCommand, UserStatusDto>, UserStatusHandlers>();
         services.AddScoped<IPlatformIdentityPort, PlatformIdentityService>();
         services.AddSingleton<IUserContactStore, PostgresUserContactStore>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, OwnerInvitationOnActivationConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, OwnerInvitationRequestedConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaRecoveryCodeNoticeConsumer>();
         return services;

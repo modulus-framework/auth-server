@@ -1,5 +1,6 @@
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.OrganizationTenancy.Application.Settings;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Domain;
 
@@ -52,4 +53,13 @@ public interface IOrganizationRepository
 
     /// <summary>Renames if the row version still equals the expected one; false when stale.</summary>
     Task<bool> UpdateNameAsync(OrganizationId id, string name, int expectedRowVersion, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Records the address of the future owner (FR-RLM-001), in the transaction that creates the organization.</summary>
+    Task AddOwnerInvitationAsync(OrganizationId id, string email, Guid requestId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>The owner invitation, locked until the transaction ends, so that resend, replace and acceptance cannot overtake each other. Null when the organization has none.</summary>
+    Task<OwnerInvitationState?> LockOwnerInvitationAsync(OrganizationId id, CancellationToken cancellationToken);
+
+    /// <summary>Gives the not-yet-accepted invitation a new request id (and, when given, a new address). Earlier links stop working when this commits.</summary>
+    Task RenewOwnerInvitationAsync(OrganizationId id, string? newEmail, Guid requestId, DateTimeOffset now, CancellationToken cancellationToken);
 }

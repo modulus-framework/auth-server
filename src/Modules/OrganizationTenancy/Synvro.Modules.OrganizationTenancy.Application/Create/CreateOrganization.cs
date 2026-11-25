@@ -8,8 +8,11 @@ using Synvro.Modules.OrganizationTenancy.Domain;
 
 namespace Synvro.Modules.OrganizationTenancy.Application.Create;
 
-/// <summary>FR-RLM-001: create an organization (platform administrators only, audited, idempotent).</summary>
-public sealed record CreateOrganizationCommand(string? Name, string? Slug, string? PrimaryHostname, string? IdempotencyKey)
+/// <summary>
+/// FR-RLM-001: create an organization (platform administrators only, audited, idempotent). <c>OwnerEmail</c> is mandatory: that person is invited into the new organization and becomes its
+/// <c>organization-owner</c> only by accepting. The one exception is the Platform Organization, which first-run setup creates through <see cref="OrganizationCreator"/>.
+/// </summary>
+public sealed record CreateOrganizationCommand(string? Name, string? Slug, string? PrimaryHostname, string? IdempotencyKey, string? OwnerEmail = null)
     : ICommand<OrganizationDto>, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
 {
     public const string RequiredPermission = "organization.create";
@@ -26,13 +29,21 @@ public sealed class CreateOrganizationHandler(
     ICurrentActor actor,
     ICorrelationContext correlation) : ICommandHandler<CreateOrganizationCommand, OrganizationDto>
 {
-    public Task<Result<OrganizationDto>> HandleAsync(CreateOrganizationCommand command, CancellationToken cancellationToken) =>
-        CreateAsync(command, allowedReservedSlug: null, cancellationToken);
-
-    /// <summary>Creates an organization; <paramref name="allowedReservedSlug"/> names the one reserved slug this call may use (the platform organization's <c>platform</c>).</summary>
-    public async Task<Result<OrganizationDto>> CreateAsync(CreateOrganizationCommand command, string? allowedReservedSlug, CancellationToken cancellationToken)
+    public async Task<Result<OrganizationDto>> HandleAsync(CreateOrganizationCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        var owner = Domain.OwnerEmail.Parse(command.OwnerEmail);
+        return owner.IsFailure
+            ? Result.Failure<OrganizationDto>(owner.Error)
+            : await CreateAsync(command, allowedReservedSlug: null, owner.Value, cancellationToken);
+    }
+
+    /// <summary>
+    /// Creates an organization; <paramref name="allowedReservedSlug"/> names the one reserved slug this call may use (the platform organization's <c>platform</c>), and
+    /// <paramref name="ownerEmail"/> is null only for that organization.
+    /// </summary>
+    internal async Task<Result<OrganizationDto>> CreateAsync(CreateOrganizationCommand command, string? allowedReservedSlug, string? ownerEmail, CancellationToken cancellationToken)
+    {
         var reserved = await repository.ReservedSlugsAsync(cancellationToken);
         var created = Organization.Create(
             OrganizationId.New(),
@@ -59,6 +70,12 @@ public sealed class CreateOrganizationHandler(
         }
 
         await repository.AddAsync(organization, cancellationToken);
+        if (ownerEmail is not null)
+        {
+            // The invitation is sent when the organization is Active (module 004 reacts to the status change); the address stays here and is in no event.
+            await repository.AddOwnerInvitationAsync(organization.Id, ownerEmail, Guid.CreateVersion7(), clock.UtcNow, cancellationToken);
+        }
+
         await outbox.EnqueueAsync(
             EventEnvelope.Create(
                 OrganizationEventTypes.Created,

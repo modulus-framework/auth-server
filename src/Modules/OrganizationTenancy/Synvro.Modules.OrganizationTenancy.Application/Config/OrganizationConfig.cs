@@ -79,8 +79,9 @@ public sealed class ExportOrganizationConfigHandler(
 /// <summary>
 /// FR-RLM-006: import a configuration document as a <b>new</b> organization (platform command). <c>DryRun</c> validates everything (document, slug, hostname, settings against the
 /// platform ceilings) and returns the planned changes as paths without persisting anything. Importing into an existing organization is not supported.
+/// A real import creates a normal organization, so it needs <c>OwnerEmail</c> like any other creation (FR-RLM-001). The address is not part of the document.
 /// </summary>
-public sealed record ImportOrganizationConfigCommand(ConfigDocumentDto? Document, bool DryRun, string? IdempotencyKey)
+public sealed record ImportOrganizationConfigCommand(ConfigDocumentDto? Document, bool DryRun, string? IdempotencyKey, string? OwnerEmail = null)
     : ICommand<ImportResult>, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "organization.config.import";
@@ -151,7 +152,7 @@ public sealed class ImportOrganizationConfigHandler(
             return Result.Success(new ImportResult(true, diff, null));
         }
 
-        var created = await create.HandleAsync(new Create.CreateOrganizationCommand(name, slug, host, null), cancellationToken);
+        var created = await create.HandleAsync(new Create.CreateOrganizationCommand(name, slug, host, null, command.OwnerEmail), cancellationToken);
         if (created.IsFailure)
         {
             return Result.Failure<ImportResult>(created.Error);

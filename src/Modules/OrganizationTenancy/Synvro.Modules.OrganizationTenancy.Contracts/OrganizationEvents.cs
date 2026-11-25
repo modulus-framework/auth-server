@@ -12,7 +12,11 @@ public static class OrganizationEventTypes
     public const string StatusChanged = "organization.status_changed";
     public const string SettingsChanged = "organization.settings_changed";
     public const string Deleted = "organization.deleted";
+    /// <summary>The owner invitation was resent or its address replaced (FR-RLM-001). Carries the organization id only, never the address.</summary>
+    public const string OwnerInvitationRequested = "organization.owner_invitation_requested";
 }
+
+public sealed record OrganizationOwnerInvitationRequested(Guid OrganizationId);
 
 public sealed record OrganizationCreated(Guid OrganizationId, string Slug, string PrimaryHostname, string Issuer);
 

@@ -108,7 +108,7 @@ public class CreateOrganizationTests
     {
         var h = new Harness();
 
-        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", null));
+        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", null, "owner@example.test"));
 
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
         Assert.Equal("Provisioning", result.Value.Status);
@@ -127,7 +127,7 @@ public class CreateOrganizationTests
     {
         var h = new Harness(allowed: false);
 
-        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", null));
+        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", null, "owner@example.test"));
 
         Assert.Equal("authz.denied", result.Error.Code);
         Assert.Empty(h.Repository.Added);
@@ -143,7 +143,7 @@ public class CreateOrganizationTests
     {
         var h = new Harness();
 
-        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Admin", "admin", "admin.auth.localhost", null));
+        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Admin", "admin", "admin.auth.localhost", null, "owner@example.test"));
 
         Assert.Equal("organization.slug_reserved", result.Error.Code);
         Assert.Equal(ErrorKind.Validation, result.Error.Kind);
@@ -160,9 +160,9 @@ public class CreateOrganizationTests
     public async Task A_hostname_bound_to_another_organization_is_refused_with_409()
     {
         var h = new Harness();
-        await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "login.example.com", null));
+        await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "login.example.com", null, "owner@example.test"));
 
-        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Other", "other", "LOGIN.example.com", null));
+        var result = await h.Bus.SendAsync(new CreateOrganizationCommand("Other", "other", "LOGIN.example.com", null, "owner@example.test"));
 
         Assert.Equal("organization.hostname_taken", result.Error.Code);
         Assert.Equal(ErrorKind.Conflict, result.Error.Kind);
@@ -176,10 +176,10 @@ public class CreateOrganizationTests
     {
         var h = new Harness();
         h.Repository.TombstonedSlugs.Add("gone");
-        await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.example.com", null));
+        await h.Bus.SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.example.com", null, "owner@example.test"));
 
-        var tombstoned = await h.Bus.SendAsync(new CreateOrganizationCommand("Gone", "gone", "gone.example.com", null));
-        var duplicate = await h.Bus.SendAsync(new CreateOrganizationCommand("Acme 2", "acme", "acme2.example.com", null));
+        var tombstoned = await h.Bus.SendAsync(new CreateOrganizationCommand("Gone", "gone", "gone.example.com", null, "owner@example.test"));
+        var duplicate = await h.Bus.SendAsync(new CreateOrganizationCommand("Acme 2", "acme", "acme2.example.com", null, "owner@example.test"));
 
         Assert.Equal("organization.slug_taken", tombstoned.Error.Code);
         Assert.Equal("organization.slug_taken", duplicate.Error.Code);
@@ -194,7 +194,7 @@ public class CreateOrganizationTests
     public async Task The_same_request_with_the_same_idempotency_key_creates_one_organization_and_returns_the_same_response()
     {
         var h = new Harness();
-        var command = new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", "key-1");
+        var command = new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", "key-1", "owner@example.test");
 
         var first = await h.Bus.SendAsync(command);
         var replay = await h.Bus.SendAsync(command);

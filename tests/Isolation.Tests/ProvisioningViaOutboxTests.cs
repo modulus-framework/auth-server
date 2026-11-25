@@ -101,7 +101,7 @@ public sealed class ProvisioningViaOutboxTests(PostgresFixture pg)
     {
         var slug = "prov-" + Guid.NewGuid().ToString("N")[..10];
         await using var scope = sp.CreateAsyncScope();
-        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Provisioned", slug, $"{slug}.auth.localhost", null));
+        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Provisioned", slug, $"{slug}.auth.localhost", null, "owner@example.test"));
         Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
         return created.Value.Id;
     }

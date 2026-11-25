@@ -1,3 +1,5 @@
+using System.Data.Common;
+
 namespace Synvro.Modules.Authorization.Contracts;
 
 /// <summary>Integration event types published by module 013 (<c>contracts/contracts.md</c>).</summary>
@@ -43,3 +45,11 @@ public interface IBootstrapRolePort
     Task AssignClientRoleAsync(Guid organizationId, Guid applicationId, string roleRef, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// FR-RLM-001: makes the person who accepted the owner invitation the first human <c>organization-owner</c>, inside the caller's transaction (application role, <c>app.organization_id</c> set).
+/// For the invitation redemption only. False, with nothing written, when another user already holds the role: the caller must then roll back.
+/// </summary>
+public interface IInvitedOwnerRolePort
+{
+    Task<bool> TryGrantAsync(DbTransaction transaction, Guid organizationId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
+}

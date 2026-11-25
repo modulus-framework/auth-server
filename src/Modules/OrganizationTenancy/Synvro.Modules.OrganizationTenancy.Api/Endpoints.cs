@@ -10,6 +10,7 @@ using Synvro.BuildingBlocks.Web;
 using Synvro.Modules.OrganizationTenancy.Application.Config;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Application.Queries;
 using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
 using Synvro.Modules.OrganizationTenancy.Application.Settings;
@@ -40,7 +41,7 @@ public static class OrganizationEndpoints
                 return ProblemResults.From(Error.Validation("organization.field_not_supported", $"'{field}' is not supported yet."));
             }
 
-            var result = await bus.SendAsync(new CreateOrganizationCommand(body?.Name, body?.Slug, body?.PrimaryHostname, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
+            var result = await bus.SendAsync(new CreateOrganizationCommand(body?.Name, body?.Slug, body?.PrimaryHostname, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.OwnerEmail), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{result.Value.Id}", result.Value);
         });
 
@@ -63,6 +64,13 @@ public static class OrganizationEndpoints
             var result = await bus.SendAsync(new RenameOrganizationCommand(body?.Name, IfMatch(http)), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : WithEtag(result.Value.RowVersion, result.Value.Organization);
         });
+
+        // Platform actions like the lifecycle ones: the id names the target organization and the answer carries nothing about its users (FR-RLM-001).
+        g.MapPost("/organizations/{organizationId:guid}/owner-invitation:resend", async (Guid organizationId, ICommandBus bus, CancellationToken ct) =>
+            Accepted(await bus.SendAsync(new ResendOwnerInvitationCommand(organizationId), ct)));
+
+        g.MapPut("/organizations/{organizationId:guid}/owner-invitation", async (Guid organizationId, OwnerInvitationReplaceRequest body, ICommandBus bus, CancellationToken ct) =>
+            Accepted(await bus.SendAsync(new ReplaceOwnerInvitationCommand(organizationId, body?.OwnerEmail), ct)));
 
         MapTransition(g, "suspend", OrganizationAction.Suspend);
         MapTransition(g, "activate", OrganizationAction.Activate);
@@ -106,7 +114,7 @@ public static class OrganizationEndpoints
         });
 
         g.MapPost("/organizations:import", async (ImportRequest body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
-            Map(await bus.SendAsync(new ImportOrganizationConfigCommand(body?.Document, body?.DryRun ?? true, http.Headers["Idempotency-Key"].FirstOrDefault()), ct)))
+            Map(await bus.SendAsync(new ImportOrganizationConfigCommand(body?.Document, body?.DryRun ?? true, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.OwnerEmail), ct)))
             .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes));
 
         g.MapGet("/reserved-slugs", async (ReservedSlugReader reader, CancellationToken ct) =>
@@ -129,6 +137,8 @@ public static class OrganizationEndpoints
             Map(await bus.SendAsync(new TransitionOrganizationCommand(organizationId, action, body?.Reason), ct)));
 
     private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+
+    private static IResult Accepted<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Json(result.Value, statusCode: StatusCodes.Status202Accepted);
 
     private static IResult NotFound() => ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
 
@@ -163,10 +173,10 @@ public static class OrganizationEndpoints
 
 public sealed record HostnameCheck(string? Hostname);
 
-public sealed record ImportRequest(ConfigDocumentDto? Document, bool DryRun = true);
+public sealed record ImportRequest(ConfigDocumentDto? Document, bool DryRun = true, string? OwnerEmail = null);
 
 /// <summary>The create request as it arrives: <see cref="CreateOrganizationRequest"/> plus the contract fields that are not built yet, bound only so that they can be refused.</summary>
-internal sealed record CreateOrganizationBody(string? Name, string? Slug, string? PrimaryHostname, System.Text.Json.JsonElement? Template, System.Text.Json.JsonElement? OwnerEmail)
+internal sealed record CreateOrganizationBody(string? Name, string? Slug, string? PrimaryHostname, System.Text.Json.JsonElement? Template, string? OwnerEmail)
 {
-    public string? UnsupportedField => OwnerEmail is not null ? "ownerEmail" : Template is not null ? "template" : null;
+    public string? UnsupportedField => Template is not null ? "template" : null;
 }

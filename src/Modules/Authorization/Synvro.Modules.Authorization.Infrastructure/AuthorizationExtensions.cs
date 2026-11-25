@@ -27,6 +27,7 @@ public static class AuthorizationExtensions
         services.AddScoped<IRoleWriter, PostgresRoleWriter>();
         services.AddSingleton<IBootstrapRolePort, BootstrapRolePort>();
         services.AddScoped<IPlatformOwnerRolePort, PlatformOwnerRolePort>();
+        services.AddSingleton<IInvitedOwnerRolePort, InvitedOwnerRolePort>();
         services.AddScoped<ActorPermissions>();
         services.AddScoped<IRoleReader, PostgresRoleQueryReader>();
         services.AddScoped<RoleQueries>();

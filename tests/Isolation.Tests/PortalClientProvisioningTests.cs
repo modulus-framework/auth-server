@@ -96,7 +96,7 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
     private static async Task<Guid> CreateOrganizationAsync(ServiceProvider sp, string slug)
     {
         await using var scope = sp.CreateAsyncScope();
-        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Tenant", slug, $"{slug}.auth.localhost", null));
+        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Tenant", slug, $"{slug}.auth.localhost", null, "owner@example.test"));
         Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
         return created.Value.Id;
     }

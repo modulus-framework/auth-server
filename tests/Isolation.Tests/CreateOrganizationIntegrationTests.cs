@@ -64,7 +64,7 @@ public class CreateOrganizationIntegrationTests(PostgresFixture pg)
     private static async Task<Result<OrganizationDto>> CreateAsync(ServiceProvider sp, string name, string slug, string host, string? key = null)
     {
         await using var scope = sp.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand(name, slug, host, key));
+        return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand(name, slug, host, key, "owner@example.test"));
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class ResolutionIntegrationTests(PostgresFixture pg)
         var slug = "res-" + Guid.NewGuid().ToString("N")[..8];
         await using (var scope = sp.CreateAsyncScope())
         {
-            var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Resolve Me", slug, $"{slug}.auth.localhost", null));
+            var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Resolve Me", slug, $"{slug}.auth.localhost", null, "owner@example.test"));
             Assert.True(created.IsSuccess);
         }
 

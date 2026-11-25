@@ -146,6 +146,8 @@ public class ApiTests
                 s.AddSingleton<IOrganizationDirectory, NoDirectory>();
                 s.AddSingleton<OrganizationResolver>();
                 s.AddScoped<ICommandHandler<CreateOrganizationCommand, OrganizationDto>, CreateOrganizationHandler>();
+                s.AddScoped<ICommandHandler<Synvro.Modules.OrganizationTenancy.Application.Ownership.ResendOwnerInvitationCommand, OwnerInvitationDto>, Synvro.Modules.OrganizationTenancy.Application.Ownership.ResendOwnerInvitationHandler>();
+                s.AddScoped<ICommandHandler<Synvro.Modules.OrganizationTenancy.Application.Ownership.ReplaceOwnerInvitationCommand, OwnerInvitationDto>, Synvro.Modules.OrganizationTenancy.Application.Ownership.ReplaceOwnerInvitationHandler>();
                 s.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
                 s.AddScoped<ICommandHandler<UpdateOrganizationSettingsCommand, SettingsResult>, UpdateOrganizationSettingsHandler>();
                 s.AddScoped<ICommandHandler<RenameOrganizationCommand, OrganizationResource>, RenameOrganizationHandler>();
@@ -200,8 +202,8 @@ public class ApiTests
     {
         await using var s = await StartAsync(allowed: true);
 
-        var ok = await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Acme", "acme", "acme.auth.localhost"));
-        var reserved = await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Admin", "admin", "admin.auth.localhost"));
+        var ok = await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Acme", "acme", "acme.auth.localhost", "owner@example.test"));
+        var reserved = await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Admin", "admin", "admin.auth.localhost", "owner@example.test"));
 
         Assert.Equal(HttpStatusCode.Accepted, ok.StatusCode);
         Assert.StartsWith("/admin/v1/organizations/", ok.Headers.Location!.ToString(), StringComparison.Ordinal);
@@ -210,13 +212,12 @@ public class ApiTests
     }
 
     [Theory]
-    [InlineData("ownerEmail", "\"owner@example.test\"")]
     [InlineData("template", "\"strict\"")]
     [Trait("FR", "FR-RLM-001")]
     public async Task A_create_field_that_is_not_supported_yet_is_refused_and_nothing_is_created(string field, string value)
     {
         await using var s = await StartAsync(allowed: true);
-        using var body = new StringContent($$"""{"name":"Acme","slug":"acme","primaryHostname":"acme.auth.localhost","{{field}}":{{value}}}""", System.Text.Encoding.UTF8, "application/json");
+        using var body = new StringContent($$"""{"name":"Acme","slug":"acme","primaryHostname":"acme.auth.localhost","ownerEmail":"owner@example.test","{{field}}":{{value}}}""", System.Text.Encoding.UTF8, "application/json");
 
         var response = await s.Client.PostAsync(new Uri("/admin/v1/organizations", UriKind.Relative), body);
 
@@ -224,7 +225,7 @@ public class ApiTests
         Assert.Equal("organization.field_not_supported", (await JsonAsync(response)).GetProperty("code").GetString());
         Assert.Contains(field, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         // Nothing was created: the same slug and hostname are still free.
-        Assert.Equal(HttpStatusCode.Accepted, (await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Acme", "acme", "acme.auth.localhost"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Acme", "acme", "acme.auth.localhost", "owner@example.test"))).StatusCode);
     }
 
     [Fact]
@@ -357,7 +358,7 @@ public class ApiTests
             }
         }
 
-        Assert.Equal(16, contract.Count);
+        Assert.Equal(18, contract.Count);
         Assert.Equal(contract.Order().ToList(), implemented);
     }
 

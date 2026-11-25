@@ -9,8 +9,8 @@ using Synvro.Modules.UsersCredentials.Domain;
 
 namespace Synvro.Modules.UsersCredentials.Application;
 
-/// <summary>The Pending user an invitation is for, and the address it was sent to.</summary>
-public sealed record InvitationTarget(Guid UserId, string Email, string EmailNormalized, string? Locale);
+/// <summary>The Pending user an invitation is for, and the address it was sent to. <c>OwnerRequestId</c> marks the invitation of an organization's first owner (FR-RLM-001).</summary>
+public sealed record InvitationTarget(Guid UserId, string Email, string EmailNormalized, string? Locale, Guid? OwnerRequestId = null);
 
 /// <summary>The newest invitation row of a user. <c>EmailStillPresent</c> is false when the invited address is no longer one of the user's addresses, which invalidates the invitation.</summary>
 public sealed record InvitationRecord(Guid Id, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, DateTimeOffset? UsedAt, DateTimeOffset? RevokedAt, bool EmailStillPresent);
@@ -27,6 +27,12 @@ public interface IInvitationStore
     /// <summary>Ends the user's earlier unused invitations, stores the new one and writes the audit event in one transaction. Returns the token row id.</summary>
     Task<Guid> StoreAsync(Guid organizationId, InvitationTarget target, byte[] tokenHash, DateTimeOffset now, DateTimeOffset expiresAt, string actorType, Guid actorId, string correlationId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The Pending user of an organization's future owner: the one that already has this address, otherwise a new one (with its <c>user.created</c> event and audit, in one transaction).
+    /// Null when the address belongs to a user who is no longer Pending.
+    /// </summary>
+    Task<InvitationTarget?> EnsureOwnerInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>Revokes the user's open invitations with an audit event. False when there was none.</summary>
     Task<bool> RevokeAsync(Guid organizationId, Guid userId, DateTimeOffset now, string actorType, Guid actorId, string correlationId, CancellationToken cancellationToken);
 
@@ -38,7 +44,8 @@ public interface IInvitationStore
 
     /// <summary>
     /// One transaction: uses the token atomically, stores the password, marks the invited email verified (the link proved it), moves the user Pending to Active, ends other invitations and
-    /// audits. False when the token is no longer valid or the address is already verified for another user.
+    /// audits. An owner invitation also records the acceptance and grants <c>organization-owner</c> in the same transaction. False when the token is no longer valid, the address is already
+    /// verified for another user, or the owner invitation is no longer the current one.
     /// </summary>
     Task<bool> RedeemAsync(Guid organizationId, byte[] tokenHash, string passwordHash, string algorithm, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
 }
@@ -67,6 +74,32 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
             return Result.Failure<InvitationDto>(await store.UserExistsAsync(organizationId, userId, cancellationToken) ? NotInvitable : Error.NotFound("user.not_found", "No such user."));
         }
 
+        return Result.Success(await IssueAsync(organizationId, organizationBaseUri, target, actorType, actorId, cancellationToken));
+    }
+
+    /// <summary>
+    /// FR-RLM-001: invites the future owner of an organization. The invitation grants the role only if its request id is still the current one when it is accepted. Throws when the address cannot be
+    /// invited or the mail could not be queued, so that the outbox retries.
+    /// </summary>
+    public async Task SendOwnerAsync(Guid organizationId, OpenOwnerInvitation invitation, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(invitation);
+        var email = EmailAddress.Parse(invitation.Email);
+        var invitee = email.IsFailure ? null : await store.EnsureOwnerInviteeAsync(organizationId, email.Value, correlation.Id, time.GetUtcNow(), cancellationToken);
+        if (invitee is null)
+        {
+            throw new InvalidOperationException("The owner's address cannot be invited."); // no address in the message
+        }
+
+        var sent = await IssueAsync(organizationId, invitation.Issuer, invitee with { OwnerRequestId = invitation.RequestId }, "system", Guid.Empty, cancellationToken);
+        if (sent.NotificationQueued != true)
+        {
+            throw new InvalidOperationException("The owner invitation mail could not be queued.");
+        }
+    }
+
+    private async Task<InvitationDto> IssueAsync(Guid organizationId, Uri organizationBaseUri, InvitationTarget target, string actorType, Guid actorId, CancellationToken cancellationToken)
+    {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var now = time.GetUtcNow();
         // The expiry is fixed here, when the invitation is issued: a later change of the organization's setting does not touch invitations already sent.
@@ -92,7 +125,7 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
             queued = false;
         }
 
-        return Result.Success(new InvitationDto(InvitationStatuses.Pending, now, expires, null, null, queued));
+        return new InvitationDto(InvitationStatuses.Pending, now, expires, null, null, queued);
     }
 
     public async Task<Result<InvitationDto>> RevokeAsync(Guid organizationId, Guid userId, string actorType, Guid actorId, CancellationToken cancellationToken)

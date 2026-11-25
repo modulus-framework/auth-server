@@ -2,6 +2,7 @@ using Npgsql;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.OrganizationTenancy.Application;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Application.Settings;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Domain;
@@ -95,6 +96,37 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
             run.Parameters.AddWithValue("completed", done ? organization.CreatedAt : DBNull.Value);
             await run.ExecuteNonQueryAsync(cancellationToken);
         }
+    }
+
+    public async Task AddOwnerInvitationAsync(OrganizationId id, string email, Guid requestId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await EnterScopeAsync("organization.owner_invitation.add", cancellationToken);
+        await using var cmd = Command("INSERT INTO organizations.owner_invitations (organization_id, email, request_id, created_at, updated_at) VALUES (@org, @email, @request, @now, @now)");
+        cmd.Parameters.AddWithValue("org", id.Value);
+        cmd.Parameters.AddWithValue("email", email);
+        cmd.Parameters.AddWithValue("request", requestId);
+        cmd.Parameters.AddWithValue("now", now);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<OwnerInvitationState?> LockOwnerInvitationAsync(OrganizationId id, CancellationToken cancellationToken)
+    {
+        await EnterScopeAsync("organization.owner_invitation.change", cancellationToken);
+        await using var cmd = Command("SELECT request_id, email, accepted_at IS NOT NULL FROM organizations.owner_invitations WHERE organization_id = @org FOR UPDATE");
+        cmd.Parameters.AddWithValue("org", id.Value);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await r.ReadAsync(cancellationToken) ? new OwnerInvitationState(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetBoolean(2)) : null;
+    }
+
+    public async Task RenewOwnerInvitationAsync(OrganizationId id, string? newEmail, Guid requestId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await EnterScopeAsync("organization.owner_invitation.change", cancellationToken);
+        await using var cmd = Command("UPDATE organizations.owner_invitations SET email = COALESCE(@email, email), request_id = @request, updated_at = @now WHERE organization_id = @org AND accepted_at IS NULL");
+        cmd.Parameters.AddWithValue("org", id.Value);
+        cmd.Parameters.Add(new NpgsqlParameter("email", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)newEmail ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("request", requestId);
+        cmd.Parameters.AddWithValue("now", now);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<Organization?> FindAsync(OrganizationId id, CancellationToken cancellationToken)
@@ -307,7 +339,7 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
 
     private async Task RemoveRowsAsync(Organization organization, CancellationToken cancellationToken)
     {
-        foreach (var table in new[] { "provisioning_runs", "organization_domains" })
+        foreach (var table in new[] { "owner_invitations", "provisioning_runs", "organization_domains" })
         {
             await using var delete = Command($"DELETE FROM organizations.{table} WHERE organization_id = @id");
             delete.Parameters.AddWithValue("id", organization.Id.Value);

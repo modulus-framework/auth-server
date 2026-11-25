@@ -118,7 +118,7 @@ public class CommandCoverageTests
             s.AddSingleton<IClock, Clock>();
             s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
             s.AddScoped<ICommandHandler<CreateOrganizationCommand, Synvro.Modules.OrganizationTenancy.Contracts.OrganizationDto>, CreateOrganizationHandler>();
-            await s.BuildServiceProvider().CreateScope().ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", null));
+            await s.BuildServiceProvider().CreateScope().ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Acme", "acme", "acme.auth.localhost", null, "owner@example.test"));
         }
 
         listener.Dispose();

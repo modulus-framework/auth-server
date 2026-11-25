@@ -1,10 +1,17 @@
 using Npgsql;
+using Synvro.Modules.Authorization.Contracts;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Contracts;
+using Synvro.Modules.UsersCredentials.Domain;
 
 namespace Synvro.Modules.UsersCredentials.Infrastructure;
 
-/// <summary>Invitation tokens and redemption. Runs as <c>synvro_app</c> with <c>app.organization_id</c> set per transaction (RLS).</summary>
-public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource) : IInvitationStore
+/// <summary>
+/// Invitation tokens and redemption. Runs as <c>synvro_app</c> with <c>app.organization_id</c> set per transaction (RLS). The owner ports (modules 001 and 013) are needed to redeem an owner
+/// invitation; without them such a link is refused (fail closed).
+/// </summary>
+public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource, IOrganizationOwnerInvitations? owners = null, IInvitedOwnerRolePort? ownerRole = null) : IInvitationStore
 {
     private const string Open = "t.used_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > @now";
 
@@ -34,9 +41,18 @@ public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource) : IInvi
             await end.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        var id = Guid.CreateVersion7();
-        await using (var insert = scope.Command("INSERT INTO users.invitation_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at) VALUES (@id, @o, @u, @e, @h, @now, @exp)"))
+        if (target.OwnerRequestId is not null)
         {
+            // One open owner link per organization: a replaced address's link ends too.
+            await using var earlier = scope.Command("UPDATE users.invitation_tokens SET revoked_at = @now WHERE owner_request_id IS NOT NULL AND used_at IS NULL AND revoked_at IS NULL");
+            earlier.Parameters.AddWithValue("now", now);
+            await earlier.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var id = Guid.CreateVersion7();
+        await using (var insert = scope.Command("INSERT INTO users.invitation_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at, owner_request_id) VALUES (@id, @o, @u, @e, @h, @now, @exp, @owner)"))
+        {
+            insert.Parameters.Add(new NpgsqlParameter("owner", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)target.OwnerRequestId ?? DBNull.Value });
             insert.Parameters.AddWithValue("id", id);
             insert.Parameters.AddWithValue("o", organizationId);
             insert.Parameters.AddWithValue("u", target.UserId);
@@ -50,6 +66,57 @@ public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource) : IInvi
         await AuditAsync(scope, organizationId, "user.invitation.send", actorType, actorId, target.UserId, correlationId, now, cancellationToken);
         await scope.CommitAsync(cancellationToken);
         return id;
+    }
+
+    public async Task<InvitationTarget?> EnsureOwnerInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(email);
+        await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
+        await using (var find = scope.Command("SELECT u.id, u.status FROM users.users u WHERE lower(u.username) = @e OR EXISTS (SELECT 1 FROM users.user_emails m WHERE m.user_id = u.id AND m.email_normalized = @e) ORDER BY (u.status = 'Pending'), u.id LIMIT 1"))
+        {
+            find.Parameters.AddWithValue("e", email.Normalized);
+            await using var r = await find.ExecuteReaderAsync(cancellationToken);
+            if (await r.ReadAsync(cancellationToken))
+            {
+                // Any non-Pending holder of the address sorts first, so it is never overlooked.
+                return r.GetString(1) == nameof(UserStatus.Pending) ? new InvitationTarget(r.GetGuid(0), email.Value, email.Normalized, null) : null;
+            }
+        }
+
+        var user = User.Invite(organizationId, email);
+        await using (var insert = scope.Command("INSERT INTO users.users (id, organization_id, username, status) VALUES (@id, @o, @u, 'Pending')"))
+        {
+            insert.Parameters.AddWithValue("id", user.Id);
+            insert.Parameters.AddWithValue("o", organizationId);
+            insert.Parameters.AddWithValue("u", user.Username);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var address = scope.Command("INSERT INTO users.user_emails (id, organization_id, user_id, email, email_normalized, is_primary) VALUES (@id, @o, @u, @e, @n, true)"))
+        {
+            address.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            address.Parameters.AddWithValue("o", organizationId);
+            address.Parameters.AddWithValue("u", user.Id);
+            address.Parameters.AddWithValue("e", email.Value);
+            address.Parameters.AddWithValue("n", email.Normalized);
+            await address.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // The same event as for any new user: ids and status only.
+        await using (var created = scope.Command("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @o, @type, @payload::jsonb, @cid, @now)"))
+        {
+            created.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            created.Parameters.AddWithValue("o", organizationId);
+            created.Parameters.AddWithValue("type", UserEventTypes.UserCreated);
+            created.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { actor = new { Type = "system", Id = (Guid?)null }, data = new UserCreated(user.Id, nameof(UserStatus.Pending)) }));
+            created.Parameters.AddWithValue("cid", correlationId);
+            created.Parameters.AddWithValue("now", now);
+            await created.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await AuditAsync(scope, organizationId, "organization.owner.invitee_create", "system", Guid.Empty, user.Id, correlationId, now, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+        return new InvitationTarget(user.Id, email.Value, email.Normalized, null);
     }
 
     public async Task<bool> RevokeAsync(Guid organizationId, Guid userId, DateTimeOffset now, string actorType, Guid actorId, string correlationId, CancellationToken cancellationToken)
@@ -97,7 +164,8 @@ public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource) : IInvi
             await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
             Guid userId;
             string email;
-            await using (var use = scope.Command($"UPDATE users.invitation_tokens t SET used_at = @now FROM users.users u WHERE t.token_hash = @h AND {Open} AND u.id = t.user_id AND u.status = 'Pending' AND EXISTS (SELECT 1 FROM users.user_emails e WHERE e.user_id = t.user_id AND e.email_normalized = t.email_normalized) RETURNING t.user_id, t.email_normalized"))
+            Guid? ownerRequest;
+            await using (var use = scope.Command($"UPDATE users.invitation_tokens t SET used_at = @now FROM users.users u WHERE t.token_hash = @h AND {Open} AND u.id = t.user_id AND u.status = 'Pending' AND EXISTS (SELECT 1 FROM users.user_emails e WHERE e.user_id = t.user_id AND e.email_normalized = t.email_normalized) RETURNING t.user_id, t.email_normalized, t.owner_request_id"))
             {
                 use.Parameters.AddWithValue("h", tokenHash);
                 use.Parameters.AddWithValue("now", now);
@@ -109,6 +177,18 @@ public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource) : IInvi
 
                 userId = r.GetGuid(0);
                 email = r.GetString(1);
+                ownerRequest = r.IsDBNull(2) ? null : r.GetGuid(2);
+            }
+
+            if (ownerRequest is { } request)
+            {
+                // Same transaction: the token, the acceptance and the role commit together or not at all (leaving the scope uncommitted rolls back).
+                if (owners is null || ownerRole is null
+                    || !await owners.TryAcceptAsync(scope.Transaction, organizationId, request, userId, now, cancellationToken)
+                    || !await ownerRole.TryGrantAsync(scope.Transaction, organizationId, userId, correlationId, now, cancellationToken))
+                {
+                    return false;
+                }
             }
 
             await using (var verify = scope.Command("UPDATE users.user_emails SET verified_at = @now WHERE user_id = @u AND email_normalized = @e AND verified_at IS NULL"))

@@ -88,7 +88,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
     {
         await using var sp = Services();
         var slug = "life-" + Guid.NewGuid().ToString("N")[..8];
-        var created = await SendAsync(sp, new CreateOrganizationCommand("Lifecycle", slug, $"{slug}.auth.localhost", null));
+        var created = await SendAsync(sp, new CreateOrganizationCommand("Lifecycle", slug, $"{slug}.auth.localhost", null, "owner@example.test"));
         var id = created.Value.Id;
         await ExecuteAsync("UPDATE organizations.organizations SET status = 'Active' WHERE id = @id", id); // stands in for the provisioning saga
 
@@ -113,7 +113,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @id AND type = 'organization.deleted'", id));
 
         // The slug stays reserved: a new organization with the same slug is refused with 409.
-        var again = await SendAsync(sp, new CreateOrganizationCommand("Again", slug, $"{slug}-2.auth.localhost", null));
+        var again = await SendAsync(sp, new CreateOrganizationCommand("Again", slug, $"{slug}-2.auth.localhost", null, "owner@example.test"));
         Assert.Equal("organization.slug_taken", again.Error.Code);
     }
 
@@ -124,7 +124,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
     {
         await using var sp = Services();
         var slug = "saga-" + Guid.NewGuid().ToString("N")[..8];
-        var ok = (await SendAsync(sp, new CreateOrganizationCommand("Saga", slug, $"{slug}.auth.localhost", null))).Value.Id;
+        var ok = (await SendAsync(sp, new CreateOrganizationCommand("Saga", slug, $"{slug}.auth.localhost", null, "owner@example.test"))).Value.Id;
         foreach (var step in new[] { "keys", "rbac-defaults", "console-client" })
         {
             Assert.Equal(ProvisioningState.InProgress, (await SendAsync(sp, new CompleteProvisioningStepCommand(ok, step))).Value.State);
@@ -136,7 +136,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         Assert.Equal("7", await ScalarAsync("SELECT count(*) FROM organizations.provisioning_runs WHERE organization_id = @id AND state = 'Done'", ok));
 
         var slug2 = "fail-" + Guid.NewGuid().ToString("N")[..8];
-        var bad = (await SendAsync(sp, new CreateOrganizationCommand("Fail", slug2, $"{slug2}.auth.localhost", null))).Value.Id;
+        var bad = (await SendAsync(sp, new CreateOrganizationCommand("Fail", slug2, $"{slug2}.auth.localhost", null, "owner@example.test"))).Value.Id;
         await SendAsync(sp, new CompleteProvisioningStepCommand(bad, "rbac-defaults"));
         ProvisioningState state = default;
         for (var i = 0; i < 3; i++)
@@ -161,7 +161,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
     {
         await using var sp = Services();
         var slug = "set-" + Guid.NewGuid().ToString("N")[..8];
-        var id = (await SendAsync(sp, new CreateOrganizationCommand("Settings", slug, $"{slug}.auth.localhost", null))).Value.Id;
+        var id = (await SendAsync(sp, new CreateOrganizationCommand("Settings", slug, $"{slug}.auth.localhost", null, "owner@example.test"))).Value.Id;
 
         async Task<Result<T>> InOrganizationAsync<T>(Func<IServiceProvider, Task<Result<T>>> action)
         {
@@ -202,11 +202,11 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         list.Add(new(brand, "test", null));
         Assert.True((await SendAsync(sp, new ReplaceReservedSlugsCommand(list))).IsSuccess);
 
-        var blocked = await SendAsync(sp, new CreateOrganizationCommand("Brand", brand, $"{brand}.auth.localhost", null));
+        var blocked = await SendAsync(sp, new CreateOrganizationCommand("Brand", brand, $"{brand}.auth.localhost", null, "owner@example.test"));
         Assert.Equal("organization.slug_reserved", blocked.Error.Code);
 
         list.RemoveAll(s => s.Slug == brand);
         Assert.True((await SendAsync(sp, new ReplaceReservedSlugsCommand(list))).IsSuccess);
-        Assert.True((await SendAsync(sp, new CreateOrganizationCommand("Brand", brand, $"{brand}.auth.localhost", null))).IsSuccess);
+        Assert.True((await SendAsync(sp, new CreateOrganizationCommand("Brand", brand, $"{brand}.auth.localhost", null, "owner@example.test"))).IsSuccess);
     }
 }

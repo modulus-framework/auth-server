@@ -1,5 +1,6 @@
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.OrganizationTenancy.Application;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Application.Settings;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Domain;
@@ -38,6 +39,23 @@ internal sealed class InMemoryOrganizationRepository : IOrganizationRepository
             Steps[(organization.Id.Value, name)] = new ProvisioningStep(name, ProvisioningPlan.CompletedAtCreation.Contains(name) ? ProvisioningStepState.Done : ProvisioningStepState.Pending, 0);
         }
 
+        return Task.CompletedTask;
+    }
+
+    public Dictionary<Guid, OwnerInvitationState> OwnerInvitations { get; } = [];
+
+    public Task AddOwnerInvitationAsync(OrganizationId id, string email, Guid requestId, DateTimeOffset now, CancellationToken ct)
+    {
+        OwnerInvitations[id.Value] = new OwnerInvitationState(requestId, email, false);
+        return Task.CompletedTask;
+    }
+
+    public Task<OwnerInvitationState?> LockOwnerInvitationAsync(OrganizationId id, CancellationToken ct) => Task.FromResult(OwnerInvitations.GetValueOrDefault(id.Value));
+
+    public Task RenewOwnerInvitationAsync(OrganizationId id, string? newEmail, Guid requestId, DateTimeOffset now, CancellationToken ct)
+    {
+        var current = OwnerInvitations[id.Value];
+        OwnerInvitations[id.Value] = current with { RequestId = requestId, Email = newEmail ?? current.Email };
         return Task.CompletedTask;
     }
 

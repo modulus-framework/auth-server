@@ -108,7 +108,7 @@ public sealed class BootstrapAdminClientTests(PostgresFixture pg)
         Guid organization;
         await using (var scope = sp.CreateAsyncScope())
         {
-            var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Platform stand-in", slug, $"{slug}.auth.localhost", null));
+            var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateOrganizationCommand("Platform stand-in", slug, $"{slug}.auth.localhost", null, "owner@example.test"));
             Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
             organization = created.Value.Id;
             await scope.ServiceProvider.GetRequiredService<IOrganizationEventPublisher>().PublishAsync(
