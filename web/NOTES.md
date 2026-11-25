@@ -33,3 +33,10 @@ Findings from the web agent. Do not resolve by editing specs here; the backend a
 - **Session hook** now exposes `refreshSession()` (re-fetches `/bff/user` for a new in-memory CSRF token).
 - **Critical pitfall (both SPAs)**: `new Request(url, requestInstance)` in this toolchain does **not** copy the method — every POST silently became GET. All Request copying now rebuilds the init explicitly (`method`, `headers`, `body`, `duplex: "half"` when a body is present). Any new code path that copies Requests must do the same.
 - openapi-fetch consumes error response bodies; error handling must use the parsed `res.error`, never `res.response.json()`.
+
+## 2026-11-25: the BFF exists; the Console runs against the real server (written by the backend agent, at the owner's request to complete the web work)
+- `GET /bff/user` follows the contract: `organization` is the id; permissions come from `/bff/api/me/capabilities`; the name from `/bff/api/organizations/{id}`. Mocks and tests updated.
+- Menu: only built screens (`builtScreens` in `console/src/nav.ts`). Add a route there with its screen.
+- CSP: inline styles are blocked except `<style>` elements carrying the page nonce (`__webpack_nonce__` set in `main.tsx` for Radix).
+- Real browser check: `web/e2e/console.e2e.mjs`, run through `scripts/compose-console-check.py --browser`.
+- Open: the Account Portal has no backend (`/account/v1` is not built), so it was not changed.

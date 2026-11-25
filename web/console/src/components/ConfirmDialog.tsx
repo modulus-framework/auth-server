@@ -2,7 +2,7 @@
 // keyboard-accessible, the confirm button stays disabled until the required text
 // is typed exactly (case-sensitive). Never pre-fills; never remembers the value.
 import * as Dialog from "@radix-ui/react-dialog";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -39,6 +39,13 @@ export function ConfirmDialog({
   extraField,
 }: ConfirmDialogProps): ReactNode {
   const [typed, setTyped] = useState("");
+
+  // Radix hides the page behind the dialog from assistive technology; inert also takes its controls out of the focus order.
+  useEffect(() => {
+    const page = open ? document.getElementById("root") : null;
+    page?.setAttribute("inert", "");
+    return () => page?.removeAttribute("inert");
+  }, [open]);
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>

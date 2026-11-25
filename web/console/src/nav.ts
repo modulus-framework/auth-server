@@ -23,7 +23,10 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { id: "audit", path: "/audit", labelKey: "nav.audit", capability: "audit.read" },
 ];
 
+/** The screens that exist. A route without a screen is not offered, so the menu never promises what is not built. */
+const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users"]);
+
 export function visibleRoutes(capabilities: readonly string[]): ConsoleRoute[] {
   const set = new Set(capabilities);
-  return consoleRoutes.filter((r) => set.has(r.capability));
+  return consoleRoutes.filter((r) => builtScreens.has(r.id) && set.has(r.capability));
 }

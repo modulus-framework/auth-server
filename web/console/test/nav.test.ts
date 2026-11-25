@@ -14,6 +14,12 @@ describe("visibleRoutes [FR=FR-CON-002]", () => {
     expect(ids).not.toContain("keys");
   });
 
+  it("lists no screen that does not exist yet, whatever the caller may do", () => {
+    const everything = consoleRoutes.map((r) => r.capability);
+
+    expect(visibleRoutes(everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "users"]);
+  });
+
   it("returns no routes for an empty capability set", () => {
     expect(visibleRoutes([])).toHaveLength(0);
   });

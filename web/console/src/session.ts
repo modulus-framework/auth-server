@@ -1,6 +1,6 @@
-// FR-CON-001: the Console holds no tokens. GET /bff/user returns the display name,
-// organization context and a CSRF token; the CSRF token is kept in memory only (never in
-// browser storage, never logged). On unauthenticated, redirect to /bff/login.
+// FR-CON-001: the Console holds no tokens. GET /bff/user (spec 017 contract) returns the display name, the id of the
+// organization and a CSRF token, which is kept in memory only (never in browser storage, never logged). The
+// organization's name and the caller's permissions come from the admin API through the BFF (FR-CON-002).
 import { parseProblem, type Problem } from "@synvro/shared/problem-details";
 import { useEffect, useRef, useState } from "react";
 
@@ -11,8 +11,16 @@ export interface BffUser {
   capabilities: string[];
 }
 
-interface BffUserResponse extends BffUser {
+interface BffUserResponse {
+  authenticated: boolean;
+  displayName?: string;
+  organization?: string;
   csrfToken?: string;
+}
+
+interface CapabilitiesResponse {
+  platform: string[];
+  organizations: { organizationId: string; permissions: string[] }[];
 }
 
 export type SessionState =
@@ -31,27 +39,52 @@ export interface Session {
   refreshSession: () => Promise<void>;
 }
 
+class RequestFailed extends Error {
+  constructor(readonly problem: Problem) {
+    super(problem.title);
+  }
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) {
+    throw new RequestFailed(parseProblem(await res.json().catch(() => null), res.status, res.headers.get("retry-after") ?? undefined));
+  }
+  return (await res.json()) as T;
+}
+
 export function useSession(): Session {
   const [state, setState] = useState<SessionState>({ status: "loading" });
   const csrfRef = useRef<string | null>(null);
 
   const fetchUser = async (): Promise<void> => {
     try {
-      const res = await fetch("/bff/user", { credentials: "same-origin" });
-      if (!res.ok) {
-        const problem = parseProblem(await res.json().catch(() => null), res.status, res.headers.get("retry-after") ?? undefined);
-        setState({ status: "error", problem });
-        return;
-      }
-      const body = (await res.json()) as BffUserResponse;
-      if (!body.authenticated) {
+      const body = await getJson<BffUserResponse>("/bff/user");
+      if (!body.authenticated || body.organization === undefined) {
         setState({ status: "unauthenticated" });
         return;
       }
       csrfRef.current = body.csrfToken ?? null;
-      const { csrfToken: _omit, ...user } = body;
-      setState({ status: "authenticated", user });
-    } catch {
+      const [capabilities, organization] = await Promise.all([
+        getJson<CapabilitiesResponse>("/bff/api/me/capabilities"),
+        getJson<{ name: string }>(`/bff/api/organizations/${encodeURIComponent(body.organization)}`),
+      ]);
+      const own = capabilities.organizations.find((o) => o.organizationId === body.organization)?.permissions ?? [];
+      setState({
+        status: "authenticated",
+        user: {
+          authenticated: true,
+          displayName: body.displayName ?? "",
+          organization: { id: body.organization, name: organization.name },
+          capabilities: [...new Set([...capabilities.platform, ...own])].sort(),
+        },
+      });
+    } catch (failure) {
+      if (failure instanceof RequestFailed) {
+        // A session that ended between the calls means signing in again, not an error page.
+        setState(failure.problem.code === "auth.unauthenticated" ? { status: "unauthenticated" } : { status: "error", problem: failure.problem });
+        return;
+      }
       setState({ status: "error", problem: parseProblem(null) });
     }
   };
@@ -71,7 +104,7 @@ export function useSession(): Session {
   };
 }
 
-/** Redirect the browser to BFF login preserving the current location. */
-export function redirectToLogin(): void {
-  window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}`);
+/** Redirect the browser to BFF login preserving the current location. `reauthenticate` asks for a new authentication (step-up). */
+export function redirectToLogin(reauthenticate = false): void {
+  window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}${reauthenticate ? "&reauthenticate=true" : ""}`);
 }

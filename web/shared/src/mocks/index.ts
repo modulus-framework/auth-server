@@ -21,14 +21,20 @@ function problem(status: number, code: string, title: string, extra?: Record<str
 export const bffUserFixture = {
   authenticated: true,
   displayName: "Mock Admin",
-  organization: { id: "01922a3f-0000-7000-8000-000000000001", name: "Platform" },
+  organization: "01922a3f-0000-7000-8000-000000000001",
   csrfToken: "mock-csrf-token",
-  capabilities: ["platform.stats.read", "organization.read", "user.read"],
+};
+
+export const capabilitiesFixture = {
+  platform: ["platform.stats.read", "organization.read"],
+  organizations: [{ organizationId: bffUserFixture.organization, roles: ["organization-owner"], permissions: ["user.read"] }],
 };
 
 /** Handlers every mock scenario starts from; tests override with server.use(...). */
 export const defaultHandlers: HttpHandler[] = [
   http.get("*/bff/user", () => HttpResponse.json(bffUserFixture)),
+  http.get("*/bff/api/me/capabilities", () => HttpResponse.json(capabilitiesFixture)),
+  http.get("*/bff/api/organizations/:id", () => HttpResponse.json({ id: bffUserFixture.organization, name: "Platform" })),
   http.get("*/bff/api/*", () => problem(503, "service.unavailable", en["error.service.unavailable"]!)),
   http.post("*/bff/api/*", () => problem(503, "service.unavailable", en["error.service.unavailable"]!)),
 ];

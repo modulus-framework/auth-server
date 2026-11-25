@@ -13,11 +13,14 @@ const server = setupServer(
     HttpResponse.json({
       authenticated: true,
       displayName: "Mock Admin",
-      organization: { id: "r-1", name: "Platform" },
+      organization: "r-1",
       csrfToken: "tok",
-      capabilities: ["platform.stats.read", "organization.read", "user.read"],
     }),
   ),
+  http.get("*/bff/api/me/capabilities", () =>
+    HttpResponse.json({ platform: ["platform.stats.read", "organization.read"], organizations: [{ organizationId: "r-1", roles: [], permissions: ["user.read"] }] }),
+  ),
+  http.get("*/bff/api/organizations/r-1", () => HttpResponse.json({ id: "r-1", name: "Platform" })),
   http.get("*/bff/api/platform/stats", () =>
     HttpResponse.json({ organizations: 3, activeUsers: 120 }, { headers: { "content-type": "application/json" } }),
   ),

@@ -157,7 +157,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
               <td>{organization.primaryHostname}</td>
               <td>{organization.status}</td>
               <td>
-                {organization.status === "Active" && (
+                {organization.status === "Active" && organization.slug !== "platform" && (
                   <button
                     type="button"
                     onClick={() => {
@@ -206,7 +206,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
 /** Default step-up: send the user through BFF login (re-authentication). */
 function defaultReauthenticate(): Promise<void> {
   return new Promise((resolve) => {
-    window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}`);
+    window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
     resolve();
   });
 }

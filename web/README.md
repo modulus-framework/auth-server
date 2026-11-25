@@ -49,6 +49,9 @@ Sections (FR-ACC-001): profile, password, MFA (TOTP, recovery codes), sessions, 
 ## Working without the backend
 The backend is being built in parallel. Develop against **mock responses generated from the contracts** (MSW, MIT, owner-approved), keep fixtures under `web/shared/mocks`, and cover every error `code` above. When the real API lands, run the same tests against it; a mismatch is a contract bug to report, not something to patch around in the UI.
 
+## Commands
+In `web/`: `npm ci`, then `npm run test -w <shared|console|account>`, `npm run typecheck -w <...>`, `npm run build -w console`. Against the real server in a browser: `scripts/compose-console-check.py --browser` (see `deploy/compose/README.md`).
+
 ## Local development
 Dev hostnames are `*.auth.localhost` (`acme.auth.localhost`, platform organization `auth.localhost`), see `docs/operations/deployment.md`. Use HTTPS locally (`mkcert`) so `__Host-` cookies and secure-context APIs behave as in production. Never point the apps at a production host.
 

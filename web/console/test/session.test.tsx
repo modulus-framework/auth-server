@@ -4,15 +4,34 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSession } from "../src/session.js";
 
+const ORG = "r-1";
+
 function fixture(overrides: Record<string, unknown> = {}) {
-  return {
-    authenticated: true,
-    displayName: "Mock Admin",
-    organization: { id: "r-1", name: "Platform" },
-    csrfToken: "tok-1",
-    capabilities: ["platform.stats.read"],
-    ...overrides,
-  };
+  // Spec 017 contract of GET /bff/user: the organization is its id; permissions come from /me/capabilities.
+  return { authenticated: true, displayName: "Mock Admin", organization: ORG, csrfToken: "tok-1", ...overrides };
+}
+
+/** The three calls a signed-in Console makes before it draws anything. */
+function server(user: unknown = fixture(), calls: string[] = []) {
+  return vi.fn(async (input: unknown) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.endsWith("/bff/user")) return new Response(JSON.stringify(user), { status: 200 });
+    if (url.endsWith("/bff/api/me/capabilities")) {
+      return new Response(
+        JSON.stringify({
+          platform: ["platform.stats.read"],
+          organizations: [
+            { organizationId: ORG, roles: ["organization-owner"], permissions: ["user.read"] },
+            { organizationId: "another", roles: [], permissions: ["key.read"] },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith(`/bff/api/organizations/${ORG}`)) return new Response(JSON.stringify({ id: ORG, name: "Platform" }), { status: 200 });
+    return new Response("{}", { status: 404 });
+  });
 }
 
 function Probe({ onResult }: { onResult: (s: ReturnType<typeof useSession>) => void }) {
@@ -27,12 +46,13 @@ afterEach(() => {
 
 describe("useSession [FR=FR-CON-001]", () => {
   it("loads /bff/user and reports the authenticated user's organization and capabilities", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture()), { status: 200 })));
+    vi.stubGlobal("fetch", server());
     let result!: ReturnType<typeof useSession>;
     render(<Probe onResult={(s) => (result = s)} />);
     await waitFor(() => expect(result.status).toBe("authenticated"));
     expect(result.user?.organization.name).toBe("Platform");
-    expect(result.user?.capabilities).toContain("platform.stats.read");
+    // Platform permissions and those of this organization only.
+    expect(result.user?.capabilities).toEqual(["platform.stats.read", "user.read"]);
     // The CSRF token stays in memory; it is not part of the public user shape.
     expect(result.user).not.toHaveProperty("csrfToken");
     expect(result.getCsrfToken()).toBe("tok-1");
@@ -63,9 +83,28 @@ describe("useSession [FR=FR-CON-001]", () => {
   });
 });
 
+describe("session capabilities [FR=FR-CON-002]", () => {
+  it("shows nothing when the capabilities cannot be read", async () => {
+    const failing = server();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) =>
+        String(input).endsWith("/me/capabilities")
+          ? new Response(JSON.stringify({ status: 403, code: "authz.denied", title: "denied" }), { status: 403 })
+          : failing(input),
+      ),
+    );
+    let result!: ReturnType<typeof useSession>;
+    render(<Probe onResult={(s) => (result = s)} />);
+    await waitFor(() => expect(result.status).toBe("error"));
+    expect(result.problem?.code).toBe("authz.denied");
+    expect(result.user).toBeNull();
+  });
+});
+
 describe("organization banner context [FR=FR-CON-003]", () => {
   it("exposes the organization being administered for the banner", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture()), { status: 200 })));
+    vi.stubGlobal("fetch", server());
     let result!: ReturnType<typeof useSession>;
     render(<Probe onResult={(s) => (result = s)} />);
     await waitFor(() => expect(result.status).toBe("authenticated"));

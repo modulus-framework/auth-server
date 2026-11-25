@@ -5,7 +5,8 @@ import type { BffUser } from "./session.js";
 export function OrganizationBanner({ user }: { user: BffUser }) {
   return (
     <div role="status" className="organization-banner" data-organization-id={user.organization.id}>
-      Administering organization: <strong>{user.organization.name}</strong>
+      Administering organization: <strong>{user.organization.name}</strong> — signed in as {user.displayName}.{" "}
+      <a href="/bff/logout">Sign out</a>
     </div>
   );
 }

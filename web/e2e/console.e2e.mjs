@@ -1,0 +1,158 @@
+// The Identity Console in a real browser against the running Compose stack (FR-CON-001, FR-CON-002, FR-CON-005, AS-CON-01, AS-CON-05).
+// Run it with scripts/compose-console-check.py --browser (a fresh stack: it performs first-run setup). Environment: CONSOLE_ORIGIN, SETUP_TOKEN, optional CHROMIUM_PATH and SCREENSHOTS.
+import { chromium } from "@playwright/test";
+import { createHmac } from "node:crypto";
+import { readFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+
+const origin = process.env.CONSOLE_ORIGIN;
+const shots = process.env.SCREENSHOTS;
+const OWNER = "owner@example.com";
+const PASSWORD = "correct-horse-battery";
+const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+
+function totp(base32) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...base32].map((c) => alphabet.indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const digest = createHmac("sha1", key).update(counter).digest();
+  const start = digest[digest.length - 1] & 15;
+  return String((digest.readUInt32BE(start) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
+if (shots) mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const context = await browser.newContext({ ignoreHTTPSErrors: true }); // the stack's certificate is self-signed
+const page = await context.newPage();
+const problems = [];
+const accessibility = [];
+page.on("pageerror", (e) => problems.push("page error: " + e.message));
+const notFound = [];
+page.on("response", (r) => { if (r.status() === 404) notFound.push(new URL(r.url()).pathname); });
+page.on("console", (m) => {
+  if (m.type() === "error" || /content security policy/i.test(m.text())) problems.push(`console ${m.type()} at ${page.url().split("?")[0]}: ${m.text()}`);
+});
+
+async function snapshot(name) {
+  if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+  await page.evaluate(axe); // evaluated through the debugging protocol, so the page's own policy stays as it is
+  const found = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
+  accessibility.push(...found.map((f) => `${name}: ${f}`));
+}
+
+let step = "start";
+try {
+  step = "first-run setup";
+  await page.goto(origin + "/health/live");
+  const status = await page.evaluate(async (body) => (await fetch("/setup/owner", { method: "POST", headers: { "Content-Type": "application/json" }, body })).status,
+    JSON.stringify({ setupToken: process.env.SETUP_TOKEN, email: OWNER, displayName: "Owner", password: PASSWORD }));
+  assert.equal(status, 201);
+  // The Platform Organization becomes Active through the outbox. This browser also asked for things before setup (its favicon), and the server remembers an unknown host
+  // for up to 30 seconds (FR-RLM-004), so wait as a person would.
+  const deadline = Date.now() + 60000;
+  while ((await page.goto(origin + "/console/"))?.status() !== 200) {
+    assert.ok(Date.now() < deadline, "the console never became available");
+    await page.waitForTimeout(3000);
+  }
+  await page.waitForTimeout(1000);
+  problems.length = 0; // everything from here on counts
+
+  step = "the console sends a visitor to sign in";
+  await page.goto(origin + "/console/");
+  await page.waitForURL(/\/auth\/login/);
+  await snapshot("1-sign-in");
+
+  step = "password";
+  await page.fill('input[name="username"]', OWNER);
+  await page.fill('input[name="password"]', PASSWORD);
+  await page.click('button[type="submit"]');
+
+  step = "authenticator enrolment";
+  await page.getByText("Set up two-step verification").first().waitFor();
+  await snapshot("2-enrol");
+  const key = (await page.locator("code").filter({ hasText: /^[A-Z2-7 ]{16,}$/ }).first().innerText()).replaceAll(" ", "");
+  await page.fill('input[name="code"]', totp(key));
+  await page.click('button[type="submit"]');
+
+  step = "recovery codes and return to the console";
+  await page.locator("pre").waitFor();
+  await page.getByRole("link").filter({ hasText: /continue/i }).first().click();
+  await page.waitForURL(origin + "/console/");
+
+  step = "the signed-in console";
+  await page.getByRole("navigation", { name: "Primary" }).waitFor();
+  await page.getByText("Administering organization:").waitFor();
+  await page.getByText("Platform statistics are not available yet.").waitFor();
+  await snapshot("3-dashboard");
+  assert.equal(await page.evaluate(() => document.cookie), "", "no cookie is readable by script");
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0], "nothing is kept in browser storage");
+  const cookies = await context.cookies();
+  const session = cookies.find((c) => c.name === "__Host-synvro_console");
+  assert.ok(session && session.httpOnly && session.secure && session.sameSite === "Strict", "the console session cookie");
+
+  step = "create a tenant through the BFF, to have an organization that can be suspended";
+  const created = await page.evaluate(async () => {
+    const user = await (await fetch("/bff/user")).json();
+    const response = await fetch("/bff/api/organizations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": user.csrfToken, "Idempotency-Key": "browser-check-tenant" },
+      body: JSON.stringify({ name: "Acme", slug: "acme-browser", primaryHostname: "acme-browser.auth.localhost", ownerEmail: "tenant-owner@mail.example" }),
+    });
+    const suspendPlatform = await fetch(`/bff/api/organizations/${user.organization}:suspend`, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": user.csrfToken }, body: JSON.stringify({ reason: "check" }),
+    });
+    return [response.status, suspendPlatform.status, (await suspendPlatform.json()).code];
+  });
+  assert.deepEqual(created, [202, 409, "organization.platform_protected"], "a tenant is created; the Platform Organization cannot be suspended");
+  await page.waitForTimeout(5000); // the tenant becomes Active through the outbox
+
+  step = "organizations screen and the suspend dialog";
+  await page.getByRole("link", { name: "nav.organizations" }).or(page.getByRole("link", { name: "Organizations" })).first().click();
+  await page.getByRole("heading", { name: "Organizations" }).waitFor();
+  await page.getByRole("cell", { name: "Active" }).first().waitFor();
+  await snapshot("4-organizations");
+  await page.getByRole("button", { name: "Suspend" }).first().click();
+  await page.getByRole("alertdialog").waitFor();
+  assert.ok(await page.getByRole("alertdialog").getByRole("button", { name: "Suspend" }).isDisabled(), "confirmation must be typed first");
+  await snapshot("5-confirm-dialog");
+  await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+
+  step = "users screen";
+  await page.getByRole("link", { name: "nav.users" }).or(page.getByRole("link", { name: "Users" })).first().click();
+  await page.getByRole("cell", { name: OWNER }).first().waitFor();
+  await snapshot("6-users");
+
+  step = "reload keeps the session";
+  await page.reload();
+  await page.getByRole("cell", { name: OWNER }).first().waitFor();
+
+  step = "sign out";
+  await page.getByRole("link", { name: "Sign out" }).click();
+  await page.getByText("You have been signed out.").waitFor();
+  await snapshot("7-signed-out");
+  assert.equal((await context.cookies()).filter((c) => /__Host-synvro_(console|session)$/.test(c.name)).length, 0, "both session cookies are gone");
+  await page.goto(origin + "/console/");
+  await page.waitForURL(/\/auth\/login/);
+
+  // Platform statistics (module 002) are not built; the dashboard says so. No other request may be missing.
+  assert.deepEqual([...new Set(notFound)], ["/bff/api/platform/stats"], "only the known missing endpoint");
+  // The browser logs every failed request: the missing statistics (404) and the one refused suspension this script asked for (409).
+  assert.equal(problems.filter((p) => p.includes("status of 409")).length, 1, "only the deliberate refusal");
+  const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
+  assert.deepEqual(unexpected, [], "no page error and no policy violation");
+  assert.deepEqual(accessibility, [], "no WCAG violation in a real browser");
+  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; no CSP violation, page error or axe violation");
+} catch (failure) {
+  if (shots) await page.screenshot({ path: `${shots}/failure.png`, fullPage: true }).catch(() => {});
+  console.log(`FAIL at step "${step}" (${page.url().split("?")[0]}): ${failure.message.split("\n").slice(0, 12).join("\n")}`);
+  for (const p of problems) console.log("  " + p);
+  for (const a of accessibility) console.log("  " + a);
+  console.log("  404: " + notFound.join(" "));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

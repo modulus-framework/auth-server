@@ -5,7 +5,7 @@ import { setupWorker } from "msw/browser";
 import { defaultHandlers, bffUserFixture } from "@synvro/shared/mocks";
 import { http, HttpResponse } from "msw";
 
-const organizationId = bffUserFixture.organization.id;
+const organizationId = bffUserFixture.organization;
 
 const devHandlers = [
   http.get("*/bff/api/platform/stats", () =>

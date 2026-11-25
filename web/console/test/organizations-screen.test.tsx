@@ -77,6 +77,17 @@ describe("OrganizationsScreen [FR=FR-CON-004]", () => {
     expect(screen.getByText("Provisioning")).toBeTruthy();
   });
 
+  it("offers no way to suspend the Platform Organization, which the server refuses too (AS-RLM-17)", async () => {
+    server.use(
+      http.get("*/bff/api/organizations", () =>
+        HttpResponse.json({ items: [{ ...organizationPage1.items[0], slug: "platform", name: "Platform" }], nextCursor: null }),
+      ),
+    );
+    render(<OrganizationsScreen getCsrfToken={() => null} />);
+    await screen.findByRole("row", { name: /Platform/ });
+    expect(screen.queryByRole("button", { name: "Suspend" })).toBeNull();
+  });
+
   it("paginates with the cursor and hides the next button when exhausted", async () => {
     const user = userEvent.setup();
     render(<OrganizationsScreen getCsrfToken={() => null} />);

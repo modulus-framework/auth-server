@@ -68,6 +68,19 @@ describe("ConfirmDialog [FR=FR-CON-005]", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("makes the page behind it inert while open, and usable again afterwards (WCAG 2.2: no focus behind a modal)", () => {
+    const page = document.createElement("div");
+    page.id = "root";
+    document.body.append(page);
+    const dialog = render(
+      <ConfirmDialog open={true} onOpenChange={() => {}} title="Delete" body="Gone." confirmationText="DELETE" confirmLabel="Delete" onConfirm={vi.fn()} />,
+    );
+    expect(page.hasAttribute("inert")).toBe(true);
+    dialog.unmount();
+    expect(page.hasAttribute("inert")).toBe(false);
+    page.remove();
+  });
+
   it("dialog is labelled and focusable (Radix a11y)", () => {
     render(
       <ConfirmDialog

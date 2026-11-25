@@ -11,6 +11,7 @@ interface Stats {
 export function DashboardScreen({ getCsrfToken }: { getCsrfToken: CsrfProvider }): ReactNode {
   const [stats, setStats] = useState<Stats | null>(null);
   const [problem, setProblem] = useState<{ title: string; correlationId?: string } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const client = useMemo(() => createProxiedAdminPlatformClient({ getCsrfToken }), [getCsrfToken]);
 
   useEffect(() => {
@@ -18,6 +19,10 @@ export function DashboardScreen({ getCsrfToken }: { getCsrfToken: CsrfProvider }
     void (async () => {
       const res = await client.GET("/admin/v1/platform/stats");
       if (cancelled) return;
+      if (res.response.status === 404) {
+        setUnavailable(true); // module 002 statistics are not built yet
+        return;
+      }
       if (res.error !== undefined) {
         const p = parseProblem(res.error ?? null, res.response.status, res.response.headers.get("retry-after") ?? undefined);
         setProblem({ title: p.title, ...(p.correlationId !== undefined ? { correlationId: p.correlationId } : {}) });
@@ -40,6 +45,15 @@ export function DashboardScreen({ getCsrfToken }: { getCsrfToken: CsrfProvider }
           </p>
         )}
       </div>
+    );
+  }
+
+  if (unavailable) {
+    return (
+      <section aria-labelledby="dashboard-heading">
+        <h2 id="dashboard-heading">Dashboard</h2>
+        <p>Platform statistics are not available yet.</p>
+      </section>
     );
   }
 
