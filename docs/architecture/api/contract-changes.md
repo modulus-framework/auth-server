@@ -2,6 +2,15 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-25: module 001, `OrganizationCreate.ownerEmail` required; owner-invitation operations (breaking)
+- **Accepted by:** owner, 2026-11-25, as the behaviour (FR-RLM-001: creating a normal organization requires `ownerEmail`; resend and replacement until accepted). **For the owner to confirm:** the shapes below.
+- **Contract version:** `1.0.0-draft.2` to `1.0.0-draft.3`.
+- **Gate output** (previous schema against the current one):
+  `POST /admin/v1/organizations request: property 'ownerEmail' became required.`
+- **Added:** `PUT .../organizations/{organizationId}/owner-invitation` (body `ownerEmail`) and `POST .../owner-invitation:resend`, both 202 with `OwnerInvitation` (`organizationId`, `status`, `requestedAt`; never the address). `ImportRequest.ownerEmail`, required when `dryRun` is false: a real import creates a normal organization (the gate does not see this rule, because the property is optional in the schema).
+- **Compatibility:** none provided. The server answered 422 to `ownerEmail` before, and a creation without it would leave a tenant nobody can administer. The API is a pre-release draft.
+- **Follow-up for the web agent:** regenerate the admin-organizations client and add `ownerEmail` to any create or import form.
+
 ## 2026-11-25: module 001, `OrganizationCreate.hostname` renamed to `primaryHostname` (breaking)
 - **Accepted by:** owner, 2026-11-25. `primaryHostname` is the canonical name; it leaves room for additional hostnames.
 - **Contract version:** `1.0.0-draft` to `1.0.0-draft.2`.

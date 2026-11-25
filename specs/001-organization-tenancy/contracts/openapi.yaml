@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: 'Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import,
     reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -195,6 +195,88 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
         '412':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
+  /admin/v1/organizations/{organizationId}/owner-invitation:
+    put:
+      tags:
+      - Organizations
+      operationId: replaceOwnerInvitation
+      summary: Invite a different address as the first owner
+      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop
+        working when the request succeeds. The answer says nothing about the organization's users.
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: organization.create
+      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.replace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerInvitationReplace'
+      responses:
+        '202':
+          description: Accepted; the mail is sent asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerInvitation'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/owner-invitation:resend:
+    post:
+      tags:
+      - Organizations
+      operationId: resendOwnerInvitation
+      summary: Send the owner invitation again
+      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop
+        working when the request succeeds. The answer says nothing about the organization's users.
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: organization.create
+      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.resend
+      responses:
+        '202':
+          description: Accepted; the mail is sent asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerInvitation'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}:suspend:
     post:
       tags:
@@ -747,11 +829,40 @@ components:
         ownerEmail:
           type: string
           format: email
-          description: Not supported yet. Sending it returns 422 organization.field_not_supported.
+          maxLength: 254
+          description: The future organization-owner. That person is invited into the new organization once it is Active and holds
+            the role only after accepting. Never returned, logged or put in an event.
       required:
       - name
       - slug
       - primaryHostname
+      - ownerEmail
+    OwnerInvitationReplace:
+      type: object
+      properties:
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+      required:
+      - ownerEmail
+    OwnerInvitation:
+      type: object
+      properties:
+        organizationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - pending
+        requestedAt:
+          type: string
+          format: date-time
+      required:
+      - organizationId
+      - status
+      - requestedAt
     OrganizationPatch:
       type: object
       properties:
@@ -871,6 +982,11 @@ components:
           $ref: '#/components/schemas/ConfigDocument'
         dryRun:
           type: boolean
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: Required when dryRun is false, because a real import creates an organization (as in OrganizationCreate).
       required:
       - document
       - dryRun
