@@ -20,6 +20,9 @@ Or run the end-to-end check (brings the stack up, waits for readiness, asserts P
 
 Hardening applied to the .NET containers: non-root user, read-only root filesystem, all capabilities dropped, `no-new-privileges`.
 
+## Other end-to-end checks
+`scripts/compose-tenant-check.sh`, `compose-mail-check.sh`, `compose-invitation-check.sh` and `compose-mfa-check.py` (Python 3, standard library). If your `.env` predates a new setting, copy the missing lines from `.env.example`.
+
 ## Known development-only differences from production
 - The migrator connects as the image's bootstrap user, which is a **superuser** in the PostgreSQL image. Production creates a non-superuser owner role (spike S3 plan, section 2) and never runs the application as the owner.
 - OpenBao runs in dev mode. Production uses raft storage initialised with Shamir shares (`docs/operations/deployment.md`).
