@@ -1,0 +1,9 @@
+# Reviewed false positives, one exact finding per line (commit:file:rule:line), reviewed 2026-11-25. A new or moved value is reported again.
+# deploy/compose/.env.example: readable development placeholders ("dev-only-..." in base64). They are public: never use them outside local development.
+# The two tests: one made-up token used to check that tokens are redacted.
+262e93249d4bc2b1762057a4c9e1e16ea33fee37:deploy/compose/.env.example:generic-api-key:17
+52208cb9b85932e025867072dd9fcce2e5c1549b:deploy/compose/.env.example:generic-api-key:12
+52208cb9b85932e025867072dd9fcce2e5c1549b:deploy/compose/.env.example:generic-api-key:15
+52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Host.Web.Tests/RedactionCanaryTests.cs:jwt:109
+52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Host.Web.Tests/RedactionCanaryTests.cs:jwt:21
+52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Isolation.Tests/ApiIsolationTests.cs:jwt:175
