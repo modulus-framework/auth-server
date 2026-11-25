@@ -44,6 +44,7 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 | `compose-tenant-check.sh` | setup, owner sign-in with MFA enrolment, a new tenant becomes Active with its portal client |
 | `compose-mail-check.sh` | password reset and both mails |
 | `compose-invitation-check.sh` | invitation sent, delivered and accepted |
+| `compose-registration-check.py` | a visitor registers at a tenant, confirms by real mail and signs in (writes one setting with SQL: gap G-23) |
 | `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
 All five checks (these four and `compose-smoke.sh`) passed on 2026-11-25 on Docker Desktop (Windows) and on rootless Podman (Linux); CI runs them on Docker Engine. The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
