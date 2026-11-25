@@ -23,6 +23,8 @@ public static class UsersExtensions
         services.AddSingleton<IPasswordResetStore, PostgresPasswordResetStore>();
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IPasswordResetPort>(sp => sp.GetRequiredService<PasswordResetService>());
+        services.AddSingleton<IRegistrationStore, PostgresRegistrationStore>();
+        services.AddScoped<Synvro.Modules.UsersCredentials.Contracts.IRegistrationPort, RegistrationService>();
         services.AddSingleton<IInvitationStore, PostgresInvitationStore>();
         services.AddScoped<InvitationService>();
         services.AddScoped<IInvitationPort>(sp => sp.GetRequiredService<InvitationService>());

@@ -65,6 +65,16 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         public Task<bool> IsMfaRequiredAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(organizations.Contains(organizationId));
     }
 
+    /// <summary>Stands in for module 001: self-registration is off unless a test opens it.</summary>
+    private sealed class RegistrationPolicy : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationRegistrationPolicy
+    {
+        public HashSet<Guid> Open { get; } = [];
+
+        public Task<bool> SelfRegistrationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Open.Contains(organizationId));
+    }
+
+    private readonly RegistrationPolicy _registration = new();
+
     private sealed class Admin : ICurrentActor
     {
         public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
@@ -104,6 +114,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<IStepUpVerifier>(allow);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy>(new RequireMfaFor(OrgB));
                     s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platformAdmins);
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationRegistrationPolicy>(_registration);
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSynvroHttp(); // the real, per-request correlation context
                     s.AddSingleton<IClock, UtcClock>();
@@ -369,6 +380,30 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         Assert.Equal(unknown, wrong);
         Assert.Equal(System.Net.HttpStatusCode.OK, wrong.Status);
         Assert.False(wrong.Session);
+    }
+
+    // AS-USR-21: the sign-in page offers registration only where the organization allows it. This host has no mailer: signing in must not need one.
+    [Fact]
+    [Trait("FR", "FR-USR-002")]
+    [Trait("AS", "AS-USR-21")]
+    public async Task The_sign_in_page_links_to_registration_only_where_the_organization_allows_it()
+    {
+        var clientId = await CreateSpaAsync(OrgA);
+
+        async Task<string> LoginPageAsync()
+        {
+            var browser = new Browser(_host);
+            var authorize = await browser.GetAsync(AuthorizeUrl(clientId, Pkce().Challenge));
+            var page = await browser.GetAsync(authorize.Headers.Location!.OriginalString);
+            Assert.Equal(System.Net.HttpStatusCode.OK, page.StatusCode);
+            return await page.Content.ReadAsStringAsync();
+        }
+
+        Assert.DoesNotContain("/auth/register", await LoginPageAsync());
+
+        _registration.Open.Add(OrgA);
+
+        Assert.Contains("<a href=\"/auth/register\">Create an account</a>", await LoginPageAsync());
     }
 
     // AS-AUT-11: logging in again replaces the session.

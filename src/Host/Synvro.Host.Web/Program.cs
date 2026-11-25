@@ -153,6 +153,7 @@ if (consoleEnabled)
 
 app.MapProtocolEndpoints(); // /connect/authorize (OpenIddict passthrough)
 app.MapAuthFlowsEndpoints(); // /auth/login, /auth/logout
+app.MapRegistrationEndpoints(); // /auth/register, /auth/verify-email: 404 unless the organization allows self-registration
 
 await app.RunAsync();
 return 0;

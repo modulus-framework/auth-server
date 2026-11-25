@@ -46,6 +46,14 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-USR-009** Account deletion: self-request → grace 14 d **(proposed)** → anonymize (PII removed, tombstone retained) → emit `user.deleted`. Data-subject export of personal data. ⇢ USR-013, §8.3, F-10
 - **FR-USR-010** Account activity history (own and admin view). ⇢ USR-015
 
+**Self-registration (architect decision, 2026-11-25; part of FR-USR-002).**
+- *Policy:* `settings.registration.selfRegistration` (boolean, default `false`). It is never in effect for the Platform Organization, where the administrators live. When it is off, the registration pages do not exist (404) and a link already sent no longer works.
+- *Form* (`/auth/register`, module 009): email address and an optional display name. **No password is asked**: someone who types another person's address could otherwise choose the password that person's account gets when they confirm it.
+- *Username:* the normalised email address. A freely chosen username could not be refused without telling a stranger which usernames exist.
+- *Uniform answer:* the same page and status whatever exists, and the work runs after the answer, so neither tells an address apart (AB-09). A new address gets a `Pending` user and a verification email. An address that is verified, or belongs to a user an administrator created, changes nothing and sends nothing. An address with an unfinished self-registration gets a new link, which ends the earlier one. At most 3 verification emails per account per hour.
+- *Verification* (`/auth/verify-email`): a 32 byte single-use token, only its SHA-256 stored, valid 24 hours, bound to the address, linked on the organization's own host. Opening the page changes nothing (mail scanners open links). The password policy is checked before the token is used; success sets the password, marks the address verified, makes the user `Active` and ends other links. Every problem with a link gives one generic page.
+- *Audit:* `user.register` and `user.register.verify`, written with the change, without address, token or password.
+
 **Invitations (owner decision, 2026-11-24; part of FR-USR-001 and FR-USR-002).** An administrator invites a `Pending` user who has an email address.
 - *Resource:* `POST|DELETE|GET /admin/v1/organizations/{org}/users/{userId}/invitation`. POST issues the invitation or sends it again (the earlier one is ended; an expired one can be sent again); DELETE revokes the open one and is idempotent; GET returns the newest invitation's lifecycle status `pending`, `expired`, `accepted` or `revoked`, never the token. POST honours `Idempotency-Key`.
 - *Permission:* `user.invite` (organization-owner, organization-admin, security-admin); nothing implies it, not even `user.create`. Reading the status needs `user.read`.
@@ -67,6 +75,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-USR-07 [FR-USR-003] Given a reset for an unknown email, when requested, then the response and timing equal those for a known email and no email is sent.
 - AS-USR-08 [FR-USR-003] Given a successful reset, when completed, then the token is single-use, all sessions and refresh tokens are revoked per policy, and a notification is sent.
 - AS-USR-09 [FR-USR-004] Given 5 failures in 15 min, when the 6th login is attempted, then the account is Locked for 15 min (doubling to 24 h) and the correct password is also refused while locked; an admin unlock restores access.
+- AS-USR-21 [FR-USR-002] Given registration off (the default) or the Platform Organization, when the registration pages are asked for, then 404; given it is switched off after a link was sent, then the link is refused and nothing changes.
+- AS-USR-22 [FR-USR-002] Given an address that is verified, belongs to an administrator-created user, or already has an unfinished registration, when it registers, then the answer is the same as for a new address; only the unfinished registration gets a new link, the earlier link is dead, and a fourth request within an hour sends nothing.
 - AS-USR-20 [FR-USR-004] Given an account locked by wrong passwords, when its holder completes a password reset, then the new password signs in at once and the authenticator is still required; a refused reset (weak password, bad or used token) leaves the lock in place.
 - AS-USR-10 [FR-USR-005] Given an admin-only attribute, when the user edits their profile, then the attribute cannot be changed; given a custom attribute not mapped to a claim, then it never appears in tokens.
 - AS-USR-11 [FR-USR-006] Given an email change, when requested, then the old address stays valid and is notified until the new one is verified.
@@ -95,6 +105,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- [NEEDS CLARIFICATION: FR-USR-002 allows "`PendingApproval` per policy", but the state machine has no such state and no operation approves a user. Which state does a verified, unapproved registration have, and which administrator action and permission approve or refuse it? Until then registration has no approval mode and the setting is not offered.]
 - Breached-password list: operator-supplied, no bundled list, update cadence set by the operator (quarterly recommended); an offline k-anonymity-style list such as the Pwned Passwords download is the recommended source, and the operator checks its licence terms *(decided by owner delegation 2026-11-20)*.
 - Account-deletion grace of 14 days: **confirmed** *(decided by owner delegation 2026-11-20)*.
 ## 10. BRS coverage

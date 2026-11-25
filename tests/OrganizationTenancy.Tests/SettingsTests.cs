@@ -211,6 +211,26 @@ public class SettingsTests
         Assert.Contains(result.Error.Details, d => d.Field == "registration.invitationLifetimeDays");
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-USR-002")]
+    [InlineData("true", true)]
+    [InlineData("false", true)]
+    [InlineData("\"true\"", false)]
+    [InlineData("1", false)]
+    public async Task Self_registration_is_switched_with_a_boolean_only(string json, bool accepted)
+    {
+        var h = new Harness(new PlatformCeilings());
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Registration["selfRegistration"] = System.Text.Json.Nodes.JsonNode.Parse(json)), 1));
+
+        Assert.Equal(accepted, result.IsSuccess);
+        if (!accepted)
+        {
+            Assert.Contains(result.Error.Details, d => d is { Field: "registration.selfRegistration", Code: "settings.invalid_value" });
+        }
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-005")]
     [Trait("AS", "AS-RLM-10")]

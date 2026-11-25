@@ -32,6 +32,7 @@ public static class OrganizationTenancyExtensions
         services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();
         services.AddSingleton<IOrganizationAuthPolicy, PostgresOrganizationAuthPolicy>();
         services.AddSingleton<IOrganizationInvitationPolicy, PostgresOrganizationInvitationPolicy>();
+        services.AddSingleton<IOrganizationRegistrationPolicy, PostgresOrganizationRegistrationPolicy>();
         services.AddSingleton<OrganizationResolver>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, Provisioning.ProvisioningStepConsumer>();
         services.AddScoped<CreateOrganizationHandler>();

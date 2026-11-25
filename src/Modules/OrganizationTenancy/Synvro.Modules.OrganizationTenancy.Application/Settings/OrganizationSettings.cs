@@ -140,6 +140,11 @@ public static partial class SettingsValidator
             errors.Add(new("registration.invitationLifetimeDays", "settings.invalid_value", "Invitations stay valid for 1 to 7 days."));
         }
 
+        if (s.Registration is { } registration && registration.ContainsKey("selfRegistration") && !(registration["selfRegistration"] is JsonValue open && open.TryGetValue(out bool _)))
+        {
+            errors.Add(new("registration.selfRegistration", "settings.invalid_value", "Self-registration is switched with true or false."));
+        }
+
         if (s.AllowedOrigins is null or { Count: > 50 } || s.AllowedOrigins.Any(o => o is null || !Origin().IsMatch(o)))
         {
             errors.Add(new("allowedOrigins", "settings.invalid_origin", "Exact https origins only: no wildcards, paths or http."));

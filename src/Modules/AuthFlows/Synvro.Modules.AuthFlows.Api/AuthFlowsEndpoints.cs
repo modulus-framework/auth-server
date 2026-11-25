@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.MfaTotp.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
@@ -43,14 +44,28 @@ public static class AuthFlowsEndpoints
         return endpoints;
     }
 
-    private static IResult ShowLogin(HttpContext http, IOrganizationContextAccessor organization, string? return_url)
+    private const string RegistrationOpenItem = "synvro.authflows.registration_open";
+
+    private static async Task<IResult> ShowLogin(HttpContext http, IOrganizationContextAccessor organization, string? return_url)
     {
-        if (organization.Current is null)
+        if (organization.Current is not { } current)
         {
             return Results.StatusCode(StatusCodes.Status421MisdirectedRequest);
         }
 
-        return IsSafeReturnUrl(return_url) ? Render(http, return_url!, string.Empty, error: null) : Results.BadRequest();
+        if (!IsSafeReturnUrl(return_url))
+        {
+            return Results.BadRequest();
+        }
+
+        // The link to the registration page is offered only where registration is allowed (FR-USR-002). Only the organization's policy is
+        // asked: signing in must not depend on what registering needs, such as the mailer.
+        if (http.RequestServices.GetService<IOrganizationRegistrationPolicy>() is { } registration)
+        {
+            http.Items[RegistrationOpenItem] = await registration.SelfRegistrationAsync(current.OrganizationId.Value, http.RequestAborted);
+        }
+
+        return Render(http, return_url!, string.Empty, error: null);
     }
 
     private static async Task<IResult> SubmitLogin(HttpContext http, IOrganizationContextAccessor organization, IPasswordAuthenticator authenticator, ISessionService sessions)
@@ -354,7 +369,7 @@ public static class AuthFlowsEndpoints
               <button type="submit">Sign in</button>
               </form>
               <p><a href="/auth/forgot-password">Forgot your password?</a></p>
-              """;
+              """ + (http.Items.TryGetValue(RegistrationOpenItem, out var open) && open is true ? "\n<p><a href=\"/auth/register\">Create an account</a></p>" : string.Empty);
         return Page(http, mfa ? "Verify your sign-in" : "Sign in", (error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>\n") + form);
     }
 
