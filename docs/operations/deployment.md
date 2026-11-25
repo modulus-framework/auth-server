@@ -38,6 +38,21 @@ Layered: defaults → `appsettings.*.json` → environment → OpenBao reference
 ### First-run setup token
 Set `Platform:SetupTokenDirectory` on the web host to a directory that only its service account can open and that **no backup includes**: an in-memory file system where possible. While setup is open, a start writes the token there (`setup-token`, mode `0600`, directory `0700`) and logs only the location. Read it once, as the same account, with `dotnet Synvro.Host.Web.dll setup-token` (for Compose: `docker compose exec web ...`); this prints it and removes the file. Do not run that command where its output is recorded. Give the token to the first owner over an approved channel within 30 minutes. An unread file is never overwritten: read or remove it, then restart, to get a new token. With several web replicas, only the token of the replica that started last is valid, so complete setup with one replica. Without the setting no token is issued. The host needs Unix file modes (Linux) outside the Development environment.
 
+### OpenBao access
+Each service signs in with its own AppRole and gets a one-hour token that carries only its policy (`deploy/openbao/policies`). An operator applies mounts, policies and roles with `deploy/openbao/setup.sh` (`BAO_ADDR` and an operator token in the environment; it prints no secret and can be run again). No Synvro host needs an operator or root token.
+
+| Service | `OpenBao:RoleId` of role | May | May not |
+|---|---|---|---|
+| web | `synvro-web` | create and read keys, sign, decrypt, make wrapped data keys, write portal client secrets | read any secret |
+| worker | `synvro-worker` | create and read keys, make wrapped data keys, read organizations' SMTP passwords | sign, decrypt, portal secrets |
+| Account Portal BFF (not built) | `synvro-portal-bff` | read portal client secrets | anything else |
+
+No role can export, back up, rotate, delete, list or reconfigure keys, or change mounts, policies or roles.
+
+In production leave `OPENBAO_*_SECRET_ID` unset. For each service read the role id (`bao read auth/approle/role/synvro-<service>/role-id`), issue a secret id (`bao write -f auth/approle/role/synvro-<service>/secret-id`), and give both to that service only, as `OpenBao:RoleId` and `OpenBao:SecretId` from your secret manager. A host signs in again after two thirds of the token lifetime; keep the secret id valid. To rotate it, issue a new one, restart the service with it, then destroy the old one (`.../secret-id-accessor/destroy`). A host refuses to start when it has both `OpenBao:Token` and an AppRole, or only half an AppRole. If OpenBao refuses the sign-in, calls fail (token issuance answers 503) and no other credential is tried.
+
+Limits today: a role is per service, not per organization (ADR-006 asks for both), so the web role can use every organization's keys; and a plain `OpenBao:Token` is still accepted in every environment.
+
 ### Mandatory keys and their rotation
 A host does not start without the keys it needs (the error names the setting). Provide them from your secret manager; never reuse the development values of `.env.example`.
 
