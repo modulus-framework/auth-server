@@ -23,6 +23,16 @@ Hardening applied to the .NET containers: non-root user, read-only root filesyst
 
 The stack runs the hosts as Production with the public keys of `.env.example`, so `compose.yaml` sets `Security:AllowPublishedDevelopmentKeys`. Hosts honour it only on a localhost platform host name. Never copy these keys to a real installation.
 
+## The Identity Console
+```
+../../scripts/dev-cert.sh                                                    # self-signed certificate for this machine (git-ignored)
+podman compose -f compose.yaml -f compose.console.yaml up -d --build         # or docker compose; start on new volumes
+podman compose -f compose.yaml -f compose.console.yaml exec web dotnet Synvro.Host.Web.dll setup-token
+curl --cacert certs/dev.crt --resolve platform.auth.localhost:18443:127.0.0.1 https://platform.auth.localhost:18443/setup/owner \
+  -H 'Content-Type: application/json' -d '{"setupToken":"<token>","email":"you@example.com","displayName":"You","password":"<12 or more characters>"}'
+```
+Then open <https://platform.auth.localhost:18443/console/>, accept the self-signed certificate, sign in and set up an authenticator. If you opened the page before setup, wait up to 30 seconds (the server remembers an unknown host). Stop and remove everything with `... down -v`. Checks: `scripts/compose-console-check.py` (HTTP) and with `--browser` (Chromium; run `npm ci` in `web/` first, `CHROMIUM_PATH` selects a browser).
+
 ## First-run setup and the first sign-in
 The setup token (valid 30 minutes) is never logged. The web host leaves it in a file on its in-memory `/tmp`; read it once with `docker compose exec web dotnet Synvro.Host.Web.dll setup-token`, which prints it and removes the file. Restarting the `web` service while setup is open issues a new one.
 

@@ -4,7 +4,8 @@
 .github/
 tests/
 tools/
-web/
+**/node_modules/
+web/*/dist/
 docs/
 specs/
 deploy/
