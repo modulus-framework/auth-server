@@ -16,14 +16,23 @@ Or run the end-to-end check (brings the stack up, waits for readiness, asserts P
 | `otel-collector` | OpenTelemetry collector | prints OTLP data; exporters come with the observability pack (module 021) |
 | `migrate` | one-shot migrator (`Synvro.Host.Migrator`) | creates schemas `core` and `quartz`, the application roles, the outbox; exits 0 |
 | `web` | `Synvro.Host.Web` | the only published port (`SYNVRO_WEB_PORT`, default 18080); `/health/live`, `/health/ready` |
-| `worker` | `Synvro.Host.Worker` | placeholder loop until modules add jobs |
+| `worker` | `Synvro.Host.Worker` | key maintenance, back-channel logout delivery and mail delivery |
 
 Hardening applied to the .NET containers: non-root user, read-only root filesystem, all capabilities dropped, `no-new-privileges`.
 
 ## Other end-to-end checks
-`scripts/compose-tenant-check.sh`, `compose-mail-check.sh`, `compose-invitation-check.sh` and `compose-mfa-check.py` (Python 3, standard library). If your `.env` predates a new setting, copy the missing lines from `.env.example`.
+| Script (in `scripts/`) | What it drives |
+|---|---|
+| `compose-tenant-check.sh` | setup, owner sign-in with MFA enrolment, a new tenant becomes Active with its portal client |
+| `compose-mail-check.sh` | password reset and both mails |
+| `compose-invitation-check.sh` | invitation sent, delivered and accepted |
+| `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, bootstrap secret rotation, both MFA notices |
+
+All have run on Podman only, not yet on Docker Engine. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
 
 ## Known development-only differences from production
+- The setup token and the bootstrap admin client secret are printed to the web container's output, and the scripts read them there. This is an open security gap (G-01), not an intended production behaviour.
+- Plain HTTP (`Protocol:RequireHttps=false`) and the OpenBao root token are used for development only.
 - The migrator connects as the image's bootstrap user, which is a **superuser** in the PostgreSQL image. Production creates a non-superuser owner role (spike S3 plan, section 2) and never runs the application as the owner.
 - OpenBao runs in dev mode. Production uses raft storage initialised with Shamir shares (`docs/operations/deployment.md`).
 - Images use tags. Release builds pin every image by digest and sign them (`docs/operations/deployment.md` section 7).

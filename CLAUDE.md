@@ -3,7 +3,7 @@
 Self-hosted, multi-organization IAM platform (.NET 10 / ASP.NET Core, OpenIddict, PostgreSQL, Valkey, OpenBao, React + TypeScript). **Spec-driven:** nothing is implemented without an accepted spec and plan.
 
 ## Status
-Specification phase, **R1 spec pack implementation-ready** (see `docs/requirements/implementation-readiness.md`). **M0 has started:** the solution, building blocks, module-boundary rules, problem details and correlation ids exist (module 000 tasks T001–T022 done; module 001 (organization-tenancy) code-complete except the quickstart checkpoint; module 002 (platform-bootstrap) started: setup, platform administrators; module 013 (authorization) started: catalogue, role rules, RBAC authorizer, authz schema, role and assignment commands; module 004 (users-credentials) started: users schema, password hasher, platform identity port; module 007 (protocol) started on OpenIddict: per-organization issuer, discovery, JWKS, client credentials, authorization code with PKCE; module 009 (authentication flows): login page and logout; module 008 (applications) started: OAuth clients, hashed secrets, rotation, redirect URI rules; module 011 (sessions) started: server-side SSO sessions; password login with lockout in module 004; see each `tasks.md`). The spec pack is in `docs/` and `specs/`. First implementation milestone is **M0** (spikes S1–S4 + foundation) in `docs/requirements/release-roadmap.md`; ADR-002, ADR-003, ADR-006 and ADR-007 are Accepted (spikes S1–S4 done; M0 spikes complete). Terminology: the tenant is an **Organization** and its sub-boundary a **Unit** (ADR-021; formerly realm and organization).
+Implementation of R1 is under way (M0 complete; ADR-002, ADR-003, ADR-006 and ADR-007 Accepted, spikes S1–S4 done) and **not production-ready**. What is built, test counts, open decisions and the next step are in `docs/requirements/implementation-status.md`; open security and integration gaps in `docs/requirements/security-integration-gaps.md`. **Owner rule (2026-11-25):** no new major feature starts before those gaps are documented and prioritized. The spec pack is in `docs/` and `specs/`. Terminology: the tenant is an **Organization** and its sub-boundary a **Unit** (ADR-021; formerly realm and organization).
 
 ## Where things are
 | Need | Read |
@@ -23,12 +23,15 @@ Specification phase, **R1 spec pack implementation-ready** (see `docs/requiremen
 | Other coding agents, split of work | `AGENTS.md`; web agent brief in `web/README.md` |
 | Traceability | `docs/requirements/traceability.csv` |
 | What is built, test counts, open decisions, next steps | `docs/requirements/implementation-status.md` (update every session) |
+| Open security and integration gaps, prioritized | `docs/requirements/security-integration-gaps.md` |
+| Accepted OpenAPI contract changes | `docs/architecture/api/contract-changes.md` |
 
 ## Workflow (Spec Kit style)
 1. **Specify** → `specs/NNN-slug/spec.md` (behaviour only). 2. **Clarify** → resolve every `[NEEDS CLARIFICATION]`. 3. **Plan** → `plan.md`, `data-model.md`, `contracts/`, `research.md` (spikes). 4. **Tasks** → `tasks.md`. 5. **Implement** → tests first, one task at a time, build green after each.
 Use `.specify/templates/` for new documents. Update `traceability.csv` when requirements change.
 
 ## Keeping the record
+The project is under Git: commit finished work in focused commits, contract changes separately; push only when asked. Never suppress the OpenAPI breaking-change gate.
 At the end of a working session update `docs/requirements/implementation-status.md` (module table, test counts, decisions awaiting the owner) and the `tasks.md` of every module touched (`[x]` done, `[~]` partial plus a slice paragraph).
 
 ## Rules agents must follow
@@ -47,7 +50,6 @@ At the end of a working session update `docs/requirements/implementation-status.
 pwsh scripts/check-all.ps1                 # spec completeness + traceability
 pwsh scripts/check-spec-completeness.ps1 -Strict   # also fails on open clarifications (use before accepting plans)
 ```
-Code-level commands (build, test, migrations, compose) will be added here when module 000 lands.
 
 ## Conventions
 - IDs: `FR-<MOD>-NNN`, `AS-<MOD>-NN`, `AB-NN`, `NFR-<AREA>-NNN`, `ADR-NNN`, `T###`.
@@ -61,5 +63,7 @@ dotnet test Synvro.slnx             # all tests
 dotnet test tests/Architecture.Tests   # module boundary rules (FR-FND-001)
 dotnet test --filter "FR=FR-FND-003"   # tests of one requirement (tests carry FR and AS traits)
 scripts/compose-smoke.sh               # dev stack end to end (docker compose; COMPOSE="podman compose" for Podman), see deploy/compose/README.md
+scripts/compose-tenant-check.sh        # also compose-mail-check.sh, compose-invitation-check.sh and compose-mfa-check.py: real workflows through the stack
+dotnet run --project tools/Synvro.Gates -- license    # licence gate
 ```
 SDK pinned in `global.json` (10.0.403). Package versions are central in `Directory.Packages.props`; add a package only after its inventory entry and licence check.

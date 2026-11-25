@@ -46,6 +46,7 @@ dotnet test Synvro.slnx           # all backend tests
 dotnet run --project tools/Synvro.Gates -- license              # licence gate
 dotnet run --project tools/Synvro.Gates -- openapi-diff-dir <baseSpecs> specs   # breaking-change check
 ```
+Current state and what may be worked on: `docs/requirements/implementation-status.md` and `security-integration-gaps.md`. **No new major feature starts before the listed gaps are handled (owner, 2026-11-25).** Accepted contract changes, including follow-ups for the web agent, are in `docs/architecture/api/contract-changes.md`.
 Web commands are defined by the web agent in `web/README.md` and must be added to this file when they exist.
 
 ## Definition of done (every task)

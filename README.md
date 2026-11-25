@@ -2,7 +2,16 @@
 
 Open-source, self-hosted, multi-organization Identity and Access Management platform built on ASP.NET Core and OpenIddict.
 
-**Current phase:** specification pack (spec-driven development). No code yet.
+**Current phase:** implementation of release R1, spec-driven. The backend is partly built and **not production-ready**. What works, what is missing and what comes next: [`docs/requirements/implementation-status.md`](docs/requirements/implementation-status.md) and the [security and integration gaps](docs/requirements/security-integration-gaps.md).
+
+## Build and run
+Needs the .NET SDK pinned in `global.json`; the integration tests and the Compose stack need a container engine.
+```
+dotnet build Synvro.slnx        # warnings are errors
+dotnet test Synvro.slnx
+scripts/compose-smoke.sh        # development stack; COMPOSE="podman compose" for Podman
+```
+The development stack and the other end-to-end checks are described in [`deploy/compose/README.md`](deploy/compose/README.md). It is for development only.
 
 ## Start here
 1. [`docs/requirements/BRS-review.md`](docs/requirements/BRS-review.md): what was wrong or missing in the BRS, and how it was resolved.
@@ -20,10 +29,14 @@ docs/quality/      test strategy, security test plan, definition of done, spec c
 docs/operations/   deployment, backup/DR, observability, runbooks
 docs/compliance/   licence policy and dependency inventory
 specs/             R1 module specs (000-021) and R2/R3 outlines (100-202)
-scripts/           pack checks (PowerShell 7)
+src/  tests/       .NET solution: building blocks, modules, hosts and their tests
+tools/             merge gates (licences, OpenAPI breaking changes)
+deploy/            Dockerfile and the development Compose stack
+web/               Identity Console and Account Portal (see web/README.md)
+scripts/           spec checks (PowerShell 7) and Compose end-to-end checks
 ```
 
-## Verify the pack
+## Verify the specs
 ```
 pwsh scripts/check-all.ps1
 ```
@@ -31,5 +44,5 @@ pwsh scripts/check-all.ps1
 ## Releases
 R1 = P0 requirements + TOTP, OIDC federation, basic ABAC, key lifecycle, sessions, audit. R1.1 = remaining P1 items. R2 = passkeys, SCIM, advanced ABAC and monitoring. R3 = SAML, advanced federation, risk-based authentication. See the roadmap.
 
-## Status of this pack
-Drafts for owner review. Values marked *(proposed)* are the author's recommended defaults. Licences in the dependency inventory are **unverified** until checked at version lock (M0).
+## Status of the specifications
+Values marked *(proposed)* are recommended defaults not yet confirmed. Each entry of the dependency inventory states how far its licence has been checked. Accepted contract changes are recorded in [`docs/architecture/api/contract-changes.md`](docs/architecture/api/contract-changes.md).
