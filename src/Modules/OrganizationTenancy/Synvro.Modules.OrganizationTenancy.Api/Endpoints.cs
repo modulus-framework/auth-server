@@ -32,8 +32,14 @@ public static class OrganizationEndpoints
         ArgumentNullException.ThrowIfNull(app);
         var g = app.MapGroup("/admin/v1");
 
-        g.MapPost("/organizations", async (CreateOrganizationRequest body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/organizations", async (CreateOrganizationBody body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
+            // In the contract but not built: refuse, rather than accept and silently drop (a caller would believe an owner was invited).
+            if (body?.UnsupportedField is { } field)
+            {
+                return ProblemResults.From(Error.Validation("organization.field_not_supported", $"'{field}' is not supported yet."));
+            }
+
             var result = await bus.SendAsync(new CreateOrganizationCommand(body?.Name, body?.Slug, body?.PrimaryHostname, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{result.Value.Id}", result.Value);
         });
@@ -158,3 +164,9 @@ public static class OrganizationEndpoints
 public sealed record HostnameCheck(string? Hostname);
 
 public sealed record ImportRequest(ConfigDocumentDto? Document, bool DryRun = true);
+
+/// <summary>The create request as it arrives: <see cref="CreateOrganizationRequest"/> plus the contract fields that are not built yet, bound only so that they can be refused.</summary>
+internal sealed record CreateOrganizationBody(string? Name, string? Slug, string? PrimaryHostname, System.Text.Json.JsonElement? Template, System.Text.Json.JsonElement? OwnerEmail)
+{
+    public string? UnsupportedField => OwnerEmail is not null ? "ownerEmail" : Template is not null ? "template" : null;
+}

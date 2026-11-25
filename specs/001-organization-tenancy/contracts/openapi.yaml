@@ -743,9 +743,11 @@ components:
           type: string
         template:
           type: string
+          description: Not supported yet. Sending it returns 422 organization.field_not_supported.
         ownerEmail:
           type: string
           format: email
+          description: Not supported yet. Sending it returns 422 organization.field_not_supported.
       required:
       - name
       - slug

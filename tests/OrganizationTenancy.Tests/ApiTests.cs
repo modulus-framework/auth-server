@@ -209,6 +209,24 @@ public class ApiTests
         Assert.Equal("organization.slug_reserved", (await JsonAsync(reserved)).GetProperty("code").GetString());
     }
 
+    [Theory]
+    [InlineData("ownerEmail", "\"owner@example.test\"")]
+    [InlineData("template", "\"strict\"")]
+    [Trait("FR", "FR-RLM-001")]
+    public async Task A_create_field_that_is_not_supported_yet_is_refused_and_nothing_is_created(string field, string value)
+    {
+        await using var s = await StartAsync(allowed: true);
+        using var body = new StringContent($$"""{"name":"Acme","slug":"acme","primaryHostname":"acme.auth.localhost","{{field}}":{{value}}}""", System.Text.Encoding.UTF8, "application/json");
+
+        var response = await s.Client.PostAsync(new Uri("/admin/v1/organizations", UriKind.Relative), body);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("organization.field_not_supported", (await JsonAsync(response)).GetProperty("code").GetString());
+        Assert.Contains(field, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        // Nothing was created: the same slug and hostname are still free.
+        Assert.Equal(HttpStatusCode.Accepted, (await s.Client.PostAsJsonAsync("/admin/v1/organizations", new CreateOrganizationRequest("Acme", "acme", "acme.auth.localhost"))).StatusCode);
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-003")]
     [Trait("AS", "AS-RLM-05")]
