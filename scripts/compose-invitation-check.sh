@@ -40,7 +40,7 @@ ORG=$(PG -c "select id from organizations.organizations where slug='platform'")
 [ "$(PG -c "select string_agg(client_id, ',') from apps.applications where organization_id='$ORG'")" = synvro-admin-console ] || fail "the platform organization must have only the admin sign-in client"
 
 # 3. The owner signs in and sets up the authenticator a platform administrator needs.
-TOK=$(python3 "$(cygpath -m "$SCRIPTS" 2>/dev/null || echo "$SCRIPTS")/compose_owner.py" "$URL" | tr -d '')
+TOK=$(python3 "$(cygpath -m "$SCRIPTS" 2>/dev/null || echo "$SCRIPTS")/compose_owner.py" "$URL" | tr -d '\r')
 [ -n "$TOK" ] || fail "no access token for the owner"
 api() { curl -s -m 15 -H "Host: $HOST" -H "Authorization: Bearer $TOK" "$@"; }
 

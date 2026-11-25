@@ -1,0 +1,6 @@
+# Line endings that must not depend on a developer's core.autocrlf setting.
+# Shell and Python scripts do not run on Linux with CRLF line ends.
+*.sh text eol=lf
+*.py text eol=lf
+# Tests compare and edit multi-line string literals, which take their line ends from the source file.
+*.cs text eol=lf
