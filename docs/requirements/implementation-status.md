@@ -74,7 +74,7 @@ No new major feature starts before the gaps in `security-integration-gaps.md` ar
 3. ~~Setup token: not logged, one-time retrieval file, 30 minutes (AS-PLT-17).~~ Done and verified.
 4. ~~Forced rotation of the bootstrap secret.~~ Not needed: there is no bootstrap secret.
 5. ~~Refuse to start without valid keys, with key versioning (AS-FND-11).~~ Done; one question open on Development signing keys (spec 000).
-6. **Next, if an existing installation must be kept** (question above): idempotent upgrade for existing installations (gap G-14).
+6. **Next, if an existing installation must be kept** (decision 2 below): idempotent upgrade for existing installations (gap G-14).
 7. Full verification, including Docker Engine.
 
 Earlier feature work (claim mappers, consent, the rest of MFA, key lifecycle, remaining admin APIs) waits; it is tracked in each module's `tasks.md`.
@@ -88,4 +88,19 @@ Earlier feature work (claim mappers, consent, the rest of MFA, key lifecycle, re
 - Private CA support for SMTP (spec 003): implemented.
 - First owner with both roles, `ownerEmail` ownership, secrets out of logs, mandatory keys (specs 000, 001, 002): accepted; see the order above for what is built. Owner invitation follow-ups (2026-11-25): step-up for address replacement only; the contract shapes, including `ownerEmail` on import, accepted; tenants created earlier wait for the upgrade (step 6, G-14).
 
-**Waiting for the owner:** (1) whether Development may keep generating in-memory signing keys without OpenBao (spec 000; recommended: only when a setting switches it on); (2) whether any existing installation must be kept, which decides whether the upgrade (step 6) is built now (recommended if none: defer it and recreate test setups); (3) confirmation of choices made during the work: the admin sign-in client is public with PKCE until the console exists, it cannot be deactivated, and an unread setup token file is kept rather than replaced at a restart (AS-PLT-20); (4) how the Identity Console's confidential client will relate to the public sign-in client (spec 002); recovering an organization whose only owner lost access (spec 001); the module 016 report route that fails lint (G-04); what triggers portal-secret rotation (G-07); the organization templates of FR-RLM-001 (G-08); `retryDelivery` and the other entries in `open-questions.md`.
+## Decisions waiting for the owner
+| # | Question | Recorded in | Recommendation |
+|---|---|---|---|
+| 1 | May Development keep generating in-memory signing keys without OpenBao? | spec 000 section 9 | Only when a setting switches it on; FR-FND-005 would need that exception |
+| 2 | Must any existing installation be kept? This decides whether the upgrade (step 6) is built now. | gap G-14 | If none: defer it and recreate test setups |
+| 3 | Confirm: the admin sign-in client `synvro-admin-console` is public with PKCE until the console exists. | FR-PLT-002 | Confirm |
+| 4 | Confirm: that client cannot be deactivated. | FR-APP-008 | Confirm: deactivating it locks administrators out |
+| 5 | Confirm: an unread setup token file is kept, not replaced, at a restart. | AS-PLT-20 | Confirm: a token file is never overwritten |
+| 6 | When the Identity Console exists, does its confidential client replace the public one or sit beside it, and where is its secret kept? | spec 002 section 9 | None yet; can wait until the console is built |
+| 7 | How could a tenant get its own approved admin application? Today tenants have no sign-in client for the admin API. | spec 008 section 9 | None yet |
+| 8 | How is an organization recovered whose only owner lost access? | spec 001 section 9, gap G-11 | None yet |
+| 9 | Which route should replace the conflicting module 016 report route that fails lint? | gap G-04 | For example `POST .../reports` with `type` in the body |
+| 10 | What triggers rotation of the Account Portal client secret? | gap G-07 | None yet |
+| 11 | Which organization templates does FR-RLM-001 mean? | gap G-08 | None yet |
+| 12 | `retryDelivery`, settings ceilings, default notification language, proposed defaults and the R2/R3 questions | `open-questions.md` | See there |
+| 13 | Confirm or change the technical choices made on your behalf (password hashing, session defaults and others) | "Decisions taken by the architect" above | See the table |
