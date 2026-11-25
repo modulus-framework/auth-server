@@ -8,6 +8,7 @@
 - GET /admin/v1/organizations — list (cursor paging, filters)
 - GET|PATCH /admin/v1/organizations/{organizationId}
 - POST /admin/v1/organizations/{organizationId}:suspend|:activate|:archive|:delete|:restore
+- PUT /admin/v1/organizations/{organizationId}/owner-invitation · POST .../owner-invitation:resend (while no owner has accepted)
 - GET|PUT /admin/v1/organizations/{organizationId}/settings
 - POST /admin/v1/organizations:validate-hostname
 - POST /admin/v1/organizations/{organizationId}/config:export · POST /admin/v1/organizations:import (dry-run flag)
@@ -20,6 +21,7 @@
 - `organization.provisioning_step_completed` (`data.step` = `keys` | `rbac-defaults`; **published by 006 and 013, declared in 001 Contracts**, consumed by the provisioning saga)
 - `organization.status_changed`
 - `organization.settings_changed`
+- `organization.owner_invitation_requested` (organization id only; consumed by 004)
 - `organization.deleted (tombstone)`
 
 Event envelope (all events): `{ id, type, occurredAt, organizationId, correlationId, actor, data }`; `data` never contains secrets or PII beyond ids (Constitution IV).

@@ -75,6 +75,20 @@ Left behind after hard delete (A-11).
 
 Platform scope; append-only; no personal data.
 
+### `organizations.owner_invitations`
+The owner invitation of a normal organization (FR-RLM-001), one row per organization. Organization-scoped (RLS). The application role may read it and record the acceptance only.
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `organization_id` | uuid | PK | ID |
+| `email` | text | NULL exactly when accepted | PII |
+| `request_id` | uuid | NOT NULL; new on every resend or replacement; a link works only for the current one | ID |
+| `accepted_user_id` | uuid | NULL until accepted | ID |
+| `accepted_at` | timestamptz | NULL until accepted | OPS |
+| `created_at`, `updated_at` | timestamptz | NOT NULL | OPS |
+
+Removed with the organization (compensation and hard delete).
+
 ### `organizations.provisioning_runs`
 Saga state for organization provisioning (FR-RLM-002), idempotent and resumable.
 
