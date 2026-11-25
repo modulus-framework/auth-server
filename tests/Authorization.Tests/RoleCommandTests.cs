@@ -63,7 +63,7 @@ public class RoleCommandTests
 
         public Task<RoleChange> DeleteRoleAsync(Guid organizationId, Guid roleId, CancellationToken ct) => Task.FromResult(RoleChange.Done);
 
-        public Task<int> CountHoldersAsync(Guid organizationId, string roleRef, CancellationToken ct) => Task.FromResult(Holders);
+        public Task<int> CountPersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken ct) => Task.FromResult(Holders);
     }
 
     private sealed class Outbox : IEventOutbox

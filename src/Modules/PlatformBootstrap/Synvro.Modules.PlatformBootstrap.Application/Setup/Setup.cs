@@ -13,7 +13,8 @@ public sealed record PlatformOptions(string Hostname = "platform.auth.localhost"
 
 /// <summary>
 /// FR-PLT-001 / FR-PLT-002: complete first-run setup. Unauthenticated by design: the one-time token is the credential. In one transaction it verifies the token under a row lock,
-/// creates the Platform Organization through module 001 (normal provisioning saga), creates the owner through the identity port, records the owner and marks setup completed.
+/// creates the Platform Organization through module 001 (normal provisioning saga), creates the owner through the identity port, records the owner as platform owner, grants them
+/// <c>organization-owner</c> of that organization (so that a person, not a service client, can administer it) and marks setup completed.
 /// A failure anywhere rolls everything back, so a failed attempt does not burn the token and a second attempt after success is 409.
 /// </summary>
 public sealed record CompleteSetupCommand(string? SetupToken, string? Email, string? DisplayName, string? Password) : ICommand<SetupResult>, IAuditedCommand
@@ -27,6 +28,7 @@ public sealed class CompleteSetupHandler(
     IPlatformRepository repository,
     IOrganizationCreator organizations,
     IEnumerable<IPlatformIdentityPort> identity,
+    IEnumerable<IPlatformOwnerRolePort> ownerRoles,
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
@@ -56,6 +58,12 @@ public sealed class CompleteSetupHandler(
             return Result.Failure<SetupResult>(Error.Unavailable("setup.identity_unavailable", "The identity service is not available yet; setup cannot complete."));
         }
 
+        // Checked before anything is created: an owner without the organization role could administer nothing.
+        if (ownerRoles.FirstOrDefault() is not { } roles)
+        {
+            return Result.Failure<SetupResult>(Error.Unavailable("setup.authorization_unavailable", "The authorization service is not available yet; setup cannot complete."));
+        }
+
         var organization = await organizations.CreatePlatformOrganizationAsync(options.OrganizationName, options.Hostname, cancellationToken);
         if (organization.IsFailure)
         {
@@ -69,6 +77,7 @@ public sealed class CompleteSetupHandler(
         }
 
         await repository.AddAdminAsync(PlatformAdmin.FirstOwner(owner.Value), cancellationToken);
+        await roles.GrantAsync(organization.Value.Id, owner.Value, cancellationToken);
         state.Complete(now);
         await repository.SaveSetupStateAsync(state, organization.Value.Id, cancellationToken);
         await outbox.EnqueueAsync(

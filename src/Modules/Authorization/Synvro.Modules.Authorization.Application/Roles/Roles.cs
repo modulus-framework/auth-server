@@ -29,8 +29,11 @@ public interface IRoleWriter
     /// <summary>Removes a user assignment; false when it did not exist.</summary>
     Task<bool> UnassignAsync(Guid organizationId, string subjectType, Guid subjectId, string roleRef, CancellationToken cancellationToken);
 
-    /// <summary>Number of subjects holding the role, with the rows locked until the end of the transaction so two concurrent removals of the last two owners serialise.</summary>
-    Task<int> CountHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken);
+    /// <summary>
+    /// Number of subjects holding the role other than service clients, with the rows locked until the end of the transaction so two concurrent removals of the last two owners serialise.
+    /// A service client never counts: an organization must keep a human owner.
+    /// </summary>
+    Task<int> CountPersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken);
 }
 
 public enum RoleChange
@@ -213,7 +216,7 @@ public sealed class UnassignRoleHandler(
         }
 
         var organizationId = RoleEvents.Org(context);
-        if (command.RoleRef == OwnerRole && await writer.CountHoldersAsync(organizationId, OwnerRole, cancellationToken) <= 1)
+        if (command.RoleRef == OwnerRole && command.SubjectType != "client" && await writer.CountPersonHoldersAsync(organizationId, OwnerRole, cancellationToken) <= 1)
         {
             return Result.Failure<RoleAssignmentDto>(Error.Conflict("owner.last_owner", "The organization must keep at least one owner."));
         }
@@ -436,7 +439,7 @@ public sealed class ReplaceRoleAssignmentsHandler(
         var organizationId = RoleEvents.Org(context);
         foreach (var role in removed)
         {
-            if (role == UnassignRoleHandler.OwnerRole && await writer.CountHoldersAsync(organizationId, role, cancellationToken) <= 1)
+            if (role == UnassignRoleHandler.OwnerRole && command.SubjectType != "client" && await writer.CountPersonHoldersAsync(organizationId, role, cancellationToken) <= 1)
             {
                 return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Conflict("owner.last_owner", "The organization must keep at least one owner."));
             }

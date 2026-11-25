@@ -136,10 +136,10 @@ public sealed class PostgresRoleWriter(IDbSession session) : IRoleWriter
         return await cmd.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
-    public async Task<int> CountHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken)
+    public async Task<int> CountPersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken)
     {
         await using var cmd = Command(
-            "SELECT count(*) FROM (SELECT 1 FROM authz.role_assignments WHERE organization_id = @org AND role_ref = @role AND scope_type = 'organization' FOR UPDATE) holders");
+            "SELECT count(*) FROM (SELECT 1 FROM authz.role_assignments WHERE organization_id = @org AND role_ref = @role AND scope_type = 'organization' AND subject_type <> 'client' FOR UPDATE) holders");
         cmd.Parameters.AddWithValue("org", organizationId);
         cmd.Parameters.AddWithValue("role", roleRef);
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);

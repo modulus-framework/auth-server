@@ -30,6 +30,22 @@ public class SetupTests
 
     [Fact]
     [Trait("FR", "FR-PLT-001")]
+    [Trait("AS", "AS-PLT-15")]
+    public async Task Without_the_authorization_module_setup_fails_closed_and_keeps_the_token()
+    {
+        var h = new Harness(withOwnerRoles: false);
+        var token = await h.Issuer.IssueIfSetupOpenAsync(default);
+
+        var result = await h.Bus.SendAsync(new CompleteSetupCommand(token, "owner@example.com", "Owner", StrongPassword));
+
+        Assert.Equal("setup.authorization_unavailable", result.Error.Code);
+        Assert.False(h.Repository.State.IsCompleted);
+        Assert.Empty(h.Repository.Admins);
+        Assert.Empty(h.Identity.Owners);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-001")]
     public async Task Every_start_issues_a_fresh_token_and_the_old_one_stops_working()
     {
         var h = new Harness();

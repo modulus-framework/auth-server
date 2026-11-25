@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.Modules.Authorization.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Infrastructure;
 using Synvro.Modules.PlatformBootstrap.Application;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
@@ -55,14 +56,32 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 
-    private ServiceProvider Services(Identity identity)
+    /// <summary>Fails after the real grant has run, to show that nothing of the setup survives.</summary>
+    private sealed class FailingAfterGrant(IPlatformOwnerRolePort inner) : IPlatformOwnerRolePort
+    {
+        public async Task GrantAsync(Guid platformOrganizationId, Guid userRef, CancellationToken cancellationToken)
+        {
+            await inner.GrantAsync(platformOrganizationId, userRef, cancellationToken);
+            throw new InvalidOperationException("injected failure after the grant");
+        }
+    }
+
+    private ServiceProvider Services(Identity identity, bool failAfterGrant = false)
     {
         var s = new ServiceCollection();
         s.AddLogging();
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
+        s.AddAuthorizationModule();
         s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost"));
+        if (failAfterGrant)
+        {
+            var real = s.Last(d => d.ServiceType == typeof(IPlatformOwnerRolePort));
+            s.Remove(real);
+            s.AddScoped<IPlatformOwnerRolePort>(sp => new FailingAfterGrant((IPlatformOwnerRolePort)ActivatorUtilities.CreateInstance(sp, real.ImplementationType!)));
+        }
+
         s.AddSingleton<IPlatformIdentityPort>(identity);
         var allow = new Allow();
         s.AddSingleton<IPermissionAuthorizer>(allow);
@@ -233,6 +252,81 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
         Assert.Equal(setup.Value.PlatformOrganizationId, await directory.PlatformOrganizationIdAsync(default));
         Assert.True(await directory.IsActiveAdminAsync(ownerRef, default));
         Assert.False(await directory.IsActiveAdminAsync(Guid.NewGuid(), default));
+    }
+
+    private Task<string> OwnerAssignmentsAsync(Guid organization) => ScalarAsync(
+        $"SELECT coalesce(string_agg(subject_type || ':' || subject_id || ':' || role_ref, ','), '') FROM authz.role_assignments WHERE organization_id = '{organization}'");
+
+    [Fact]
+    [Trait("FR", "FR-PLT-001")]
+    [Trait("AS", "AS-PLT-15")]
+    public async Task Setup_gives_the_first_person_both_roles_with_an_audit_record()
+    {
+        await ResetAsync();
+        await using var sp = Services(new Identity());
+        var token = await IssueAsync(sp);
+
+        var result = await SendAsync(sp, new CompleteSetupCommand(token, "owner@example.com", "Owner", Password));
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        var organization = result.Value.PlatformOrganizationId;
+        var owner = await ScalarAsync("SELECT user_ref FROM platform.platform_admins WHERE role = 'platform-owner'");
+        Assert.Equal($"user:{owner}:organization-owner", await OwnerAssignmentsAsync(organization));
+        Assert.Equal("1", await ScalarAsync($"SELECT count(*) FROM core.outbox_messages WHERE organization_id = '{organization}' AND type = 'audit.recorded' AND payload->>'action' = 'platform.setup.owner_roles' AND payload->'target'->>'Id' = '{owner}' AND payload->'roles' = '[\"platform-owner\", \"organization-owner\"]'::jsonb"));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-001")]
+    [Trait("AS", "AS-PLT-15")]
+    public async Task A_failed_owner_grant_leaves_nothing_behind_and_does_not_burn_the_token()
+    {
+        await ResetAsync();
+        await using var failing = Services(new Identity(), failAfterGrant: true);
+        var token = await IssueAsync(failing);
+        var assignmentsBefore = await ScalarAsync("SELECT count(*) FROM authz.role_assignments");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(failing, new CompleteSetupCommand(token, "owner@example.com", "Owner", Password)));
+
+        Assert.Equal(assignmentsBefore, await ScalarAsync("SELECT count(*) FROM authz.role_assignments"));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM platform.platform_admins"));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.organizations WHERE slug = 'platform'"));
+        await using var working = Services(new Identity());
+        Assert.True((await SendAsync(working, new CompleteSetupCommand(token, "owner@example.com", "Owner", Password))).IsSuccess);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-001")]
+    [Trait("AS", "AS-PLT-15")]
+    public async Task The_one_time_grant_is_idempotent_and_refused_once_somebody_else_owns_the_organization()
+    {
+        await ResetAsync();
+        await using var sp = Services(new Identity());
+        var token = await IssueAsync(sp);
+        var organization = (await SendAsync(sp, new CompleteSetupCommand(token, "owner@example.com", "Owner", Password))).Value.PlatformOrganizationId;
+        var owner = Guid.Parse(await ScalarAsync("SELECT user_ref FROM platform.platform_admins"));
+
+        async Task GrantAsync(Guid user)
+        {
+            await using var scope = sp.CreateAsyncScope();
+            var unit = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            await unit.BeginAsync(default);
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<IPlatformOwnerRolePort>().GrantAsync(organization, user, default);
+                await unit.CommitAsync(default);
+            }
+            catch
+            {
+                await unit.RollbackAsync(default);
+                throw;
+            }
+        }
+
+        await GrantAsync(owner); // again: no second row, no second audit record
+        await Assert.ThrowsAsync<InvalidOperationException>(() => GrantAsync(Guid.CreateVersion7()));
+
+        Assert.Equal($"user:{owner}:organization-owner", await OwnerAssignmentsAsync(organization));
+        Assert.Equal("1", await ScalarAsync($"SELECT count(*) FROM core.outbox_messages WHERE organization_id = '{organization}' AND payload->>'action' = 'platform.setup.owner_roles'"));
     }
 
     // T004: the application role has no privilege on any platform table; only PlatformScope reaches them.

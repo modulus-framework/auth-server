@@ -75,6 +75,17 @@ internal sealed class FakeIdentity : IPlatformIdentityPort
     public Task<Result<Guid>> InviteAsync(Guid platformOrganizationId, string email, CancellationToken ct) => Task.FromResult(Result.Success(Guid.NewGuid()));
 }
 
+internal sealed class FakeOwnerRoles : IPlatformOwnerRolePort
+{
+    public List<(Guid Organization, Guid User)> Granted { get; } = [];
+
+    public Task GrantAsync(Guid platformOrganizationId, Guid userRef, CancellationToken ct)
+    {
+        Granted.Add((platformOrganizationId, userRef));
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed class RecordingOutbox : IEventOutbox
 {
     public List<EventEnvelope> Events { get; } = [];
@@ -133,7 +144,7 @@ internal sealed class StepUp(bool ok) : IStepUpVerifier
 
 internal sealed class Harness
 {
-    public Harness(bool withIdentity = true, bool stepUp = true, string[]? permissions = null, string actorType = "platform_admin")
+    public Harness(bool withIdentity = true, bool withOwnerRoles = true, bool stepUp = true, string[]? permissions = null, string actorType = "platform_admin")
     {
         var s = new ServiceCollection();
         s.AddSynvroCommands();
@@ -144,6 +155,11 @@ internal sealed class Harness
         if (withIdentity)
         {
             s.AddSingleton<IPlatformIdentityPort>(Identity);
+        }
+
+        if (withOwnerRoles)
+        {
+            s.AddSingleton<IPlatformOwnerRolePort>(OwnerRoles);
         }
 
         s.AddSingleton<IEventOutbox>(Outbox);
@@ -175,6 +191,8 @@ internal sealed class Harness
     public FakeOrganizationCreator Creator { get; } = new();
 
     public FakeIdentity Identity { get; } = new();
+
+    public FakeOwnerRoles OwnerRoles { get; } = new();
 
     public RecordingOutbox Outbox { get; } = new();
 

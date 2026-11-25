@@ -6,6 +6,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Authorization.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Infrastructure;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Infrastructure;
@@ -49,6 +50,7 @@ public class UsersIntegrationTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
+        s.AddAuthorizationModule(); // setup needs it for the first owner's organization role
         s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost"));
         s.AddUsersModule(new Pbkdf2Options(1000));
         var allow = new Allow();
@@ -119,6 +121,8 @@ public class UsersIntegrationTests(PostgresFixture pg)
         var org = result.Value.PlatformOrganizationId;
         Assert.Equal("Active", await ScalarAsync("SELECT status FROM users.users WHERE organization_id = @o", ("o", org)));
         Assert.Equal("owner@example.com", await ScalarAsync("SELECT username FROM users.users WHERE organization_id = @o", ("o", org)));
+        // The real user the real port created is the one who owns the organization.
+        Assert.Equal("1", await ScalarAsync("SELECT count(*)::text FROM authz.role_assignments a JOIN users.users u ON u.id = a.subject_id WHERE a.organization_id = @o AND a.subject_type = 'user' AND a.role_ref = 'organization-owner'", ("o", org)));
         Assert.Equal("true", await ScalarAsync("SELECT (verified_at IS NOT NULL)::text FROM users.user_emails WHERE organization_id = @o AND is_primary", ("o", org)));
         var hash = await ScalarAsync("SELECT hash FROM users.password_credentials WHERE organization_id = @o", ("o", org));
         Assert.StartsWith("$pbkdf2-sha256$i=1000$", hash, StringComparison.Ordinal);

@@ -50,6 +50,16 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
     }
 
+    /// <summary>Stands in for module 002: these users are active platform administrators of the organization asked about.</summary>
+    private sealed class PlatformAdmins : Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource
+    {
+        public HashSet<(Guid Organization, Guid User)> Active { get; } = [];
+
+        public Task<string?> RoleOfAsync(Guid organizationId, Guid userRef, CancellationToken ct) => Task.FromResult(Active.Contains((organizationId, userRef)) ? "platform-owner" : null);
+    }
+
+    private readonly PlatformAdmins _platformAdmins = new();
+
     private sealed class RequireMfaFor(params Guid[] organizations) : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy
     {
         public Task<bool> IsMfaRequiredAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(organizations.Contains(organizationId));
@@ -92,6 +102,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<IPermissionAuthorizer>(allow);
                     s.AddSingleton<IStepUpVerifier>(allow);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy>(new RequireMfaFor(OrgB));
+                    s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platformAdmins);
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSynvroHttp(); // the real, per-request correlation context
                     s.AddSingleton<IClock, UtcClock>();
@@ -570,6 +581,24 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
             await ScalarAsync(
                 "SELECT string_agg(type || '=' || correlation_id, ',' ORDER BY type) FROM core.outbox_messages WHERE organization_id = @o AND (type = 'mfa.recovery_code_used' OR payload->>'action' = 'user.mfa.recovery_code.use') AND payload::text LIKE '%' || @u || '%'",
                 ("o", OrgA), ("u", userId.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-003")]
+    [Trait("AS", "AS-PLT-06")]
+    public async Task A_platform_administrator_without_an_authenticator_gets_no_session_and_must_enrol()
+    {
+        var username = "padm-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username); // OrgA does not require MFA of its users
+        _platformAdmins.Active.Add((OrgA, userId));
+        var clientId = await CreateSpaAsync(OrgA);
+
+        var (browser, response, html, _) = await PasswordStepAsync(clientId, username, Pkce().Challenge);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Set up two-step verification", html, StringComparison.Ordinal);
+        Assert.Null(browser.Cookie("__Host-synvro_session"));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM sessions.sessions WHERE organization_id = @o AND user_id = @u", ("o", OrgA), ("u", userId)));
     }
 
     [Fact]

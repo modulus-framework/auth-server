@@ -157,6 +157,25 @@ public class RoleCommandsIntegrationTests(PostgresFixture pg)
 
     [Fact]
     [Trait("FR", "FR-AZ-001")]
+    [Trait("FR", "FR-PLT-003")]
+    [Trait("Category", "Isolation")]
+    public async Task A_service_client_does_not_count_as_the_remaining_owner()
+    {
+        Guid org = Guid.CreateVersion7(), person = Guid.CreateVersion7(), client = Guid.CreateVersion7();
+        await SeedAsync(org, person, "organization-owner");
+        await using var sp = Services(person);
+        Assert.True((await InAsync(sp, org, new AssignRoleCommand(client, "organization-owner", null, "client"))).IsSuccess);
+
+        Assert.Equal("owner.last_owner", (await InAsync(sp, org, new UnassignRoleCommand(person, "organization-owner"))).Error.Code);
+        Assert.Equal("owner.last_owner", (await InAsync(sp, org, new ReplaceRoleAssignmentsCommand("user", person, ["auditor"]))).Error.Code);
+
+        // Taking ownership away from the service client never depends on how many people own the organization.
+        Assert.True((await InAsync(sp, org, new UnassignRoleCommand(client, "organization-owner", "client"))).IsSuccess);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM authz.role_assignments WHERE organization_id = @o AND role_ref = 'organization-owner' AND subject_type = 'user'", ("o", org)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AZ-001")]
     [Trait("Category", "Isolation")]
     public async Task Role_names_are_unique_per_organization_but_not_across()
     {

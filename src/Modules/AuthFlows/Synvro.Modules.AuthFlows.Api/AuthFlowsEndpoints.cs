@@ -94,7 +94,7 @@ public static class AuthFlowsEndpoints
                 return Render(http, returnUrl, string.Empty, error: null, mfa: true);
             }
 
-            if (await MfaRequiredAsync(http, organizationId, returnUrl))
+            if (await MfaRequiredAsync(http, organizationId, userId, returnUrl))
             {
                 var enrollment = await mfa.BeginTotpEnrollmentAsync(organizationId, userId, current.Slug, username.Trim(), http.RequestAborted);
                 if (enrollment is null)
@@ -110,9 +110,15 @@ public static class AuthFlowsEndpoints
         return await CompleteAsync(http, sessions, organizationId, result.Value.UserId, ["pwd"], returnUrl);
     }
 
-    /// <summary>MFA is required when the organization says so, or the application this sign-in is for does (FR-MFA-004). The application comes from the <c>client_id</c> of the validated return URL, never from a separate field.</summary>
-    private static async Task<bool> MfaRequiredAsync(HttpContext http, Guid organizationId, string returnUrl)
+    /// <summary>MFA is required for an active platform administrator (FR-PLT-003, AS-PLT-06), when the organization says so, or when the application this sign-in is for does (FR-MFA-004). The application comes from the <c>client_id</c> of the validated return URL, never from a separate field.</summary>
+    private static async Task<bool> MfaRequiredAsync(HttpContext http, Guid organizationId, Guid userId, string returnUrl)
     {
+        if (http.RequestServices.GetService(typeof(Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource)) is Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource admins
+            && await admins.RoleOfAsync(organizationId, userId, http.RequestAborted) is not null)
+        {
+            return true;
+        }
+
         if (http.RequestServices.GetService(typeof(IOrganizationAuthPolicy)) is IOrganizationAuthPolicy policy && await policy.IsMfaRequiredAsync(organizationId, http.RequestAborted))
         {
             return true;

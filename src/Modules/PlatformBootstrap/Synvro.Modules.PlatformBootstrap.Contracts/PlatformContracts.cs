@@ -37,6 +37,15 @@ public interface IPlatformIdentityPort
 }
 
 /// <summary>
+/// What module 002 needs from module 013 during first-run setup: make the first human owner <c>organization-owner</c> of the Platform Organization, in the setup transaction. Not an API and
+/// not usable to add a second owner. While nothing implements it, setup fails closed with 503.
+/// </summary>
+public interface IPlatformOwnerRolePort
+{
+    Task GrantAsync(Guid platformOrganizationId, Guid userRef, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// What module 013 needs from module 002 to authorize platform administrators: the platform role of an <b>Active</b> administrator, but only when
 /// <paramref name="organizationId"/> is the Platform Organization. Null for anyone else (unknown, disabled, or another organization).
 /// </summary>
