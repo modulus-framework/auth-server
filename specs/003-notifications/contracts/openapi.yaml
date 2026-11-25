@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Notifications API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.2
   description: 'Per-organization SMTP settings (secret by reference), localised sandboxed templates, delivery history and
     retry.
 

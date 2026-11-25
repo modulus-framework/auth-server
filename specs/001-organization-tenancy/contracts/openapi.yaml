@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.2
   description: 'Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import,
     reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
