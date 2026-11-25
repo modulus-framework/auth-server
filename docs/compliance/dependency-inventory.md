@@ -25,6 +25,7 @@
 | Argon2 library (e.g. Konscious.Security.Cryptography or libsodium binding) | Password hashing | to verify | Claimed | | choose in M2; verify |
 | PBKDF2-HMAC-SHA256 (`System.Security.Cryptography`, .NET BCL) | Interim password hasher (module 004) | n/a (framework) | Verified | MIT (runtime) | No package added; replaced or complemented by Argon2id once the library above is verified. Format is self-describing, so hashes upgrade on login. |
 | MailKit | SMTP client of module 003 | MIT | Declared | 4.18.1 | locked 2026-11-23 (nuspec SPDX `MIT`); transitives MimeKit 4.18.1 (MIT), BouncyCastle.Cryptography 2.7.0 (MIT), System.Formats.Asn1 (MIT); `System.Security.Cryptography.Pkcs` pinned to 10.0.15 (MIT) because 10.0.0 has advisory GHSA-846f-f764-76mx |
+| System.Security.Cryptography.Pkcs | Security pin of a MailKit transitive (module 003) | MIT | Declared | 10.0.15 | nuspec SPDX `MIT` (read 2026-11-25); pinned because 10.0.0 has advisory GHSA-846f-f764-76mx |
 | Quartz.NET | Scheduling | Apache-2.0 | Claimed | | |
 | LDAP client (e.g. Novell.Directory.Ldap.NETStandard) | LDAP/AD sync (spec 107, R2) | MIT (to verify) | Claimed | | choose and verify before 107 starts |
 | OAuth provider adapters (own, or e.g. AspNet.Security.OAuth.Providers) | Social login presets (spec 022, R1.1) | to verify | Claimed | | prefer own thin adapters |
