@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 
 namespace Synvro.Host.Web.Tests;
 
@@ -87,17 +88,20 @@ public sealed class HostStartupKeyTests
         Assert.DoesNotContain(value, output, StringComparison.Ordinal);
     }
 
-    /// <summary>Starts a host from the test output folder. Exit code null: it was still running after the time limit, so it had not refused to start.</summary>
+    private static string OutputOf(string host) => Path.GetFullPath(typeof(HostStartupKeyTests).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == host).Value!);
+
+    /// <summary>Starts a host from its own build output. Exit code null: it was still running after the time limit, so it had not refused to start.</summary>
     private static async Task<(int? ExitCode, string Output)> StartAsync(string host, Dictionary<string, string> keys)
     {
         var start = new ProcessStartInfo("dotnet")
         {
-            WorkingDirectory = AppContext.BaseDirectory,
+            WorkingDirectory = OutputOf(host),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, host + ".dll"));
+        start.ArgumentList.Add(Path.Combine(OutputOf(host), host + ".dll"));
         foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("SYNVRO_", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             start.Environment.Remove(name);
