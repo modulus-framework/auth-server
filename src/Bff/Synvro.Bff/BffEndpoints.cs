@@ -1,7 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,16 @@ using Synvro.BuildingBlocks.Organizations;
 using Synvro.BuildingBlocks.Web;
 
 namespace Synvro.Bff;
+
+/// <summary>The secret of the Console's confidential sign-in client (AS-PLT-21). The host reads it from the vault.</summary>
+public interface IBffClientSecret
+{
+    /// <summary>The secret, or null when it cannot be read. There is no sign-in without it.</summary>
+    Task<string?> GetAsync(CancellationToken cancellationToken);
+
+    /// <summary>The token endpoint refused a sign-in: read the secret again next time (it may have been replaced).</summary>
+    void Forget();
+}
 
 /// <summary>The one organization whose host serves the Console: the Platform Organization.</summary>
 public interface IBffOrganization
@@ -26,6 +38,9 @@ public interface IBffOrganization
 public static class BffEndpoints
 {
     public const string BackchannelClient = "bff-backchannel";
+    public const int SignInPermits = 60;
+    private const string SignInRateLimit = "bff-sign-in";
+    private static readonly TimeSpan SignInWindow = TimeSpan.FromMinutes(10);
     private const string ProxyPrefix = "/bff/api";
     private static readonly TimeSpan SignInLifetime = TimeSpan.FromMinutes(10);
 
@@ -36,6 +51,15 @@ public static class BffEndpoints
         services.AddSingleton(options);
         services.AddSingleton(BffMigrations.Source);
         services.AddSingleton<IBffSessionStore, PostgresBffSessionStore>();
+        // Starting and finishing a sign-in costs a redirect chain and a token exchange: limited per client address, apart from the budget of the auth pages. In memory, so per instance
+        // (the shared limit of ADR-009 is not built). The host must call UseRateLimiter.
+        services.Configure<RateLimiterOptions>(limiter =>
+        {
+            limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            limiter.AddPolicy(SignInRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = SignInPermits, Window = SignInWindow, QueueLimit = 0, AutoReplenishment = true }));
+        });
         services.AddHttpClient(BackchannelClient, client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
         return services;
@@ -98,13 +122,19 @@ public static class BffEndpoints
                 return Task.CompletedTask;
             });
             await next(http);
+
+            // The API no longer accepts the token (revoked because the person was suspended or signed out elsewhere, or expired): the Console session is over too.
+            if (http.Response.StatusCode == StatusCodes.Status401Unauthorized)
+            {
+                await Store(http).RemoveAsync(organization, current.IdHash, CancellationToken.None);
+            }
         });
 
     public static IEndpointRouteBuilder MapSynvroBff(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        endpoints.MapGet("/bff/login", LoginAsync);
-        endpoints.MapGet("/bff/callback", CallbackAsync);
+        endpoints.MapGet("/bff/login", LoginAsync).RequireRateLimiting(SignInRateLimit);
+        endpoints.MapGet("/bff/callback", CallbackAsync).RequireRateLimiting(SignInRateLimit);
         endpoints.MapGet("/bff/logout", (Delegate)LogoutAsync);
         endpoints.MapGet("/bff/user", (Delegate)UserAsync);
         return endpoints;
@@ -185,6 +215,12 @@ public static class BffEndpoints
     /// </summary>
     private static async Task<Tokens?> ExchangeAsync(HttpContext http, BffOptions options, string code, PendingSignIn pending)
     {
+        var secrets = http.RequestServices.GetRequiredService<IBffClientSecret>();
+        if (await secrets.GetAsync(http.RequestAborted) is not { Length: > 0 } secret)
+        {
+            return Failed(http, "the Console's client secret is not available");
+        }
+
         using var client = http.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(BackchannelClient);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(options.Backchannel, "/connect/token"))
         {
@@ -192,6 +228,7 @@ public static class BffEndpoints
             {
                 ["grant_type"] = "authorization_code",
                 ["client_id"] = options.ClientId,
+                ["client_secret"] = secret,
                 ["code"] = code,
                 ["code_verifier"] = pending.Verifier,
                 ["redirect_uri"] = options.RedirectUri,
@@ -204,6 +241,11 @@ public static class BffEndpoints
             using var response = await client.SendAsync(request, http.RequestAborted);
             if (!response.IsSuccessStatusCode)
             {
+                if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.BadRequest)
+                {
+                    secrets.Forget();
+                }
+
                 return Failed(http, "the token endpoint answered " + (int)response.StatusCode);
             }
 

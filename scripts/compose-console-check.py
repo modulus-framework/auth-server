@@ -9,7 +9,7 @@ With --browser the same stack is driven by a real Chromium instead (web/e2e/cons
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import json, os, re, shlex, ssl, subprocess, sys, time, urllib.parse, urllib.request
+import base64, hashlib, json, os, re, secrets, shlex, ssl, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import compose_owner
@@ -109,6 +109,9 @@ def scenario(base):
     wait("an Active platform organization", lambda: sql("select status from organizations.organizations where slug='platform'") == "Active")
     organization = sql("select id from organizations.organizations where slug='platform'")
 
+    # The sign-in client is confidential (AS-PLT-21).
+    check(sql(f"select type || ' ' || array_to_string(grant_types, ',') from apps.applications where organization_id='{organization}' and client_id='synvro-admin-console'") == "web authorization_code", "the sign-in client must be confidential, authorization code only")
+
     # 1. The Console's files, under a policy without inline script; no session yet.
     status, headers, page = browser.request("/console/")
     check(status == 200 and '<div id="root">' in page, f"/console/ answered {status}")
@@ -133,6 +136,18 @@ def scenario(base):
     me = user_of(browser)
     check(me["authenticated"] and me["organization"] == organization and me["displayName"] == "Owner", f"unexpected user: {me}")
     token = me["csrfToken"]
+
+    # With the sign-in session, a PKCE verifier of its own and a genuine code, whoever lacks the client's secret still gets no token.
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    query = urllib.parse.urlencode({"response_type": "code", "client_id": "synvro-admin-console", "redirect_uri": browser_origin + "/bff/callback", "scope": "openid admin", "state": "own", "code_challenge": challenge, "code_challenge_method": "S256"})
+    location, _ = go(browser, "/connect/authorize?" + query)
+    code = urllib.parse.parse_qs(urllib.parse.urlparse(location).query).get("code", [""])[0]
+    check(code, f"authorize must give a code to the signed-in browser, got {location.split('?')[0]}")
+    form = {"grant_type": "authorization_code", "client_id": "synvro-admin-console", "code": code, "code_verifier": verifier, "redirect_uri": browser_origin + "/bff/callback"}
+    for wrong in ({}, {"client_secret": "not-the-secret"}):
+        status, _, body = Browser(base).request("/connect/token", {**form, **wrong})
+        check(status in (400, 401) and json.loads(body).get("error") == "invalid_client" and "access_token" not in body, f"a token request {'with a wrong' if wrong else 'without a'} secret answered {status}: {body}")
 
     # 3. Reads through the proxy: what the Console needs to draw itself and its two lists.
     def read(path):
@@ -190,6 +205,17 @@ def scenario(base):
         result = run(CLI, "logs", container(name))
         text = result.stdout + result.stderr
         check(setup not in text and not re.search(r'eyJ[A-Za-z0-9_-]{20,}\.eyJ', text), f"a secret is in the {name} log")
+
+    # The client's secret is in OpenBao, and in no log, event or answer to the browser. (Read here with the development root token, which no host holds.)
+    token_line = next(line for line in (DIRECTORY / ".env").read_text().splitlines() if line.startswith("OPENBAO_DEV_TOKEN="))
+    stored = run(CLI, "exec", container("openbao"), "wget", "-qO-", "--header", "X-Vault-Token: " + token_line.split("=", 1)[1], "http://127.0.0.1:8200/v1/secret/data/platform/console-client").stdout
+    client_secret = json.loads(stored)["data"]["data"]["client_secret"]
+    check(len(client_secret) >= 32, "the client secret must be in OpenBao")
+    check(not any(client_secret in seen for seen in browser.received), "the client secret reached the browser")
+    check(sql(f"select count(*) from core.outbox_messages where position('{client_secret}' in payload::text) > 0") == "0", "the client secret is in an event")
+    for name in ("web", "worker"):
+        result = run(CLI, "logs", container(name))
+        check(client_secret not in result.stdout + result.stderr, f"the client secret is in the {name} log")
 
     # 8. Signing out ends the Console session and the sign-in session.
     status, _, _ = browser.request("/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})

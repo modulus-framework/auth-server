@@ -52,7 +52,61 @@ public sealed class AdminSignInClientTests(PostgresFixture pg)
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 
-    private ServiceProvider Services()
+    private sealed class Vault : Synvro.BuildingBlocks.Application.Secrets.ISecretVault
+    {
+        public List<(string Path, IReadOnlyDictionary<string, string> Values)> Puts { get; } = [];
+
+        public bool Fails { get; set; }
+
+        public Task PutAsync(string path, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken)
+        {
+            if (Fails)
+            {
+                throw new InvalidOperationException("vault down");
+            }
+
+            Puts.Add((path, values));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-002")]
+    [Trait("AS", "AS-PLT-21")]
+    public async Task With_the_console_the_sign_in_client_is_confidential_and_its_secret_goes_to_the_vault_first()
+    {
+        var vault = new Vault { Fails = true };
+        await using var sp = Services(s =>
+        {
+            s.AddSingleton<Synvro.BuildingBlocks.Application.Secrets.ISecretVault>(vault);
+            s.AddSingleton(new Synvro.Modules.Applications.Contracts.AdminSignInOptions(Confidential: true));
+        });
+        var port = sp.GetRequiredService<Synvro.Modules.Applications.Contracts.IAdminSignInClientPort>();
+        var organization = Guid.CreateVersion7();
+        var Count = "SELECT count(*) FROM apps.applications WHERE organization_id = @o";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => port.EnsureAsync(organization, [Callback], default));
+        Assert.Equal("0", await ScalarAsync(Count, ("o", organization)));
+
+        vault.Fails = false;
+        var created = await port.EnsureAsync(organization, [Callback], default);
+        await port.EnsureAsync(organization, [Callback], default); // a repeat must not replace the secret
+
+        var put = Assert.Single(vault.Puts);
+        Assert.Equal("platform/console-client", put.Path);
+        Assert.Equal("synvro-admin-console", put.Values["client_id"]);
+        var secret = put.Values["client_secret"];
+        Assert.True(secret.Length >= 32);
+        Assert.Equal("1", await ScalarAsync(Count, ("o", organization)));
+        Assert.Equal("web authorization_code", await ScalarAsync("SELECT type || ' ' || array_to_string(grant_types, ',') FROM apps.applications WHERE id = @id", ("id", created.ApplicationId)));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM apps.application_credentials WHERE application_id = @id", ("id", created.ApplicationId)));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND position(@s in payload::text) > 0", ("o", organization), ("s", secret)));
+        var clients = sp.GetRequiredService<Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory>();
+        Assert.NotNull(await clients.AuthenticateAsync(organization, "synvro-admin-console", secret, default));
+        Assert.Null(await clients.AuthenticateAsync(organization, "synvro-admin-console", "wrong", default));
+    }
+
+    private ServiceProvider Services(Action<IServiceCollection>? also = null)
     {
         var s = new ServiceCollection();
         s.AddLogging();
@@ -74,6 +128,7 @@ public sealed class AdminSignInClientTests(PostgresFixture pg)
         s.AddScoped<IIntegrationEventConsumer, NotificationsProvisioningConsumer>();
         s.AddSingleton(new PlatformOptions("platform.auth.localhost", AdminSignInRedirectUris: [Callback]));
         s.AddScoped<IIntegrationEventConsumer, PlatformConsoleClientConsumer>();
+        also?.Invoke(s);
         return s.BuildServiceProvider();
     }
 

@@ -103,7 +103,14 @@ builder.Services.AddOutboxDispatcher();
 var consoleEnabled = builder.Configuration.GetValue("Console:Enabled", false);
 if (consoleEnabled)
 {
+    if (string.IsNullOrWhiteSpace(openBao.Address))
+    {
+        throw new InvalidOperationException("Setting 'OpenBao:Address' is required with 'Console:Enabled': the Console client's secret lives in OpenBao.");
+    }
+
     builder.Services.AddSingleton<IBffOrganization, PlatformBffOrganization>();
+    builder.Services.AddSingleton<IBffClientSecret, Synvro.Host.Web.VaultBffClientSecret>();
+    builder.Services.AddSingleton(new Synvro.Modules.Applications.Contracts.AdminSignInOptions(Confidential: true)); // first-run setup then makes the sign-in client confidential (AS-PLT-21)
     builder.Services.AddSynvroBff(BffOptions.Create(
         builder.Configuration["Console:PublicOrigin"], builder.Configuration["Console:BackchannelAddress"], builder.Configuration["Console:SessionKey"], AdminAccess.SignInClientId));
 }

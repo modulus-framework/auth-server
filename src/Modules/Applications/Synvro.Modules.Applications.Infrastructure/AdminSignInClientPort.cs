@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Application.Secrets;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Application;
@@ -10,10 +11,11 @@ using Synvro.Modules.Applications.Domain;
 namespace Synvro.Modules.Applications.Infrastructure;
 
 /// <summary>
-/// FR-PLT-002, FR-APP-008: one unit of work that creates the public admin sign-in client and its audit event, found by its stored purpose on a repeat. It has no secret and no roles: whoever
-/// signs in through it acts with their own roles. Its redirect addresses come from the installation's configuration and no administrator operation can change them.
+/// FR-PLT-002, FR-APP-008: one unit of work that creates the admin sign-in client and its audit event, found by its stored purpose on a repeat. It has no roles: whoever signs in through it
+/// acts with their own roles. Its redirect addresses come from the installation's configuration and no administrator operation can change them. With the Console it is confidential
+/// (AS-PLT-21): its secret goes to the vault before the commit, so a failure creates nothing, and a retry after a failed commit overwrites the vault with the new secret.
 /// </summary>
-public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvider time) : IAdminSignInClientPort
+public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvider time, AdminSignInOptions? options = null, ISecretVault? vault = null) : IAdminSignInClientPort
 {
     private const string Name = "Synvro admin sign-in";
 
@@ -47,15 +49,35 @@ public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvi
                 throw new InvalidOperationException("the admin sign-in client needs valid redirect addresses (Platform:AdminSignInRedirectUris)");
             }
 
-            var created = OAuthApplication.Create(organizationId, AdminAccess.SignInClientId, Name, ApplicationType.Spa, null, redirectUris, Scopes, true, null, SystemPurposes.AdminSignIn);
+            var confidential = options?.Confidential == true;
+            if (confidential && vault is null)
+            {
+                throw new InvalidOperationException("the Console's confidential sign-in client needs the secret vault (OpenBao)");
+            }
+
+            // Authorization code only: with its secret alone nobody gets a token.
+            var created = OAuthApplication.Create(organizationId, AdminAccess.SignInClientId, Name, confidential ? ApplicationType.Web : ApplicationType.Spa, [GrantTypes.AuthorizationCode], redirectUris, Scopes, true, null, SystemPurposes.AdminSignIn);
             if (created.IsFailure)
             {
                 throw new InvalidOperationException("admin sign-in client refused: " + created.Error.Code);
             }
 
+            string? secret = null;
+            if (confidential)
+            {
+                var issued = services.GetRequiredService<ClientSecrets>().Issue(time.GetUtcNow()) ?? throw new InvalidOperationException("the Console's sign-in client needs a configured client secret pepper");
+                created.Value.AddCredential(issued.Credential);
+                secret = issued.Secret;
+            }
+
             if (!await store.AddAsync(created.Value, cancellationToken))
             {
                 throw new InvalidOperationException("the admin sign-in client id is taken");
+            }
+
+            if (secret is not null)
+            {
+                await vault!.PutAsync(AdminSignInOptions.SecretPath, new Dictionary<string, string> { ["client_id"] = AdminAccess.SignInClientId, [AdminSignInOptions.SecretKey] = secret }, cancellationToken);
             }
 
             await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.admin_sign_in_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", time.GetUtcNow()), cancellationToken);

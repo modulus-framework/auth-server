@@ -102,6 +102,23 @@ describe("session capabilities [FR=FR-CON-002]", () => {
   });
 });
 
+describe("a session the API no longer accepts [FR=FR-CON-001]", () => {
+  it("means signing in again, not an error page", async () => {
+    const working = server();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) =>
+        String(input).endsWith("/me/capabilities")
+          ? new Response(JSON.stringify({ status: 401, code: "auth.invalid_token", title: "no" }), { status: 401 })
+          : working(input),
+      ),
+    );
+    let result!: ReturnType<typeof useSession>;
+    render(<Probe onResult={(s) => (result = s)} />);
+    await waitFor(() => expect(result.status).toBe("unauthenticated"));
+  });
+});
+
 describe("organization banner context [FR=FR-CON-003]", () => {
   it("exposes the organization being administered for the banner", async () => {
     vi.stubGlobal("fetch", server());

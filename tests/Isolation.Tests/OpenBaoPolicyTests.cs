@@ -130,6 +130,22 @@ public sealed class OpenBaoPolicyTests(PostgresFixture pg) : IAsyncLifetime
         await AssertForbiddenAsync(() => worker.Secrets.ResolveAsync($"bao://secret/{PortalPath(organization)}#client_secret", default));
     }
 
+    [Fact]
+    [Trait("FR", "FR-PLT-002")]
+    [Trait("AS", "AS-PLT-21")]
+    public async Task Only_the_web_role_stores_and_reads_the_console_clients_secret()
+    {
+        const string Reference = "bao://secret/platform/console-client#client_secret";
+        var web = Web();
+        await web.Vault.PutAsync("platform/console-client", Secret(), default);
+
+        Assert.Equal("portal-secret-value", await web.Secrets.ResolveAsync(Reference, default));
+        await AssertForbiddenAsync(() => Worker().Secrets.ResolveAsync(Reference, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Worker().Vault.PutAsync("platform/console-client", Secret(), default));
+        // Nothing else under the platform path is opened by this.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => web.Vault.PutAsync("platform/another", Secret(), default));
+    }
+
     [Theory]
     [Trait("FR", "FR-KEY-001")]
     [InlineData("web", WebSecret)]

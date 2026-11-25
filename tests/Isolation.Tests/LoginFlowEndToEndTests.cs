@@ -435,6 +435,50 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         Assert.Equal("0", await ScalarAsync(Valid, ("o", OrgA), ("s", userId.ToString())));
     }
 
+    /// <summary>
+    /// What an open Console session can still do after the person is cut off: the BFF holds an access token, and the admin API validates it like userinfo does, against the token store. So both
+    /// ways of cutting someone off (suspending the user, which revokes their tokens, and signing out) must make a token that was already issued useless at once, not when it expires.
+    /// </summary>
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("FR", "FR-OID-003")]
+    [InlineData("user-tokens-revoked")]
+    [InlineData("signed-out")]
+    public async Task An_access_token_already_issued_stops_working_at_once(string how)
+    {
+        var username = "cut-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        var clientId = await CreateSpaAsync(OrgA);
+        var (verifier, challenge) = Pkce();
+        var (code, browser) = await SignInAsync(clientId, username, challenge);
+        var token = await browser.TokenAsync(new Dictionary<string, string> { ["grant_type"] = "authorization_code", ["code"] = code, ["code_verifier"] = verifier, ["client_id"] = clientId, ["redirect_uri"] = Redirect });
+        var access = JsonDocument.Parse(await token.Content.ReadAsStringAsync()).RootElement.GetProperty("access_token").GetString()!;
+        using var client = new HttpClient(_host.GetTestServer().CreateHandler()) { BaseAddress = new Uri("https://a.auth.localhost") };
+
+        async Task<System.Net.HttpStatusCode> CallAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", access);
+            return (await client.SendAsync(request)).StatusCode;
+        }
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, await CallAsync());
+
+        if (how == "signed-out")
+        {
+            var page = await (await browser.GetAsync("/auth/login?return_url=" + Uri.EscapeDataString("/connect/authorize?client_id=x"))).Content.ReadAsStringAsync();
+            await browser.PostAsync("/auth/logout", new Dictionary<string, string> { ["csrf"] = CsrfField().Match(page).Groups[1].Value });
+        }
+        else
+        {
+            await using var scope = _host.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(OrgA), "x", new Uri("https://a.auth.localhost/")));
+            await scope.ServiceProvider.GetRequiredService<Synvro.Modules.Protocol.Contracts.IUserTokenRevoker>().RevokeForUserAsync(OrgA, userId, default);
+        }
+
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, await CallAsync());
+    }
+
     // Constitution I: a user of organization A cannot sign in at organization B.
     [Fact]
     [Trait("FR", "FR-AUT-001")]

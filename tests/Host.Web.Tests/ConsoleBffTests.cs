@@ -89,6 +89,19 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
         }
     }
 
+    private sealed class Secrets : IBffClientSecret
+    {
+        public string? Value { get; set; } = "the-console-secret";
+
+        public int Forgotten;
+
+        public Task<string?> GetAsync(CancellationToken cancellationToken) => Task.FromResult(Value);
+
+        public void Forget() => Interlocked.Increment(ref Forgotten);
+    }
+
+    private readonly Secrets _secrets = new();
+
     private sealed class PlatformOnly : IBffOrganization
     {
         public Task<Guid?> IdAsync(CancellationToken cancellationToken) => Task.FromResult<Guid?>(Platform);
@@ -108,6 +121,7 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
             .ConfigureServices(s =>
             {
                 s.AddRouting();
+                s.AddRateLimiter(_ => { });
                 s.AddSynvroHttp();
                 s.AddSingleton<TimeProvider>(_clock);
                 s.AddScoped<OrganizationContextAccessor>();
@@ -115,6 +129,7 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
                 s.AddScoped<IOrganizationContextSetter>(sp => sp.GetRequiredService<OrganizationContextAccessor>());
                 s.AddSingleton<IBffOrganization, PlatformOnly>();
                 s.AddSynvroBff(options);
+                s.AddSingleton<IBffClientSecret>(_secrets);
                 s.AddSingleton<IBffSessionStore>(_store);
                 s.AddHttpClient(BffEndpoints.BackchannelClient).ConfigurePrimaryHttpMessageHandler(() => _tokens);
             })
@@ -130,9 +145,11 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
                 app.UseSynvroConsoleAssets(_assets);
                 app.UseSynvroBffProxy();
                 app.UseRouting();
+                app.UseRateLimiter();
                 app.UseEndpoints(e =>
                 {
                     e.MapSynvroBff();
+                    e.MapGet("/admin/v1/token-no-longer-valid", () => Results.StatusCode(401));
                     e.Map("/admin/v1/{**path}", (HttpContext c) => Results.Json(new
                     {
                         method = c.Request.Method,
@@ -247,6 +264,7 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
         Assert.Equal("authorization_code", _tokens.LastForm["grant_type"]);
         Assert.Equal(sent["code_challenge"].ToString(), BffTestText.Base64Url(System.Security.Cryptography.SHA256.HashData(Encoding.ASCII.GetBytes(_tokens.LastForm["code_verifier"]))));
         Assert.Equal("console.example.test", _tokens.LastHost);
+        Assert.Equal("the-console-secret", _tokens.LastForm["client_secret"]);
     }
 
     [Fact]
@@ -314,6 +332,37 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
         Assert.StartsWith("bff.sign_in", Code(body), StringComparison.Ordinal);
         Assert.Empty(_store.Rows);
         Assert.DoesNotContain("__Host-synvro_console", browser.Cookies.Keys);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-002")]
+    [Trait("AS", "AS-PLT-21")]
+    public async Task Without_its_secret_the_console_does_not_sign_anyone_in_as_a_public_client()
+    {
+        _secrets.Value = null;
+        var browser = NewBrowser();
+        var sent = await StartSignInAsync(browser);
+
+        var (response, body) = await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+
+        Assert.Equal("bff.sign_in_failed", Code(body));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Null(_tokens.LastHost); // nothing was sent to the token endpoint
+        Assert.Empty(_store.Rows);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-002")]
+    public async Task A_refused_secret_is_read_again_at_the_next_sign_in_and_is_shown_nowhere()
+    {
+        _tokens.Status = HttpStatusCode.Unauthorized;
+        var browser = NewBrowser();
+        var sent = await StartSignInAsync(browser);
+
+        await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+
+        Assert.Equal(1, _secrets.Forgotten);
+        Assert.All(browser.Seen, seen => Assert.DoesNotContain("the-console-secret", seen, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -409,6 +458,36 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
         var (browser, _) = await SignInAsync();
         _clock.Now = _clock.Now.AddSeconds(601); // the session ends with the access token
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.SendAsync(HttpMethod.Get, "/bff/api/organizations")).Response.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    public async Task When_the_api_no_longer_accepts_the_token_the_console_session_ends()
+    {
+        var (browser, _) = await SignInAsync();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.SendAsync(HttpMethod.Get, "/bff/api/token-no-longer-valid")).Response.StatusCode);
+
+        Assert.Empty(_store.Rows);
+        Assert.Equal("""{"authenticated":false}""", (await browser.SendAsync(HttpMethod.Get, "/bff/user")).Body);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [InlineData("/bff/login")]
+    [InlineData("/bff/callback?code=a&state=b")]
+    public async Task Sign_in_requests_from_one_address_are_limited(string path)
+    {
+        var browser = NewBrowser();
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < BffEndpoints.SignInPermits + 1; i++)
+        {
+            statuses.Add((await browser.SendAsync(HttpMethod.Get, path)).Response.StatusCode);
+        }
+
+        Assert.DoesNotContain(HttpStatusCode.TooManyRequests, statuses.Take(BffEndpoints.SignInPermits));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await browser.SendAsync(HttpMethod.Get, "/bff/user")).Response.StatusCode);
     }
 
     [Theory]

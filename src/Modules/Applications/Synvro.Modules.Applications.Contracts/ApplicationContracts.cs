@@ -42,7 +42,18 @@ public sealed record RotatedSecretDto(Guid ApplicationId, string ClientSecret, D
 public sealed record ProvisionedClient(Guid ApplicationId, string ClientId);
 
 /// <summary>
-/// The admin sign-in client of the Platform Organization (FR-PLT-002, FR-APP-008): public, authorization code with PKCE, the only client through which a person may receive the admin scope.
+/// How the admin sign-in client is made. <c>Confidential</c> is set when this installation serves the Identity Console (AS-PLT-21): the client then has a secret, kept in the vault at
+/// <see cref="SecretPath"/> where only the web host's role can read it. Otherwise it is public.
+/// </summary>
+public sealed record AdminSignInOptions(bool Confidential)
+{
+    public const string SecretPath = "platform/console-client";
+
+    public const string SecretKey = "client_secret";
+}
+
+/// <summary>
+/// The admin sign-in client of the Platform Organization (FR-PLT-002, FR-APP-008): authorization code with PKCE (public, or confidential with the Console: <see cref="AdminSignInOptions"/>), the only client through which a person may receive the admin scope.
 /// Found by its stored purpose, so a repeat is safe. Not an HTTP operation and not a command: only platform provisioning may call it.
 /// </summary>
 public interface IAdminSignInClientPort
