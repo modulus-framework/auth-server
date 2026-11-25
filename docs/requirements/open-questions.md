@@ -66,3 +66,6 @@ All owner decisions D1–D5 are now decided.
 - **001 Settings ceilings (FR-RLM-005):** the spec names "platform ceilings" without numbers. Implemented as configuration with proposed values: minimum password length 10, MFA not forced, maximum session lifetime 30 days (43200 min). Owner to confirm or change; the organization default is minLength 12, MFA off, session 12 h.
 
 - **003 Organization default notification language (FR-NTF-003):** the fallback chain names an "organization default", but no organization setting (module 001) holds a language. Proposed: add `settings.defaultLocale` (BCP 47, default `en`) to module 001 and implement `IOrganizationDefaultLocale` from it. Until then the chain is user locale, its language, `en`.
+
+## 2026-11-25
+- The R1 questions waiting on the owner were decided by the architect at the owner's request: see the table in `implementation-status.md`. 003 `retryDelivery`: option (a), no endpoint. R2 and R3 questions stay open.

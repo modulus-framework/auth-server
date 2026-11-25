@@ -3,11 +3,11 @@
 > Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-11-25**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Summary
-- **Solution:** `dotnet build Synvro.slnx` has 0 warnings. `dotnet test` has **1072 tests in 14 projects**; on Linux with SDK 10.0.403 and Podman all pass in Release (1072). On Windows (SDK 10.0.404, earlier the same day) 3 failed; see the gap register. By project: Architecture 39, Gates 14, BuildingBlocks 19, Notifications 78, MfaTotp 47, Applications 74, Authorization 51, Sessions 15, PlatformBootstrap 39, Host.Web 69, OrganizationTenancy 174, UsersCredentials 82, AuthFlows 22, Isolation 349 on a real PostgreSQL.
+- **Solution:** `dotnet build Synvro.slnx` has 0 warnings. `dotnet test` has **1142 tests in 14 projects**; on Linux with SDK 10.0.403 and Podman all pass in Release (1142). On Windows (SDK 10.0.404, earlier the same day) 3 failed; see the gap register. By project: Architecture 39, Gates 14, BuildingBlocks 19, Notifications 125, MfaTotp 47, Applications 74, Authorization 51, Sessions 15, PlatformBootstrap 39, Host.Web 91, OrganizationTenancy 174, UsersCredentials 82, AuthFlows 22, Isolation 350 on a real PostgreSQL.
 - **What works end to end** (automated tests on real PostgreSQL and OpenBao; the flows marked *Compose* also run against the whole stack): first-run setup with the token delivered by file, which provisions the admin sign-in client, giving the first person `platform-owner` and `organization-owner` (*Compose*); forced MFA enrolment for platform administrators, five-minute step-up, role assignment and client-secret rotation through the API (*Compose*); tenant organization provisioning with its Account Portal client, secret in OpenBao (*Compose*); the tenant's first owner: invited by `ownerEmail`, `organization-owner` only on acceptance, resend and address replacement until then (*Compose*, without resend and replacement, which the integration tests cover); invitation, delivery and acceptance (*Compose*); password reset with both mails (*Compose*); both MFA notices (*Compose*); applications with hashed secrets and rotation; password login with lockout; server-side SSO sessions; authorize with PKCE, code exchange, ID, access and refresh tokens with reuse detection; introspection, revocation, userinfo and standard claims.
 - **What does not exist yet:** any UI beyond the server-rendered sign-in, account-security, password-reset and invitation pages (`web/` belongs to the web agent); administrators for tenants created before the owner invitation existed; the rest of MFA (**MFA is not complete**); custom claims; consent; groups and units; audit persistence (audit events reach the outbox only); platform-level keys; federation; every R1.1 to R3 module.
 - **Not production-ready.** Open security and integration gaps, prioritized: `docs/requirements/security-integration-gaps.md`. Among them: ownership of older tenants and of a lost owner, and no upgrade path for existing installations.
-- **Verification, 2026-11-25, Linux:** build with 0 warnings; Release tests 1072/1072; all five Compose checks pass on rootless Podman 6.2.0 with the web and worker hosts on their own OpenBao roles, with no refused call in the logs of the last run; `scripts/check-all.ps1` (PowerShell in a container) and the licence gate pass; gitleaks over 42 commits is clean after 6 reviewed false positives. **Failing:** Spectral lint, 1 known error in the module 016 contract (G-04). **Not run or not yet seen:** CI, including the new `compose` job; Compose on Docker Engine (G-03); the OpenAPI breaking-change gate (no contract changed in this work); a real browser; load tests. Earlier verification results are in Git history.
+- **Verification, 2026-11-25, Linux:** build with 0 warnings; Release tests 1142/1142; all five Compose checks pass on rootless Podman 6.2.0 with the web and worker hosts on their own OpenBao roles, with no refused call in the logs of the last run; `scripts/check-all.ps1` (PowerShell in a container) and the licence gate pass; gitleaks over 42 commits is clean after 6 reviewed false positives. Spectral lint has 0 errors (259 warnings). **Not run or not yet seen:** CI, including the new `compose` job; Compose on Docker Engine (G-03); a real browser; load tests. Earlier verification results are in Git history. The OpenAPI diff gate was run on the one changed contract (module 016) and reports the accepted path removal.
 - **Version control:** Git since 2026-11-25, branch `main`; remote `origin` is `https://github.com/modulus-framework/auth-server.git`. `main` was pushed up to `4559fa9` on 2026-11-25, which starts the CI workflow; its results have not been checked from this environment. History before the baseline commit is not recorded.
 
 ## Per module
@@ -30,7 +30,7 @@
 | 014 to 021 | R1 / R1.1 | 0 | Not started | Federation, audit, management API, console, account portal, branding, reporting, operations |
 | 022 and 100 to 204 | R1.1 to R3 | n/a | Outline specs only | |
 
-## Decisions taken by the architect, awaiting owner confirmation
+## Technical decisions taken by the architect (confirmed 2026-11-25 by delegation, row 13 below)
 | Decision | Where | Why it needs a look |
 |---|---|---|
 | Interim PBKDF2-HMAC-SHA256 password hashing instead of Argon2id | `UsersCredentials.Infrastructure`, `dependency-inventory.md` | ADR-004 says Argon2id; no Argon2 library is verified yet. Hashes are self-describing and rehash at login |
@@ -47,6 +47,8 @@
 ## Configuration that must be set
 | Setting | Purpose | If missing |
 |---|---|---|
+| `Security:AllowPublishedDevelopmentKeys` | Lets a development stack on a localhost platform host use the published keys | The published keys are refused |
+| `Keys:AllowInMemorySigningKeys` | Development without OpenBao only | A web host without `OpenBao:Address` refuses to start |
 | `Database:ConnectionString`, `Database:MigratorConnectionString`, `Database:AppPassword`, `Database:RetentionPassword` | Web host and migrator | Host or migrator refuses to start |
 | `Mfa:SecretKey` (base64, exactly 32 bytes); optional `Mfa:SecretKeyVersion`, `Mfa:RetiredSecretKeys:<version>` | Seals TOTP secrets (AES-256-GCM) | The web host refuses to start. Compose: `MFA_SECRET_KEY` |
 | `Applications:SecretPepper` (base64, at least 32 bytes); optional `Applications:SecretPepperId`, `Applications:RetiredSecretPeppers:<id>` | Keys the HMAC of client secrets | The web host refuses to start. Compose: `APPLICATIONS_SECRET_PEPPER` |
@@ -65,7 +67,7 @@
 - The TOTP sealing key and the client-secret pepper come from configuration, not OpenBao.
 - PBKDF2 stands in for Argon2id; `StructuredLogDecisionLog` stands in for module 015.
 - Sign-in rate limits are per instance and in memory; the shared Valkey limit (ADR-009) is open.
-- OpenBao policies are per service, not per organization, and a plain token is still accepted (gap G-02).
+- OpenBao policies are per service, not per organization (gap G-02).
 - The bootstrap `m2m` client is removed (owner, 2026-11-25). The public client `synvro-admin-console` stands in for the Identity Console and its BFF.
 
 ## Next up
@@ -75,7 +77,7 @@ No new major feature starts before the gaps in `security-integration-gaps.md` ar
 3. ~~Setup token: not logged, one-time retrieval file, 30 minutes (AS-PLT-17).~~ Done and verified.
 4. ~~Forced rotation of the bootstrap secret.~~ Not needed: there is no bootstrap secret.
 5. ~~Refuse to start without valid keys, with key versioning (AS-FND-11).~~ Done; one question open on Development signing keys (spec 000).
-6. **Next, if an existing installation must be kept** (decision 2 below): idempotent upgrade for existing installations (gap G-14).
+6. ~~Upgrade for existing installations (gap G-14).~~ Deferred by decision (row 2 below).
 7. Full verification: done on Linux with Podman (2026-11-25). Docker Engine runs in the new CI job; its result is not yet seen (G-03).
 
 Earlier feature work (claim mappers, consent, the rest of MFA, key lifecycle, remaining admin APIs) waits; it is tracked in each module's `tasks.md`.
@@ -89,23 +91,27 @@ Earlier feature work (claim mappers, consent, the rest of MFA, key lifecycle, re
 - Private CA support for SMTP (spec 003): implemented.
 - First owner with both roles, `ownerEmail` ownership, secrets out of logs, mandatory keys (specs 000, 001, 002): accepted; see the order above for what is built. Owner invitation follow-ups (2026-11-25): step-up for address replacement only; the contract shapes, including `ownerEmail` on import, accepted; tenants created earlier wait for the upgrade (step 6, G-14).
 
-## Decisions waiting for the owner
-| # | Question | Recorded in | Recommendation |
+## Decisions taken on the owner's behalf, 2026-11-25
+The owner asked the architect to decide ("decide for me"). Any of these can be reversed; say which.
+
+| # | Question | Decision | State |
 |---|---|---|---|
-| 1 | May Development keep generating in-memory signing keys without OpenBao? | spec 000 section 9 | Only when a setting switches it on; FR-FND-005 would need that exception |
-| 2 | Must any existing installation be kept? This decides whether the upgrade (step 6) is built now. | gap G-14 | If none: defer it and recreate test setups |
-| 3 | Confirm: the admin sign-in client `synvro-admin-console` is public with PKCE until the console exists. | FR-PLT-002 | Confirm |
-| 4 | Confirm: that client cannot be deactivated. | FR-APP-008 | Confirm: deactivating it locks administrators out |
-| 5 | Confirm: an unread setup token file is kept, not replaced, at a restart. | AS-PLT-20 | Confirm: a token file is never overwritten |
-| 6 | When the Identity Console exists, does its confidential client replace the public one or sit beside it, and where is its secret kept? | spec 002 section 9 | None yet; can wait until the console is built |
-| 7 | How could a tenant get its own approved admin application? Today tenants have no sign-in client for the admin API. | spec 008 section 9 | None yet |
-| 8 | How is an organization recovered whose only owner lost access? | spec 001 section 9, gap G-11 | None yet |
-| 9 | Which route should replace the conflicting module 016 report route that fails lint? | gap G-04 | For example `POST .../reports` with `type` in the body |
-| 10 | What triggers rotation of the Account Portal client secret? | gap G-07 | None yet |
-| 11 | Which organization templates does FR-RLM-001 mean? | gap G-08 | None yet |
-| 12 | `retryDelivery`, settings ceilings, default notification language, proposed defaults and the R2/R3 questions | `open-questions.md` | See there |
-| 13 | Confirm or change the technical choices made on your behalf (password hashing, session defaults and others) | "Decisions taken by the architect" above | See the table |
-| 14 | May a Production host accept the keys published in `.env.example`? | gap G-20 | No: refuse them unless a development-only setting allows it (answer together with 1) |
-| 15 | May anyone who knows an account name keep it locked, and should a password reset lift the lock? | gap G-18 | A completed reset lifts the lock; later add a limit by source |
-| 16 | What may organization reset and invitation templates contain? | gap G-19 | `link` only as a whole `href` or plain text; no other outside address |
-| 17 | Should a host outside Development refuse a plain `OpenBao:Token` and require AppRole? | gap G-02 | Yes, once no installation depends on a token |
+| 1 | In-memory signing keys in Development without OpenBao? | Only with `Keys:AllowInMemorySigningKeys=true` | Built |
+| 2 | Must any existing installation be kept? | **Assumed no.** Upgrade deferred, development installations recreated. Nothing was deleted | **Tell me if this is wrong** |
+| 3 | `synvro-admin-console` public with PKCE until the console exists? | Confirmed | As built |
+| 4 | That client cannot be deactivated? | Confirmed | As built |
+| 5 | An unread setup token file is kept at a restart? | Confirmed | As built |
+| 6 | The console's own client later? | Its confidential client replaces the public one; secret in OpenBao | With the console |
+| 7 | A tenant's own admin application? | Not in R1 | None |
+| 8 | Recovering a lost sole owner? | Two platform approvers (not the requester, one a platform owner), step-up, new owner invitation, audited (spec 001 section 9) | Direction only; needs requirements first |
+| 9 | The conflicting module 016 route? | `POST .../reports` with `type` in the body | Contract changed; lint has 0 errors |
+| 10 | What rotates the portal client secret? | A platform owner's command with step-up, on schedule or after a leak | With the portal BFF |
+| 11 | Which organization templates (FR-RLM-001)? | None in R1; the field stays refused | As built |
+| 12 | `retryDelivery` and proposed defaults? | No retry endpoint: the originating flow sends a new message. It is not in the contract; the unused permission `notification.delivery.retry` stays in the catalogue. Other proposed defaults stay as proposed. R2/R3 questions are not decided | Recorded |
+| 13 | Technical choices made earlier? | Confirmed, with PBKDF2 as an interim only: Argon2id (ADR-004) is still required before production | As built |
+| 14 | Published keys on a Production host? | Refused, except a development stack on a localhost platform host name | Built (G-20) |
+| 15 | Account lockout? | A completed password reset ends it; a limit by source comes later | Reset built; limit open (G-18) |
+| 16 | Reset and invitation templates? | Allow-list; also for verification. Organizations lose styles and images in these three templates | Built (G-19) |
+| 17 | Plain `OpenBao:Token` outside Development? | Refused | Built |
+
+Not decided: adding releases R4 and R5 (enterprise gaps) stays an owner decision, because it changes the product scope.

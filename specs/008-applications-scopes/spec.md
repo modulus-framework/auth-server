@@ -75,7 +75,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- Who may receive the `admin` scope in a user sign-in: decided by the owner on 2026-11-25, see FR-APP-008. Open for later: how a tenant could get its own approved admin application.
+- Who may receive the `admin` scope in a user sign-in: decided by the owner on 2026-11-25, see FR-APP-008. A tenant's own approved admin application is **not part of R1** *(architect decision, 2026-11-25, delegated by the owner)*: tenants administer through the platform's applications.
 
 ## 10. BRS coverage
 | FR | BRS reference |

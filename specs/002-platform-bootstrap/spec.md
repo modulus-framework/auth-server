@@ -84,7 +84,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Break-glass policy confirmed by the owner on 2026-11-20 (D4).
 - Administration deadlock (gap G-11): resolved by the owner on 2026-11-25, see FR-PLT-001.
 - Bootstrap client and bootstrap secret: removed by the owner on 2026-11-25 (gaps G-13, G-15), which also settles when replacement is enforced. See FR-PLT-001/002 and FR-APP-008.
-- [NEEDS CLARIFICATION: when the Identity Console exists, does its confidential BFF client replace the public `synvro-admin-console` client or sit beside it, and where is its secret kept? Until then the public client is the only way to sign in to the admin API.]
+- The Identity Console *(architect decision, 2026-11-25, delegated by the owner)*: when it exists, its confidential BFF client **replaces** the public `synvro-admin-console` client; its secret is kept in OpenBao and read by the console BFF role only. Until then the public client with PKCE stays and cannot be deactivated.
 
 ## 10. BRS coverage
 | FR | BRS reference |

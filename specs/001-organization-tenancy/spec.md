@@ -81,7 +81,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 ## 9. Open questions
 - None open. Spike S3 passed (2026-11-21): the RLS design (`set_config(..., true)` per transaction, `NULLIF` policy, non-owner role) is confirmed; the constraints it added are in ADR-002 and `research.md`.
 - Slug reservation 365 days and PendingDeletion grace 30 days: **confirmed** *(decided by owner delegation 2026-11-20)*.
-- [NEEDS CLARIFICATION: after an owner has accepted, how is an organization recovered whose only owner lost access (including MFA), without giving platform administrators access to the tenant? Break-glass (FR-PLT-007) grants access to user data, not role assignment.]
+- Recovering an organization whose only owner lost access *(architect decision, 2026-11-25, delegated by the owner; direction only, not specified in detail or built)*: it follows the break-glass pattern of owner decision D4. Two distinct platform approvers who are not the requester, one of them a platform owner, with step-up, issue a new owner invitation. It is audited, the previous owner address is told, and platform administrators get no access to the tenant. It needs its own requirements and scenarios before it is built.
 ## 10. BRS coverage
 | FR | BRS reference |
 |---|---|
