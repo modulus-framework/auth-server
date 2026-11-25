@@ -33,7 +33,7 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 | `compose-invitation-check.sh` | invitation sent, delivered and accepted |
 | `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
-All five checks (these four and `compose-smoke.sh`) passed on Docker Desktop on 2026-11-25. The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
+All five checks (these four and `compose-smoke.sh`) passed on 2026-11-25 on Docker Desktop (Windows) and on rootless Podman (Linux); CI runs them on Docker Engine. The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
 
 ## Known development-only differences from production
 - Plain HTTP (`Protocol:RequireHttps=false`) and the OpenBao root token are used for development only.
