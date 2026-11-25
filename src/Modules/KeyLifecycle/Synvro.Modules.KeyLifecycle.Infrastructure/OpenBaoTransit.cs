@@ -7,7 +7,7 @@ using Synvro.Modules.KeyLifecycle.Contracts;
 
 namespace Synvro.Modules.KeyLifecycle.Infrastructure;
 
-/// <summary>Settings of the OpenBao connection. The token is a secret: read from configuration or the environment, never logged.</summary>
+/// <summary>Settings of the OpenBao connection: either a token, or an AppRole (<c>RoleId</c> and <c>SecretId</c>), never both. Token and secret id are secrets: read from configuration or the environment, never logged.</summary>
 public sealed class OpenBaoOptions
 {
     public const string Section = "OpenBao";
@@ -15,6 +15,35 @@ public sealed class OpenBaoOptions
     public string Address { get; set; } = string.Empty;
 
     public string Token { get; set; } = string.Empty;
+
+    /// <summary>AppRole sign-in, the production way: one role per service, each with its own policy (<c>deploy/openbao/policies</c>).</summary>
+    public string RoleId { get; set; } = string.Empty;
+
+    public string SecretId { get; set; } = string.Empty;
+
+    public string AppRoleMount { get; set; } = "approle";
+
+    /// <summary>Stops a host whose connection settings are incomplete or ambiguous: with both a token and an AppRole, one would silently win.</summary>
+    public void Validate()
+    {
+        var token = !string.IsNullOrWhiteSpace(Token);
+        var role = !string.IsNullOrWhiteSpace(RoleId);
+        var secret = !string.IsNullOrWhiteSpace(SecretId);
+        if (string.IsNullOrWhiteSpace(Address))
+        {
+            throw new InvalidOperationException("Setting 'OpenBao:Address' is required.");
+        }
+
+        if (token && (role || secret))
+        {
+            throw new InvalidOperationException("Set either 'OpenBao:Token' or 'OpenBao:RoleId' with 'OpenBao:SecretId', not both.");
+        }
+
+        if (!token && !(role && secret))
+        {
+            throw new InvalidOperationException("Settings 'OpenBao:RoleId' and 'OpenBao:SecretId' are required (or 'OpenBao:Token').");
+        }
+    }
 
     public string TransitMount { get; set; } = "transit";
 
@@ -32,8 +61,10 @@ public sealed class OpenBaoOptions
 /// ADR-006: keys live in OpenBao Transit, one key per <c>kid</c>, non-exportable. ES256 is <c>ecdsa-p256</c> with <c>marshaling_algorithm=jws</c> (raw R||S). Plain HTTP, no client library.
 /// Signing is one synchronous call per token (the JWT stack is synchronous); any failure surfaces as <see cref="KeysUnavailableException"/>, never as a weaker signature.
 /// </summary>
-public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options) : IKeyBackend
+public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options, OpenBaoTokenSource? tokenSource = null) : IKeyBackend
 {
+    private readonly OpenBaoTokenSource _tokens = tokenSource ?? new OpenBaoTokenSource(() => throw new InvalidOperationException("AppRole needs a token source."), options, TimeProvider.System);
+
     public async Task<string> CreateSigningKeyAsync(string vaultRef, string kid, string algorithm, CancellationToken cancellationToken)
     {
         if (algorithm != "ES256")
@@ -51,10 +82,10 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options) : IK
             }
 
             using var create = Request(HttpMethod.Post, $"{options.TransitMount}/keys/{vaultRef}", new JsonObject { ["type"] = "ecdsa-p256", ["exportable"] = false, ["allow_plaintext_backup"] = false });
-            (await http.SendAsync(create, cancellationToken)).EnsureSuccessStatusCode();
+            Ensure(create, await http.SendAsync(create, cancellationToken));
             using var read = Request(HttpMethod.Get, $"{options.TransitMount}/keys/{vaultRef}", null);
             using var response = await http.SendAsync(read, cancellationToken);
-            response.EnsureSuccessStatusCode();
+            Ensure(read, response);
             var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!;
             var pem = body["data"]!["keys"]!["1"]!["public_key"]!.GetValue<string>();
             using var ecdsa = ECDsa.Create();
@@ -89,10 +120,10 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options) : IK
 
             // The wrapping key never leaves OpenBao; only the data key it wraps is ever in this process, and only unwrapped on demand.
             using var create = Request(HttpMethod.Post, $"{options.TransitMount}/keys/{vaultRef}", new JsonObject { ["type"] = "aes256-gcm96", ["exportable"] = false, ["allow_plaintext_backup"] = false });
-            (await http.SendAsync(create, cancellationToken)).EnsureSuccessStatusCode();
+            Ensure(create, await http.SendAsync(create, cancellationToken));
             using var datakey = Request(HttpMethod.Post, $"{options.TransitMount}/datakey/wrapped/{vaultRef}", new JsonObject { ["bits"] = 256 });
             using var response = await http.SendAsync(datakey, cancellationToken);
-            response.EnsureSuccessStatusCode();
+            Ensure(datakey, response);
             var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!;
             return body["data"]!["ciphertext"]!.GetValue<string>();
         }
@@ -108,7 +139,7 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options) : IK
         {
             using var request = Request(HttpMethod.Post, $"{options.TransitMount}/decrypt/{vaultRef}", new JsonObject { ["ciphertext"] = wrappedKey });
             using var response = http.Send(request);
-            response.EnsureSuccessStatusCode();
+            Ensure(request, response);
             using var stream = response.Content.ReadAsStream();
             var key = Convert.FromBase64String(JsonNode.Parse(stream)!["data"]!["plaintext"]!.GetValue<string>());
             return key.Length == 32 ? key : throw new KeysUnavailableException("OpenBao returned an unexpected data key.");
@@ -130,7 +161,7 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options) : IK
                 ["marshaling_algorithm"] = "jws",
             });
             using var response = http.Send(request);
-            response.EnsureSuccessStatusCode();
+            Ensure(request, response);
             using var stream = response.Content.ReadAsStream();
             var signature = JsonNode.Parse(stream)!["data"]!["signature"]!.GetValue<string>();
             var encoded = signature[(signature.LastIndexOf(':') + 1)..].Replace('-', '+').Replace('_', '/');
@@ -147,13 +178,19 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options) : IK
     private HttpRequestMessage Request(HttpMethod method, string path, JsonObject? body)
     {
         var request = new HttpRequestMessage(method, "v1/" + path);
-        request.Headers.Add("X-Vault-Token", options.Token);
+        request.Headers.Add("X-Vault-Token", _tokens.GetToken());
         if (body is not null)
         {
             request.Content = JsonContent.Create(body);
         }
 
         return request;
+    }
+
+    private void Ensure(HttpRequestMessage request, HttpResponseMessage response)
+    {
+        _tokens.Refused(response.StatusCode, request.Headers.GetValues("X-Vault-Token").First());
+        response.EnsureSuccessStatusCode();
     }
 
     private static string B64(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');

@@ -52,20 +52,28 @@ internal sealed partial class KeyMaintenanceService(KeyService keys, IOrganizati
 
 public static class KeyLifecycleExtensions
 {
+    private const string OpenBaoClient = "openbao-keys";
+
     /// <summary>Registers module 006: migrations, the store, the OpenBao backend and the directory module 007 reads. Needs <c>AddSynvroPersistence</c>. Use <see cref="AddKeyMaintenanceJob"/> in the worker.</summary>
     public static IServiceCollection AddKeyLifecycleModule(this IServiceCollection services, OpenBaoOptions openBao, KeyPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(openBao);
-        if (string.IsNullOrWhiteSpace(openBao.Address) || string.IsNullOrWhiteSpace(openBao.Token))
-        {
-            throw new InvalidOperationException("OpenBao:Address and OpenBao:Token are required.");
-        }
+        openBao.Validate();
 
         services.AddSingleton(KeysMigrations.Source);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(openBao);
         services.AddSingleton(policy ?? KeyPolicy.Default);
+        services.AddHttpClient(OpenBaoClient, client =>
+        {
+            client.BaseAddress = new Uri(openBao.Address.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(openBao.TimeoutSeconds);
+        });
+        services.AddSingleton(sp => new OpenBaoTokenSource(() => sp.GetRequiredService<IHttpClientFactory>().CreateClient(OpenBaoClient), openBao, sp.GetRequiredService<TimeProvider>()));
+        // Reads secret references (bao://), for example an organization's SMTP password in the worker. What a host may actually read is decided by its OpenBao policy.
+        services.TryAddSingleton<Synvro.BuildingBlocks.Infrastructure.Configuration.ISecretResolver>(sp => new Synvro.BuildingBlocks.Infrastructure.Configuration.OpenBaoSecretResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(OpenBaoClient), sp.GetRequiredService<OpenBaoTokenSource>().GetToken, sp.GetRequiredService<OpenBaoTokenSource>().Refused));
         services.AddHttpClient<OpenBaoTransit>(client =>
         {
             client.BaseAddress = new Uri(openBao.Address.TrimEnd('/') + "/");

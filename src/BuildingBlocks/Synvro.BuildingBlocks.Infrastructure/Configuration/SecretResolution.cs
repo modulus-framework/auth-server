@@ -10,7 +10,7 @@ public interface ISecretResolver
 }
 
 /// <summary>Reads KV v2 secrets from OpenBao: <c>bao://&lt;mount&gt;/&lt;path&gt;#&lt;key&gt;</c> becomes <c>GET /v1/&lt;mount&gt;/data/&lt;path&gt;</c>.</summary>
-public sealed class OpenBaoSecretResolver(HttpClient client, Func<string> tokenProvider) : ISecretResolver
+public sealed class OpenBaoSecretResolver(HttpClient client, Func<string> tokenProvider, Action<System.Net.HttpStatusCode, string>? refused = null) : ISecretResolver
 {
     public const string Scheme = "bao://";
 
@@ -39,8 +39,14 @@ public sealed class OpenBaoSecretResolver(HttpClient client, Func<string> tokenP
 
         var uri = new Uri($"/v1/{location[..slash]}/data/{location[(slash + 1)..]}", UriKind.Relative);
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Add("X-Vault-Token", tokenProvider());
+        var token = tokenProvider();
+        request.Headers.Add("X-Vault-Token", token);
         using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            refused?.Invoke(response.StatusCode, token);
+        }
+
         response.EnsureSuccessStatusCode();
 
         using var doc = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken)

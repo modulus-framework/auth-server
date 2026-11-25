@@ -77,6 +77,14 @@ public sealed class PostgresFixture : IAsyncLifetime
         throw new TimeoutException("OpenBao did not start in 30 s.");
     }
 
+    /// <summary>Copies <paramref name="directory"/> into the OpenBao container and runs its <c>setup.sh</c> there, with the given <c>exec</c> options (environment).</summary>
+    public async Task RunInOpenBaoAsync(string directory, IReadOnlyList<string> environment)
+    {
+        var target = "/tmp/synvro-" + Guid.NewGuid().ToString("N")[..10]; // one copy per call: tests may call this at the same time
+        await RunAsync(_cli, $"cp \"{directory}\" {_baoContainer}:{target}");
+        await RunAsync(_cli, $"exec {string.Join(' ', environment)} {_baoContainer} sh {target}/setup.sh");
+    }
+
     public async Task DisposeAsync()
     {
         await App.DisposeAsync();
