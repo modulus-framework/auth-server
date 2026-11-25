@@ -38,6 +38,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-APP-005** Scopes: CRUD, display names/descriptions (localized), consent-required flag, claim mappings, scope-to-permission and resource/audience mapping. Built-in scopes protected. ⇢ §5.9
 - **FR-APP-006** Application usage and authentication history views. ⇢ §5.8
 - **FR-APP-007** Synchronization between `apps` and OpenIddict rows is transactional and verified by a reconciliation job. ⇢ §7.3
+- **FR-APP-008** *(owner decision 2026-11-25)* Only a client that the platform provisions may receive the `admin` scope when a person signs in. No administrator operation may give the `admin` scope to an application that uses the authorization code or refresh token grant, or change such a platform client's addresses, grants or scopes. The authorization and token endpoints refuse the scope in a user sign-in for every other client, whatever is stored. A machine client (client credentials) may have the scope: it acts only as itself, with the roles assigned to it. The platform's admin sign-in client cannot be deactivated. ⇢ SEC-016, AB-14
 
 ## 4. Acceptance scenarios (Given / When / Then)
 Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
@@ -54,6 +55,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-APP-10 [FR-APP-006] Given authentications for an app, when viewing usage and history, then counts and recent events are shown for that app only.
 - AS-APP-11 [FR-APP-007] Given a failure between the apps write and the protocol write, when the reconciliation job runs, then rows are repaired or the operation is rolled back, with an alert on drift.
 - AS-APP-12 [FR-APP-001] Given the same client_id in two organizations, when created, then both are allowed; within one organization, a duplicate is rejected (F-02).
+- AS-APP-13 [FR-APP-008] Given any administrator, including one holding every application permission, when an application that signs people in is created with the `admin` scope, or an existing one is given the scope or the authorization code grant while it has it, then 422 `application.admin_scope_reserved` and nothing changes; a machine client with the scope is accepted.
+- AS-APP-14 [FR-APP-008] Given a stored first-party application other than the platform's admin sign-in client that allows the `admin` scope, when a signed-in person's browser is sent to authorise it, then no code is issued, and a code or refresh token carrying the scope is not exchanged; for the admin sign-in client both succeed. Deactivating that client is refused.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.
@@ -62,6 +65,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | Abuse case | Description | Primary controls |
 |---|---|---|
 | AB-04 | Open redirect / redirect-URI confusion | Exact match, no wildcards, `iss` parameter in responses (RFC 9207), logout URI validation |
+| AB-14 | An application collects an administrator's token | `admin` in a user sign-in only for the platform's own client (FR-APP-008) |
 | AB-16 | SSRF through federation discovery, webhooks, logo URLs | Egress allow-list/deny private ranges, DNS-rebinding-safe fetcher, size/time caps |
 
 ## 7. Edge cases and design notes
@@ -71,7 +75,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- [NEEDS CLARIFICATION: which applications may receive the `admin` scope when a user signs in, and who may create or change them? The spec is silent, and today any holder of `app.create` or `app.update` can, without step-up (gap G-15, `docs/requirements/g13-bootstrap-client-review.md`). Proposal: only clients the platform provisions.]
+- Who may receive the `admin` scope in a user sign-in: decided by the owner on 2026-11-25, see FR-APP-008. Open for later: how a tenant could get its own approved admin application.
 
 ## 10. BRS coverage
 | FR | BRS reference |
@@ -83,3 +87,4 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | FR-APP-005 | §5.9 |
 | FR-APP-006 | §5.8 |
 | FR-APP-007 | §7.3 |
+| FR-APP-008 | SEC-016, AB-14 |

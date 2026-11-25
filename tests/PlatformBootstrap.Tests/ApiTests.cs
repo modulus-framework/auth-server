@@ -43,7 +43,8 @@ public class ApiTests
                 s.AddSingleton<ICurrentActor>(new TestActor("platform_admin"));
                 s.AddSingleton<IClock, TestClock>();
                 s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
-                s.AddSingleton(new PlatformOptions());
+                s.AddSingleton(new PlatformOptions(AdminSignInRedirectUris: ["https://console.example.test/callback"]));
+                s.AddSingleton<Synvro.Modules.Applications.Contracts.IAdminSignInClientPort>(new FakeSignInClients());
                 s.AddScoped<ICommandHandler<CompleteSetupCommand, SetupResult>, CompleteSetupHandler>();
                 s.AddScoped<ICommandHandler<InvitePlatformAdminCommand, PlatformAdminDto>, InvitePlatformAdminHandler>();
                 s.AddScoped<ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>, UpdatePlatformAdminHandler>();

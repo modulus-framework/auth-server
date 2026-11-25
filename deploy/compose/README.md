@@ -20,18 +20,21 @@ Or run the end-to-end check (brings the stack up, waits for readiness, asserts P
 
 Hardening applied to the .NET containers: non-root user, read-only root filesystem, all capabilities dropped, `no-new-privileges`.
 
+## First-run setup and the first sign-in
+Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin application returns to (https, or http on loopback). `POST /setup/owner` on the Platform Organization's host answers 503 `setup.admin_sign_in_unconfigured` without it. Setup creates the public client `synvro-admin-console` with that address; no administrator operation can change it. The owner signs in through it with authorization code and PKCE (scope `openid admin`) and must set up an authenticator. `scripts/compose_owner.py` does exactly this for the checks. There is no bootstrap client or secret.
+
 ## Other end-to-end checks
 | Script (in `scripts/`) | What it drives |
 |---|---|
 | `compose-tenant-check.sh` | setup, owner sign-in with MFA enrolment, a new tenant becomes Active with its portal client |
 | `compose-mail-check.sh` | password reset and both mails |
 | `compose-invitation-check.sh` | invitation sent, delivered and accepted |
-| `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, bootstrap secret rotation, both MFA notices |
+| `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
-All have run on Podman only, not yet on Docker Engine. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
+The checks that sign in the owner need Python 3 (`compose_owner.py`). `compose-tenant-check.sh`, `compose-invitation-check.sh` and `compose-mfa-check.py` were rewritten on 2026-11-25 for the admin sign-in client and **have not run since**. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
 
 ## Known development-only differences from production
-- The setup token and the bootstrap admin client secret are printed to the web container's output, and the scripts read them there. This is an open security gap (G-01), not an intended production behaviour.
+- The setup token is printed to the web container's output, and the scripts read it there. This is an open security gap (G-01), not an intended production behaviour.
 - Plain HTTP (`Protocol:RequireHttps=false`) and the OpenBao root token are used for development only.
 - The migrator connects as the image's bootstrap user, which is a **superuser** in the PostgreSQL image. Production creates a non-superuser owner role (spike S3 plan, section 2) and never runs the application as the owner.
 - OpenBao runs in dev mode. Production uses raft storage initialised with Shamir shares (`docs/operations/deployment.md`).

@@ -4,6 +4,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Application;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
@@ -108,6 +109,14 @@ internal sealed class NoopUow : IUnitOfWork
     public Task RollbackAsync(CancellationToken ct) { Steps.Add("rollback"); return Task.CompletedTask; }
 }
 
+/// <summary>Module 008's side of setup: accepts https addresses. The real rules are tested with module 008.</summary>
+internal sealed class FakeSignInClients : IAdminSignInClientPort
+{
+    public bool AcceptsRedirectUris(IReadOnlyList<string> redirectUris) => redirectUris.Count > 0 && redirectUris.All(u => u.StartsWith("https://", StringComparison.Ordinal));
+
+    public Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
 internal sealed class RecordingAudit : IAuditWriter
 {
     public List<AuditRecord> Records { get; } = [];
@@ -144,7 +153,7 @@ internal sealed class StepUp(bool ok) : IStepUpVerifier
 
 internal sealed class Harness
 {
-    public Harness(bool withIdentity = true, bool withOwnerRoles = true, bool stepUp = true, string[]? permissions = null, string actorType = "platform_admin")
+    public Harness(bool withIdentity = true, bool withOwnerRoles = true, bool stepUp = true, string[]? permissions = null, string actorType = "platform_admin", string[]? signInRedirect = null)
     {
         var s = new ServiceCollection();
         s.AddSynvroCommands();
@@ -171,7 +180,8 @@ internal sealed class Harness
         s.AddSingleton<ICorrelationContext, TestCorrelation>();
         s.AddSingleton<IClock>(Clock);
         s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
-        s.AddSingleton(new PlatformOptions());
+        s.AddSingleton(new PlatformOptions(AdminSignInRedirectUris: signInRedirect ?? ["https://console.example.test/callback"]));
+        s.AddSingleton<IAdminSignInClientPort>(new FakeSignInClients());
         s.AddScoped<ICommandHandler<CompleteSetupCommand, SetupResult>, CompleteSetupHandler>();
         s.AddScoped<ICommandHandler<InvitePlatformAdminCommand, PlatformAdminDto>, InvitePlatformAdminHandler>();
         s.AddScoped<ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>, UpdatePlatformAdminHandler>();

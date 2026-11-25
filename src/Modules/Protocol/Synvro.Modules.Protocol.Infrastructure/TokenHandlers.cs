@@ -19,6 +19,9 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
 {
     internal const string ClientProperty = "synvro.protocol_client";
 
+    /// <summary>The authenticated application of a code or refresh token exchange.</summary>
+    internal const string UserClientProperty = "synvro.protocol_user_client";
+
     public async ValueTask HandleAsync(ValidateTokenRequestContext handlerContext)
     {
         ArgumentNullException.ThrowIfNull(handlerContext);
@@ -63,7 +66,10 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
             if (!authenticated)
             {
                 handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
+                return;
             }
+
+            handlerContext.Transaction.Properties[UserClientProperty] = application;
         }
     }
 }
@@ -105,6 +111,14 @@ public sealed class HandleTokenRequest(IOrganizationContextAccessor context, Syn
         {
             var source = request.IsAuthorizationCodeGrantType() ? handlerContext.AuthorizationCodePrincipal : handlerContext.RefreshTokenPrincipal;
             if (source is null)
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
+            // FR-APP-008 again at the exchange: a grant issued before this rule, or to a client that is no longer the admin sign-in client, gets no admin token.
+            if (source.HasScope(AdminBearer.Scope)
+                && handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.UserClientProperty) is not ProtocolApplication { MayActAsAdministrator: true })
             {
                 handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
                 return;

@@ -3,7 +3,10 @@ namespace Synvro.Modules.Protocol.Contracts;
 /// <summary>An authenticated OAuth client of one organization and the scopes it may request.</summary>
 public sealed record ProtocolClient(string ClientId, IReadOnlySet<string> AllowedScopes, Guid? ApplicationId = null);
 
-/// <summary>A registered, active application as the protocol layer sees it (FR-APP-001/003).</summary>
+/// <summary>
+/// A registered, active application as the protocol layer sees it (FR-APP-001/003). <c>MayActAsAdministrator</c> is true only for the platform's admin sign-in client: no other client may
+/// receive the <c>admin</c> scope when a person signs in (FR-APP-008). False unless the directory says otherwise.
+/// </summary>
 public sealed record ProtocolApplication(
     string ClientId,
     bool IsConfidential,
@@ -13,7 +16,8 @@ public sealed record ProtocolApplication(
     IReadOnlySet<string> GrantTypes,
     IReadOnlyList<string>? PostLogoutUris = null,
     string? BackchannelLogoutUri = null,
-    bool MfaRequired = false);
+    bool MfaRequired = false,
+    bool MayActAsAdministrator = false);
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,

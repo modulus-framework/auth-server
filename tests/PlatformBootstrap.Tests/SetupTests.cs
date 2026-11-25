@@ -28,6 +28,27 @@ public class SetupTests
         Assert.Equal(["begin", "commit"], h.Uow.Steps);
     }
 
+    [Theory]
+    [Trait("FR", "FR-PLT-001")]
+    [Trait("AS", "AS-PLT-18")]
+    [InlineData()]
+    [InlineData("http://console.example.test/callback")]
+    public async Task Without_a_valid_admin_sign_in_address_setup_is_refused_creates_nothing_and_keeps_the_token(params string[] redirect)
+    {
+        var h = new Harness(signInRedirect: redirect);
+        var token = await h.Issuer.IssueIfSetupOpenAsync(default);
+
+        var result = await h.Bus.SendAsync(new CompleteSetupCommand(token, "owner@example.com", "Owner", StrongPassword));
+
+        Assert.Equal("setup.admin_sign_in_unconfigured", result.Error.Code);
+        Assert.Equal(ErrorKind.Unavailable, result.Error.Kind);
+        Assert.False(h.Repository.State.IsCompleted);
+        Assert.NotNull(h.Repository.State.TokenHash);
+        Assert.Empty(h.Repository.Admins);
+        Assert.Empty(h.Identity.Owners);
+        Assert.Empty(h.Outbox.Events);
+    }
+
     [Fact]
     [Trait("FR", "FR-PLT-001")]
     [Trait("AS", "AS-PLT-15")]

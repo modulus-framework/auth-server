@@ -22,7 +22,6 @@ public static class PlatformBootstrapExtensions
         services.AddSingleton(PlatformMigrations.Source);
         services.AddSingleton(options);
         services.AddScoped<IPlatformRepository, PlatformRepository>();
-        services.AddSingleton<IBootstrapSecretSink, ConsoleBootstrapSecretSink>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PlatformConsoleClientConsumer>();
         services.AddSingleton<PostgresPlatformDirectory>();
         services.AddSingleton<IPlatformDirectory>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());

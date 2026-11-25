@@ -41,7 +41,10 @@ builder.Services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICurrentAc
 builder.Services.AddScoped<Synvro.BuildingBlocks.Application.Events.IEventScopeInitializer, Synvro.Host.Web.SystemEventScope>();
 builder.Services.AddSynvroPersistence(builder.Configuration.GetSection("Database")["ConnectionString"] ?? throw new InvalidOperationException("Setting 'Database:ConnectionString' is required."));
 builder.Services.AddOrganizationTenancy();
-builder.Services.AddPlatformBootstrap(new PlatformOptions(builder.Configuration.GetSection("Platform")["Hostname"] ?? "platform.auth.localhost"));
+// Platform:AdminSignInRedirectUris:0.. are the exact addresses of the admin sign-in client; first-run setup is refused without a valid one.
+builder.Services.AddPlatformBootstrap(new PlatformOptions(
+    builder.Configuration.GetSection("Platform")["Hostname"] ?? "platform.auth.localhost",
+    AdminSignInRedirectUris: builder.Configuration.GetSection("Platform:AdminSignInRedirectUris").Get<string[]>()?.Where(u => !string.IsNullOrWhiteSpace(u)).ToArray()));
 builder.Services.AddAuthorizationModule();
 builder.Services.AddUsersModule();
 // The pepper keys the hash of client secrets; without it no client secret can be issued or verified (fail closed). OpenBao-backed once module 006 lands.

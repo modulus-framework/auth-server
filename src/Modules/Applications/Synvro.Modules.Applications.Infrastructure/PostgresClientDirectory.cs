@@ -72,7 +72,8 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
                 application.GrantTypes.ToHashSet(StringComparer.Ordinal),
                 application.PostLogoutUris,
                 application.BackchannelLogoutUri,
-                application.MfaRequired)
+                application.MfaRequired,
+                application.SystemPurpose == SystemPurposes.AdminSignIn)
             : null;
     }
 }

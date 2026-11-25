@@ -66,6 +66,7 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Domain": "[1.0.0, )"

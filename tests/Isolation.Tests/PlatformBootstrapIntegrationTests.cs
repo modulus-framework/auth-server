@@ -1,3 +1,4 @@
+using Synvro.Modules.Applications.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Synvro.BuildingBlocks.Application;
@@ -74,7 +75,8 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
         s.AddAuthorizationModule();
-        s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost"));
+        s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost", AdminSignInRedirectUris: ["http://127.0.0.1:8765/callback"]));
+        s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32])));
         if (failAfterGrant)
         {
             var real = s.Last(d => d.ServiceType == typeof(IPlatformOwnerRolePort));

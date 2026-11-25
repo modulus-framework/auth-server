@@ -69,6 +69,13 @@ public sealed class ValidateClientPolicy : IOpenIddictServerHandler<ValidateAuth
             return default;
         }
 
+        // FR-APP-008: checked here whatever is stored, because the code would go to the application's redirect URI and act as the signed-in person.
+        if (context.Request.GetScopes().Contains(AdminBearer.Scope) && !application.MayActAsAdministrator)
+        {
+            context.Reject(Errors.InvalidScope, "A requested scope is not allowed for this client.");
+            return default;
+        }
+
         if (!application.FirstParty)
         {
             context.Reject(Errors.AccessDenied, "User consent is required and is not available yet.");

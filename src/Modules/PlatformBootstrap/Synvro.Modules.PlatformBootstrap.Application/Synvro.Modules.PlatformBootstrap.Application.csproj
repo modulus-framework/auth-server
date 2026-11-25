@@ -8,6 +8,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Organizations\Synvro.BuildingBlocks.Organizations.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Applications\Synvro.Modules.Applications.Contracts\Synvro.Modules.Applications.Contracts.csproj" />
     <ProjectReference Include="..\..\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
   </ItemGroup>
 </Project>

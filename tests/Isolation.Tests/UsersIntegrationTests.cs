@@ -1,3 +1,4 @@
+using Synvro.Modules.Applications.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Synvro.BuildingBlocks.Application;
@@ -51,7 +52,8 @@ public class UsersIntegrationTests(PostgresFixture pg)
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
         s.AddAuthorizationModule(); // setup needs it for the first owner's organization role
-        s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost"));
+        s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost", AdminSignInRedirectUris: ["http://127.0.0.1:8765/callback"]));
+        s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32])));
         s.AddUsersModule(new Pbkdf2Options(1000));
         var allow = new Allow();
         s.AddSingleton<IPermissionAuthorizer>(allow);

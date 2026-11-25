@@ -39,12 +39,6 @@ public sealed record OrganizationCapabilities(Guid OrganizationId, IReadOnlyList
 /// <summary><c>getMyCapabilities</c> (drives console routes). <c>Platform</c> is filled only for a platform administrator acting on the Platform Organization; <c>Organizations</c> holds the organization of the request.</summary>
 public sealed record CapabilitiesDto(IReadOnlyList<string> Platform, IReadOnlyList<OrganizationCapabilities> Organizations);
 
-/// <summary>Gives a client one built-in role in an organization, for bootstrap code only (the first admin client, before any person can assign roles). Repeating it changes nothing. Platform roles are refused.</summary>
-public interface IBootstrapRolePort
-{
-    Task AssignClientRoleAsync(Guid organizationId, Guid applicationId, string roleRef, CancellationToken cancellationToken);
-}
-
 /// <summary>
 /// FR-RLM-001: makes the person who accepted the owner invitation the first human <c>organization-owner</c>, inside the caller's transaction (application role, <c>app.organization_id</c> set).
 /// For the invitation redemption only. False, with nothing written, when another user already holds the role: the caller must then roll back.

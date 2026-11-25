@@ -15,7 +15,7 @@ namespace Synvro.Modules.Applications.Infrastructure;
 /// </summary>
 public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider time) : IPortalClientPort
 {
-    public async Task<BootstrapClient> EnsurePortalClientAsync(Guid organizationId, string name, IReadOnlyList<string> redirectUris, Func<string, string, CancellationToken, Task> storeSecret, CancellationToken cancellationToken)
+    public async Task<ProvisionedClient> EnsurePortalClientAsync(Guid organizationId, string name, IReadOnlyList<string> redirectUris, Func<string, string, CancellationToken, Task> storeSecret, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(redirectUris);
@@ -32,7 +32,7 @@ public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider t
             if (await store.FindBySystemPurposeAsync(SystemPurposes.AccountPortal, cancellationToken) is { } existing)
             {
                 await unit.RollbackAsync(cancellationToken);
-                return new BootstrapClient(existing.Id, existing.ClientId, null);
+                return new ProvisionedClient(existing.Id, existing.ClientId);
             }
 
             var clientId = ClientSecrets.Base64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
@@ -54,7 +54,7 @@ public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider t
             await storeSecret(clientId, issued.Secret, cancellationToken);
             await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.portal_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", now), cancellationToken);
             await unit.CommitAsync(cancellationToken);
-            return new BootstrapClient(created.Value.Id, clientId, null);
+            return new ProvisionedClient(created.Value.Id, clientId);
         }
         catch
         {

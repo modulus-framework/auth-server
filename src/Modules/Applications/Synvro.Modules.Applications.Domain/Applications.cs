@@ -112,11 +112,32 @@ public sealed record ClientCredential(Guid Id, byte[] SecretHash, short PepperId
         State is CredentialState.Active or CredentialState.Expiring && (ExpiresAt is null || ExpiresAt > now);
 }
 
+/// <summary>The scope of the admin API (module 016). When a person signs in, only the platform's own admin sign-in client may receive it (FR-APP-008).</summary>
+public static class AdminAccess
+{
+    public const string Scope = "admin";
+
+    /// <summary>The client id of the admin sign-in client of the Platform Organization (FR-PLT-002). Not a secret.</summary>
+    public const string SignInClientId = "synvro-admin-console";
+
+    /// <summary>Would a token of such a client act as a person with admin access, although the platform did not provision the client for that?</summary>
+    internal static bool IsReservedUse(IReadOnlyList<string> grants, IReadOnlyList<string> scopes, string? systemPurpose) =>
+        systemPurpose != SystemPurposes.AdminSignIn
+        && scopes.Contains(Scope, StringComparer.Ordinal)
+        && (grants.Contains(GrantTypes.AuthorizationCode, StringComparer.Ordinal) || grants.Contains(GrantTypes.RefreshToken, StringComparer.Ordinal));
+
+    internal static Error Reserved() =>
+        Error.Validation("application.admin_scope_reserved", "Only the platform's admin sign-in client may receive the admin scope when a person signs in. A machine client may have it.");
+}
+
 /// <summary>Why the platform itself owns a client. A client with a purpose is managed by the platform, not by the organization's administrators.</summary>
 public static class SystemPurposes
 {
     /// <summary>The confidential client of the organization's Account Portal (FR-RLM-002, ADR-007).</summary>
     public const string AccountPortal = "account-portal";
+
+    /// <summary>The client through which people sign in to the admin API (FR-APP-008, FR-PLT-002).</summary>
+    public const string AdminSignIn = "admin-sign-in";
 }
 
 /// <summary>An OAuth client of one organization (FR-APP-001..003).</summary>
@@ -189,7 +210,7 @@ public sealed class OAuthApplication
     /// <summary>A first-party application skips the consent screen. Until module 012 exists, only first-party applications can use the authorization endpoint.</summary>
     public bool FirstParty { get; private set; }
 
-    public static Result<OAuthApplication> Create(Guid organizationId, string clientId, string? name, ApplicationType type, IReadOnlyList<string>? grants, IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? scopes, bool firstParty = false, IReadOnlyList<string>? postLogoutUris = null)
+    public static Result<OAuthApplication> Create(Guid organizationId, string clientId, string? name, ApplicationType type, IReadOnlyList<string>? grants, IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? scopes, bool firstParty = false, IReadOnlyList<string>? postLogoutUris = null, string? systemPurpose = null)
     {
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 100)
@@ -235,7 +256,12 @@ public sealed class OAuthApplication
             return Result.Failure<OAuthApplication>(Error.Validation("application.scope_invalid", "Scope names are letters, digits and . _ : - only; wildcards are not allowed."));
         }
 
-        return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris));
+        if (AdminAccess.IsReservedUse(grantList, scopeList, systemPurpose))
+        {
+            return Result.Failure<OAuthApplication>(AdminAccess.Reserved());
+        }
+
+        return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris) { SystemPurpose = systemPurpose });
     }
 
     /// <summary>Marks a new client as managed by the platform. Only provisioning calls this, before the client is first stored.</summary>
@@ -281,6 +307,11 @@ public sealed class OAuthApplication
         if (newScopes.Any(s => !ScopeNames.IsValid(s)))
         {
             return Result.Failure(Error.Validation("application.scope_invalid", "Scope names are letters, digits and . _ : - only; wildcards are not allowed."));
+        }
+
+        if (AdminAccess.IsReservedUse(newGrants, newScopes, SystemPurpose))
+        {
+            return Result.Failure(AdminAccess.Reserved());
         }
 
         Name = newName;

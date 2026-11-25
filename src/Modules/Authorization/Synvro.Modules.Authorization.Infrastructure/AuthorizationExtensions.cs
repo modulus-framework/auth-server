@@ -25,7 +25,6 @@ public static class AuthorizationExtensions
         services.RemoveAll<IPermissionAuthorizer>();
         services.AddScoped<IPermissionAuthorizer, RbacPermissionAuthorizer>();
         services.AddScoped<IRoleWriter, PostgresRoleWriter>();
-        services.AddSingleton<IBootstrapRolePort, BootstrapRolePort>();
         services.AddScoped<IPlatformOwnerRolePort, PlatformOwnerRolePort>();
         services.AddSingleton<IInvitedOwnerRolePort, InvitedOwnerRolePort>();
         services.AddScoped<ActorPermissions>();

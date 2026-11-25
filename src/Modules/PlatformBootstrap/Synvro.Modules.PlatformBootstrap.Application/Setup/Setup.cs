@@ -2,14 +2,18 @@ using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
+using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.PlatformBootstrap.Domain;
 
 namespace Synvro.Modules.PlatformBootstrap.Application.Setup;
 
-/// <summary>Where the Platform Organization lives. Set per installation (<c>Platform:Hostname</c>).</summary>
-public sealed record PlatformOptions(string Hostname = "platform.auth.localhost", string OrganizationName = "Platform");
+/// <summary>
+/// Set per installation. <c>Hostname</c> (<c>Platform:Hostname</c>) is where the Platform Organization lives. <c>AdminSignInRedirectUris</c> (<c>Platform:AdminSignInRedirectUris</c>) are the
+/// exact addresses of the admin sign-in client; without a valid one setup is refused.
+/// </summary>
+public sealed record PlatformOptions(string Hostname = "platform.auth.localhost", string OrganizationName = "Platform", IReadOnlyList<string>? AdminSignInRedirectUris = null);
 
 /// <summary>
 /// FR-PLT-001 / FR-PLT-002: complete first-run setup. Unauthenticated by design: the one-time token is the credential. In one transaction it verifies the token under a row lock,
@@ -29,6 +33,7 @@ public sealed class CompleteSetupHandler(
     IOrganizationCreator organizations,
     IEnumerable<IPlatformIdentityPort> identity,
     IEnumerable<IPlatformOwnerRolePort> ownerRoles,
+    IEnumerable<IAdminSignInClientPort> signInClients,
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
@@ -62,6 +67,12 @@ public sealed class CompleteSetupHandler(
         if (ownerRoles.FirstOrDefault() is not { } roles)
         {
             return Result.Failure<SetupResult>(Error.Unavailable("setup.authorization_unavailable", "The authorization service is not available yet; setup cannot complete."));
+        }
+
+        // Checked before anything is created: without the sign-in client nobody could use the admin API, and setup runs only once (AS-PLT-18).
+        if (signInClients.FirstOrDefault() is not { } clients || !clients.AcceptsRedirectUris(options.AdminSignInRedirectUris ?? []))
+        {
+            return Result.Failure<SetupResult>(Error.Unavailable("setup.admin_sign_in_unconfigured", "Set Platform:AdminSignInRedirectUris to the exact address (https, or http on loopback) of the admin sign-in application, then try again."));
         }
 
         var organization = await organizations.CreatePlatformOrganizationAsync(options.OrganizationName, options.Hostname, cancellationToken);

@@ -38,16 +38,19 @@ public sealed record CreatedApplicationDto(ApplicationDto Application, string? C
 
 public sealed record RotatedSecretDto(Guid ApplicationId, string ClientSecret, DateTimeOffset? PreviousExpiresAt, Guid CredentialId = default);
 
-/// <summary>The bootstrap admin client. <c>ClientSecret</c> is set only on the call that created it: it is stored hashed and never shown again.</summary>
-public sealed record BootstrapClient(Guid ApplicationId, string ClientId, string? ClientSecret);
+/// <summary>A client the platform provisioned. It carries no secret.</summary>
+public sealed record ProvisionedClient(Guid ApplicationId, string ClientId);
 
 /// <summary>
-/// Creates the first admin credential of an organization when no person can yet (the platform organization at first-run setup): an <c>m2m</c> client with the <c>admin</c> scope, found by name so
-/// repeating the call is safe. Not an HTTP operation and not a command: nothing outside bootstrap code may call it.
+/// The admin sign-in client of the Platform Organization (FR-PLT-002, FR-APP-008): public, authorization code with PKCE, the only client through which a person may receive the admin scope.
+/// Found by its stored purpose, so a repeat is safe. Not an HTTP operation and not a command: only platform provisioning may call it.
 /// </summary>
-public interface IBootstrapClientPort
+public interface IAdminSignInClientPort
 {
-    Task<BootstrapClient> EnsureAdminClientAsync(Guid organizationId, string name, CancellationToken cancellationToken);
+    /// <summary>True when there is at least one address and every one is an exact https URL, or http on loopback.</summary>
+    bool AcceptsRedirectUris(IReadOnlyList<string> redirectUris);
+
+    Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, CancellationToken cancellationToken);
 }
 
 
@@ -57,5 +60,5 @@ public interface IBootstrapClientPort
 /// </summary>
 public interface IPortalClientPort
 {
-    Task<BootstrapClient> EnsurePortalClientAsync(Guid organizationId, string name, IReadOnlyList<string> redirectUris, Func<string, string, CancellationToken, Task> storeSecret, CancellationToken cancellationToken);
+    Task<ProvisionedClient> EnsurePortalClientAsync(Guid organizationId, string name, IReadOnlyList<string> redirectUris, Func<string, string, CancellationToken, Task> storeSecret, CancellationToken cancellationToken);
 }

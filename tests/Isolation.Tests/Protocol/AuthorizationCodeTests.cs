@@ -48,6 +48,9 @@ public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
     {
         public HashSet<string> Disabled { get; } = [];
 
+        /// <summary><c>web-app</c> stands for the platform's admin sign-in client (FR-APP-008); no other client here may receive <c>admin</c> for a person.</summary>
+        public bool WebAppMayActAsAdministrator { get; set; } = true;
+
         private static readonly string[] Code = ["authorization_code", "refresh_token"];
 
         public Task<ProtocolClient?> AuthenticateAsync(Guid organizationId, string clientId, string? clientSecret, CancellationToken ct) =>
@@ -74,7 +77,7 @@ public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
             ProtocolApplication? app = clientId switch
             {
                 "spa-app" => new ProtocolApplication("spa-app", false, true, [Redirect], scopes, Code.ToHashSet(), [PostLogout]),
-                "web-app" => new ProtocolApplication("web-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet()),
+                "web-app" => new ProtocolApplication("web-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet(), MayActAsAdministrator: WebAppMayActAsAdministrator),
                 "third-party" => new ProtocolApplication("third-party", false, false, [Redirect], scopes, Code.ToHashSet()),
                 "m2m-app" => new ProtocolApplication("m2m-app", true, true, [], scopes, new HashSet<string> { "client_credentials" }),
                 "ops-bot" => new ProtocolApplication("ops-bot", true, true, [], scopes, new HashSet<string> { "client_credentials" }),
@@ -818,6 +821,38 @@ public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await Client().SendAsync(Userinfo())).StatusCode);
         Assert.False((await RefreshAsync(Client(), refresh, "web-app", "web-secret")).IsSuccessStatusCode);
         Assert.False((await RefreshAsync(Client(), spaRefresh)).IsSuccessStatusCode);
+    }
+
+    // AS-APP-14 (gap G-15): spa-app is first-party, allows the admin scope as stored, and a signed-in person is sent to it. It must not get a code.
+    [Theory]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-14")]
+    [InlineData("")]
+    [InlineData("&prompt=none")]
+    [InlineData("&prompt=login")]
+    public async Task Another_application_gets_no_code_for_the_admin_scope_even_with_a_live_session(string extra)
+    {
+        var response = await GetAsync(Client(), AuthorizeUrl(scope: "openid admin", challenge: Pkce().Challenge, extra: extra), withSession: true);
+
+        Assert.Equal("invalid_scope", await ErrorOf(response));
+        Assert.True(response.Headers.Location is null || Query(response.Headers.Location)["code"] is null);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-14")]
+    public async Task A_code_or_refresh_token_with_the_admin_scope_is_not_exchanged_once_the_client_may_not_act_as_administrator()
+    {
+        var refresh = await RefreshTokenAsync("web-app", "openid admin offline_access", "web-secret");
+        var (verifier, challenge) = Pkce();
+        var code = await CodeAsync(challenge, "web-app", "openid admin");
+
+        _apps.WebAppMayActAsAdministrator = false;
+        var fromCode = await ExchangeAsync(Client(), code, verifier, "web-app", "https://web.example.com/cb", "web-secret");
+        var fromRefresh = await RefreshAsync(Client(), refresh, "web-app", "web-secret");
+
+        Assert.Equal("invalid_grant", await ErrorOf(fromCode));
+        Assert.Equal("invalid_grant", await ErrorOf(fromRefresh));
     }
 
     private async Task<string> AdminTokenAsync(string scope = "openid admin")

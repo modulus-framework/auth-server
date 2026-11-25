@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Compose invitation checkpoint (FR-USR-001/002, FR-NTF-002, FR-PLT-002, T017): the whole invitation flow through the real stack and the real admin API. Runs first-run setup (the Platform
-# Organization is provisioned through the outbox and the bootstrap admin client is printed once), takes a token for that client, creates a user with `sendInvitation`, finds the email in Mailpit
+# Compose invitation checkpoint (FR-USR-001/002, FR-NTF-002, FR-PLT-002, T017): the whole invitation flow through the real stack and the real admin API. Runs first-run setup, signs the first owner in
+# through the admin sign-in client (compose_owner.py), creates a user with `sendInvitation`, finds the email in Mailpit
 # (published on 127.0.0.1:${MAILPIT_PORT:-18025} by an override file created here), accepts the invitation on the public page and checks the invitation status. Needs NOTIFICATIONS_PAYLOAD_KEY,
 # NOTIFICATIONS_RECIPIENT_SALT and APPLICATIONS_SECRET_PEPPER in the environment or .env. Tears the stack down unless KEEP=1.
 set -euo pipefail
-cd "$(dirname "$0")/../deploy/compose"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+cd "$SCRIPTS/../deploy/compose"
+export ADMIN_SIGN_IN_REDIRECT_URI=http://127.0.0.1:9/cb
 [ -f .env ] || cp .env.example .env
 PORT=$(grep -E '^SYNVRO_WEB_PORT=' .env | cut -d= -f2); PORT=${PORT:-18080}
 MP=${MAILPIT_PORT:-18025}
@@ -32,17 +34,14 @@ done
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"setupToken\":\"$TOKEN\",\"email\":\"owner@example.com\",\"displayName\":\"Owner\",\"password\":\"correct-horse-battery\"}" "$URL/setup/owner")
 [ "$CODE" = 201 ] || fail "setup answered $CODE"
 
-# 2. The Platform Organization becomes Active through the outbox, and the bootstrap client is printed once.
+# 2. The Platform Organization becomes Active through the outbox, with its admin sign-in client only.
 for i in $(seq 1 60); do [ "$(PG -c "select status from organizations.organizations where slug='platform'")" = Active ] && break; sleep 1; [ "$i" = 60 ] && fail "platform organization did not become Active"; done
 ORG=$(PG -c "select id from organizations.organizations where slug='platform'")
-LINE=$(logs | grep 'BOOTSTRAP ADMIN CLIENT' | tail -1)
-CID=$(echo "$LINE" | sed -n 's/.*client_id=\([^ ]*\).*/\1/p'); SEC=$(echo "$LINE" | sed -n 's/.*client_secret=\([^ ]*\).*/\1/p')
-[ -n "$CID" ] && [ -n "$SEC" ] || fail "the bootstrap client was not printed"
-[ "$(logs | grep -c 'BOOTSTRAP ADMIN CLIENT')" = 1 ] || fail "the bootstrap secret must be shown exactly once"
+[ "$(PG -c "select string_agg(client_id, ',') from apps.applications where organization_id='$ORG'")" = synvro-admin-console ] || fail "the platform organization must have only the admin sign-in client"
 
-# 3. A token for it, at the Platform Organization's own host.
-TOK=$(curl -s -m 10 -H "Host: $HOST" --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$CID" --data-urlencode "client_secret=$SEC" --data-urlencode scope=admin "$URL/connect/token" | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
-[ -n "$TOK" ] || fail "no access token for the bootstrap client"
+# 3. The owner signs in and sets up the authenticator a platform administrator needs.
+TOK=$(python3 "$(cygpath -m "$SCRIPTS" 2>/dev/null || echo "$SCRIPTS")/compose_owner.py" "$URL" | tr -d '')
+[ -n "$TOK" ] || fail "no access token for the owner"
 api() { curl -s -m 15 -H "Host: $HOST" -H "Authorization: Bearer $TOK" "$@"; }
 
 # 4. Create a user with sendInvitation through the admin API.

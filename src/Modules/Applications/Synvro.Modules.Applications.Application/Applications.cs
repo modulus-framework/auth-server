@@ -473,6 +473,11 @@ public sealed class SetApplicationStatusHandler(
             return Result.Failure<ApplicationDto>(Error.NotFound("application.not_found", "No such application."));
         }
 
+        if (!command.Active && application.SystemPurpose == SystemPurposes.AdminSignIn)
+        {
+            return Result.Failure<ApplicationDto>(Error.Conflict("application.system_managed", "Administrators sign in through this client, so it cannot be deactivated."));
+        }
+
         if (command.Active)
         {
             application.Activate();

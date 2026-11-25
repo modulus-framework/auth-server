@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Compose tenant checkpoint (FR-RLM-001/002, FR-PLT-001/002, ADR-007): a tenant organization is created through the real admin API by the first owner and becomes Active, its Account Portal
-# client exists, and the client secret is in OpenBao KV and in no log. Steps: first-run setup, token of the bootstrap client (creates a loopback PKCE client for the owner login), the owner signs
-# in on the login page, enrols the authenticator it requires, and takes a code and a token (authorization code + PKCE, scope admin), POST /admin/v1/organizations, then PostgreSQL and OpenBao are read. Needs NOTIFICATIONS_PAYLOAD_KEY,
+# client exists, and the client secret is in OpenBao KV and in no log. Steps: first-run setup, the owner signs in through the admin sign-in client (compose_owner.py: enrols the authenticator it
+# requires and takes a token with authorization code + PKCE, scope admin), POST /admin/v1/organizations, then PostgreSQL and OpenBao are read. Needs NOTIFICATIONS_PAYLOAD_KEY,
 # NOTIFICATIONS_RECIPIENT_SALT, APPLICATIONS_SECRET_PEPPER and OPENBAO_DEV_TOKEN in the environment or .env. Tears the stack down unless KEEP=1.
 set -euo pipefail
-cd "$(dirname "$0")/../deploy/compose"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+cd "$SCRIPTS/../deploy/compose"
+export ADMIN_SIGN_IN_REDIRECT_URI=http://127.0.0.1:9/cb
 [ -f .env ] || cp .env.example .env
 PORT=$(grep -E '^SYNVRO_WEB_PORT=' .env | cut -d= -f2); PORT=${PORT:-18080}
 BAO_TOKEN=$(grep -E '^OPENBAO_DEV_TOKEN=' .env | cut -d= -f2)
@@ -22,12 +24,11 @@ HOST=platform.auth.localhost
 PASSWORD=correct-horse-battery
 PG() { $CLI exec -i "$($CLI ps --filter name=postgres --format '{{.Names}}' | head -1)" psql -U synvro_migrator synvro -tA "$@"; }
 logs() { $CLI logs "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" 2>&1; }
-b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
 $COMPOSE up -d --build
 for i in $(seq 1 90); do curl -s -m 3 "$URL/health/ready" | grep -q '"status":"up"' && break; sleep 2; [ "$i" = 90 ] && fail "stack not ready"; done
 
-# 1. First-run setup, then the Platform Organization is Active and the bootstrap client is printed once.
+# 1. First-run setup, then the Platform Organization is Active with its admin sign-in client only.
 for i in $(seq 1 30); do
   TOKEN=$(logs | sed -n 's/.*SETUP MODE: one-time setup token[^:]*: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1); [ -n "$TOKEN" ] && break; sleep 2
 done
@@ -36,44 +37,10 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json
 [ "$CODE" = 201 ] || fail "setup answered $CODE"
 for i in $(seq 1 60); do [ "$(PG -c "select status from organizations.organizations where slug='platform'")" = Active ] && break; sleep 1; [ "$i" = 60 ] && fail "platform organization did not become Active"; done
 ORG=$(PG -c "select id from organizations.organizations where slug='platform'")
-LINE=$(logs | grep 'BOOTSTRAP ADMIN CLIENT' | tail -1)
-CID=$(echo "$LINE" | sed -n 's/.*client_id=\([^ ]*\).*/\1/p'); SEC=$(echo "$LINE" | sed -n 's/.*client_secret=\([^ ]*\).*/\1/p')
-[ -n "$CID" ] && [ -n "$SEC" ] || fail "the bootstrap client was not printed"
-[ "$(PG -c "select count(*) from apps.applications where organization_id='$ORG'")" = 1 ] || fail "the platform organization must have only the bootstrap client (no portal client)"
+[ "$(PG -c "select string_agg(client_id, ',') from apps.applications where organization_id='$ORG'")" = synvro-admin-console ] || fail "the platform organization must have only the admin sign-in client (no portal client)"
 
-# 2. The bootstrap client creates a loopback PKCE client for the owner login.
-TOK=$(curl -s -m 10 -H "Host: $HOST" --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$CID" --data-urlencode "client_secret=$SEC" --data-urlencode scope=admin "$URL/connect/token" | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
-[ -n "$TOK" ] || fail "no access token for the bootstrap client"
-RESP=$(curl -s -m 15 -w '\n%{http_code}' -H "Host: $HOST" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -H "Idempotency-Key: spa-$$" \
-  -d '{"name":"Check login","type":"spa","firstParty":true,"scopes":["openid","admin"],"redirectUris":["http://127.0.0.1:9/cb"]}' "$URL/admin/v1/organizations/$ORG/applications")
-[ "$(echo "$RESP" | tail -1)" = 201 ] || fail "create client answered: $RESP"
-SPA=$(echo "$RESP" | head -n -1 | python3 -c "import sys,json;print(json.load(sys.stdin)['application']['clientId'])")
-
-# 3. The owner signs in (the pages are plain HTTP here, so the Secure cookies are passed by hand) and takes a code with PKCE.
-VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'); CHALLENGE=$(printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | b64url)
-AUTH="/connect/authorize?response_type=code&client_id=$SPA&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&scope=openid%20admin&state=s1&code_challenge=$CHALLENGE&code_challenge_method=S256"
-R=$(curl -s -D - -o /dev/null -H "Host: $HOST" "$URL$AUTH"); LOC=$(echo "$R" | sed -n 's/^[Ll]ocation: \(.*\)/\1/p' | tr -d '\r')
-case "$LOC" in *auth/login*) ;; *) fail "authorize must redirect to the login page, got: $R";; esac
-RETURN=$(python3 -c "import sys,urllib.parse as u;q=u.parse_qs(u.urlparse(sys.argv[1]).query);print(q['return_url'][0])" "$LOC" 2>/dev/null || true)
-[ -n "$RETURN" ] || fail "no return_url in $LOC"
-LOGIN=$(curl -s -D - -H "Host: $HOST" "$URL/auth/login?return_url=$(python3 -c "import sys,urllib.parse as u;print(u.quote(sys.argv[1],safe=''))" "$RETURN")")
-T=$(echo "$LOGIN" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1); K=$(echo "$LOGIN" | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-synvro_csrf=[^;]*\).*/\1/p' | head -1 | tr -d '\r')
-[ -n "$T" ] && [ -n "$K" ] || fail "login page gave no CSRF token"
-POSTED=$(curl -s -D - -H "Host: $HOST" -H "Cookie: $K" --data-urlencode "csrf=$T" --data-urlencode "return_url=$RETURN" --data-urlencode "username=owner@example.com" --data-urlencode "password=$PASSWORD" "$URL/auth/login")
-# A platform administrator must set up an authenticator before there is a session (AS-PLT-06): enrol with a code computed from the key on the page.
-cookies_of() { echo "$1" | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' | tr -d '\r' | grep -v '=$' | paste -sd';' | sed 's/;/; /g'; }
-echo "$POSTED" | grep -q '__Host-synvro_session=' && fail "the password alone must not sign a platform administrator in"
-KEY=$(echo "$POSTED" | sed -n 's/.*<strong>Key<\/strong><br><code>\([A-Z2-7 ]*\)<\/code>.*/\1/p' | head -1 | tr -d ' ')
-T2=$(echo "$POSTED" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1)
-[ -n "$KEY" ] && [ -n "$T2" ] || fail "no enrolment page after the password: $POSTED"
-CODE6=$(python3 -c "import base64,hashlib,hmac,struct,sys,time;k=sys.argv[1];d=hmac.new(base64.b32decode(k+'='*(-len(k)%8)),struct.pack('>Q',int(time.time())//30),hashlib.sha1).digest();o=d[-1]&15;print('%06d'%((struct.unpack('>I',d[o:o+4])[0]&0x7fffffff)%1000000))" "$KEY")
-ENROLLED=$(curl -s -D - -H "Host: $HOST" -H "Cookie: $(cookies_of "$POSTED")" --data-urlencode "csrf=$T2" --data-urlencode "return_url=$RETURN" --data-urlencode "code=$CODE6" "$URL/auth/login/enroll")
-COOKIES=$(cookies_of "$ENROLLED")
-echo "$COOKIES" | grep -q '__Host-synvro_session=' || fail "enrolment set no session cookie"
-CB=$(curl -s -D - -o /dev/null -H "Host: $HOST" -H "Cookie: $COOKIES" "$URL$RETURN" | sed -n 's/^[Ll]ocation: \(.*\)/\1/p' | tr -d '\r')
-case "$CB" in http://127.0.0.1:9/cb?*code=*) ;; *) fail "authorize after sign-in must return a code, got: $CB";; esac
-AC=$(python3 -c "import sys,urllib.parse as u;print(u.parse_qs(u.urlparse(sys.argv[1]).query)['code'][0])" "$CB")
-OWNER_TOK=$(curl -s -m 10 -H "Host: $HOST" --data-urlencode grant_type=authorization_code --data-urlencode "client_id=$SPA" --data-urlencode "code=$AC" --data-urlencode "code_verifier=$VERIFIER" --data-urlencode "redirect_uri=http://127.0.0.1:9/cb" "$URL/connect/token" | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
+# 2. The owner signs in through it and sets up the authenticator a platform administrator needs (AS-PLT-06).
+OWNER_TOK=$(python3 "$(cygpath -m "$SCRIPTS" 2>/dev/null || echo "$SCRIPTS")/compose_owner.py" "$URL" | tr -d '\r')
 [ -n "$OWNER_TOK" ] || fail "no access token for the owner"
 
 # 4. The owner creates a tenant organization; it becomes Active through the outbox. Without an owner address it is refused.
