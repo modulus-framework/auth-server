@@ -8,8 +8,6 @@ x-app-env: &app-env
   SYNVRO_Valkey__Host: valkey
   SYNVRO_Valkey__Password: ${VALKEY_PASSWORD}
   SYNVRO_OpenBao__Address: http://openbao:8200
-  SYNVRO_OpenBao__Token: ${OPENBAO_DEV_TOKEN}
-  SYNVRO_OpenBao__EnsureMount: "true" # development only: mounts the Transit engine
   SYNVRO_Notifications__PayloadKey: ${NOTIFICATIONS_PAYLOAD_KEY} # base64, exactly 32 bytes
   SYNVRO_Notifications__RecipientSalt: ${NOTIFICATIONS_RECIPIENT_SALT} # base64, at least 16 bytes
   SYNVRO_Protocol__RequireHttps: "false" # development stack only: no TLS in front of the web host; production keeps the default (HTTPS required)
@@ -67,6 +65,24 @@ services:
       timeout: 3s
       retries: 30
 
+  # One-shot: mounts the engines and applies one least-privilege policy and AppRole per service (deploy/openbao). Only this step and OpenBao itself hold the root token.
+  openbao-init:
+    profiles: ["dev"]
+    image: docker.io/openbao/openbao:2
+    entrypoint: ["sh", "/openbao-setup/setup.sh"]
+    environment:
+      BAO_ADDR: http://openbao:8200
+      BAO_TOKEN: ${OPENBAO_DEV_TOKEN}
+      OPENBAO_WEB_SECRET_ID: ${OPENBAO_WEB_SECRET_ID:-dev-only-web-secret-id}
+      OPENBAO_WORKER_SECRET_ID: ${OPENBAO_WORKER_SECRET_ID:-dev-only-worker-secret-id}
+    volumes:
+      - ../openbao:/openbao-setup:ro
+    depends_on:
+      openbao:
+        condition: service_healthy
+    restart: "no"
+    <<: *hardened
+
   # Development mail catcher (profile "dev"): SMTP on 1025 inside the stack, web UI on 8025 is not published; use `docker compose exec` or add a port locally.
   mailpit:
     profiles: ["dev"]
@@ -102,6 +118,9 @@ services:
         PROJECT: Synvro.Host.Web
     environment:
       <<: *app-env
+      # Each service signs in to OpenBao as its own role and can do only what its policy allows.
+      SYNVRO_OpenBao__RoleId: synvro-web
+      SYNVRO_OpenBao__SecretId: ${OPENBAO_WEB_SECRET_ID:-dev-only-web-secret-id}
       # The setup token is left here for the operator (mode 0600 in a 0700 directory). /tmp is an in-memory file system (see x-hardened): nothing of it is on disk or in a backup.
       SYNVRO_Platform__SetupTokenDirectory: /tmp/synvro-setup
     ports:
@@ -113,6 +132,8 @@ services:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
+      openbao-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/live HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
       interval: 5s
@@ -128,6 +149,8 @@ services:
         PROJECT: Synvro.Host.Worker
     environment:
       <<: *app-env
+      SYNVRO_OpenBao__RoleId: synvro-worker
+      SYNVRO_OpenBao__SecretId: ${OPENBAO_WORKER_SECRET_ID:-dev-only-worker-secret-id}
       SYNVRO_Notifications__Smtp__Host: mailpit # development: the Mailpit catcher; production sets a real relay and its credentials
       SYNVRO_Notifications__Smtp__Port: "1025"
       SYNVRO_Notifications__Smtp__Security: None
@@ -137,6 +160,8 @@ services:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
+      openbao-init:
+        condition: service_completed_successfully
     <<: *hardened
 
 volumes:

@@ -60,6 +60,16 @@ PSEC=$(echo "$KV" | python3 -c "import sys,json;print(json.load(sys.stdin)['data
 [ -n "$PSEC" ] || fail "empty secret in OpenBao"
 logs | grep -qF "$PSEC" && fail "the portal client secret is in the web log"
 
+# Least privilege (gap G-02): neither host holds the root token, and the worker's own role cannot read the portal secret that the web role wrote.
+for service in web worker; do
+  ENVIRONMENT=$($CLI inspect "$($CLI ps --filter "name=$service" --format '{{.Names}}' | head -1)" --format '{{range .Config.Env}}{{println .}}{{end}}')
+  echo "$ENVIRONMENT" | grep -q "^SYNVRO_OpenBao__RoleId=synvro-$service$" || fail "$service does not sign in with its own role"
+  if echo "$ENVIRONMENT" | grep -qF -- "$BAO_TOKEN"; then fail "$service holds the OpenBao root token"; fi
+done
+WORKER_SECRET_ID=$($CLI inspect "$($CLI ps --filter name=worker --format '{{.Names}}' | head -1)" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^SYNVRO_OpenBao__SecretId=//p')
+DENIED=$($CLI exec -e BAO_ADDR=http://127.0.0.1:8200 -e "SECRET_ID=$WORKER_SECRET_ID" -e "TID=$TID" "$($CLI ps --filter name=openbao --format '{{.Names}}' | head -1)" sh -c 'T=$(bao write -field=token auth/approle/login role_id=synvro-worker secret_id="$SECRET_ID") && ! BAO_TOKEN=$T bao read "secret/data/organizations/$TID/account-portal-client" 2>&1') || fail "the worker role could not sign in, or could read the portal secret"
+echo "$DENIED" | grep -q 'permission denied' || fail "expected permission denied for the worker role, got: $DENIED"
+
 # 6. The owner invitation reaches Mailpit with a link to the tenant's own host; nobody holds a role yet.
 THOST="$SLUG.auth.localhost"
 [ "$(PG -c "select count(*) from authz.role_assignments where organization_id='$TID' and subject_type='user'")" = 0 ] || fail "a user holds a role before anyone accepted"
