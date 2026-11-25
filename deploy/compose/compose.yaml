@@ -102,6 +102,8 @@ services:
         PROJECT: Synvro.Host.Web
     environment:
       <<: *app-env
+      # The setup token is left here for the operator (mode 0600 in a 0700 directory). /tmp is an in-memory file system (see x-hardened): nothing of it is on disk or in a backup.
+      SYNVRO_Platform__SetupTokenDirectory: /tmp/synvro-setup
     ports:
       - "${SYNVRO_WEB_PORT:-18080}:8080"
       # Internal /metrics listener: loopback only, never behind the public proxy.

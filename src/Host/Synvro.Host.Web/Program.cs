@@ -27,6 +27,14 @@ using Synvro.BuildingBlocks.Infrastructure.Health;
 using Synvro.BuildingBlocks.Infrastructure.Http;
 using Synvro.BuildingBlocks.Infrastructure.Metrics;
 
+// Operator command (FR-PLT-001): "dotnet Synvro.Host.Web.dll setup-token" prints the waiting setup token once and removes its file. It starts no server and needs no database.
+if (args is [SetupTokenCommand.Name])
+{
+    var configuration = new ConfigurationBuilder().AddEnvironmentVariables().AddEnvironmentVariables("SYNVRO_").Build();
+    var development = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+    return SetupTokenCommand.Run(new SetupTokenFile(configuration["Platform:SetupTokenDirectory"], development), Console.Out, Console.Error);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SYNVRO_");
 builder.ConfigureSynvroShutdown();
@@ -44,7 +52,8 @@ builder.Services.AddOrganizationTenancy();
 // Platform:AdminSignInRedirectUris:0.. are the exact addresses of the admin sign-in client; first-run setup is refused without a valid one.
 builder.Services.AddPlatformBootstrap(new PlatformOptions(
     builder.Configuration.GetSection("Platform")["Hostname"] ?? "platform.auth.localhost",
-    AdminSignInRedirectUris: builder.Configuration.GetSection("Platform:AdminSignInRedirectUris").Get<string[]>()?.Where(u => !string.IsNullOrWhiteSpace(u)).ToArray()));
+    AdminSignInRedirectUris: builder.Configuration.GetSection("Platform:AdminSignInRedirectUris").Get<string[]>()?.Where(u => !string.IsNullOrWhiteSpace(u)).ToArray(),
+    SetupTokenDirectory: builder.Configuration.GetSection("Platform")["SetupTokenDirectory"]));
 builder.Services.AddAuthorizationModule();
 builder.Services.AddUsersModule();
 // The pepper keys the hash of client secrets; without it no client secret can be issued or verified (fail closed). OpenBao-backed once module 006 lands.
@@ -101,6 +110,7 @@ app.MapProtocolEndpoints(); // /connect/authorize (OpenIddict passthrough)
 app.MapAuthFlowsEndpoints(); // /auth/login, /auth/logout
 
 await app.RunAsync();
+return 0;
 
 // Marker so integration tests can use WebApplicationFactory<Program>.
 #pragma warning disable CA1050

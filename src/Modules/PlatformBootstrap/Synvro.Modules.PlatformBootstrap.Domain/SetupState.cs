@@ -4,12 +4,12 @@ using Synvro.BuildingBlocks.Domain;
 namespace Synvro.Modules.PlatformBootstrap.Domain;
 
 /// <summary>
-/// First-run setup (FR-PLT-001). A one-time token is issued on start, only its SHA-256 hash is kept, it expires after 15 minutes, and exactly one owner can be created with it:
+/// First-run setup (FR-PLT-001). A one-time token is issued on start, only its SHA-256 hash is kept, it expires after 30 minutes, and exactly one owner can be created with it:
 /// afterwards setup mode is permanently disabled.
 /// </summary>
 public sealed class SetupState
 {
-    public static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(30);
 
     private SetupState(DateTimeOffset? completedAt, byte[]? tokenHash, DateTimeOffset? tokenExpiresAt)
     {

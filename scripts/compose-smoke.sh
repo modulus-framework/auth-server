@@ -25,21 +25,26 @@ for i in $(seq 1 90); do
     curl -s -m 3 "http://127.0.0.1:${METRICS_PORT:-19464}/metrics" | grep -q 'synvro_http_requests_total' || { echo "/metrics missing on internal listener"; exit 1; }
     # Organization resolution (FR-RLM-004): an unknown Host is refused with 421 and never served by a default organization; health stays host-agnostic.
     [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nobody.example' "http://127.0.0.1:$PORT/anything")" = "421" ] || { echo "unknown host must get 421"; exit 1; }
-    # First-run setup (FR-PLT-001): the token is printed once on the web container's console, a wrong token is 401, and a valid token creates the first owner
-    # (module 004 is installed). /setup/owner is the only path served before an organization exists.
+    # First-run setup (FR-PLT-001, AS-PLT-17): the token waits in a 0600 file in a 0700 directory, an operator command prints it once and removes the file, and it is in no log. A wrong
+    # token is 401 and a valid token creates the first owner (module 004 is installed). /setup/owner is the only path served before an organization exists.
     for i in $(seq 1 15); do
-      TOKEN=$($COMPOSE logs web 2>&1 | sed -n 's/.*SETUP MODE: one-time setup token[^:]*: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1)
-      [ -n "$TOKEN" ] && break
+      MODES=$($COMPOSE exec -T web sh -c 'stat -c %a /tmp/synvro-setup /tmp/synvro-setup/setup-token' 2>/dev/null | tr -d '\r' | tr '\n' ' ') && break
       sleep 2
     done
-    [ -n "${TOKEN:-}" ] || { echo "setup token was not printed"; exit 1; }
+    [ "${MODES:-}" = "700 600 " ] || { echo "the setup token file must be 0600 in a 0700 directory, got: ${MODES:-no file}"; exit 1; }
+    TOKEN=$($COMPOSE exec -T web dotnet Synvro.Host.Web.dll setup-token 2>/dev/null | tr -d '\r')
+    [ -n "$TOKEN" ] || { echo "the retrieval command returned no setup token"; exit 1; }
+    if $COMPOSE exec -T web dotnet Synvro.Host.Web.dll setup-token >/dev/null 2>&1; then echo "the setup token must be retrievable only once"; exit 1; fi
+    [ "$($COMPOSE exec -T web sh -c 'ls -A /tmp/synvro-setup | wc -l' | tr -d '\r ')" = 0 ] || { echo "the retrieval must leave no file"; exit 1; }
     BODY='{"setupToken":"%s","email":"owner@example.com","displayName":"Owner","password":"correct-horse-battery"}'
     [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$(printf "$BODY" wrong)" "http://127.0.0.1:$PORT/setup/owner")" = "401" ] || { echo "wrong setup token must get 401"; exit 1; }
     CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$(printf "$BODY" "$TOKEN")" "http://127.0.0.1:$PORT/setup/owner")
     case "$CODE" in 200|201|204) ;; *) echo "setup with the valid token must succeed, got $CODE"; exit 1;; esac
     # The same token must not work twice.
     [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$(printf "$BODY" "$TOKEN")" "http://127.0.0.1:$PORT/setup/owner")" != "$CODE" ] || { echo "setup token must be single use"; exit 1; }
-    echo "OK: all components up"
+    if $COMPOSE logs 2>&1 | grep -qF -- "$TOKEN"; then echo "the setup token is in a log"; exit 1; fi
+    [ "$($COMPOSE exec -T postgres psql -U synvro_migrator synvro -tAc "select count(*) from core.outbox_messages where position('$TOKEN' in payload::text) > 0" | tr -d '\r')" = 0 ] || { echo "the setup token is in an event"; exit 1; }
+    echo "OK: all components up; the setup token was delivered by file and is in no log or event"
     exit 0
   fi
   sleep 2

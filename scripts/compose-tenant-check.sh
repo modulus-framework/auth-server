@@ -30,7 +30,7 @@ for i in $(seq 1 90); do curl -s -m 3 "$URL/health/ready" | grep -q '"status":"u
 
 # 1. First-run setup, then the Platform Organization is Active with its admin sign-in client only.
 for i in $(seq 1 30); do
-  TOKEN=$(logs | sed -n 's/.*SETUP MODE: one-time setup token[^:]*: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1); [ -n "$TOKEN" ] && break; sleep 2
+  TOKEN=$($CLI exec "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" dotnet Synvro.Host.Web.dll setup-token 2>/dev/null | tr -d '\r') && [ -n "$TOKEN" ] && break; sleep 2
 done
 [ -n "${TOKEN:-}" ] || fail "no setup token"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"setupToken\":\"$TOKEN\",\"email\":\"owner@example.com\",\"displayName\":\"Owner\",\"password\":\"$PASSWORD\"}" "$URL/setup/owner")

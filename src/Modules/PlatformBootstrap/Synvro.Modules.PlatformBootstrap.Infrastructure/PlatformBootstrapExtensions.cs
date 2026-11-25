@@ -35,6 +35,7 @@ public static class PlatformBootstrapExtensions
         services.AddScoped<SetupTokenIssuer>();
         services.AddScoped<PlatformAdminQueries>();
         services.AddSingleton<IOrganizationResolutionExemption, SetupPathExemption>();
+        services.AddSingleton<ISetupTokenDelivery>(sp => new SetupTokenFile(options.SetupTokenDirectory, sp.GetService<IHostEnvironment>()?.IsDevelopment() == true));
         services.AddHostedService<SetupTokenService>();
         return services;
     }
@@ -47,10 +48,10 @@ internal sealed class SetupPathExemption : IOrganizationResolutionExemption
 }
 
 /// <summary>
-/// Issues the setup token when the host starts while setup is open (FR-PLT-001) and writes it to the console only: not to the logging pipeline, which may ship to external systems.
-/// Retries until the database is ready; never throws into the host.
+/// Issues the setup token when the host starts while setup is open (FR-PLT-001) and leaves it in the operator's file. The token is never written to the logs or the console: the log says only
+/// where it is and how to read it. Retries until the database is ready; never throws into the host.
 /// </summary>
-internal sealed partial class SetupTokenService(IServiceScopeFactory scopes, ILogger<SetupTokenService> logger) : BackgroundService
+internal sealed partial class SetupTokenService(IServiceScopeFactory scopes, ISetupTokenDelivery delivery, ILogger<SetupTokenService> logger) : BackgroundService
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
@@ -61,10 +62,18 @@ internal sealed partial class SetupTokenService(IServiceScopeFactory scopes, ILo
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var token = await scope.ServiceProvider.GetRequiredService<SetupTokenIssuer>().IssueIfSetupOpenAsync(stoppingToken);
-                if (token is not null)
+                var outcome = await scope.ServiceProvider.GetRequiredService<SetupTokenIssuer>().IssueAndDeliverAsync(delivery, stoppingToken);
+                switch (outcome.Kind)
                 {
-                    await Console.Error.WriteLineAsync($"[synvro] SETUP MODE: one-time setup token (valid 15 minutes, shown once): {token}");
+                    case SetupTokenOutcomeKind.Delivered:
+                        LogDelivered(logger, delivery.Location, SetupTokenCommand.Name);
+                        break;
+                    case SetupTokenOutcomeKind.AlreadyWaiting:
+                        LogWaiting(logger, delivery.Location, SetupTokenCommand.Name);
+                        break;
+                    case SetupTokenOutcomeKind.Unavailable:
+                        LogUnavailable(logger, outcome.Detail ?? string.Empty);
+                        break;
                 }
 
                 return;
@@ -80,6 +89,15 @@ internal sealed partial class SetupTokenService(IServiceScopeFactory scopes, ILo
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "SETUP MODE: a setup token (valid 30 minutes) is in {Location}. Read it once with the '{Command}' command of this host.")]
+    private static partial void LogDelivered(ILogger logger, string location, string command);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "SETUP MODE: an earlier setup token file is still in {Location} and was left as it is. Read it with the '{Command}' command; if it has expired, restart afterwards for a new one.")]
+    private static partial void LogWaiting(ILogger logger, string location, string command);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "SETUP MODE: no setup token was issued, so setup cannot be completed. {Reason}")]
+    private static partial void LogUnavailable(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Setup token could not be issued yet ({ErrorType}); retrying.")]
     private static partial void LogRetry(ILogger logger, string errorType);

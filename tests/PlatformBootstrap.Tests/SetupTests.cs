@@ -24,7 +24,7 @@ public class SetupTests
         Assert.NotNull(h.Repository.State.TokenHash);
         Assert.Equal(SetupState.Hash(token), h.Repository.State.TokenHash);
         Assert.DoesNotContain(token, Convert.ToBase64String(h.Repository.State.TokenHash!), StringComparison.Ordinal);
-        Assert.Equal(h.Clock.Now + TimeSpan.FromMinutes(15), h.Repository.State.TokenExpiresAt);
+        Assert.Equal(h.Clock.Now + TimeSpan.FromMinutes(30), h.Repository.State.TokenExpiresAt);
         Assert.Equal(["begin", "commit"], h.Uow.Steps);
     }
 
@@ -120,7 +120,7 @@ public class SetupTests
         Assert.Single(h.Repository.Admins);
     }
 
-    // AS-PLT-03: expired token (> 15 min) is 401; a new token needs a restart.
+    // AS-PLT-03: expired token (> 30 min) is 401; a new token needs a restart.
     [Fact]
     [Trait("FR", "FR-PLT-001")]
     [Trait("AS", "AS-PLT-03")]
@@ -128,7 +128,7 @@ public class SetupTests
     {
         var h = new Harness();
         var token = await h.Issuer.IssueIfSetupOpenAsync(default);
-        h.Clock.Now = h.Clock.Now.AddMinutes(15).AddSeconds(1);
+        h.Clock.Now = h.Clock.Now.AddMinutes(30).AddSeconds(1);
 
         var result = await h.Bus.SendAsync(new CompleteSetupCommand(token, "owner@example.com", "Owner", StrongPassword));
 

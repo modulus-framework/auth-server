@@ -86,7 +86,13 @@ def scenario(base):
     browser = Browser(base)
     wait("the stack", lambda: '"status":"up"' in browser.request("/health/ready")[2], 180)
 
-    setup = wait("the setup token", lambda: re.findall(r"SETUP MODE: one-time setup token[^:]*: ([A-Za-z0-9_-]+)", logs("web")), 60)[-1]
+    def retrieve_setup_token():
+        try:
+            return run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip()
+        except subprocess.CalledProcessError:
+            return None  # not there yet
+
+    setup = wait("the setup token", retrieve_setup_token, 60)
     status, _, body = browser.request("/setup/owner", body={"setupToken": setup, "email": OWNER, "displayName": "Owner", "password": OWNER_PASSWORD})
     check(status == 201, f"setup answered {status}: {body}")
     wait("an Active platform organization", lambda: sql("select status from organizations.organizations where slug='platform'") == "Active")
@@ -202,6 +208,7 @@ def scenario(base):
         check(found == "1", f"expected one audit record {action} with the request's correlation id, found {found}")
     for name in ("web", "worker"):
         text = logs(name)
+        check(setup not in text, f"the setup token is in the {name} log")
         check(not any(code in text for code in codes), f"a recovery code is in the {name} log")
 
 

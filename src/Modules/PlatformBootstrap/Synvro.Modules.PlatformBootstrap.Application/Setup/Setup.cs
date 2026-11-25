@@ -10,10 +10,10 @@ using Synvro.Modules.PlatformBootstrap.Domain;
 namespace Synvro.Modules.PlatformBootstrap.Application.Setup;
 
 /// <summary>
-/// Set per installation. <c>Hostname</c> (<c>Platform:Hostname</c>) is where the Platform Organization lives. <c>AdminSignInRedirectUris</c> (<c>Platform:AdminSignInRedirectUris</c>) are the
+/// Set per installation. <c>SetupTokenDirectory</c> (<c>Platform:SetupTokenDirectory</c>) is where the setup token is left for the operator. <c>Hostname</c> (<c>Platform:Hostname</c>) is where the Platform Organization lives. <c>AdminSignInRedirectUris</c> (<c>Platform:AdminSignInRedirectUris</c>) are the
 /// exact addresses of the admin sign-in client; without a valid one setup is refused.
 /// </summary>
-public sealed record PlatformOptions(string Hostname = "platform.auth.localhost", string OrganizationName = "Platform", IReadOnlyList<string>? AdminSignInRedirectUris = null);
+public sealed record PlatformOptions(string Hostname = "platform.auth.localhost", string OrganizationName = "Platform", IReadOnlyList<string>? AdminSignInRedirectUris = null, string? SetupTokenDirectory = null);
 
 /// <summary>
 /// FR-PLT-001 / FR-PLT-002: complete first-run setup. Unauthenticated by design: the one-time token is the credential. In one transaction it verifies the token under a row lock,
@@ -126,18 +126,53 @@ public sealed class CompleteSetupHandler(
 }
 
 /// <summary>
-/// Issues the one-time setup token on start (FR-PLT-001). The plaintext is returned once to the caller (written to the console, not to logs); only the hash is stored. Every start
-/// while setup is open replaces the token, so an expired token is fixed by a restart (AS-PLT-03).
+/// Issues the one-time setup token on start (FR-PLT-001). Only the hash is stored; the token itself goes to <see cref="ISetupTokenDelivery"/> and nowhere else. A start that can deliver replaces
+/// the token, so an expired one is fixed by retrieving (or removing) the old file and restarting (AS-PLT-03). A start that cannot deliver changes nothing (AS-PLT-20).
 /// </summary>
 public sealed class SetupTokenIssuer(IPlatformRepository repository, IUnitOfWork unitOfWork, IClock clock)
 {
-    /// <summary>Returns the new token, or null when setup is already completed.</summary>
-    public async Task<string?> IssueIfSetupOpenAsync(CancellationToken cancellationToken)
+    /// <summary>Issues and delivers a token while setup is open. The hash is committed before the token is delivered; if delivery fails the caller retries, which issues another.</summary>
+    public async Task<SetupTokenOutcome> IssueAndDeliverAsync(ISetupTokenDelivery delivery, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+        SetupTokenDeliveryCheck? blocked = null;
+        var token = await IssueAsync(
+            () =>
+            {
+                var check = delivery.Check();
+                blocked = check.State == SetupTokenDeliveryState.Ready ? null : check;
+                return blocked is null;
+            },
+            cancellationToken);
+        if (blocked is not null)
+        {
+            return new SetupTokenOutcome(blocked.State == SetupTokenDeliveryState.Waiting ? SetupTokenOutcomeKind.AlreadyWaiting : SetupTokenOutcomeKind.Unavailable, blocked.Detail);
+        }
+
+        if (token is null)
+        {
+            return new SetupTokenOutcome(SetupTokenOutcomeKind.SetupCompleted);
+        }
+
+        await delivery.DeliverAsync(token, cancellationToken);
+        return new SetupTokenOutcome(SetupTokenOutcomeKind.Delivered);
+    }
+
+    /// <summary>Returns the new token, or null when setup is already completed. The caller must keep it out of logs, events and responses.</summary>
+    public Task<string?> IssueIfSetupOpenAsync(CancellationToken cancellationToken) => IssueAsync(static () => true, cancellationToken);
+
+    private async Task<string?> IssueAsync(Func<bool> mayReplace, CancellationToken cancellationToken)
     {
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
             var state = await repository.LockSetupStateAsync(cancellationToken);
+            if (state.IsCompleted || !mayReplace())
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return null;
+            }
+
             var token = state.IssueToken(clock.UtcNow);
             if (token.IsFailure)
             {
