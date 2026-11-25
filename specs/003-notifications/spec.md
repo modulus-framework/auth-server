@@ -27,7 +27,7 @@ As an organization administrator, I want to use our SMTP server so that mail com
 ## 3. Functional requirements
 Format: `FR-id` — requirement `⇢ BRS reference`.
 
-- **FR-NTF-001** Provider abstraction `INotificationChannel` (SMTP implemented with MailKit, MIT). Per-organization SMTP override with platform default. SMTP credentials stored as vault references. ⇢ 5.18, PLT-011, RLM-009
+- **FR-NTF-001** Provider abstraction `INotificationChannel` (SMTP implemented with MailKit, MIT). Per-organization SMTP override with platform default. SMTP credentials stored as vault references. TLS certificates are always validated (chain, validity period, server purpose, host name) and there is no setting that turns validation off. The operator may trust private certificate authorities in addition to the system ones with `Notifications:Smtp:TrustedCaBundlePath` (see section 7). ⇢ 5.18, PLT-011, RLM-009
 - **FR-NTF-002** Delivery through the outbox with retry (exponential backoff, max 8 attempts, dead-letter), status tracking, idempotent on `(template, subject, dedupe_key)`. ⇢ 5.18
 - **FR-NTF-003** Template engine: sandboxed, localized (fallback chain `locale → organization default → en`), versioned. System templates for verification, reset, login alert, MFA change, suspension, security alert. ⇢ 5.18, 5.19
 - **FR-NTF-004** Notification history (metadata only, **no tokens/links retained after expiry**). ⇢ 5.18
@@ -36,6 +36,8 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
 
 - AS-NTF-01 [FR-NTF-001] Given an organization with its own SMTP override, when a mail is sent, then the organization server is used; without override, the platform default is used; credentials are never returned by the API.
+- AS-NTF-07 [FR-NTF-001] Given a configured private CA bundle, when the SMTP server presents a valid certificate issued under it (STARTTLS or implicit TLS), then the connection succeeds and the mail is sent with authentication; the system CAs stay trusted.
+- AS-NTF-08 [FR-NTF-001] Given a certificate that is untrusted, expired, issued for another host name or not valid for server authentication, when connecting, then it is refused before any credential or mail is sent; given a configured bundle that is unreadable or invalid, when the worker starts, then startup fails.
 - AS-NTF-02 [FR-NTF-002] Given SMTP down, when a notification is queued, then it is retried with exponential backoff up to 8 times then dead-lettered with an alert.
 - AS-NTF-03 [FR-NTF-002] Given the same (template, subject, dedupe_key) queued twice, when processed, then one message is sent.
 - AS-NTF-04 [FR-NTF-003] Given a template referencing a non-allow-listed variable or filter, when saved, then 422 and the template is not stored.
@@ -52,6 +54,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | AB-16 | SSRF through federation discovery, webhooks, logo URLs | Egress allow-list/deny private ranges, DNS-rebinding-safe fetcher, size/time caps |
 
 ## 7. Edge cases and design notes
+- **Private CA bundle (owner decision, 2026-11-25).** `Notifications:Smtp:TrustedCaBundlePath` is optional and names a PEM file of CA certificates, mounted read-only. It is operator configuration only and applies to every SMTP connection, the platform server and organizations' own servers alike; organizations cannot set it. System CAs stay trusted. The bundle is read once at startup (restart to rotate). Startup fails if the file cannot be read, holds no certificate, holds anything other than certificates (for example a private key), a malformed block, a certificate that is not a CA, or one that is expired or not yet valid. For a chain under a private CA, revocation is checked whenever a certificate in it names a CRL or OCSP source, and an unobtainable answer refuses the connection; a chain that names none is accepted without a revocation check.
 - SMTP down → retried then dead-lettered with alert; template with disallowed variable rejected at save; reset link never present in stored history.
 
 ## 8. Out of scope

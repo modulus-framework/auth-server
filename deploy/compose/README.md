@@ -26,3 +26,6 @@ Hardening applied to the .NET containers: non-root user, read-only root filesyst
 - Images use tags. Release builds pin every image by digest and sign them (`docs/operations/deployment.md` section 7).
 - Role passwords in `.env.example` are placeholders: never reuse them.
 - The migrator prints a harmless Kerberos library message when probing GSS encryption; it does not affect the result.
+
+## Private certificate authority for SMTP
+If the mail server's certificate comes from a private CA, mount the CA certificates (PEM, certificates only, never a key) read-only into the `worker` service and set `Notifications__Smtp__TrustedCaBundlePath` to the mounted path. The system CAs stay trusted. The worker does not start if the file is unreadable or invalid, and it reads the file once, so restart it after changing the bundle. Rules: `specs/003-notifications/spec.md` section 7. There is no setting that turns certificate validation off.

@@ -10,8 +10,8 @@ using Synvro.Modules.Notifications.Infrastructure;
 
 namespace Synvro.Notifications.Tests;
 
-/// <summary>An SMTP server that offers TLS (STARTTLS or from the first byte) with a self-signed certificate nobody trusts, and records every command it sees.</summary>
-internal sealed class UntrustedTlsSmtpServer : IAsyncDisposable
+/// <summary>An SMTP server that offers TLS (STARTTLS or from the first byte) with the given certificate, or a self-signed one nobody trusts, and records every command it sees.</summary>
+internal sealed class TlsSmtpServer : IAsyncDisposable
 {
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource stop = new();
@@ -19,16 +19,26 @@ internal sealed class UntrustedTlsSmtpServer : IAsyncDisposable
     private readonly bool implicitTls;
     private readonly Task loop;
 
-    public UntrustedTlsSmtpServer(bool implicitTls)
+    private readonly SslStreamCertificateContext context;
+
+    public TlsSmtpServer(bool implicitTls, X509Certificate2? serverCertificate = null, params X509Certificate2[] intermediates)
     {
         this.implicitTls = implicitTls;
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256);
-        using var self = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        certificate = X509CertificateLoader.LoadPkcs12(self.Export(X509ContentType.Pfx), null);
+        certificate = serverCertificate ?? SelfSigned();
+        context = SslStreamCertificateContext.Create(certificate, [.. intermediates], offline: true);
         listener.Start();
         loop = Task.Run(AcceptAsync);
     }
+
+    private static X509Certificate2 SelfSigned()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256);
+        using var self = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(self.Export(X509ContentType.Pfx), null);
+    }
+
+    private Task AuthenticateAsync(SslStream ssl) => ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificateContext = context });
 
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
@@ -59,7 +69,7 @@ internal sealed class UntrustedTlsSmtpServer : IAsyncDisposable
             if (implicitTls)
             {
                 var ssl = new SslStream(stream);
-                await ssl.AuthenticateAsServerAsync(certificate);
+                await AuthenticateAsync(ssl);
                 stream = ssl;
             }
 
@@ -77,23 +87,34 @@ internal sealed class UntrustedTlsSmtpServer : IAsyncDisposable
                 {
                     case "EHLO":
                         await Say("250-untrusted");
-                        await Say(implicitTls ? "250 AUTH PLAIN LOGIN" : "250-STARTTLS");
+                        await Say(implicitTls ? "250 AUTH PLAIN" : "250-STARTTLS");
                         if (!implicitTls)
                         {
-                            await Say("250 AUTH PLAIN LOGIN");
+                            await Say("250 AUTH PLAIN");
                         }
 
                         break;
                     case "STARTTLS":
                         await Say("220 go ahead");
                         var ssl = new SslStream(stream);
-                        await ssl.AuthenticateAsServerAsync(certificate);
+                        await AuthenticateAsync(ssl);
                         stream = ssl;
                         reader = new StreamReader(stream, Encoding.ASCII);
                         break;
                     case "QUIT":
                         await Say("221 bye");
                         return;
+                    case "AUTH":
+                        await Say("235 accepted");
+                        break;
+                    case "DATA":
+                        await Say("354 go on");
+                        while (await reader.ReadLineAsync() is { } data && data != ".")
+                        {
+                        }
+
+                        await Say("250 queued");
+                        break;
                     default:
                         await Say("250 ok");
                         break;
@@ -134,7 +155,7 @@ public class TlsSmtpTests
     [Trait("AB", "AB-16")]
     public async Task A_server_with_an_untrusted_certificate_is_refused_and_never_sees_credentials_or_mail(SmtpSecurity security, bool implicitTls)
     {
-        await using var server = new UntrustedTlsSmtpServer(implicitTls);
+        await using var server = new TlsSmtpServer(implicitTls);
 
         var result = await Channel(server.Port, security).SendAsync(Message(), default);
 

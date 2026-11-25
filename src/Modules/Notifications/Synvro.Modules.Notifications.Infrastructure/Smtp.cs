@@ -34,6 +34,9 @@ public sealed class SmtpOptions
     [System.ComponentModel.DataAnnotations.Range(1, 120)]
     public int TimeoutSeconds { get; set; } = 30;
 
+    /// <summary>Optional PEM file of private certificate authorities (mounted read-only), trusted in addition to the system ones for every SMTP connection. See <see cref="SmtpTrust"/>.</summary>
+    public string? TrustedCaBundlePath { get; set; }
+
     /// <summary>Development and tests: lets an organization's own SMTP host resolve to a private or loopback address. Off by default (AB-16, SSRF). The platform server is operator-configured and always allowed.</summary>
     public bool AllowPrivateNetworks { get; set; }
 
@@ -70,11 +73,16 @@ public sealed class PostgresEmailSettingsStore(NpgsqlDataSource dataSource) : IE
 /// SMTP provider (FR-NTF-001) on MailKit. The organization's override is used when it has one, otherwise the platform server; a broken override never falls back to the platform server, which
 /// would send the organization's mail through someone else's. Failure codes are short (<c>smtp_550</c>, <c>timeout</c>), never recipients, content or server text.
 /// </summary>
-public sealed partial class SmtpNotificationChannel(SmtpOptions platform, IEmailSettingsStore overrides, ISecretResolver? secrets, ILogger<SmtpNotificationChannel> logger) : INotificationChannel
+public sealed partial class SmtpNotificationChannel(SmtpOptions platform, IEmailSettingsStore overrides, ISecretResolver? secrets, ILogger<SmtpNotificationChannel> logger, SmtpTrust? trust = null) : INotificationChannel
 {
     public async Task<ChannelResult> SendAsync(OutgoingMessage message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        if (!string.IsNullOrWhiteSpace(platform.TrustedCaBundlePath) && trust is null)
+        {
+            throw new InvalidOperationException("a private CA bundle is configured but was not loaded"); // never send with other trust than configured
+        }
+
         if (!MailboxAddress.TryParse(message.Recipient, out var to) || to is null)
         {
             return ChannelResult.PermanentFailure("recipient_invalid");
@@ -131,6 +139,11 @@ public sealed partial class SmtpNotificationChannel(SmtpOptions platform, IEmail
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(platform.TimeoutSeconds));
             using var client = new SmtpClient { Timeout = platform.TimeoutSeconds * 1000 };
+            if (trust is not null)
+            {
+                client.ServerCertificateValidationCallback = trust.Validate;
+            }
+
             using var socket = await ConnectAsync(settings.Host, settings.Port, allowPrivate: !isOverride || platform.AllowPrivateNetworks, timeout.Token);
             await client.ConnectAsync(socket, settings.Host, settings.Port, settings.Security switch { SmtpSecurity.Tls => SecureSocketOptions.SslOnConnect, SmtpSecurity.StartTls => SecureSocketOptions.StartTls, _ => SecureSocketOptions.None }, timeout.Token);
             if (!string.IsNullOrEmpty(settings.Username))

@@ -107,6 +107,7 @@ public static class NotificationsExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
         var options = configuration.GetSection(SmtpOptions.Section).Get<SmtpOptions>() ?? new SmtpOptions();
+        var trust = SmtpTrust.Load(options.TrustedCaBundlePath); // first, so that a bad bundle stops startup even without a platform server
         if (string.IsNullOrWhiteSpace(options.Host))
         {
             return services; // no platform server: the worker stays idle (and warns) unless an organization has its own override
@@ -114,7 +115,7 @@ public static class NotificationsExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<IEmailSettingsStore, PostgresEmailSettingsStore>();
-        services.AddSingleton<INotificationChannel>(sp => new SmtpNotificationChannel(options, sp.GetRequiredService<IEmailSettingsStore>(), sp.GetService<ISecretResolver>(), sp.GetRequiredService<ILogger<SmtpNotificationChannel>>()));
+        services.AddSingleton<INotificationChannel>(sp => new SmtpNotificationChannel(options, sp.GetRequiredService<IEmailSettingsStore>(), sp.GetService<ISecretResolver>(), sp.GetRequiredService<ILogger<SmtpNotificationChannel>>(), trust));
         return services;
     }
 
