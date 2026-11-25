@@ -10,6 +10,7 @@
     <PackageReference Include="coverlet.collector" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Modules/Applications/Synvro.Modules.Applications.Infrastructure/Synvro.Modules.Applications.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Applications\Synvro.Modules.Applications.Application\Synvro.Modules.Applications.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\Applications\Synvro.Modules.Applications.Domain\Synvro.Modules.Applications.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Applications\Synvro.Modules.Applications.Contracts\Synvro.Modules.Applications.Contracts.csproj" />

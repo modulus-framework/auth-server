@@ -1,0 +1,136 @@
+using System.Diagnostics;
+
+namespace Synvro.Host.Web.Tests;
+
+/// <summary>
+/// FR-FND-005, AS-FND-11: the real web host and worker, started as processes, refuse to run with a mandatory key that is missing, not base64 or of the wrong size. The message names the
+/// setting and never shows its value. No database is needed: keys are checked before anything connects.
+/// </summary>
+public sealed class HostStartupKeyTests
+{
+    private const string Web = "Synvro.Host.Web";
+    private const string Worker = "Synvro.Host.Worker";
+
+    private static string Key(int bytes, byte fill) => Convert.ToBase64String(Enumerable.Repeat(fill, bytes).ToArray());
+
+    private static Dictionary<string, string> Valid() => new(StringComparer.Ordinal)
+    {
+        ["Mfa__SecretKey"] = Key(32, 11),
+        ["Applications__SecretPepper"] = Key(32, 12),
+        ["Notifications__PayloadKey"] = Key(32, 13),
+        ["Notifications__RecipientSalt"] = Key(16, 14),
+    };
+
+    public static TheoryData<string, string, string?> BrokenKeys()
+    {
+        var data = new TheoryData<string, string, string?>();
+        void Add(string host, string setting, params string?[] values)
+        {
+            foreach (var value in values)
+            {
+                data.Add(host, setting, value);
+            }
+        }
+
+        Add(Web, "Mfa__SecretKey", null, "canary-not-base64!!", Key(31, 90), Key(33, 91));
+        Add(Web, "Applications__SecretPepper", null, "canary-not-base64!!", Key(31, 92));
+        Add(Web, "Notifications__PayloadKey", null, "canary-not-base64!!", Key(31, 93), Key(33, 94));
+        Add(Web, "Notifications__RecipientSalt", null, "canary-not-base64!!", Key(15, 95));
+        Add(Worker, "Notifications__PayloadKey", null, Key(31, 96));
+        Add(Worker, "Notifications__RecipientSalt", null, Key(15, 97));
+        return data;
+    }
+
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-11")]
+    [MemberData(nameof(BrokenKeys))]
+    public async Task A_host_refuses_to_start_and_names_the_setting_but_not_its_value(string host, string setting, string? value)
+    {
+        var settings = Valid();
+        if (value is null)
+        {
+            settings.Remove(setting);
+        }
+        else
+        {
+            settings[setting] = value;
+        }
+
+        var (exitCode, output) = await StartAsync(host, settings);
+
+        Assert.True(exitCode is not null and not 0, $"{host} must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains(setting.Replace("__", ":", StringComparison.Ordinal), output, StringComparison.Ordinal);
+        if (value is not null)
+        {
+            Assert.DoesNotContain(value, output, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-11")]
+    [InlineData("Applications__RetiredSecretPeppers__1", "canary-not-base64!!")]
+    [InlineData("Mfa__RetiredSecretKeys__1", "canary-not-base64!!")]
+    [InlineData("Notifications__RetiredPayloadKeys__2", "canary-not-base64!!")]
+    public async Task A_broken_retired_key_stops_the_web_host_too(string setting, string value)
+    {
+        var settings = Valid();
+        settings["Applications__SecretPepperId"] = "2";
+        settings["Mfa__SecretKeyVersion"] = "2";
+        settings[setting] = value;
+
+        var (exitCode, output) = await StartAsync(Web, settings);
+
+        Assert.True(exitCode is not null and not 0, $"the host must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains(setting.Replace("__", ":", StringComparison.Ordinal), output, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Starts a host from the test output folder. Exit code null: it was still running after the time limit, so it had not refused to start.</summary>
+    private static async Task<(int? ExitCode, string Output)> StartAsync(string host, Dictionary<string, string> keys)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = AppContext.BaseDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, host + ".dll"));
+        foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("SYNVRO_", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            start.Environment.Remove(name);
+        }
+
+        start.Environment["DOTNET_ENVIRONMENT"] = "Production";
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
+        // Nothing listens there: a host that gets past its keys must not reach any real service.
+        start.Environment["SYNVRO_Database__ConnectionString"] = "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2";
+        start.Environment["SYNVRO_OpenBao__Address"] = "http://127.0.0.1:1";
+        start.Environment["SYNVRO_OpenBao__Token"] = "none";
+        foreach (var (name, value) in keys)
+        {
+            start.Environment["SYNVRO_" + name] = value;
+        }
+
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        int? exitCode = null;
+        try
+        {
+            await process.WaitForExitAsync(limit.Token);
+            exitCode = process.ExitCode;
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+        }
+
+        return (exitCode, await stdout + await stderr);
+    }
+}

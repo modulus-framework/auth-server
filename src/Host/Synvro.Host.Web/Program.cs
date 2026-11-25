@@ -56,13 +56,17 @@ builder.Services.AddPlatformBootstrap(new PlatformOptions(
     SetupTokenDirectory: builder.Configuration.GetSection("Platform")["SetupTokenDirectory"]));
 builder.Services.AddAuthorizationModule();
 builder.Services.AddUsersModule();
-// The pepper keys the hash of client secrets; without it no client secret can be issued or verified (fail closed). OpenBao-backed once module 006 lands.
-builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(builder.Configuration.GetSection("Applications")["SecretPepper"]));
+// Mandatory keys (FR-FND-005): a missing or unusable one stops the host here, naming the setting. Retired versions keep older records readable. OpenBao-backed once module 006 lands.
+static Dictionary<string, string?> Versions(IConfiguration configuration, string section) => configuration.GetSection(section).GetChildren().ToDictionary(c => c.Key, c => c.Value);
+// The pepper keys the hash of client secrets.
+builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
+    builder.Configuration["Applications:SecretPepper"], builder.Configuration["Applications:SecretPepperId"], Versions(builder.Configuration, "Applications:RetiredSecretPeppers")));
 builder.Services.AddSessionsModule();
 // Queued notifications: payloads are sealed (Notifications:PayloadKey) and recipients fingerprinted (Notifications:RecipientSalt); missing or malformed secrets stop startup (fail closed).
 builder.Services.AddNotificationsModule(builder.Configuration);
-// Seals TOTP secrets (AES-256-GCM); without the key nobody can enrol or verify an authenticator (fail closed). OpenBao-backed once module 006 lands.
-builder.Services.AddMfaTotpModule(new MfaSecretKeyOptions(builder.Configuration.GetSection("Mfa")["SecretKey"]));
+// Seals TOTP secrets (AES-256-GCM).
+builder.Services.AddMfaTotpModule(new MfaSecretKeyOptions(
+    builder.Configuration["Mfa:SecretKey"], builder.Configuration["Mfa:SecretKeyVersion"], Versions(builder.Configuration, "Mfa:RetiredSecretKeys")));
 // Signing keys live in OpenBao Transit (module 006, ADR-006). Without OpenBao only Development may run, on interim in-memory keys that are lost on restart (fail closed elsewhere).
 var openBao = builder.Configuration.GetSection(OpenBaoOptions.Section).Get<OpenBaoOptions>() ?? new OpenBaoOptions();
 if (!string.IsNullOrWhiteSpace(openBao.Address))

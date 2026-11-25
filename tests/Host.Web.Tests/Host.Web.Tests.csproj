@@ -12,6 +12,9 @@
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Built next to the tests so HostStartupKeyTests can start them as processes. -->
+    <ProjectReference Include="../../src/Host/Synvro.Host.Web/Synvro.Host.Web.csproj" />
+    <ProjectReference Include="../../src/Host/Synvro.Host.Worker/Synvro.Host.Worker.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>

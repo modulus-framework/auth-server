@@ -7,32 +7,55 @@ using Synvro.Modules.Protocol.Contracts;
 
 namespace Synvro.Modules.Applications.Infrastructure;
 
-/// <summary>The secret pepper, base64 of at least 32 random bytes. Null or too short means no secret can be issued or verified (fail closed). OpenBao-backed in production (module 006).</summary>
-public sealed record ClientSecretPepperOptions(string? Base64Key, short Id = 1);
+/// <summary>
+/// The peppers that key the hash of client secrets: <c>Applications:SecretPepper</c> (base64, at least 32 random bytes) with its id <c>Applications:SecretPepperId</c> (1 to 32767, default 1), and
+/// <c>Applications:RetiredSecretPeppers:&lt;id&gt;</c> for earlier peppers that stored hashes still need. Each stored hash names its pepper. Interim until module 006 keeps them in OpenBao.
+/// </summary>
+public sealed record ClientSecretPepperOptions(string? Base64Key, string? Id = null, IReadOnlyDictionary<string, string?>? Retired = null);
 
+/// <summary>Construction fails on any missing or unusable pepper, which stops the host (FR-FND-005); messages name the setting and never its value.</summary>
 internal sealed class ConfiguredPepperSource : IClientSecretPepperSource
 {
-    private readonly Pepper? _pepper;
+    private const int MinimumSize = 32;
+    private readonly Dictionary<short, Pepper> _peppers = [];
+    private readonly Pepper _current;
 
     public ConfiguredPepperSource(ClientSecretPepperOptions options)
     {
-        if (options.Base64Key is { Length: > 0 } text)
+        var id = string.IsNullOrWhiteSpace(options.Id) ? (short)1 : IdOf(options.Id, "Applications:SecretPepperId");
+        _current = new Pepper(id, KeyOf(options.Base64Key, "Applications:SecretPepper"));
+        _peppers[id] = _current;
+        foreach (var (retiredId, value) in options.Retired ?? new Dictionary<string, string?>())
         {
-            try
+            var name = "Applications:RetiredSecretPeppers:" + retiredId;
+            var pepper = new Pepper(IdOf(retiredId, name), KeyOf(value, name));
+            if (!_peppers.TryAdd(pepper.Id, pepper))
             {
-                var key = Convert.FromBase64String(text);
-                _pepper = key.Length >= 32 ? new Pepper(options.Id, key) : null;
-            }
-            catch (FormatException)
-            {
-                _pepper = null;
+                throw new InvalidOperationException($"Setting '{name}' has the id of another configured pepper.");
             }
         }
     }
 
-    public Pepper? Current => _pepper;
+    public Pepper? Current => _current;
 
-    public Pepper? Find(short id) => _pepper is { } p && p.Id == id ? p : null;
+    public Pepper? Find(short id) => _peppers.GetValueOrDefault(id);
+
+    private static short IdOf(string value, string name) =>
+        short.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : throw new InvalidOperationException($"Setting '{name}' must be a pepper id from 1 to {short.MaxValue}.");
+
+    private static byte[] KeyOf(string? value, string name)
+    {
+        var invalid = new InvalidOperationException($"Setting '{name}' is required: base64 of at least {MinimumSize} random bytes.");
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw invalid;
+        }
+
+        var buffer = new byte[value.Length];
+        return Convert.TryFromBase64String(value, buffer, out var written) && written >= MinimumSize ? buffer[..written] : throw invalid;
+    }
 }
 
 public static class ApplicationsExtensions
