@@ -187,6 +187,40 @@ public class LifecycleTests
         Assert.Empty(noStepUp.Journal.Steps);
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-003")]
+    [Trait("AS", "AS-RLM-17")]
+    [InlineData(OrganizationStatus.Active, OrganizationAction.Suspend)]
+    [InlineData(OrganizationStatus.Suspended, OrganizationAction.Archive)]
+    [InlineData(OrganizationStatus.Archived, OrganizationAction.Delete)]
+    public async Task The_platform_organization_cannot_be_suspended_archived_or_deleted(OrganizationStatus status, OrganizationAction action)
+    {
+        var h = new Harness();
+        var platform = h.Seed(status, "platform");
+
+        var result = await h.Bus.SendAsync(new TransitionOrganizationCommand(platform.Id.Value, action, "looks harmless"));
+
+        Assert.Equal("organization.platform_protected", result.Error.Code);
+        Assert.Equal(ErrorKind.Conflict, result.Error.Kind);
+        Assert.Equal(status, platform.Status);
+        Assert.Equal(0, h.Repository.Updates);
+        Assert.Empty(h.Outbox.Events);
+        Assert.Empty(h.Journal.Audit);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-003")]
+    [Trait("AS", "AS-RLM-17")]
+    public async Task A_platform_organization_that_was_suspended_before_can_still_be_activated()
+    {
+        var h = new Harness();
+        var platform = h.Seed(OrganizationStatus.Suspended, "platform");
+
+        var result = await h.Bus.SendAsync(new TransitionOrganizationCommand(platform.Id.Value, OrganizationAction.Activate, "recover"));
+
+        Assert.True(result.IsSuccess);
+    }
+
     // AS-RLM-06: an organization admin (no platform permission) cannot delete any organization.
     [Fact]
     [Trait("FR", "FR-RLM-003")]

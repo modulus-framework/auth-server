@@ -60,6 +60,12 @@ public sealed class TransitionOrganizationHandler(
             return Result.Failure<OrganizationDto>(Error.NotFound("organization.not_found", "No such organization."));
         }
 
+        // AS-RLM-17: the Platform Organization is where every administrator signs in. Taking it out of service could not be undone from inside the installation.
+        if (organization.Slug.Value == Create.OrganizationCreator.PlatformSlug && command.Action is OrganizationAction.Suspend or OrganizationAction.Archive or OrganizationAction.Delete)
+        {
+            return Result.Failure<OrganizationDto>(Error.Conflict("organization.platform_protected", "The Platform Organization cannot be suspended, archived or deleted."));
+        }
+
         var from = organization.Status;
         var now = clock.UtcNow;
         var result = command.Action switch
