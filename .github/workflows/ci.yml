@@ -34,6 +34,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: sbom, path: sbom }
 
+  compose:
+    # FR-FND-008: the whole stack on Docker Engine, driven through real workflows. Each script brings the stack up on new volumes and removes it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stack health and first-run setup
+        run: bash scripts/compose-smoke.sh
+      - name: Tenant provisioning and owner invitation
+        run: bash scripts/compose-tenant-check.sh
+      - name: User invitation
+        run: bash scripts/compose-invitation-check.sh
+      - name: Password reset mails
+        run: bash scripts/compose-mail-check.sh
+      - name: Administration with MFA
+        run: python3 scripts/compose-mfa-check.py
+
   secret-scan:
     runs-on: ubuntu-latest
     steps:
