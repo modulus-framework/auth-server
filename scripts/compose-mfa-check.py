@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compose MFA checkpoint (FR-MFA-001/003/004, AS-MFA-04, AS-MFA-05): both MFA notices through the real stack.
 
-An administrator (the first owner) enrols an authenticator and signs in with it, which gives the admin token the second factor that step-up needs. A second user is invited, accepts,
-enrols, and signs in with a recovery code; then the owner resets that user's MFA. Both mails are read from Mailpit, and PostgreSQL is checked for the audit records and correlation ids.
+A second user is invited, accepts, enrols and signs in with a recovery code. The first owner, who must enrol an authenticator to sign in at all, then assigns a role, resets that user's MFA
+and rotates the bootstrap client's secret, all through the real API: this script never writes to the database. Both mails are read from Mailpit, and PostgreSQL is read for roles, audit records and correlation ids.
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
@@ -218,37 +218,52 @@ def scenario(base):
     status, _, body = browser.request(reset, body={}, headers=machine)
     check(status == 403 and "step" in body.lower(), f"a reset without a second factor must be refused for step-up, got {status}: {body}")
 
-    # The owner enrols, signs in with the authenticator, and resets her MFA.
-    owner, _, _, status, _ = start_sign_in(base, client, OWNER, OWNER_PASSWORD)
-    check(status in (302, 303), f"password sign-in of the owner answered {status}")
-    owner_key, _ = enrol(owner)
+    # The first person is a platform administrator, so the password alone does not sign them in: they must set up an authenticator first (AS-PLT-06).
     owner, verifier, return_url, status, page = start_sign_in(base, client, OWNER, OWNER_PASSWORD)
-    check(status == 200, f"the owner must be asked for the second step, got {status}")
-    status, _, answer = second_step(owner, return_url, page, totp(owner_key, 1))  # a newer time step than the one enrolment used
-    check(status in (302, 303), f"the owner's second step answered {status}: {answer[-600:]}")
+    match = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", page)
+    check(status == 200 and match and "__Host-synvro_session" not in owner.cookies, f"the owner must be made to enrol before getting a session ({status}): {page[-600:]}")
+    status, _, answer = owner.request("/auth/login/enroll", {"code": totp(match.group(1).replace(" ", "")), "return_url": return_url, "csrf": field(page, "csrf")})
+    check(status == 200 and "__Host-synvro_session" in owner.cookies, f"enrolment at sign-in answered {status}: {answer[-600:]}")
     elevated = {"Authorization": "Bearer " + token(owner, client, verifier, return_url)}
-    # KNOWN GAP G-11: through the real API nobody can give a person an organization role. role.assign needs an organization role and step-up: the bootstrap client has the role but can never
-    # do step-up, and the first owner can do step-up but holds only platform-owner. The same step-up rule stops the bootstrap client's secret from ever being rotated (G-01).
-    # These checks fail when that is fixed; then replace the SQL below with the real call.
+
     owner_id = sql("select user_ref from platform.platform_admins where role='platform-owner'")
-    assignment = {"assignments": [{"subjectType": "user", "subjectId": owner_id, "roleId": "security-admin"}]}
+    held = sql(f"select string_agg(subject_type || ':' || role_ref, ',' order by role_ref) from authz.role_assignments where organization_id='{organization}' and subject_id='{owner_id}'")
+    check(held == "user:organization-owner", f"setup must have given the first owner organization-owner, found {held!r}")
 
-    def refused(what, path, headers, method, body, code):
-        status, _, answer = Browser(base).request(path, body=body, headers=headers, method=method)
-        check(status == 403 and f'"{code}"' in answer, f"G-11: {what} was expected to be refused with {code}, got {status}: {answer}")
+    def call(path, headers, method="POST", body=None):
+        status, _, answer = Browser(base).request(path, body={} if body is None else body, headers=headers, method=method)
+        return status, answer
 
-    refused("a role assignment by the bootstrap client", admin_api + "/role-assignments", machine, "PUT", assignment, "auth.step_up_required")
-    refused("a role assignment by the owner", admin_api + "/role-assignments", elevated, "PUT", assignment, "authz.denied")
+    # The service client cannot do what needs a person (AS-PLT-16).
+    assignments = admin_api + "/role-assignments"
+    grant = {"assignments": [{"subjectType": "user", "subjectId": user, "roleId": "auditor"}]}
     own_application = sql(f"select id from apps.applications where organization_id='{organization}' and client_id='{bootstrap[0]}'")
-    refused("rotation of the bootstrap secret", f"{admin_api}/applications/{own_application}/credentials", machine, "POST", {}, "auth.step_up_required")
-    refused("a reset by the owner without an organization role", reset, elevated, "POST", {}, "authz.denied")
-    # Test setup only, standing in for the missing path, so that the reset and its notice can be checked.
-    sql(f"insert into authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) values (gen_random_uuid(), '{organization}', 'user', '{owner_id}', 'security-admin', '{owner_id}')")
+    credentials = f"{admin_api}/applications/{own_application}/credentials"
+    for what, path, method, body in (("assign a role", assignments, "PUT", grant), ("rotate its own secret", credentials, "POST", {}), ("reset MFA", reset, "POST", {})):
+        status, answer = call(path, machine, method, body)
+        check(status == 403 and '"auth.step_up_required"' in answer, f"the bootstrap client must not {what}, got {status}: {answer}")
+
+    # The owner can, through the ordinary API and ordinary authorization.
+    status, answer = call(assignments, elevated, "PUT", grant)
+    check(status == 200, f"the owner's role assignment answered {status}: {answer}")
+    status, answer = call(assignments, elevated, "PUT", {"assignments": [{"subjectType": "user", "subjectId": owner_id, "roleId": "auditor"}]})
+    check(status == 409 and '"owner.last_owner"' in answer, f"the only human owner must not be removable while a service client also owns the organization, got {status}: {answer}")
 
     reset_correlation = "mfa-check-reset-" + secrets.token_hex(8)
     status, _, body = browser.request(reset, body={}, headers={**elevated, "X-Correlation-Id": reset_correlation})
     check(status == 204, f"the reset answered {status}: {body}")
     wait("the reset notice", lambda: mails_to(USER_EMAIL, "An administrator reset your authenticator and recovery codes"))
+
+    # The owner replaces the bootstrap secret with no overlap; the old one stops working at once.
+    status, answer = call(credentials, elevated, "POST", {"overlapHours": 0})
+    check(status == 201, f"rotating the bootstrap secret answered {status}")
+    replacement = json.loads(answer)["secret"]
+
+    def client_token(secret):
+        return Browser(base).request("/connect/token", {"grant_type": "client_credentials", "client_id": bootstrap[0], "client_secret": secret, "scope": "admin"})[0]
+
+    check(client_token(bootstrap[1]) in (400, 401), "the old bootstrap secret still authenticates")
+    check(client_token(replacement) == 200, "the new bootstrap secret does not authenticate")
 
     # After the reset the password alone signs her in again.
     after, _, _, status, _ = start_sign_in(base, client, "grace", USER_PASSWORD)
@@ -280,7 +295,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}")
-        print("OK: recovery-code and administrator-reset notices delivered through the stack; step-up, audit and correlation ids verified")
+        print("OK: first owner administers through the real API (no database changes), bootstrap secret rotated, both MFA notices delivered")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

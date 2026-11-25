@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compose tenant checkpoint (FR-RLM-001/002, FR-PLT-001/002, ADR-007): a tenant organization is created through the real admin API by the first owner and becomes Active, its Account Portal
 # client exists, and the client secret is in OpenBao KV and in no log. Steps: first-run setup, token of the bootstrap client (creates a loopback PKCE client for the owner login), the owner signs
-# in on the login page and takes a code and a token (authorization code + PKCE, scope admin), POST /admin/v1/organizations, then PostgreSQL and OpenBao are read. Needs NOTIFICATIONS_PAYLOAD_KEY,
+# in on the login page, enrols the authenticator it requires, and takes a code and a token (authorization code + PKCE, scope admin), POST /admin/v1/organizations, then PostgreSQL and OpenBao are read. Needs NOTIFICATIONS_PAYLOAD_KEY,
 # NOTIFICATIONS_RECIPIENT_SALT, APPLICATIONS_SECRET_PEPPER and OPENBAO_DEV_TOKEN in the environment or .env. Tears the stack down unless KEEP=1.
 set -euo pipefail
 cd "$(dirname "$0")/../deploy/compose"
@@ -55,9 +55,17 @@ RETURN=$(python3 -c "import sys,urllib.parse as u;q=u.parse_qs(u.urlparse(sys.ar
 LOGIN=$(curl -s -D - -H "Host: $HOST" "$URL/auth/login?return_url=$(python3 -c "import sys,urllib.parse as u;print(u.quote(sys.argv[1],safe=''))" "$RETURN")")
 T=$(echo "$LOGIN" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1); K=$(echo "$LOGIN" | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-synvro_csrf=[^;]*\).*/\1/p' | head -1 | tr -d '\r')
 [ -n "$T" ] && [ -n "$K" ] || fail "login page gave no CSRF token"
-POSTED=$(curl -s -D - -o /dev/null -H "Host: $HOST" -H "Cookie: $K" --data-urlencode "csrf=$T" --data-urlencode "return_url=$RETURN" --data-urlencode "username=owner@example.com" --data-urlencode "password=$PASSWORD" "$URL/auth/login")
-COOKIES=$(echo "$POSTED" | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' | tr -d '\r' | paste -sd';' | sed 's/;/; /g')
-[ -n "$COOKIES" ] || fail "sign-in set no session cookie: $POSTED"
+POSTED=$(curl -s -D - -H "Host: $HOST" -H "Cookie: $K" --data-urlencode "csrf=$T" --data-urlencode "return_url=$RETURN" --data-urlencode "username=owner@example.com" --data-urlencode "password=$PASSWORD" "$URL/auth/login")
+# A platform administrator must set up an authenticator before there is a session (AS-PLT-06): enrol with a code computed from the key on the page.
+cookies_of() { echo "$1" | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' | tr -d '\r' | grep -v '=$' | paste -sd';' | sed 's/;/; /g'; }
+echo "$POSTED" | grep -q '__Host-synvro_session=' && fail "the password alone must not sign a platform administrator in"
+KEY=$(echo "$POSTED" | sed -n 's/.*<strong>Key<\/strong><br><code>\([A-Z2-7 ]*\)<\/code>.*/\1/p' | head -1 | tr -d ' ')
+T2=$(echo "$POSTED" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1)
+[ -n "$KEY" ] && [ -n "$T2" ] || fail "no enrolment page after the password: $POSTED"
+CODE6=$(python3 -c "import base64,hashlib,hmac,struct,sys,time;k=sys.argv[1];d=hmac.new(base64.b32decode(k+'='*(-len(k)%8)),struct.pack('>Q',int(time.time())//30),hashlib.sha1).digest();o=d[-1]&15;print('%06d'%((struct.unpack('>I',d[o:o+4])[0]&0x7fffffff)%1000000))" "$KEY")
+ENROLLED=$(curl -s -D - -H "Host: $HOST" -H "Cookie: $(cookies_of "$POSTED")" --data-urlencode "csrf=$T2" --data-urlencode "return_url=$RETURN" --data-urlencode "code=$CODE6" "$URL/auth/login/enroll")
+COOKIES=$(cookies_of "$ENROLLED")
+echo "$COOKIES" | grep -q '__Host-synvro_session=' || fail "enrolment set no session cookie"
 CB=$(curl -s -D - -o /dev/null -H "Host: $HOST" -H "Cookie: $COOKIES" "$URL$RETURN" | sed -n 's/^[Ll]ocation: \(.*\)/\1/p' | tr -d '\r')
 case "$CB" in http://127.0.0.1:9/cb?*code=*) ;; *) fail "authorize after sign-in must return a code, got: $CB";; esac
 AC=$(python3 -c "import sys,urllib.parse as u;print(u.parse_qs(u.urlparse(sys.argv[1]).query)['code'][0])" "$CB")
