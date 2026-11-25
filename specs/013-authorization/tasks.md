@@ -53,3 +53,5 @@
 **Provisioning step `rbac-defaults` (2026-11-24).** `RbacDefaultsProvisioningConsumer` reports the step on `organization.created`. Built-in roles are resolved from the catalogue in code, not copied per organization, so nothing is seeded; if built-in roles are ever stored per organization, this consumer is where that goes.
 
 **Finding (2026-11-25): no caller can use role assignment.** `role.assign` needs an organization role and step-up; the only real holder is the bootstrap `m2m` client (no step-up). See gap G-11 and the clarification in spec 002.
+
+**Slice (2026-11-25): a service client is not the last owner.** `owner.last_owner` now counts holders other than clients, on unassign and replace; removing a client's ownership is always allowed. The finding above is fixed for the Platform Organization; tenants remain (gap G-11).
