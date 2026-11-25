@@ -19,8 +19,11 @@ fail() { echo "FAIL: $*"; exit 1; }
 $C up -d --build
 for i in $(seq 1 90); do curl -s -m 3 "http://127.0.0.1:$PORT/health/ready" | grep -q '"status":"up"' && break; sleep 2; [ "$i" = 90 ] && fail "stack not ready"; done
 
-ORG=$(cat /proc/sys/kernel/random/uuid); USR=$(cat /proc/sys/kernel/random/uuid); HOST=acme.auth.localhost; MAIL=ada@mail.example
+HOST=acme.auth.localhost; MAIL=ada@mail.example
 PG=$($CLI ps --filter name=postgres --format '{{.Names}}' | head -1); [ -n "$PG" ] || fail "postgres container not found"
+# Ids come from PostgreSQL: /proc/sys/kernel/random/uuid does not exist in Git Bash on Windows.
+new_id() { $CLI exec -i "$PG" psql -v ON_ERROR_STOP=1 -U synvro_migrator synvro -tAc 'select gen_random_uuid()' | tr -d '\r'; }
+ORG=$(new_id); USR=$(new_id)
 $CLI exec -i "$PG" psql -v ON_ERROR_STOP=1 -U synvro_migrator synvro >/dev/null <<SQL
 INSERT INTO organizations.organizations (id, slug, name, status, primary_hostname, issuer, settings_jsonb) VALUES ('$ORG', 'acme-mail', 'Acme', 'Active', '$HOST', 'https://$HOST/', '{}'::jsonb);
 INSERT INTO organizations.organization_domains (id, organization_id, hostname, kind, verified_at) VALUES (gen_random_uuid(), '$ORG', '$HOST', 'primary', now());

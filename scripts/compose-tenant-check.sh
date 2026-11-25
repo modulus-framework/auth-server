@@ -10,7 +10,11 @@ PORT=$(grep -E '^SYNVRO_WEB_PORT=' .env | cut -d= -f2); PORT=${PORT:-18080}
 BAO_TOKEN=$(grep -E '^OPENBAO_DEV_TOKEN=' .env | cut -d= -f2)
 COMPOSE=${COMPOSE:-docker compose}
 CLI=${COMPOSE%% *}
-cleanup() { [ "${KEEP:-0}" = "1" ] || $COMPOSE down -v >/dev/null 2>&1 || true; }
+MP=${MAILPIT_PORT:-18025}
+OVERRIDE=$(mktemp --suffix=.yaml)
+printf 'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:%s:8025"\n' "$MP" > "$OVERRIDE"
+COMPOSE="$COMPOSE -f compose.yaml -f $OVERRIDE"
+cleanup() { [ "${KEEP:-0}" = "1" ] || $COMPOSE down -v >/dev/null 2>&1 || true; rm -f "$OVERRIDE"; }
 trap cleanup EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 URL="http://127.0.0.1:$PORT"
@@ -72,9 +76,12 @@ AC=$(python3 -c "import sys,urllib.parse as u;print(u.parse_qs(u.urlparse(sys.ar
 OWNER_TOK=$(curl -s -m 10 -H "Host: $HOST" --data-urlencode grant_type=authorization_code --data-urlencode "client_id=$SPA" --data-urlencode "code=$AC" --data-urlencode "code_verifier=$VERIFIER" --data-urlencode "redirect_uri=http://127.0.0.1:9/cb" "$URL/connect/token" | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
 [ -n "$OWNER_TOK" ] || fail "no access token for the owner"
 
-# 4. The owner creates a tenant organization; it becomes Active through the outbox.
+# 4. The owner creates a tenant organization; it becomes Active through the outbox. Without an owner address it is refused.
 SLUG=acme$$
-RESP=$(curl -s -m 15 -w '\n%{http_code}' -H "Host: $HOST" -H "Authorization: Bearer $OWNER_TOK" -H 'Content-Type: application/json' -H "Idempotency-Key: org-$$" -d "{\"name\":\"Acme\",\"slug\":\"$SLUG\",\"primaryHostname\":\"$SLUG.auth.localhost\"}" "$URL/admin/v1/organizations")
+TENANT_OWNER=tenant-owner$$@mail.example
+RESP=$(curl -s -m 15 -w '\n%{http_code}' -H "Host: $HOST" -H "Authorization: Bearer $OWNER_TOK" -H 'Content-Type: application/json' -d "{\"name\":\"Acme\",\"slug\":\"$SLUG\",\"primaryHostname\":\"$SLUG.auth.localhost\"}" "$URL/admin/v1/organizations")
+[ "$(echo "$RESP" | tail -1)" = 422 ] || fail "create without ownerEmail answered: $RESP"
+RESP=$(curl -s -m 15 -w '\n%{http_code}' -H "Host: $HOST" -H "Authorization: Bearer $OWNER_TOK" -H 'Content-Type: application/json' -H "Idempotency-Key: org-$$" -d "{\"name\":\"Acme\",\"slug\":\"$SLUG\",\"primaryHostname\":\"$SLUG.auth.localhost\",\"ownerEmail\":\"$TENANT_OWNER\"}" "$URL/admin/v1/organizations")
 [ "$(echo "$RESP" | tail -1)" = 202 ] || fail "create organization answered: $RESP"
 for i in $(seq 1 90); do [ "$(PG -c "select status from organizations.organizations where slug='$SLUG'")" = Active ] && break; sleep 1; [ "$i" = 90 ] && fail "tenant organization did not become Active: $(PG -c "select step, completed_at from organizations.provisioning_steps ps join organizations.organizations o on o.id=ps.organization_id where o.slug='$SLUG'" 2>&1 | tr '\n' ' ')"; done
 TID=$(PG -c "select id from organizations.organizations where slug='$SLUG'")
@@ -85,4 +92,26 @@ KV=$($CLI exec "$($CLI ps --filter name=openbao --format '{{.Names}}' | head -1)
 PSEC=$(echo "$KV" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['data']['client_secret'])") || fail "secret not in OpenBao: $KV"
 [ -n "$PSEC" ] || fail "empty secret in OpenBao"
 logs | grep -qF "$PSEC" && fail "the portal client secret is in the web log"
-echo "OK: tenant $SLUG is Active, its Account Portal client exists and its secret is in OpenBao only"
+
+# 6. The owner invitation reaches Mailpit with a link to the tenant's own host; nobody holds a role yet.
+THOST="$SLUG.auth.localhost"
+[ "$(PG -c "select count(*) from authz.role_assignments where organization_id='$TID' and subject_type='user'")" = 0 ] || fail "a user holds a role before anyone accepted"
+mail_id() { curl -s "http://127.0.0.1:$MP/api/v1/messages" | python3 -c "import sys,json;print(next((m['ID'] for m in json.load(sys.stdin)['messages'] if any(t['Address']==sys.argv[1] for t in m['To'])),''))" "$TENANT_OWNER" | tr -d '\r'; }
+for i in $(seq 1 90); do ID=$(mail_id); [ -n "$ID" ] && break; sleep 1; [ "$i" = 90 ] && fail "no owner invitation reached Mailpit"; done
+LINK=$(curl -s "http://127.0.0.1:$MP/api/v1/message/$ID" | grep -o 'https://[^"< ]*accept-invitation?token=[A-Za-z0-9_-]*' | head -1)
+echo "$LINK" | grep -q "^https://$THOST/" || fail "the link must use the tenant host, got: $LINK"
+
+# 7. Accepting makes that person, and nobody else, organization-owner of this organization only.
+ITOKEN=${LINK##*token=}
+R=$(curl -s -D - -H "Host: $THOST" "$URL/auth/accept-invitation?token=$ITOKEN")
+T=$(echo "$R" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1); K=$(echo "$R" | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-synvro_csrf=[^;]*\).*/\1/p' | head -1 | tr -d '\r')
+[ -n "$T" ] && [ -n "$K" ] || fail "accept page gave no CSRF token"
+OUT=$(curl -s -H "Host: $THOST" -H "Cookie: $K" --data-urlencode "csrf=$T" --data-urlencode "token=$ITOKEN" --data-urlencode "password=tenant-owner-password-9876" --data-urlencode "confirm=tenant-owner-password-9876" "$URL/auth/accept-invitation")
+echo "$OUT" | grep -q 'Account ready' || fail "acceptance did not complete: $OUT"
+[ "$(PG -c "select string_agg(u.username || ':' || a.role_ref, ',') from authz.role_assignments a join users.users u on u.id = a.subject_id where a.organization_id='$TID' and a.subject_type='user'")" = "$TENANT_OWNER:organization-owner" ] || fail "the owner role is not as expected"
+[ "$(PG -c "select count(*) from authz.role_assignments a join users.users u on u.id = a.subject_id where u.username='$TENANT_OWNER'")" = 1 ] || fail "the tenant owner holds roles elsewhere"
+RESP=$(curl -s -m 15 -w '\n%{http_code}' -X POST -H "Host: $HOST" -H "Authorization: Bearer $OWNER_TOK" "$URL/admin/v1/organizations/$TID/owner-invitation:resend")
+[ "$(echo "$RESP" | tail -1)" = 409 ] || fail "resend after acceptance answered: $RESP"
+[ "$(PG -c "select count(*) from core.outbox_messages where payload::text ilike '%$TENANT_OWNER%'")" = 0 ] || fail "the owner address is in an event or audit record"
+logs | grep -qF "$TENANT_OWNER" && fail "the owner address is in the web log"
+echo "OK: tenant $SLUG is Active, its portal secret is in OpenBao only, and its invited owner accepted and is the only organization-owner"
