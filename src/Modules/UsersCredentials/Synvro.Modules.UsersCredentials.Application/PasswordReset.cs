@@ -27,7 +27,7 @@ public interface IPasswordResetStore
     Task<ResetTarget?> PeekAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>
-    /// In one transaction: uses the token (atomically, so two requests with one token cannot both win), stores the new password, clears the failure counter, ends the user's other
+    /// In one transaction: uses the token (atomically, so two requests with one token cannot both win), stores the new password, clears the failure counter and any lockout, ends the user's other
     /// tokens and writes the audit event. False when the token is no longer valid.
     /// </summary>
     Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string newPasswordHash, string algorithm, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);

@@ -247,6 +247,32 @@ public class PasswordResetTests(PostgresFixture pg)
     }
 
     [Fact]
+    [Trait("FR", "FR-USR-004")]
+    [Trait("AS", "AS-USR-20")]
+    public async Task Completing_a_reset_ends_the_password_lockout_and_a_refused_reset_does_not()
+    {
+        var (service, notifier, _, _, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "locked");
+        var authenticator = new PasswordAuthenticator(new PostgresLoginStore(pg.App), Hasher, TimeProvider.System);
+        for (var i = 0; i < Synvro.Modules.UsersCredentials.Domain.LockoutPolicy.Threshold; i++)
+        {
+            Assert.True((await authenticator.AuthenticateAsync(org, email, "wrong-password-000000", default)).IsFailure);
+        }
+
+        Assert.True((await authenticator.AuthenticateAsync(org, email, OldPassword, default)).IsFailure); // locked, even with the right password
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(notifier.Sent[0]);
+
+        Assert.True((await service.CompleteAsync(org, token, "short", default)).IsFailure);
+        Assert.True((await service.CompleteAsync(org, "not-the-token", NewPassword, default)).IsFailure);
+        Assert.True((await authenticator.AuthenticateAsync(org, email, OldPassword, default)).IsFailure);
+
+        Assert.True((await service.CompleteAsync(org, token, NewPassword, default)).IsSuccess);
+        Assert.Equal(user, (await authenticator.AuthenticateAsync(org, email, NewPassword, default)).Value.UserId);
+    }
+
+    [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-06")]
     public async Task A_weak_password_is_refused_with_the_reason_and_does_not_use_up_the_link()

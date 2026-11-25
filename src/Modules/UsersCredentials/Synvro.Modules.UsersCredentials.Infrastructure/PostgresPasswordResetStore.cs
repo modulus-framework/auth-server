@@ -86,6 +86,14 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
             await set.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        // The reset proves control of the verified mailbox, so it ends a current password lockout (AS-USR-20). A second factor and its own lockout are untouched.
+        await using (var unlock = scope.Command("UPDATE users.users SET locked_until = NULL, updated_at = @now, row_version = row_version + 1 WHERE id = @u AND locked_until IS NOT NULL"))
+        {
+            unlock.Parameters.AddWithValue("now", now);
+            unlock.Parameters.AddWithValue("u", userId);
+            await unlock.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using (var others = scope.Command("UPDATE users.password_reset_tokens SET used_at = @now WHERE user_id = @u AND used_at IS NULL"))
         {
             others.Parameters.AddWithValue("now", now);
