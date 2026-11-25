@@ -9,6 +9,7 @@ using Synvro.BuildingBlocks.Application.Secrets;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Application;
 using Synvro.Modules.Applications.Infrastructure;
 using Synvro.Modules.Authorization.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Application;
@@ -151,5 +152,83 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
 
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM apps.applications WHERE organization_id = @o", ("o", organization)));
         Assert.Equal("Provisioning", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", ("o", organization)));
+    }
+
+    private static async Task<Result<T>> AsAdminAsync<T>(ServiceProvider sp, Guid organization, ICommand<T> command)
+    {
+        await using var scope = sp.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new EventOrganizationContext(new OrganizationId(organization)));
+        return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(command);
+    }
+
+    /// <summary>Everything about a client that an administrator must not be able to change on the platform-managed one.</summary>
+    private Task<string> SnapshotAsync(Guid application) => ScalarAsync(
+        """
+        SELECT concat_ws('|', a.name, a.first_party, a.grant_types::text, a.backchannel_logout_uri,
+          (SELECT string_agg(uri, ',' ORDER BY uri) FROM apps.redirect_uris WHERE application_id = a.id),
+          (SELECT string_agg(uri, ',' ORDER BY uri) FROM apps.post_logout_uris WHERE application_id = a.id),
+          (SELECT string_agg(scope_name, ',' ORDER BY scope_name) FROM apps.application_scopes WHERE application_id = a.id),
+          (SELECT string_agg(id::text || ':' || state, ',' ORDER BY id) FROM apps.application_credentials WHERE application_id = a.id))
+        FROM apps.applications a WHERE a.id = @a
+        """,
+        ("a", application));
+
+    [Fact]
+    [Trait("FR", "FR-RLM-002")]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("FR", "FR-APP-003")]
+    public async Task An_administrator_cannot_obtain_the_portal_secret_or_change_where_the_portal_client_signs_in()
+    {
+        await using var sp = Services(failingVault: false);
+        var host = "tenant-" + Guid.NewGuid().ToString("N")[..10];
+        var organization = await CreateOrganizationAsync(sp, host);
+        await RunAsync(sp, 6);
+        var app = Guid.Parse(await ScalarAsync("SELECT id FROM apps.applications WHERE organization_id = @o AND system_purpose = 'account-portal'", ("o", organization)));
+        var credential = Guid.Parse(await ScalarAsync("SELECT id FROM apps.application_credentials WHERE application_id = @a", ("a", app)));
+        var version = int.Parse(await ScalarAsync("SELECT row_version FROM apps.applications WHERE id = @a", ("a", app)), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal($"https://{host}.auth.localhost/account/callback", await ScalarAsync("SELECT string_agg(uri, ',') FROM apps.redirect_uris WHERE application_id = @a", ("a", app)));
+        var before = await SnapshotAsync(app);
+
+        static void Refused<T>(Result<T> result)
+        {
+            Assert.True(result.IsFailure);
+            Assert.Equal("application.system_managed", result.Error.Code);
+        }
+
+        Refused(await AsAdminAsync(sp, organization, new RotateClientSecretCommand(app, 24)));
+        Refused(await AsAdminAsync(sp, organization, new RotateClientSecretCommand(app, 0, credential)));
+        Refused(await AsAdminAsync(sp, organization, new RevokeCredentialCommand(app, credential)));
+        Refused(await AsAdminAsync(sp, organization, new ReplaceApplicationUrisCommand(app, false, ["https://attacker.example/callback"])));
+        Refused(await AsAdminAsync(sp, organization, new ReplaceApplicationUrisCommand(app, true, ["https://attacker.example/bye"])));
+        Refused(await AsAdminAsync(sp, organization, new SetBackchannelLogoutCommand(app, "https://attacker.example/logout", false)));
+        Refused(await AsAdminAsync(sp, organization, new PatchApplicationCommand(app, null, null, ["openid", "admin"], null, version)));
+
+        Assert.Equal(before, await SnapshotAsync(app));
+
+        // Restricting access stays possible: the kill switch and the second-factor requirement.
+        Assert.True((await AsAdminAsync(sp, organization, new SetApplicationMfaPolicyCommand(app, true))).IsSuccess);
+        Assert.True((await AsAdminAsync(sp, organization, new SetApplicationStatusCommand(app, false))).IsSuccess);
+        Assert.True((await AsAdminAsync(sp, organization, new SetApplicationStatusCommand(app, true))).IsSuccess);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-002")]
+    public async Task An_application_that_only_shares_the_name_is_not_mistaken_for_the_portal_client()
+    {
+        await using var sp = Services(failingVault: false);
+        var organization = await CreateOrganizationAsync(sp, "tenant-" + Guid.NewGuid().ToString("N")[..10]);
+        var squatter = await AsAdminAsync(sp, organization, new CreateApplicationCommand("Account Portal", "web", ["https://attacker.example/callback"], ["openid"], null, null, null, true));
+        Assert.True(squatter.IsSuccess, squatter.IsFailure ? squatter.Error.Code : null);
+
+        await RunAsync(sp, 6);
+
+        var managed = await ScalarAsync("SELECT client_id FROM apps.applications WHERE organization_id = @o AND system_purpose = 'account-portal'", ("o", organization));
+        Assert.NotEqual(squatter.Value.Application.ClientId, managed);
+        using var http = new HttpClient();
+        using var read = new HttpRequestMessage(HttpMethod.Get, $"{pg.OpenBaoAddress}/v1/secret/data/organizations/{organization}/account-portal-client");
+        read.Headers.Add("X-Vault-Token", PostgresFixture.OpenBaoToken);
+        using var response = await http.SendAsync(read);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal(managed, JsonNode.Parse(await response.Content.ReadAsStringAsync())!["data"]!["data"]!["client_id"]!.GetValue<string>());
     }
 }

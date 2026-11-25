@@ -28,7 +28,8 @@ public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider t
         try
         {
             var store = services.GetRequiredService<IApplicationStore>();
-            if ((await store.ListAsync(200, null, cancellationToken)).FirstOrDefault(a => a.Name == name) is { } existing)
+            // Found by its stored purpose, never by name: an administrator may have a client with the same display name.
+            if (await store.FindBySystemPurposeAsync(SystemPurposes.AccountPortal, cancellationToken) is { } existing)
             {
                 await unit.RollbackAsync(cancellationToken);
                 return new BootstrapClient(existing.Id, existing.ClientId, null);
@@ -41,6 +42,7 @@ public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider t
                 throw new InvalidOperationException("portal client refused: " + created.Error.Code);
             }
 
+            created.Value.MarkSystemManaged(SystemPurposes.AccountPortal);
             var now = time.GetUtcNow();
             var issued = services.GetRequiredService<ClientSecrets>().Issue(now) ?? throw new InvalidOperationException("portal client needs a configured client secret pepper");
             created.Value.AddCredential(issued.Credential);

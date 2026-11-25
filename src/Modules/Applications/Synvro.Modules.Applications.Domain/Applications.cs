@@ -112,6 +112,13 @@ public sealed record ClientCredential(Guid Id, byte[] SecretHash, short PepperId
         State is CredentialState.Active or CredentialState.Expiring && (ExpiresAt is null || ExpiresAt > now);
 }
 
+/// <summary>Why the platform itself owns a client. A client with a purpose is managed by the platform, not by the organization's administrators.</summary>
+public static class SystemPurposes
+{
+    /// <summary>The confidential client of the organization's Account Portal (FR-RLM-002, ADR-007).</summary>
+    public const string AccountPortal = "account-portal";
+}
+
 /// <summary>An OAuth client of one organization (FR-APP-001..003).</summary>
 public sealed class OAuthApplication
 {
@@ -173,6 +180,12 @@ public sealed class OAuthApplication
 
     public int RowVersion { get; }
 
+    /// <summary>
+    /// Set once, by provisioning (see <see cref="SystemPurposes"/>). The secret of such a client lives only in the vault and its sign-in addresses are fixed by the platform, so nothing that
+    /// issues or ends a secret, or changes URIs, grants, scopes, name or consent, is allowed. Deactivation and requiring MFA stay possible: both only restrict access.
+    /// </summary>
+    public string? SystemPurpose { get; private set; }
+
     /// <summary>A first-party application skips the consent screen. Until module 012 exists, only first-party applications can use the authorization endpoint.</summary>
     public bool FirstParty { get; private set; }
 
@@ -225,12 +238,27 @@ public sealed class OAuthApplication
         return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris));
     }
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired);
+    /// <summary>Marks a new client as managed by the platform. Only provisioning calls this, before the client is first stored.</summary>
+    public void MarkSystemManaged(string purpose)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
+        SystemPurpose = SystemPurpose is null ? purpose : throw new InvalidOperationException("the purpose of a system client is set once");
+    }
+
+    private static Error SystemManaged() =>
+        Error.Conflict("application.system_managed", "The platform manages this application; its secret, addresses and permissions cannot be changed here. It can be deactivated.");
+
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired) { SystemPurpose = systemPurpose };
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
     public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
         var newName = name is null ? Name : name.Trim();
         if (string.IsNullOrEmpty(newName) || newName.Length > 100)
         {
@@ -267,6 +295,11 @@ public sealed class OAuthApplication
     /// <summary>Adds the new credential; existing active ones keep working for <paramref name="overlap"/> (Expiring) or stop at once (Revoked) when it is zero. Returns when the old secrets stop working.</summary>
     public Result<DateTimeOffset?> RotateSecret(ClientCredential next, TimeSpan overlap, DateTimeOffset now)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure<DateTimeOffset?>(SystemManaged());
+        }
+
         if (!ApplicationTypes.AllowsSecret(Type))
         {
             return Result.Failure<DateTimeOffset?>(Error.Validation("application.secret_not_allowed", "This application type cannot have a client secret."));
@@ -302,6 +335,11 @@ public sealed class OAuthApplication
     /// </summary>
     public Result<DateTimeOffset?> RotateCredential(Guid credentialId, ClientCredential next, TimeSpan overlap, DateTimeOffset now)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure<DateTimeOffset?>(SystemManaged());
+        }
+
         if (!ApplicationTypes.AllowsSecret(Type))
         {
             return Result.Failure<DateTimeOffset?>(Error.Validation("application.secret_not_allowed", "This application type cannot have a client secret."));
@@ -334,6 +372,11 @@ public sealed class OAuthApplication
     /// <summary>Ends one credential at once. Unknown id: <c>application.credential_not_found</c>; already revoked: a conflict. Tokens already issued are not touched.</summary>
     public Result RevokeCredential(Guid credentialId)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
         var i = _credentials.FindIndex(c => c.Id == credentialId);
         if (i < 0)
         {
@@ -352,6 +395,11 @@ public sealed class OAuthApplication
     /// <summary>Replaces the redirect URIs (exact, https or loopback for native, no wildcards). An application using the authorization code flow keeps at least one.</summary>
     public Result ReplaceRedirectUris(IReadOnlyList<string>? values)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
         var uris = (values ?? []).Distinct(StringComparer.Ordinal).ToList();
         if (Validate(uris) is { IsFailure: true } invalid)
         {
@@ -370,6 +418,11 @@ public sealed class OAuthApplication
     /// <summary>Replaces the post-logout redirect URIs (same rules; may be empty).</summary>
     public Result ReplacePostLogoutUris(IReadOnlyList<string>? values)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
         var uris = (values ?? []).Distinct(StringComparer.Ordinal).ToList();
         if (Validate(uris) is { IsFailure: true } invalid)
         {
@@ -385,6 +438,11 @@ public sealed class OAuthApplication
     /// <summary>Sets or clears (null) the back-channel logout endpoint. The URI is absolute, https (http only on loopback), has no fragment, wildcard or credentials; custom schemes make no sense for a server-to-server call.</summary>
     public Result SetBackchannelLogout(string? uri, bool sessionRequired)
     {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
         if (uri is null)
         {
             BackchannelLogoutUri = null;

@@ -13,7 +13,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
     {
         ArgumentNullException.ThrowIfNull(application);
         await using (var cmd = Command(
-            "INSERT INTO apps.applications (id, organization_id, client_id, name, type, status, grant_types, first_party, consent_mode) VALUES (@id, @org, @client, @name, @type, @status, @grants, @first, CASE WHEN @first THEN 'implicit' ELSE 'required' END) ON CONFLICT DO NOTHING"))
+            "INSERT INTO apps.applications (id, organization_id, client_id, name, type, status, grant_types, first_party, system_purpose, consent_mode) VALUES (@id, @org, @client, @name, @type, @status, @grants, @first, @purpose, CASE WHEN @first THEN 'implicit' ELSE 'required' END) ON CONFLICT DO NOTHING"))
         {
             cmd.Parameters.AddWithValue("id", application.Id);
             cmd.Parameters.AddWithValue("org", application.OrganizationId);
@@ -22,6 +22,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
             cmd.Parameters.AddWithValue("type", ApplicationTypes.ToWire(application.Type));
             cmd.Parameters.AddWithValue("status", application.Status.ToString());
             cmd.Parameters.AddWithValue("first", application.FirstParty);
+            cmd.Parameters.Add(new NpgsqlParameter("purpose", NpgsqlDbType.Text) { Value = (object?)application.SystemPurpose ?? DBNull.Value });
             cmd.Parameters.Add(new NpgsqlParameter("grants", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = application.GrantTypes.ToArray() });
             if (await cmd.ExecuteNonQueryAsync(cancellationToken) == 0)
             {
@@ -67,6 +68,9 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
         // Read without FOR UPDATE here; UpdateAsync is guarded by the row_version check.
         return await ApplicationReader.FindAsync(session.Connection, session.Transaction, "id = @key", ("key", id), cancellationToken);
     }
+
+    public async Task<OAuthApplication?> FindBySystemPurposeAsync(string purpose, CancellationToken cancellationToken) =>
+        await ApplicationReader.FindAsync(session.Connection, session.Transaction, "system_purpose = @key", ("key", purpose), cancellationToken);
 
     public async Task<IReadOnlyList<OAuthApplication>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken)
     {
@@ -190,7 +194,8 @@ internal static class ApplicationReader
         string? backchannelUri;
         bool backchannelSid;
         bool mfaRequired;
-        await using (var cmd = new NpgsqlCommand($"SELECT id, organization_id, client_id, name, type, status, grant_types, row_version, first_party, backchannel_logout_uri, backchannel_logout_session_required, mfa_required FROM apps.applications WHERE {where}", connection, transaction))
+        string? systemPurpose;
+        await using (var cmd = new NpgsqlCommand($"SELECT id, organization_id, client_id, name, type, status, grant_types, row_version, first_party, backchannel_logout_uri, backchannel_logout_session_required, mfa_required, system_purpose FROM apps.applications WHERE {where}", connection, transaction))
         {
             cmd.Parameters.AddWithValue(parameter.Name, parameter.Value);
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -211,6 +216,7 @@ internal static class ApplicationReader
             backchannelUri = r.IsDBNull(9) ? null : r.GetString(9);
             backchannelSid = r.GetBoolean(10);
             mfaRequired = r.GetBoolean(11);
+            systemPurpose = r.IsDBNull(12) ? null : r.GetString(12);
         }
 
         var uris = await ListAsync(connection, transaction, "SELECT uri FROM apps.redirect_uris WHERE application_id = @id ORDER BY uri", id, r => r.GetString(0), cancellationToken);
@@ -228,7 +234,7 @@ internal static class ApplicationReader
             return null; // unknown type in the database: treat as not found, fail closed
         }
 
-        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired);
+        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose);
     }
 
     private static async Task<List<T>> ListAsync<T>(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, Guid id, Func<NpgsqlDataReader, T> map, CancellationToken cancellationToken)

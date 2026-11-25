@@ -34,6 +34,7 @@ public class ApplicationTests
             return Task.FromResult(true);
         }
         public Task<OAuthApplication?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Apps.GetValueOrDefault(id));
+        public Task<OAuthApplication?> FindBySystemPurposeAsync(string purpose, CancellationToken ct) => Task.FromResult(Apps.Values.SingleOrDefault(a => a.SystemPurpose == purpose));
         public Task<IReadOnlyList<OAuthApplication>> ListAsync(int limit, Guid? after, CancellationToken ct) => Task.FromResult<IReadOnlyList<OAuthApplication>>([.. Apps.Values.OrderBy(a => a.Id).Where(a => after is null || a.Id.CompareTo(after.Value) > 0).Take(limit)]);
         public Task<bool> UpdateAsync(OAuthApplication app, CancellationToken ct, int? expectedVersion = null) { Apps[app.Id] = app; return Task.FromResult(true); }
     }

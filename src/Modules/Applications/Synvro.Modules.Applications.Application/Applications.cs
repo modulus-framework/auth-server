@@ -78,6 +78,9 @@ public interface IApplicationStore
 
     Task<OAuthApplication?> FindAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>The current organization's client the platform manages for this purpose, if any (at most one).</summary>
+    Task<OAuthApplication?> FindBySystemPurposeAsync(string purpose, CancellationToken cancellationToken);
+
     /// <summary>Applications of the current organization in id order, after <paramref name="after"/> when given.</summary>
     Task<IReadOnlyList<OAuthApplication>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken);
 
