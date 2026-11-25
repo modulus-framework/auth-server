@@ -2,6 +2,13 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-25: module 002, `/setup/owner` may answer 503; behaviour of application registration
+- **Accepted by:** owner, 2026-11-25 (G-13 review recommendations).
+- **Contract version (002):** `1.0.0-draft` to `1.0.0-draft.1`.
+- **Added:** 503 `setup.admin_sign_in_unconfigured` on `POST /setup/owner`.
+- **Behaviour without a schema change (modules 008 and 007):** creating or patching an application that signs people in with the `admin` scope is 422 `application.admin_scope_reserved`; deactivating the admin sign-in client is 409 `application.system_managed`; the authorization endpoint answers `invalid_scope`, and the token endpoint `invalid_grant`, for that scope in a user sign-in of any other client (FR-APP-008).
+- **Compatibility:** none provided. This removes a way to take over an administrator account.
+
 ## 2026-11-25: module 001, replacing the owner address needs step-up
 - **Accepted by:** owner, 2026-11-25.
 - **Contract version:** `1.0.0-draft.3` to `1.0.0-draft.4`.
