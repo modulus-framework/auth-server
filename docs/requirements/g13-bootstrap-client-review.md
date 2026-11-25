@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25. **Method:** reading the code and specs. **Not reproduced by a running attack** (no container engine was available).
 
-**Update, 2026-11-25:** the owner accepted the recommendations, and all three routes are fixed in code (FR-APP-008, step-up for mail settings and user lifecycle, last-owner protection); the bootstrap client is removed. End-to-end verification is outstanding (see the gap register). The text below describes the code as reviewed, before the fixes.
+**Update, 2026-11-25:** the owner accepted the recommendations, and all three routes are fixed in code (FR-APP-008, step-up for mail settings and user lifecycle, last-owner protection); the bootstrap client is removed. Verified on 2026-11-25 with the isolation tests and the Compose checks on Docker Desktop; what remains is in the gap register. The text below describes the code as reviewed, before the fixes.
 
 ## Scope
 The bootstrap client is an `m2m` client with scope `admin` that holds `organization-owner` of the Platform Organization. It never satisfies step-up and holds no platform role.
@@ -23,7 +23,7 @@ Those limits do **not** keep it away from human accounts. The three routes below
 - **Bootstrap client:** can obtain the platform owner's token.
 - **Any organization:** `app-admin` can obtain an `organization-owner`'s token. This is the escalation AB-14 forbids.
 
-**Evidence level.** The legitimate half runs on the real stack: `scripts/compose-mfa-check.py` has the bootstrap client create such a client, and the owner signing in through it gets an admin token that passes step-up. The hostile half differs only in who controls the redirect URI and who sends the link.
+**Evidence level (at the time of the review).** The legitimate half runs on the real stack: `scripts/compose-mfa-check.py` has the bootstrap client create such a client, and the owner signing in through it gets an admin token that passes step-up. The hostile half differs only in who controls the redirect URI and who sends the link.
 
 ## Route 2: redirecting an organization's mail (high)
 - `notification.settings.update` needs no step-up and accepts any SMTP host. The organization's override replaces the platform server for all its mail (`SmtpNotificationChannel`).

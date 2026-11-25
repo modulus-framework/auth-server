@@ -13,3 +13,4 @@ node_modules/
 dist/
 *.tsbuildinfo
 coverage/
+__pycache__/

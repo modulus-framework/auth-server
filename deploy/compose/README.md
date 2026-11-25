@@ -31,7 +31,7 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 | `compose-invitation-check.sh` | invitation sent, delivered and accepted |
 | `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
-The checks that sign in the owner need Python 3 (`compose_owner.py`). `compose-tenant-check.sh`, `compose-invitation-check.sh` and `compose-mfa-check.py` were rewritten on 2026-11-25 for the admin sign-in client and **have not run since**. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
+All five checks (these four and `compose-smoke.sh`) passed on Docker Desktop on 2026-11-25. The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
 
 ## Known development-only differences from production
 - The setup token is printed to the web container's output, and the scripts read it there. This is an open security gap (G-01), not an intended production behaviour.
