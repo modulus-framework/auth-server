@@ -88,11 +88,66 @@ public sealed class HostStartupKeyTests
         Assert.DoesNotContain(value, output, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-12")]
+    [InlineData(Web)]
+    [InlineData(Worker)]
+    public async Task A_host_refuses_a_key_published_for_the_development_stack_on_a_real_platform_host(string host)
+    {
+        const string Published = "ZGV2LW9ubHktbm90aWZpY2F0aW9ucy1wYXlsb2FkLWs=";
+        var settings = Valid();
+        settings["Notifications__PayloadKey"] = Published;
+        settings["Security__AllowPublishedDevelopmentKeys"] = "true";
+        settings["Platform__Hostname"] = "auth.example.com";
+
+        var (exitCode, output) = await StartAsync(host, settings);
+
+        Assert.True(exitCode is not null and not 0, $"{host} must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains("Notifications:PayloadKey", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Published, output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-13")]
+    [InlineData(Web)]
+    [InlineData(Worker)]
+    public async Task A_host_outside_development_refuses_a_plain_openbao_token(string host)
+    {
+        var settings = Valid();
+        settings["OpenBao__RoleId"] = "";
+        settings["OpenBao__SecretId"] = "";
+        settings["OpenBao__Token"] = "canary-operator-token";
+
+        var (exitCode, output) = await StartAsync(host, settings);
+
+        Assert.True(exitCode is not null and not 0, $"{host} must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains("OpenBao:Token", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("canary-operator-token", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-13")]
+    public async Task A_development_web_host_without_openbao_needs_the_in_memory_keys_to_be_switched_on()
+    {
+        var settings = Valid();
+        settings["OpenBao__Address"] = "";
+        settings["OpenBao__RoleId"] = "";
+        settings["OpenBao__SecretId"] = "";
+
+        var (exitCode, output) = await StartAsync(Web, settings, environment: "Development");
+
+        Assert.True(exitCode is not null and not 0, $"the host must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains("Keys:AllowInMemorySigningKeys", output, StringComparison.Ordinal);
+    }
+
     private static string OutputOf(string host) => Path.GetFullPath(typeof(HostStartupKeyTests).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == host).Value!);
 
     /// <summary>Starts a host from its own build output. Exit code null: it was still running after the time limit, so it had not refused to start.</summary>
-    private static async Task<(int? ExitCode, string Output)> StartAsync(string host, Dictionary<string, string> keys)
+    private static async Task<(int? ExitCode, string Output)> StartAsync(string host, Dictionary<string, string> keys, string environment = "Production")
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -107,13 +162,14 @@ public sealed class HostStartupKeyTests
             start.Environment.Remove(name);
         }
 
-        start.Environment["DOTNET_ENVIRONMENT"] = "Production";
-        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        start.Environment["DOTNET_ENVIRONMENT"] = environment;
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = environment;
         start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
         // Nothing listens there: a host that gets past its keys must not reach any real service.
         start.Environment["SYNVRO_Database__ConnectionString"] = "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2";
         start.Environment["SYNVRO_OpenBao__Address"] = "http://127.0.0.1:1";
-        start.Environment["SYNVRO_OpenBao__Token"] = "none";
+        start.Environment["SYNVRO_OpenBao__RoleId"] = "none";
+        start.Environment["SYNVRO_OpenBao__SecretId"] = "none";
         foreach (var (name, value) in keys)
         {
             start.Environment["SYNVRO_" + name] = value;

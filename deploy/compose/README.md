@@ -21,6 +21,8 @@ Or run the end-to-end check (brings the stack up, waits for readiness, asserts P
 
 Hardening applied to the .NET containers: non-root user, read-only root filesystem, all capabilities dropped, `no-new-privileges`.
 
+The stack runs the hosts as Production with the public keys of `.env.example`, so `compose.yaml` sets `Security:AllowPublishedDevelopmentKeys`. Hosts honour it only on a localhost platform host name. Never copy these keys to a real installation.
+
 ## First-run setup and the first sign-in
 The setup token (valid 30 minutes) is never logged. The web host leaves it in a file on its in-memory `/tmp`; read it once with `docker compose exec web dotnet Synvro.Host.Web.dll setup-token`, which prints it and removes the file. Restarting the `web` service while setup is open issues a new one.
 

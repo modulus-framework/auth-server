@@ -23,6 +23,7 @@ using Synvro.Modules.PlatformBootstrap.Api;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Infrastructure;
+using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Health;
 using Synvro.BuildingBlocks.Infrastructure.Http;
 using Synvro.BuildingBlocks.Infrastructure.Metrics;
@@ -37,6 +38,8 @@ if (args is [SetupTokenCommand.Name])
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SYNVRO_");
+// First: published development keys, and a plain OpenBao token outside Development, stop the host (FR-FND-005).
+StartupSecurity.Check(builder.Configuration, builder.Environment.IsDevelopment());
 builder.ConfigureSynvroShutdown();
 builder.Services.AddSynvroHttp();
 builder.Services.AddSynvroMetrics();
@@ -67,7 +70,7 @@ builder.Services.AddNotificationsModule(builder.Configuration);
 // Seals TOTP secrets (AES-256-GCM).
 builder.Services.AddMfaTotpModule(new MfaSecretKeyOptions(
     builder.Configuration["Mfa:SecretKey"], builder.Configuration["Mfa:SecretKeyVersion"], Versions(builder.Configuration, "Mfa:RetiredSecretKeys")));
-// Signing keys live in OpenBao Transit (module 006, ADR-006). Without OpenBao only Development may run, on interim in-memory keys that are lost on restart (fail closed elsewhere).
+// Signing keys live in OpenBao Transit (module 006, ADR-006). Without OpenBao only Development may run, and only when the interim in-memory keys, lost on restart, are switched on (FR-FND-005).
 var openBao = builder.Configuration.GetSection(OpenBaoOptions.Section).Get<OpenBaoOptions>() ?? new OpenBaoOptions();
 if (!string.IsNullOrWhiteSpace(openBao.Address))
 {
@@ -78,6 +81,10 @@ if (!string.IsNullOrWhiteSpace(openBao.Address))
 else if (!builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException("Setting 'OpenBao:Address' is required outside Development: signing keys live in OpenBao.");
+}
+else if (!builder.Configuration.GetValue("Keys:AllowInMemorySigningKeys", false))
+{
+    throw new InvalidOperationException("Setting 'OpenBao:Address' is required. In Development only, 'Keys:AllowInMemorySigningKeys=true' uses signing keys that are generated in memory and lost on restart.");
 }
 
 builder.Services.AddAuthPageRateLimit(

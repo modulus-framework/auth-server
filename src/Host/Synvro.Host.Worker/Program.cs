@@ -1,4 +1,5 @@
 using Synvro.BuildingBlocks.Infrastructure;
+using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Health;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Host.Worker;
@@ -10,6 +11,8 @@ using Synvro.Modules.Protocol.Infrastructure;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SYNVRO_");
+// First: published development keys, and a plain OpenBao token outside Development, stop the host (FR-FND-005).
+StartupSecurity.Check(builder.Configuration, builder.Environment.IsDevelopment());
 builder.ConfigureSynvroShutdown();
 builder.Services.AddHttpClient();
 builder.Services.AddSynvroPlatformDependencies();

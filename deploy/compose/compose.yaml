@@ -4,6 +4,8 @@
 name: synvro
 
 x-app-env: &app-env
+  # The keys of .env.example are public. Hosts refuse them unless this is set AND the platform host name is a localhost one (the default here). Development stack only.
+  SYNVRO_Security__AllowPublishedDevelopmentKeys: "true"
   SYNVRO_Database__ConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_app;Password=${APP_DB_PASSWORD}"
   SYNVRO_Valkey__Host: valkey
   SYNVRO_Valkey__Password: ${VALKEY_PASSWORD}
