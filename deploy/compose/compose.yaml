@@ -14,6 +14,7 @@ x-app-env: &app-env
   SYNVRO_Notifications__RecipientSalt: ${NOTIFICATIONS_RECIPIENT_SALT} # base64, at least 16 bytes
   SYNVRO_Protocol__RequireHttps: "false" # development stack only: no TLS in front of the web host; production keeps the default (HTTPS required)
   SYNVRO_Applications__SecretPepper: ${APPLICATIONS_SECRET_PEPPER} # base64, at least 32 bytes: keys the hash of client secrets (without it no client secret can be issued)
+  SYNVRO_Mfa__SecretKey: ${MFA_SECRET_KEY} # base64, exactly 32 bytes: seals authenticator secrets (without it nobody can enrol or verify an authenticator)
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
 
 x-hardened: &hardened
