@@ -60,6 +60,13 @@ public class OwnerInvitationTests
         }
     }
 
+    private sealed class StepUp : IStepUpVerifier
+    {
+        public bool Satisfied { get; set; } = true;
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(Satisfied);
+    }
+
     private sealed class Actor : ICurrentActor
     {
         EventActor ICurrentActor.Actor { get; } = new("user", Guid.CreateVersion7());
@@ -85,6 +92,8 @@ public class OwnerInvitationTests
 
         public Permission Permission { get; } = new();
 
+        public StepUp StepUp { get; } = new();
+
         public ICommandBus Bus { get; }
 
         public Harness()
@@ -92,6 +101,7 @@ public class OwnerInvitationTests
             var s = new ServiceCollection();
             s.AddSynvroCommands();
             s.AddSingleton<IPermissionAuthorizer>(Permission);
+            s.AddSingleton<IStepUpVerifier>(StepUp);
             s.AddSingleton<IOrganizationRepository>(Repository);
             s.AddSingleton<IEventOutbox>(Outbox);
             s.AddSingleton<IAuditWriter>(Audit);
@@ -229,6 +239,30 @@ public class OwnerInvitationTests
         Assert.Equal("organization.owner_email_invalid", result.Error.Code);
         Assert.Equal(before, h.Repository.OwnerInvitations[id]);
         Assert.Empty(h.Outbox.Events);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-001")]
+    [Trait("AS", "AS-RLM-16")]
+    public async Task Replacing_the_address_needs_a_step_up_and_changes_nothing_without_one_while_resending_does_not()
+    {
+        var h = new Harness();
+        var id = await h.CreateAsync();
+        var before = h.Repository.OwnerInvitations[id];
+        h.Outbox.Events.Clear();
+        h.StepUp.Satisfied = false;
+
+        var replace = await h.Bus.SendAsync(new ReplaceOwnerInvitationCommand(id, "intruder@customer.example"));
+
+        Assert.Equal("auth.step_up_required", replace.Error.Code);
+        Assert.Equal(ErrorKind.Forbidden, replace.Error.Kind);
+        Assert.Equal(before, h.Repository.OwnerInvitations[id]);
+        Assert.Empty(h.Outbox.Events);
+
+        var resend = await h.Bus.SendAsync(new ResendOwnerInvitationCommand(id));
+
+        Assert.True(resend.IsSuccess, resend.IsFailure ? resend.Error.Code : null);
+        Assert.Equal(Address, h.Repository.OwnerInvitations[id].Email);
     }
 
     [Fact]

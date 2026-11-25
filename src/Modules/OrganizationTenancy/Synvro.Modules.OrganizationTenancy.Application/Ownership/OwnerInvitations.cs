@@ -22,8 +22,8 @@ public sealed record ResendOwnerInvitationCommand(Guid TargetOrganizationId) : I
     string IAuditedCommand.AuditAction => "organization.owner_invitation.resend";
 }
 
-/// <summary>FR-RLM-001, AS-RLM-16: while nobody has accepted, invite a different address instead.</summary>
-public sealed record ReplaceOwnerInvitationCommand(Guid TargetOrganizationId, string? OwnerEmail) : ICommand<OwnerInvitationDto>, IPermissionGuarded, IAuditedCommand
+/// <summary>FR-RLM-001, AS-RLM-16: while nobody has accepted, invite a different address instead. It decides who will own the organization, so it needs a step-up; resending does not.</summary>
+public sealed record ReplaceOwnerInvitationCommand(Guid TargetOrganizationId, string? OwnerEmail) : ICommand<OwnerInvitationDto>, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => Create.CreateOrganizationCommand.RequiredPermission;
 

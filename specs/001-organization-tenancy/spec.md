@@ -59,7 +59,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-RLM-14 [FR-RLM-004] Given a token or id from organization B used in a path for organization A, when the request is made, then 404 and the Isolation suite records zero leaks.
 
 - AS-RLM-15 [FR-RLM-001] Given a create request without `ownerEmail`, then 422; given one with it, when the organization is Active, then an invitation is sent to that address and no role is held; when it is accepted, then exactly that user holds `organization-owner` of that organization and of no other.
-- AS-RLM-16 [FR-RLM-001] Given an unaccepted owner invitation, when it is resent or the address replaced, then earlier links stop working and the change is audited; given an accepted one, then both are refused; at no point can a platform administrator read or change the organization's users, roles or data.
+- AS-RLM-16 [FR-RLM-001] Given an unaccepted owner invitation, when it is resent or the address replaced, then earlier links stop working and the change is audited; given an accepted one, then both are refused; at no point can a platform administrator read or change the organization's users, roles or data. Replacing the address requires step-up; resending does not (owner decision 2026-11-25).
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-005, NFR-AVAIL-002.
