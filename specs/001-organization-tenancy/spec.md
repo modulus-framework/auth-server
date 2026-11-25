@@ -31,7 +31,7 @@ As a platform administrator, I want to export an organization configuration and 
 ## 3. Functional requirements
 Format: `FR-id` — requirement `⇢ BRS reference`.
 
-- **FR-RLM-001** Create organization with `name`, `slug` (`^[a-z][a-z0-9-]{2,30}[a-z0-9]$`), hostname, template of default policies; slug and hostname must be unique and not reserved or tombstoned. ⇢ RLM-001/006/021/022, BR-002/003/021 *(also ⇢ RLM-002)*
+- **FR-RLM-001** Create organization with `name`, `slug` (`^[a-z][a-z0-9-]{2,30}[a-z0-9]$`), hostname, template of default policies; slug and hostname must be unique and not reserved or tombstoned. *(Owner decision 2026-11-25)* Creating a normal organization requires `ownerEmail` (not the Platform Organization, whose owner comes from first-run setup). It creates an invitation to that address in the new organization. The person becomes its `organization-owner` only by accepting the invitation, which proves control of that verified address; nothing is granted before. While no owner has accepted, a platform administrator allowed to create organizations may resend the invitation or replace the address; each is audited and ends earlier links. This gives platform administrators no access to the organization's users, roles or data. The address is never put in an event or a log. ⇢ RLM-001/006/021/022, BR-002/003/021 *(also ⇢ RLM-002)*
 - **FR-RLM-002** Provisioning shall be an idempotent saga (create rows → keys → defaults → roles → verify → Active) with compensation. ⇢ §10.1
 - **FR-RLM-003** Lifecycle transitions per F3, each requiring a reason and step-up, each audited, each triggering session/token invalidation where specified. ⇢ RLM-003/004/005, BR-020 *(also ⇢ PLT-003, RLM-022)*
 - **FR-RLM-004** Organization resolution per F2, with negative-lookup caching, unknown host `421`, non-Active refusal. ⇢ §4.3, BR-004/005, AC-003 *(also ⇢ BR-001, BR-006, SEC-011)*
@@ -58,6 +58,9 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-RLM-13 [FR-RLM-008] Given a non-owner platform admin, when editing the reserved slug list, then 403.
 - AS-RLM-14 [FR-RLM-004] Given a token or id from organization B used in a path for organization A, when the request is made, then 404 and the Isolation suite records zero leaks.
 
+- AS-RLM-15 [FR-RLM-001] Given a create request without `ownerEmail`, then 422; given one with it, when the organization is Active, then an invitation is sent to that address and no role is held; when it is accepted, then exactly that user holds `organization-owner` of that organization and of no other.
+- AS-RLM-16 [FR-RLM-001] Given an unaccepted owner invitation, when it is resent or the address replaced, then earlier links stop working and the change is audited; given an accepted one, then both are refused; at no point can a platform administrator read or change the organization's users, roles or data.
+
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-005, NFR-AVAIL-002.
 
@@ -78,6 +81,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 ## 9. Open questions
 - None open. Spike S3 passed (2026-11-21): the RLS design (`set_config(..., true)` per transaction, `NULLIF` policy, non-owner role) is confirmed; the constraints it added are in ADR-002 and `research.md`.
 - Slug reservation 365 days and PendingDeletion grace 30 days: **confirmed** *(decided by owner delegation 2026-11-20)*.
+- [NEEDS CLARIFICATION: after an owner has accepted, how is an organization recovered whose only owner lost access (including MFA), without giving platform administrators access to the tenant? Break-glass (FR-PLT-007) grants access to user data, not role assignment.]
 ## 10. BRS coverage
 | FR | BRS reference |
 |---|---|

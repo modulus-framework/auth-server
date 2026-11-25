@@ -47,3 +47,5 @@
 **Contract fix (2026-11-24).** `OrganizationCreate` in `contracts/openapi.yaml` named the host field `hostname`, but the code, the `Organization` response schema and every test use `primaryHostname`; with `hostname` the API answered 422 `organization.hostname_invalid`. The contract now says `primaryHostname`. `template` and `ownerEmail` are in the schema but not implemented. Found by `scripts/compose-tenant-check.sh`.
 
 **Slice (2026-11-25): unbuilt create fields are refused.** `POST /admin/v1/organizations` accepted `ownerEmail` and `template` with 202 and dropped them. Both now give 422 `organization.field_not_supported` until built. `[NEEDS CLARIFICATION]` before building them: what `ownerEmail` does (invite the first owner, with which role?) and which templates of default policies FR-RLM-001 means (gap G-08).
+
+**Open (owner decision 2026-11-25):** FR-RLM-001 `ownerEmail` mandatory, invitation and ownership on acceptance, resend and address replacement (AS-RLM-15, AS-RLM-16). Not implemented; the API still answers 422 `organization.field_not_supported`.

@@ -34,3 +34,5 @@
 
 
 **Slice (2026-11-24): idempotency store.** `PostgresIdempotencyStore` backs `ICommandBus` idempotency (two tests). Dev stack: `APPLICATIONS_SECRET_PEPPER` and `Protocol:RequireHttps=false` added to Compose.
+
+**Open (owner decision 2026-11-25):** FR-FND-005 mandatory key validation and key versioning (AS-FND-11). Not implemented.

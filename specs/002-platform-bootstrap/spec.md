@@ -31,9 +31,9 @@ As a platform owner, I want a time-boxed, dual-approved, audited grant to an org
 ## 3. Functional requirements
 Format: `FR-id` — requirement `⇢ BRS reference`.
 
-- **FR-PLT-001** On first start with an empty database the system shall enter *setup mode*, emit a one-time setup token to the console/log (not stored in plaintext), and accept exactly one platform-owner creation request. Afterwards setup mode is permanently disabled. ⇢ PLT-001/004, F-04
+- **FR-PLT-001** *(amended by owner decisions of 2026-11-25)* On first start with an empty database the system shall enter *setup mode* and issue a setup token: cryptographically random, single-use, valid 30 minutes, usable only to enrol the first owner, stored only as a hash. It accepts exactly one platform-owner creation request; afterwards setup mode is permanently disabled. That request, in one transaction, creates the first human owner with **both** `platform-owner` and `organization-owner` of the Platform Organization. This one-time grant needs no `role.assign`, is audited, is idempotent, and is refused if another user already holds `organization-owner`. Neither the setup token nor the bootstrap client secret is ever logged. Each is delivered in a file of mode `0600` in a directory of mode `0700`, never overwriting an existing file; an operator command prints it once and removes the file, and the operator passes the setup token to the first owner over an approved out-of-band channel. The files are kept out of backups. The bootstrap client secret is kept in OpenBao. After setup the secret must be replaced, and the old one must stop authenticating. ⇢ PLT-001/004, F-04
 - **FR-PLT-002** The Platform Organization shall be created automatically, with the Identity Console registered as its confidential OIDC client (BFF). ⇢ §4.1
-- **FR-PLT-003** Platform administrators: invite, role-assign (owner/admin/security/auditor), disable. Platform owner count ≥ 1 at all times. MFA required. ⇢ PLT-004, SEC-016
+- **FR-PLT-003** Platform administrators: invite, role-assign (owner/admin/security/auditor), disable. Platform owner count ≥ 1 at all times. MFA required: an active platform administrator without an authenticator must enrol one to sign in, and sensitive operations need step-up. The bootstrap client is a service client: it never gets a platform role, never acts as a person and never satisfies step-up. ⇢ PLT-004, SEC-016
 - **FR-PLT-004** Global settings, security policy ceilings, maintenance mode (read-only API + banner; auth continues unless `hard` mode), feature flags. ⇢ PLT-005/006/012/014
 - **FR-PLT-005** System health and component status view. ⇢ PLT-013
 - **FR-PLT-006** Platform dashboard statistics. ⇢ PLT-002
@@ -44,7 +44,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 
 - AS-PLT-01 [FR-PLT-001] Given an empty database, when the host starts, then setup mode is active and a one-time token is emitted but only its hash is stored.
 - AS-PLT-02 [FR-PLT-001] Given setup already completed, when POST /setup/owner is called again, then 409 and setup mode stays permanently disabled.
-- AS-PLT-03 [FR-PLT-001] Given an expired setup token (>15 min), when used, then 401 and a new token requires a restart.
+- AS-PLT-03 [FR-PLT-001] Given a setup token older than 30 minutes, when used, then 401 and a new token requires a restart.
 - AS-PLT-04 [FR-PLT-002] Given setup completion, when the platform organization is inspected, then it exists, is Active, and the Console client is registered as a confidential client with a BFF redirect URI.
 - AS-PLT-05 [FR-PLT-003] Given exactly one platform owner, when that owner is demoted or disabled, then 409 owner.last_owner.
 - AS-PLT-06 [FR-PLT-003] Given a platform admin without MFA, when logging in, then MFA enrollment is forced before access.
@@ -57,6 +57,11 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-PLT-13 [FR-PLT-007] Given a grant, when 4 h pass, then access ends automatically and extension needs a new request; when the organization owner revokes it, then access ends immediately and the organization owner was notified at grant time.
 - AS-PLT-14 [FR-PLT-007] Given an active grant, when organization data is read, then each read is audited with record ids, credentials, MFA secrets, recovery codes, tokens and key material are never returned, and on an installation with fewer than two eligible approvers a request is refused.
 
+- AS-PLT-15 [FR-PLT-001] Given a successful first-run setup, when role assignments are inspected, then the first human owner holds `platform-owner` and `organization-owner` of the Platform Organization, granted in the setup transaction with an audit record; given a failure of either grant, then nothing of the setup remains and the token is not consumed.
+- AS-PLT-16 [FR-PLT-003] Given the bootstrap client, when it attempts a step-up operation such as assigning a role, then it is refused; given the owner signed in with MFA at most 300 s ago, then it is allowed, and after 300 s it is refused.
+- AS-PLT-17 [FR-PLT-001] Given setup mode and setup completion, when all logs and events are searched, then neither the setup token nor the bootstrap secret appears; each is in a `0600` file in a `0700` directory, an existing file is not overwritten, and the retrieval command returns it once and removes the file.
+- AS-PLT-18 [FR-PLT-001] Given the bootstrap secret is replaced after setup, when the old secret or the used setup token is presented, then it is refused.
+
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.
 
@@ -68,14 +73,15 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | AB-22 | Backup theft | Encrypted backups, OpenBao unseal keys separate from data backups |
 
 ## 7. Edge cases and design notes
-- second setup attempt rejected; token expires 15 min; removing last owner rejected; organization admin cannot call platform endpoints (BR-019).
+- second setup attempt rejected; token expires 30 min; removing last owner rejected; organization admin cannot call platform endpoints (BR-019).
 
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
 - Break-glass policy confirmed by the owner on 2026-11-20 (D4).
-- [NEEDS CLARIFICATION: how does the first person get an organization role? Every permission to administer an organization's users, applications and roles, including `role.assign`, belongs to organization roles. First-run setup gives the owner only `platform-owner`; the only holder of `organization-owner` is the bootstrap `m2m` client, which can never satisfy step-up. So no role can be assigned, and no step-up action of an organization can be performed, through the API. Gap G-11.]
+- Administration deadlock (gap G-11): resolved by the owner on 2026-11-25, see FR-PLT-001.
+- [NEEDS CLARIFICATION: when is replacing the bootstrap secret enforced, and by what? The first owner can only sign in through an OAuth client, and today only the bootstrap client can create one. Proposal: after setup completes the initial secret may only create the first console or login client and rotate itself, and stops working 24 h after the owner enrols MFA unless replaced.]
 
 ## 10. BRS coverage
 | FR | BRS reference |
