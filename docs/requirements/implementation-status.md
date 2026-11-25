@@ -70,7 +70,7 @@
 No new major feature starts before the gaps in `security-integration-gaps.md` are handled (owner, 2026-11-25). Order set by the owner:
 1. ~~Specs for the initial owner, bootstrap secrets and mandatory keys.~~ Done.
 2. ~~Initial owner and organization ownership.~~ Done: Platform Organization and new tenants (older tenants belong to step 6).
-3. **Next:** bootstrap secret and setup token: no logging, one-time retrieval file, copy in OpenBao, 30-minute token (AS-PLT-17). Review the bootstrap client's remaining powers first (gap G-13).
+3. **Next:** bootstrap secret and setup token: no logging, one-time retrieval file, copy in OpenBao, 30-minute token (AS-PLT-17). The G-13 review is done (`g13-bootstrap-client-review.md`) and found a critical issue and two high ones (G-15 to G-17) that wait for the owner. The setup-token part does not depend on them; the bootstrap-secret part does.
 4. Forced rotation of the bootstrap secret (AS-PLT-18; one clarification open).
 5. Refuse to start without valid keys, with key versioning (spec 000, AS-FND-11).
 6. Idempotent upgrade for existing installations (gap G-14).
@@ -87,4 +87,4 @@ Earlier feature work (claim mappers, consent, the rest of MFA, key lifecycle, re
 - Private CA support for SMTP (spec 003): implemented.
 - First owner with both roles, `ownerEmail` ownership, secrets out of logs, mandatory keys (specs 000, 001, 002): accepted; see the order above for what is built. Owner invitation follow-ups (2026-11-25): step-up for address replacement only; the contract shapes, including `ownerEmail` on import, accepted; tenants created earlier wait for the upgrade (step 6, G-14).
 
-**Waiting for the owner:** when bootstrap-secret replacement is enforced (spec 002); recovering an organization whose only owner lost access (spec 001); the module 016 report route that fails lint (G-04); what triggers portal-secret rotation (G-07); the organization templates of FR-RLM-001 (G-08); `retryDelivery` and the other entries in `open-questions.md`.
+**Waiting for the owner:** first, who may receive the `admin` scope in a user sign-in and what happens to the bootstrap client (G-15, G-13); step-up for mail settings and for ending a user's access (G-16, G-17); when bootstrap-secret replacement is enforced (spec 002); recovering an organization whose only owner lost access (spec 001); the module 016 report route that fails lint (G-04); what triggers portal-secret rotation (G-07); the organization templates of FR-RLM-001 (G-08); `retryDelivery` and the other entries in `open-questions.md`.

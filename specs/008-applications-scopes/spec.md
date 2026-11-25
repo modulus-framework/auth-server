@@ -71,7 +71,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None at drafting time.
+- [NEEDS CLARIFICATION: which applications may receive the `admin` scope when a user signs in, and who may create or change them? The spec is silent, and today any holder of `app.create` or `app.update` can, without step-up (gap G-15, `docs/requirements/g13-bootstrap-client-review.md`). Proposal: only clients the platform provisions.]
 
 ## 10. BRS coverage
 | FR | BRS reference |
