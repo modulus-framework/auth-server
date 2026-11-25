@@ -144,6 +144,11 @@ public sealed class TemplateMessageRenderer(ITemplateRepository repository, IOrg
                 continue;
             }
 
+            if (LinkTemplateRules.Check(templateKey, content).Count > 0)
+            {
+                return null; // a template that could send the link elsewhere is never sent, also one saved before the rule (AS-NTF-10)
+            }
+
             try
             {
                 return TemplateEngine.Render(templateKey, content, variables);

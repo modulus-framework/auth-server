@@ -67,6 +67,7 @@ public static partial class TemplateEngine
             }
         }
 
+        errors.AddRange(LinkTemplateRules.Check(key, content));
         if (errors.Count == 0)
         {
             try

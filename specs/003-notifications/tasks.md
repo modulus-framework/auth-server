@@ -71,3 +71,5 @@ Slice (2026-11-23, part 9): **real SMTP check**. `SmtpMailpitTests` starts Mailp
 **Review (2026-11-25): template links.** Template HTML is not restricted or sanitized, so a saved reset or invitation template can send the link to an outside server (gap G-19, owner decision). No code changed.
 
 **Fix (2026-11-25): organization SMTP password.** No host registered `ISecretResolver`, so the worker refused every organization server that has a password (`smtp_secret_refused`); earlier tests injected a fake. Module 006 now registers the OpenBao reader, and the worker policy may read only `secret/data/synvro/organizations/+/smtp`. A test resolves a password through the same registration. **Open:** a Compose run that sends through an organization server with a password.
+
+**Slice (2026-11-25): link templates (AS-NTF-10, G-19).** `LinkTemplateRules` is an allow-list for the verification, reset and enrollment templates, applied at save, preview and send. Tests: `LinkTemplateTests`. **Open:** other templates are not sanitized (console preview).
