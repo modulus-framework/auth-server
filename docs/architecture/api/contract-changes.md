@@ -2,8 +2,14 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-25: module 001, replacing the owner address needs step-up
+- **Accepted by:** owner, 2026-11-25.
+- **Contract version:** `1.0.0-draft.3` to `1.0.0-draft.4`.
+- **Change:** `PUT .../organizations/{organizationId}/owner-invitation` has `x-step-up` (300 s); without it the answer is 403 `auth.step_up_required`. `:resend` is unchanged.
+- **Follow-up for the web agent:** handle the step-up answer on the replace action.
+
 ## 2026-11-25: module 001, `OrganizationCreate.ownerEmail` required; owner-invitation operations (breaking)
-- **Accepted by:** owner, 2026-11-25, as the behaviour (FR-RLM-001: creating a normal organization requires `ownerEmail`; resend and replacement until accepted). **For the owner to confirm:** the shapes below.
+- **Accepted by:** owner, 2026-11-25, as the behaviour (FR-RLM-001: creating a normal organization requires `ownerEmail`; resend and replacement until accepted). The shapes below were accepted by the owner the same day.
 - **Contract version:** `1.0.0-draft.2` to `1.0.0-draft.3`.
 - **Gate output** (previous schema against the current one):
   `POST /admin/v1/organizations request: property 'ownerEmail' became required.`
