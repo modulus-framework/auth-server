@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-25: module 002, the setup token lasts 30 minutes
+- **Accepted by:** owner, 2026-11-25 (FR-PLT-001, AS-PLT-03).
+- **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`. Description only: the schema is unchanged.
+
 ## 2026-11-25: modules 003 and 004, step-up and last-owner protection
 - **Accepted by:** owner, 2026-11-25 (G-13 review recommendations).
 - **Contract versions:** 003 `1.0.0-draft.2` to `1.0.0-draft.3`; 004 `1.0.0-draft` to `1.0.0-draft.1`.

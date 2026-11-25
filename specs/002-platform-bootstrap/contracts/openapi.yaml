@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Platform bootstrap and administration API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: 'First-run setup (one-time token), platform administrators, global settings, maintenance mode, feature
     flags, health, statistics and break-glass.
 
@@ -30,7 +30,7 @@ paths:
       summary: Create the single platform owner; disables setup mode permanently
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
-      description: Requires the one-time setup token (hash stored, 15 min expiry). 409 once setup is completed (AS-PLT-02). 503 `setup.admin_sign_in_unconfigured`, with nothing created, while the installation has no valid admin sign-in redirect address (AS-PLT-18).
+      description: Requires the one-time setup token (hash stored, 30 min expiry). 409 once setup is completed (AS-PLT-02). 503 `setup.admin_sign_in_unconfigured`, with nothing created, while the installation has no valid admin sign-in redirect address (AS-PLT-18).
       security: []
       requestBody:
         required: true
