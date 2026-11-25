@@ -58,3 +58,8 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Compatibility:** none needed: module 016 is not implemented, so no client can call either route.
 - **Gate output** (previous schema against the current one):
   `Path /admin/v1/organizations/{organizationId}/reports/{type} was removed.`
+
+## 2026-11-25: module 017, BFF as implemented (additive)
+- **Added:** optional query parameter `reauthenticate` on `GET /bff/login` (step-up); response 422 on `GET /bff/callback` (codes `bff.sign_in_invalid`, `bff.sign_in_failed`).
+- **Implementation notes:** `GET /bff/user` answers 200 `{"authenticated": false}` without a session; `organization` is the organization id; `capabilities` is not sent (the Console reads `/bff/api/me/capabilities`, FR-CON-002).
+- **Module 001:** suspend, archive and delete now answer 409 `organization.platform_protected` for the Platform Organization (the 409 response already exists in the contract).

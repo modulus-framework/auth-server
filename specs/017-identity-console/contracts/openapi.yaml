@@ -33,6 +33,13 @@ paths:
         required: false
         schema:
           type: string
+        description: A path under /console/; anything else returns to /console/.
+      - name: reauthenticate
+        in: query
+        required: false
+        schema:
+          type: boolean
+        description: Step-up. The person must authenticate again even with a live sign-in session (prompt=login).
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security: []
       responses:
@@ -72,6 +79,8 @@ paths:
                 type: string
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /bff/logout:
