@@ -49,3 +49,12 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Contract version:** `1.0.0-draft` to `1.0.0-draft.2`.
 - **Changes:** the preview request uses `TemplateWrite` (`PreviewRequest` removed); no `warnings`; `username`, `passwordRef`, `fromName`, `bodyText` nullable; template responses have `isSystem` and `updatedAt` (nullable, not required).
 - **Gate output:** not available; the earlier file predates version control.
+
+## 2026-11-25: module 016, report request moved to `POST .../reports` (breaking)
+- **Accepted by:** the architect, deciding on the owner's behalf at the owner's request, 2026-11-25.
+- **Why:** `POST .../reports/{type}` and `GET .../reports/{reportId}` were the same path template, which the OpenAPI lint rejects.
+- **Change:** `POST /admin/v1/organizations/{organizationId}/reports`; `type` moves into `ReportRequest` and is required. `GET .../reports/{reportId}` is unchanged.
+- **Contract version:** `1.0.0-draft` to `1.0.0-draft.2`.
+- **Compatibility:** none needed: module 016 is not implemented, so no client can call either route.
+- **Gate output** (previous schema against the current one):
+  `Path /admin/v1/organizations/{organizationId}/reports/{type} was removed.`

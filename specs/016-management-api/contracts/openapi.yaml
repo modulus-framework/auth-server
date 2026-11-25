@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Management API and platform services
-  version: 1.0.0-draft
+  version: 1.0.0-draft.2
   description: 'Admin API documentation endpoints, signed outbound webhooks (HMAC-SHA256 with timestamp), API usage
     and asynchronous reports (CSV/JSON in R1, PDF in R1.1). Conventions shared by every module are in docs/architecture/api/openapi-common.yaml.
 
@@ -502,7 +502,7 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
-  /admin/v1/organizations/{organizationId}/reports/{type}:
+  /admin/v1/organizations/{organizationId}/reports:
     post:
       tags:
       - Reports
@@ -510,11 +510,6 @@ paths:
       summary: Request a report asynchronously (authorised, audited, downloadable once)
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
-      - name: type
-        in: path
-        required: true
-        schema:
-          type: string
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
       - bearerAuth: []
@@ -686,6 +681,9 @@ components:
     ReportRequest:
       type: object
       properties:
+        type:
+          type: string
+          description: Which report to produce.
         format:
           type: string
           enum:
@@ -696,6 +694,7 @@ components:
           type: object
           additionalProperties: true
       required:
+      - type
       - format
     Report:
       type: object
