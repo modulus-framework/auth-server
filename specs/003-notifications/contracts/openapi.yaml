@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Notifications API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: 'Per-organization SMTP settings (secret by reference), localised sandboxed templates, delivery history and
     retry.
 
@@ -72,6 +72,8 @@ paths:
       - bearerAuth: []
       x-required-permission: notification.settings.update
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
@@ -179,6 +181,8 @@ paths:
       - bearerAuth: []
       x-required-permission: notification.template.update
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true

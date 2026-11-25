@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Users and credentials API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.1
   description: 'User lifecycle, attributes, import/export, bulk operations, self-service password, registration,
     verification, recovery and account deletion.
 
@@ -375,6 +375,8 @@ paths:
       - bearerAuth: []
       x-required-permission: user.deactivate
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
@@ -545,6 +547,8 @@ paths:
       - bearerAuth: []
       x-required-permission: user.unlock
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
@@ -641,6 +645,8 @@ paths:
       - bearerAuth: []
       x-required-permission: user.archive
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true

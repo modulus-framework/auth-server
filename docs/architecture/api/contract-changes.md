@@ -2,6 +2,13 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-25: modules 003 and 004, step-up and last-owner protection
+- **Accepted by:** owner, 2026-11-25 (G-13 review recommendations).
+- **Contract versions:** 003 `1.0.0-draft.2` to `1.0.0-draft.3`; 004 `1.0.0-draft` to `1.0.0-draft.1`.
+- **Step-up (300 s) added:** `PUT .../notifications/email`, `PUT .../templates/{key}/{locale}`, `POST .../users/{userId}:deactivate`, `:unlock`, `:archive`. `:suspend` already declared it; the code now enforces it.
+- **Behaviour without a schema change:** suspending, deactivating or archiving the last organization owner or platform owner who can sign in is 409 `owner.last_owner`. Removing the owner role or disabling a platform administrator now counts only owners who can sign in.
+- **Follow-up for the web agent:** handle the step-up answer on these actions.
+
 ## 2026-11-25: module 002, `/setup/owner` may answer 503; behaviour of application registration
 - **Accepted by:** owner, 2026-11-25 (G-13 review recommendations).
 - **Contract version (002):** `1.0.0-draft` to `1.0.0-draft.1`.
