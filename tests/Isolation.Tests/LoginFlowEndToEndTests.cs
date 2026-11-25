@@ -14,6 +14,7 @@ using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure.Http;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Application;
@@ -59,11 +60,6 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
     }
 
-    private sealed class Correlation : ICorrelationContext
-    {
-        public string Id => "it-login";
-    }
-
     private sealed class UtcClock : IClock
     {
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
@@ -97,12 +93,13 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<IStepUpVerifier>(allow);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy>(new RequireMfaFor(OrgB));
                     s.AddSingleton<ICurrentActor, Admin>();
-                    s.AddSingleton<ICorrelationContext, Correlation>();
+                    s.AddSynvroHttp(); // the real, per-request correlation context
                     s.AddSingleton<IClock, UtcClock>();
                     s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
                 })
                 .Configure(app =>
                 {
+                    app.UseSynvroHttp();
                     app.Use(async (http, next) =>
                     {
                         var (org, slug) = http.Request.Host.Host switch
@@ -143,6 +140,9 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         private readonly Dictionary<string, string> _cookies = [];
         private readonly Uri _base = new($"https://{organization}.auth.localhost");
 
+        /// <summary>Sent as <c>X-Correlation-Id</c> when set.</summary>
+        public string? CorrelationId { get; set; }
+
         public string? Cookie(string name) => _cookies.GetValueOrDefault(name);
 
         public void SetCookie(string name, string value) => _cookies[name] = value;
@@ -151,6 +151,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         {
             var request = new HttpRequestMessage(method, url);
             if (form is not null) { request.Content = new FormUrlEncodedContent(form); }
+            if (CorrelationId is not null) { request.Headers.Add("X-Correlation-Id", CorrelationId); }
             if (_cookies.Count > 0) { request.Headers.Add("Cookie", string.Join("; ", _cookies.Select(c => $"{c.Key}={c.Value}"))); }
             using var client = new HttpClient(host.GetTestServer().CreateHandler()) { BaseAddress = _base };
             var response = await client.SendAsync(request);
@@ -477,7 +478,6 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
     [Fact]
     [Trait("FR", "FR-MFA-001")]
     [Trait("FR", "FR-AUT-001")]
-    [Trait("AS", "AS-MFA-09")]
     public async Task A_user_with_an_authenticator_has_no_session_after_the_password_and_gets_one_with_the_code()
     {
         var username = "mfa-" + Guid.NewGuid().ToString("N")[..8];
@@ -542,8 +542,38 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
     }
 
     [Fact]
+    [Trait("FR", "FR-MFA-003")]
+    [Trait("FR", "FR-FND-004")]
+    [Trait("AS", "AS-MFA-04")]
+    public async Task The_audit_record_and_event_of_a_recovery_code_sign_in_carry_the_requests_correlation_id()
+    {
+        var username = "corr-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        await EnrolTotpAsync(OrgA, userId);
+        IReadOnlyList<string> codes;
+        await using (var scope = _host.Services.CreateAsyncScope())
+        {
+            codes = (await scope.ServiceProvider.GetRequiredService<IMfaService>().RegenerateRecoveryCodesAsync(OrgA, userId, default))!;
+        }
+
+        var clientId = await CreateSpaAsync(OrgA);
+        var (browser, _, html, returnUrl) = await PasswordStepAsync(clientId, username, Pkce().Challenge);
+        var correlationId = "trace-" + Guid.NewGuid().ToString("N");
+        browser.CorrelationId = correlationId; // only the request that presents the code
+
+        var done = await SubmitCodeAsync(browser, html, returnUrl, codes[0]);
+
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, done.StatusCode);
+        Assert.Equal(correlationId, Assert.Single(done.Headers.GetValues("X-Correlation-Id")));
+        Assert.Equal(
+            $"audit.recorded={correlationId},mfa.recovery_code_used={correlationId}",
+            await ScalarAsync(
+                "SELECT string_agg(type || '=' || correlation_id, ',' ORDER BY type) FROM core.outbox_messages WHERE organization_id = @o AND (type = 'mfa.recovery_code_used' OR payload->>'action' = 'user.mfa.recovery_code.use') AND payload::text LIKE '%' || @u || '%'",
+                ("o", OrgA), ("u", userId.ToString())));
+    }
+
+    [Fact]
     [Trait("FR", "FR-MFA-002")]
-    [Trait("AS", "AS-MFA-09")]
     public async Task The_second_step_without_a_challenge_creates_no_session_and_sends_the_user_back_to_the_password()
     {
         var username = "nochal-" + Guid.NewGuid().ToString("N")[..8];
