@@ -76,3 +76,9 @@ public interface IInvitationPort
     /// <summary>Sets the first password, verifies the invited email and activates the user. Policy errors have codes starting <c>user.password_</c>; any other failure is one generic invalid-link error.</summary>
     Task<Synvro.BuildingBlocks.Domain.Result> RedeemAsync(Guid organizationId, string? token, string? newPassword, CancellationToken cancellationToken);
 }
+
+/// <summary>Which users may sign in. Reads committed data on its own connection, scoped to the given organization: call it after taking <c>IOwnershipLock</c>.</summary>
+public interface IActiveUserDirectory
+{
+    Task<IReadOnlySet<Guid>> ActiveAmongAsync(Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken);
+}

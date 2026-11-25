@@ -32,6 +32,8 @@ public static class UsersExtensions
         services.AddScoped<InvitationQueries>();
         services.AddScoped<IUserReader, PostgresUserReader>();
         services.AddScoped<UserQueries>();
+        services.AddSingleton<Synvro.Modules.UsersCredentials.Contracts.IActiveUserDirectory, PostgresActiveUserDirectory>();
+        services.AddScoped<LastOwnerGuard>();
         services.AddScoped<ICommandHandler<CreateUserCommand, UserDto>, CreateUserHandler>();
         services.AddScoped<ICommandHandler<PatchUserCommand, UserDto>, PatchUserHandler>();
         services.AddScoped<ICommandHandler<SuspendUserCommand, UserStatusDto>, UserStatusHandlers>();

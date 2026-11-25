@@ -376,7 +376,7 @@ public interface IUserLifecycleCommand
     string? Reason { get; }
 }
 
-public sealed record SuspendUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record SuspendUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.suspend";
 
@@ -391,14 +391,14 @@ public sealed record ReactivateUserCommand(Guid UserId, string? Reason) : IComma
     string IAuditedCommand.AuditAction => "user.activate";
 }
 
-public sealed record DeactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record DeactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.deactivate";
 
     string IAuditedCommand.AuditAction => "user.deactivate";
 }
 
-public sealed record ArchiveUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record ArchiveUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.archive";
 
@@ -414,7 +414,7 @@ public sealed record RestoreUserCommand(Guid UserId, string? Reason) : ICommand<
 }
 
 /// <summary>FR-USR-004 / AS-USR-09: an administrator ends a lockout (the failure counter and the lock time). 409 when the user is not locked. The status is not changed.</summary>
-public sealed record UnlockUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record UnlockUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.unlock";
 
@@ -428,6 +428,7 @@ public sealed class UserStatusHandlers(
     IClock clock,
     ICurrentActor actor,
     ICorrelationContext correlation,
+    LastOwnerGuard lastOwner,
     ISessionService? sessions = null,
     IUserTokenRevoker? tokens = null) :
     ICommandHandler<SuspendUserCommand, UserStatusDto>,
@@ -494,6 +495,13 @@ public sealed class UserStatusHandlers(
         if (changed.IsFailure)
         {
             return Result.Failure<UserStatusDto>(changed.Error);
+        }
+
+        // Only someone who can sign in now counts as an owner, so only leaving Active can take the last one away.
+        if (endAccess && user.Status == UserStatus.Active
+            && await lastOwner.EnsureAnotherOwnerAsync(organization, command.UserId, cancellationToken) is { IsFailure: true } refused)
+        {
+            return Result.Failure<UserStatusDto>(refused.Error);
         }
 
         await store.SetStatusAsync(command.UserId, changed.Value.Status, command.Reason!.Trim(), cancellationToken);

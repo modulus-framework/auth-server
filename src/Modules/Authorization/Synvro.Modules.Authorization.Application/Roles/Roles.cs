@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.Authorization.Domain;
+using Synvro.Modules.UsersCredentials.Contracts;
 
 namespace Synvro.Modules.Authorization.Application.Roles;
 
@@ -29,11 +30,8 @@ public interface IRoleWriter
     /// <summary>Removes a user assignment; false when it did not exist.</summary>
     Task<bool> UnassignAsync(Guid organizationId, string subjectType, Guid subjectId, string roleRef, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Number of subjects holding the role other than service clients, with the rows locked until the end of the transaction so two concurrent removals of the last two owners serialise.
-    /// A service client never counts: an organization must keep a human owner.
-    /// </summary>
-    Task<int> CountPersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken);
+    /// <summary>The subjects holding the role other than service clients, with their rows locked, read in the current unit of work. A service client never counts: an organization must keep a human owner.</summary>
+    Task<IReadOnlyList<Guid>> PersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken);
 }
 
 public enum RoleChange
@@ -188,6 +186,30 @@ public sealed class AssignRoleHandler(
     }
 }
 
+/// <summary>Whether removing the owner role from a person would leave the organization without an owner who can sign in. Only <c>Active</c> users count (owner decision 2026-11-25).</summary>
+public sealed class OwnerRemovalRule(IRoleWriter writer, IOwnershipLock ownership, IEnumerable<IActiveUserDirectory> users)
+{
+    public async Task<Result> CheckAsync(Guid organizationId, Guid subjectId, CancellationToken cancellationToken)
+    {
+        if (users.FirstOrDefault() is not { } directory)
+        {
+            return Result.Failure(Error.Unavailable("owner.check_unavailable", "Ownership cannot be checked now, so the role was not removed."));
+        }
+
+        await ownership.AcquireAsync(cancellationToken);
+        var holders = await writer.PersonHoldersAsync(organizationId, UnassignRoleHandler.OwnerRole, cancellationToken);
+        if (!holders.Contains(subjectId))
+        {
+            return Result.Success();
+        }
+
+        var others = holders.Where(h => h != subjectId).ToArray();
+        return others.Length > 0 && (await directory.ActiveAmongAsync(organizationId, others, cancellationToken)).Count > 0
+            ? Result.Success()
+            : Result.Failure(Error.Conflict("owner.last_owner", "The organization must keep at least one owner who can sign in."));
+    }
+}
+
 /// <summary>FR-AZ-001: remove a user's role assignment. The last <c>organization-owner</c> cannot be removed (409 <c>owner.last_owner</c>).</summary>
 public sealed record UnassignRoleCommand(Guid SubjectId, string? RoleRef, string SubjectType = "user")
     : ICommand<RoleAssignmentDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
@@ -199,6 +221,7 @@ public sealed record UnassignRoleCommand(Guid SubjectId, string? RoleRef, string
 
 public sealed class UnassignRoleHandler(
     IRoleWriter writer,
+    OwnerRemovalRule ownerRemoval,
     IOrganizationContextAccessor context,
     IEventOutbox outbox,
     IClock clock,
@@ -216,9 +239,10 @@ public sealed class UnassignRoleHandler(
         }
 
         var organizationId = RoleEvents.Org(context);
-        if (command.RoleRef == OwnerRole && command.SubjectType != "client" && await writer.CountPersonHoldersAsync(organizationId, OwnerRole, cancellationToken) <= 1)
+        if (command.RoleRef == OwnerRole && command.SubjectType != "client"
+            && await ownerRemoval.CheckAsync(organizationId, command.SubjectId, cancellationToken) is { IsFailure: true } refused)
         {
-            return Result.Failure<RoleAssignmentDto>(Error.Conflict("owner.last_owner", "The organization must keep at least one owner."));
+            return Result.Failure<RoleAssignmentDto>(refused.Error);
         }
 
         if (!await writer.UnassignAsync(organizationId, command.SubjectType, command.SubjectId, command.RoleRef, cancellationToken))
@@ -395,6 +419,7 @@ public sealed record ReplaceRoleAssignmentsCommand(string SubjectType, Guid Subj
 
 public sealed class ReplaceRoleAssignmentsHandler(
     IRoleWriter writer,
+    OwnerRemovalRule ownerRemoval,
     IRoleReader reader,
     ActorPermissions actorPermissions,
     IOrganizationContextAccessor context,
@@ -439,9 +464,10 @@ public sealed class ReplaceRoleAssignmentsHandler(
         var organizationId = RoleEvents.Org(context);
         foreach (var role in removed)
         {
-            if (role == UnassignRoleHandler.OwnerRole && command.SubjectType != "client" && await writer.CountPersonHoldersAsync(organizationId, role, cancellationToken) <= 1)
+            if (role == UnassignRoleHandler.OwnerRole && command.SubjectType != "client"
+                && await ownerRemoval.CheckAsync(organizationId, command.SubjectId, cancellationToken) is { IsFailure: true } refused)
             {
-                return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Conflict("owner.last_owner", "The organization must keep at least one owner."));
+                return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(refused.Error);
             }
 
             await writer.UnassignAsync(organizationId, command.SubjectType, command.SubjectId, role, cancellationToken);

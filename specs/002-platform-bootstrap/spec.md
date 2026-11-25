@@ -61,6 +61,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-PLT-16 [FR-PLT-003] Given a machine client holding `organization-owner`, when it attempts a step-up operation such as assigning a role, then it is refused; given the owner signed in with MFA at most 300 s ago, then it is allowed, and after 300 s it is refused.
 - AS-PLT-17 [FR-PLT-001] Given setup mode and setup completion, when all logs and events are searched, then the setup token does not appear; it is in a `0600` file in a `0700` directory, an existing file is not overwritten, and the retrieval command returns it once and removes the file.
 - AS-PLT-18 [FR-PLT-001] Given an installation without a valid admin sign-in redirect address, when setup is attempted, then 503 `setup.admin_sign_in_unconfigured`, nothing is created and the token still works; given setup completed, when the used token is presented again, then it is refused.
+- AS-PLT-19 [FR-PLT-003] Given one platform owner who can sign in (other platform owners may exist whose user is not `Active`), when that owner's user is suspended, deactivated or archived, or the owner is demoted or disabled as an administrator, then 409 `owner.last_owner` and nothing changes.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.

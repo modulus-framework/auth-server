@@ -30,6 +30,27 @@ public class AdminTests
         Assert.Empty(h.Outbox.Events);
     }
 
+    // Owner decision 2026-11-25: a second platform owner whose user cannot sign in does not count.
+    [Fact]
+    [Trait("FR", "FR-PLT-003")]
+    [Trait("AS", "AS-PLT-19")]
+    public async Task The_only_owner_who_can_sign_in_cannot_be_demoted_or_disabled_but_the_other_one_can()
+    {
+        var h = new Harness();
+        var usable = h.SeedOwner();
+        var suspended = h.SeedOwner();
+        h.SignIn.Suspended.Add(suspended.UserRef);
+
+        var demote = await h.Bus.SendAsync(new UpdatePlatformAdminCommand(usable.Id, "platform-admin", null, 1));
+        var disable = await h.Bus.SendAsync(new UpdatePlatformAdminCommand(usable.Id, null, "Disabled", 1));
+        var removeSuspended = await h.Bus.SendAsync(new UpdatePlatformAdminCommand(suspended.Id, null, "Disabled", 1));
+
+        Assert.Equal("owner.last_owner", demote.Error.Code);
+        Assert.Equal("owner.last_owner", disable.Error.Code);
+        Assert.True(usable.IsActiveOwner);
+        Assert.True(removeSuspended.IsSuccess, removeSuspended.IsFailure ? removeSuspended.Error.Code : null);
+    }
+
     [Fact]
     [Trait("FR", "FR-PLT-003")]
     public async Task With_a_second_owner_one_can_be_demoted_and_then_the_other_is_protected()

@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Contracts;
+using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Application;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
@@ -44,9 +45,20 @@ internal sealed class InMemoryPlatformRepository : IPlatformRepository
     public Task<IReadOnlyList<PlatformAdmin>> ListAdminsAsync(int limit, Guid? afterId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<PlatformAdmin>>(Admins.Values.Take(limit).ToList());
 
-    public Task<int> CountActiveOwnersLockedAsync(CancellationToken ct) => Task.FromResult(Admins.Values.Count(a => a.IsActiveOwner));
+    public Task<IReadOnlyList<Guid>> ActiveOwnerUserRefsLockedAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([.. Admins.Values.Where(a => a.IsActiveOwner).Select(a => a.UserRef)]);
 
     public Task<bool> UpdateAdminAsync(PlatformAdmin admin, int expectedRowVersion, CancellationToken ct) => Task.FromResult(admin.RowVersion == expectedRowVersion);
+}
+
+/// <summary>The ownership lock and module 004's view of who can sign in: everyone, except those a test suspends.</summary>
+internal sealed class FakeSignIn : IOwnershipLock, IActiveUserDirectory
+{
+    public HashSet<Guid> Suspended { get; } = [];
+
+    public Task AcquireAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public Task<IReadOnlySet<Guid>> ActiveAmongAsync(Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<Guid>>(userIds.Where(u => !Suspended.Contains(u)).ToHashSet());
 }
 
 internal sealed class FakeOrganizationCreator : IOrganizationCreator
@@ -160,6 +172,8 @@ internal sealed class Harness
         s.AddSingleton<IPermissionAuthorizer>(new Permissions(permissions ?? ["platform.admin.manage", "platform.admin.read"]));
         s.AddSingleton<IStepUpVerifier>(new StepUp(stepUp));
         s.AddSingleton<IPlatformRepository>(Repository);
+        s.AddSingleton<IOwnershipLock>(SignIn);
+        s.AddSingleton<IActiveUserDirectory>(SignIn);
         s.AddSingleton<IOrganizationCreator>(Creator);
         if (withIdentity)
         {
@@ -197,6 +211,8 @@ internal sealed class Harness
     public IServiceProvider Provider { get; }
 
     public InMemoryPlatformRepository Repository { get; } = new();
+
+    public FakeSignIn SignIn { get; } = new();
 
     public FakeOrganizationCreator Creator { get; } = new();
 

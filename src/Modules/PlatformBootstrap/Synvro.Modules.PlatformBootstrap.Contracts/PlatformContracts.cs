@@ -53,3 +53,9 @@ public interface IPlatformAdminRoleSource
 {
     Task<string?> RoleOfAsync(Guid organizationId, Guid userRef, CancellationToken cancellationToken);
 }
+
+/// <summary>The user ids of the active <c>platform-owner</c> administrators when the organization is the Platform Organization; otherwise none. Committed data.</summary>
+public interface IPlatformOwnerDirectory
+{
+    Task<IReadOnlyList<Guid>> OwnersAsync(Guid organizationId, CancellationToken cancellationToken);
+}

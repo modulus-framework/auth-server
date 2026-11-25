@@ -91,6 +91,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddUsersModule(new Pbkdf2Options(1000));
+                    s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(MfaKey));

@@ -136,13 +136,19 @@ public sealed class PostgresRoleWriter(IDbSession session) : IRoleWriter
         return await cmd.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
-    public async Task<int> CountPersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Guid>> PersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken cancellationToken)
     {
-        await using var cmd = Command(
-            "SELECT count(*) FROM (SELECT 1 FROM authz.role_assignments WHERE organization_id = @org AND role_ref = @role AND scope_type = 'organization' AND subject_type <> 'client' FOR UPDATE) holders");
+        await using var cmd = Command("SELECT subject_id FROM authz.role_assignments WHERE organization_id = @org AND role_ref = @role AND scope_type = 'organization' AND subject_type <> 'client' FOR UPDATE");
         cmd.Parameters.AddWithValue("org", organizationId);
         cmd.Parameters.AddWithValue("role", roleRef);
-        return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+        var holders = new List<Guid>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            holders.Add(reader.GetGuid(0));
+        }
+
+        return holders;
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);

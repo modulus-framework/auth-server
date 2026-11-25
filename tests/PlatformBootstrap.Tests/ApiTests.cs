@@ -36,6 +36,9 @@ public class ApiTests
                 s.AddSingleton<IPermissionAuthorizer>(new Permissions(allowed ? ["platform.admin.manage", "platform.admin.read"] : []));
                 s.AddSingleton<IStepUpVerifier>(new StepUp(allowed));
                 s.AddSingleton<IPlatformRepository>(repo);
+                var signIn = new FakeSignIn();
+                s.AddSingleton<IOwnershipLock>(signIn);
+                s.AddSingleton<Synvro.Modules.UsersCredentials.Contracts.IActiveUserDirectory>(signIn);
                 s.AddSingleton<IOrganizationCreator>(new FakeOrganizationCreator());
                 s.AddSingleton<IEventOutbox>(new RecordingOutbox());
                 s.AddScoped<IUnitOfWork, NoopUow>();

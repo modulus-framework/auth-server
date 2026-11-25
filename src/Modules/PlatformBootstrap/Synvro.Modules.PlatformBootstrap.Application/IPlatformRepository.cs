@@ -19,7 +19,7 @@ public interface IPlatformRepository
     Task<IReadOnlyList<PlatformAdmin>> ListAdminsAsync(int limit, Guid? afterId, CancellationToken cancellationToken);
 
     /// <summary>Number of active owners, with the owner rows locked until the end of the transaction (concurrent demotions serialise).</summary>
-    Task<int> CountActiveOwnersLockedAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<Guid>> ActiveOwnerUserRefsLockedAsync(CancellationToken cancellationToken);
 
     Task<bool> UpdateAdminAsync(PlatformAdmin admin, int expectedRowVersion, CancellationToken cancellationToken);
 }

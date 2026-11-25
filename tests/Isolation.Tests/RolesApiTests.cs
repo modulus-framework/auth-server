@@ -63,6 +63,7 @@ public sealed class RolesApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddAuthorizationModule();
+                    s.AddSingleton<Synvro.Modules.UsersCredentials.Contracts.IActiveUserDirectory, EveryoneActive>();
                     s.AddSingleton<IStepUpVerifier, StepUpOk>();
                     s.AddSingleton<ICurrentActor, OwnerActor>();
                     s.AddSingleton<ICorrelationContext, Correlation>();

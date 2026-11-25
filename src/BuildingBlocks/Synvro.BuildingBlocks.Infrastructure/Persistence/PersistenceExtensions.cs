@@ -22,6 +22,7 @@ public static class PersistenceExtensions
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<NpgsqlUnitOfWork>());
         services.AddScoped<IDbSession>(sp => sp.GetRequiredService<NpgsqlUnitOfWork>());
         services.AddScoped<PlatformScope>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.IOwnershipLock, PostgresOwnershipLock>();
         services.AddScoped<IAuditWriter, OutboxAuditWriter>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IEventOutbox, PostgresEventOutbox>();
         return services;

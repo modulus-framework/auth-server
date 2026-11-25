@@ -45,6 +45,7 @@ public class RoleCommandsIntegrationTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddAuthorizationModule();
+        s.AddSingleton<Synvro.Modules.UsersCredentials.Contracts.IActiveUserDirectory, EveryoneActive>();
         s.AddSingleton<IStepUpVerifier, StepUpOk>();
         s.AddSingleton<ICurrentActor>(new FixedActor(actor));
         s.AddSingleton<ICorrelationContext, Correlation>();

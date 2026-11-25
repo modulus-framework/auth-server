@@ -93,7 +93,7 @@ public static class SmtpSettingsRules
 }
 
 public sealed record PutEmailSettingsCommand(EmailSettingsDto Settings, int? IfMatch)
-    : ICommand<EmailSettingsDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<EmailSettingsDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "notification.settings.update";
 
@@ -126,7 +126,7 @@ public sealed class PutEmailSettingsHandler(INotificationAdminStore store, IOrga
 }
 
 public sealed record PutTemplateCommand(string Key, string Locale, TemplateContent Content)
-    : ICommand<TemplateDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<TemplateDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "notification.template.update";
 

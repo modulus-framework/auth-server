@@ -1,3 +1,4 @@
+using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
@@ -39,7 +40,8 @@ public class RoleCommandTests
     private sealed class Writer(Custom custom) : IRoleWriter
     {
         public HashSet<(Guid Subject, string Role)> Assignments { get; } = [];
-        public int Holders { get; set; } = 2;
+        /// <summary>The people who hold the owner role.</summary>
+        public List<Guid> Holders { get; } = [Target, Guid.Parse("0192a000-0000-7000-8000-000000000002")];
         public bool NameTaken { get; set; }
 
         public Task<bool> AddRoleAsync(Guid organizationId, Guid roleId, string name, string? parentId, IReadOnlyCollection<string> permissions, CancellationToken ct)
@@ -63,7 +65,17 @@ public class RoleCommandTests
 
         public Task<RoleChange> DeleteRoleAsync(Guid organizationId, Guid roleId, CancellationToken ct) => Task.FromResult(RoleChange.Done);
 
-        public Task<int> CountPersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken ct) => Task.FromResult(Holders);
+        public Task<IReadOnlyList<Guid>> PersonHoldersAsync(Guid organizationId, string roleRef, CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>(Holders);
+    }
+
+    private sealed class SignIn : IOwnershipLock, IActiveUserDirectory
+    {
+        public HashSet<Guid> Suspended { get; } = [];
+
+        public Task AcquireAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public Task<IReadOnlySet<Guid>> ActiveAmongAsync(Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken ct) =>
+            Task.FromResult<IReadOnlySet<Guid>>(userIds.Where(u => !Suspended.Contains(u)).ToHashSet());
     }
 
     private sealed class Outbox : IEventOutbox
@@ -86,11 +98,12 @@ public class RoleCommandTests
             Create = new CreateCustomRoleHandler(Writer, Store, held, new Accessor(), Outbox, new Clock(), new FakeActor(), new Corr());
             Assign = new AssignRoleHandler(Writer, Store, held, new Accessor(), Outbox, new Clock(), new FakeActor(), new Corr());
             Update = new UpdateCustomRoleHandler(Writer, held, new Accessor(), Outbox, new Clock(), new FakeActor(), new Corr());
-            Unassign = new UnassignRoleHandler(Writer, new Accessor(), Outbox, new Clock(), new FakeActor(), new Corr());
+            Unassign = new UnassignRoleHandler(Writer, new OwnerRemovalRule(Writer, SignIn, [SignIn]), new Accessor(), Outbox, new Clock(), new FakeActor(), new Corr());
         }
 
         public Custom Store { get; }
         public Writer Writer { get; }
+        public SignIn SignIn { get; } = new();
         public Outbox Outbox { get; } = new();
         public CreateCustomRoleHandler Create { get; }
         public AssignRoleHandler Assign { get; }
@@ -315,11 +328,27 @@ public class RoleCommandTests
     {
         var rig = new Rig("organization-owner");
         rig.Writer.Assignments.Add((Target, "organization-owner"));
-        rig.Writer.Holders = 1;
+        rig.Writer.Holders.RemoveAll(h => h != Target);
 
         var result = await rig.Unassign.HandleAsync(new UnassignRoleCommand(Target, "organization-owner"), default);
 
         Assert.Equal("owner.last_owner", result.Error.Code);
+        Assert.Single(rig.Writer.Assignments);
+    }
+
+    // Owner decision 2026-11-25: a second owner who cannot sign in does not make the first one dispensable.
+    [Fact]
+    [Trait("FR", "FR-AZ-001")]
+    [Trait("AS", "AS-AZ-12")]
+    public async Task The_owner_role_cannot_be_removed_when_every_other_owner_is_unable_to_sign_in()
+    {
+        var rig = new Rig("organization-owner");
+        rig.Writer.Assignments.Add((Target, "organization-owner"));
+        rig.SignIn.Suspended.UnionWith(rig.Writer.Holders.Where(h => h != Target));
+
+        var result = await rig.Unassign.HandleAsync(new UnassignRoleCommand(Target, "organization-owner"), default);
+
+        Assert.Equal("owner.last_owner", result.Error?.Code);
         Assert.Single(rig.Writer.Assignments);
     }
 

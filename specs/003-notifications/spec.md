@@ -43,6 +43,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-NTF-04 [FR-NTF-003] Given a template referencing a non-allow-listed variable or filter, when saved, then 422 and the template is not stored.
 - AS-NTF-05 [FR-NTF-003] Given a user locale without a template, when sending, then fallback goes locale → organization default → en.
 - AS-NTF-06 [FR-NTF-004] Given a delivered password-reset email, when notification history is read, then metadata only is present and no token or link.
+- AS-NTF-09 [FR-NTF-001] Given an administrator without a recent second factor, when they change the organization's mail server settings or a template, then 403 `auth.step_up_required` and nothing changes (owner decision 2026-11-25: whoever controls either can read or redirect password-reset links).
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.

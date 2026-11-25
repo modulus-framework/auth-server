@@ -30,6 +30,15 @@ public interface IPermissionGuarded
 /// <summary>The command needs a recent strong authentication (step-up). Checked right after authorization; denied by default until module 010 registers the real verifier.</summary>
 public interface IRequiresStepUp;
 
+/// <summary>
+/// Serialises every change that can leave an organization or the platform without an owner who can sign in (suspending a user, removing the owner role, disabling a platform
+/// administrator). Held until the current unit of work ends, so a check made after it sees every earlier change.
+/// </summary>
+public interface IOwnershipLock
+{
+    Task AcquireAsync(CancellationToken cancellationToken);
+}
+
 public interface IStepUpVerifier
 {
     Task<bool> IsSatisfiedAsync(CancellationToken cancellationToken);

@@ -86,11 +86,18 @@ public sealed class PlatformRepository(IDbSession session, PlatformScope platfor
         return items;
     }
 
-    public async Task<int> CountActiveOwnersLockedAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Guid>> ActiveOwnerUserRefsLockedAsync(CancellationToken cancellationToken)
     {
         await EnterAsync("platform.owners.lock", cancellationToken);
-        await using var cmd = Command("SELECT count(*) FROM (SELECT 1 FROM platform.platform_admins WHERE role = 'platform-owner' AND status = 'Active' FOR UPDATE) owners");
-        return (int)(long)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+        await using var cmd = Command("SELECT user_ref FROM platform.platform_admins WHERE role = 'platform-owner' AND status = 'Active' FOR UPDATE");
+        var owners = new List<Guid>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            owners.Add(reader.GetGuid(0));
+        }
+
+        return owners;
     }
 
     public async Task<bool> UpdateAdminAsync(PlatformAdmin admin, int expectedRowVersion, CancellationToken cancellationToken)
@@ -135,9 +142,19 @@ public sealed class PlatformRepository(IDbSession session, PlatformScope platfor
 /// Lookups that run before a unit of work exists (the platform-caller check), in their own <b>READ ONLY</b> transaction as <c>synvro_platform</c>, like organization resolution
 /// (module 001): the database itself refuses any write on this path. The platform organization id never changes after setup, so it is cached once known.
 /// </summary>
-public sealed class PostgresPlatformDirectory(NpgsqlDataSource dataSource) : IPlatformDirectory, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource
+public sealed class PostgresPlatformDirectory(NpgsqlDataSource dataSource) : IPlatformDirectory, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory
 {
     private Guid? _platformOrganization;
+
+    public async Task<IReadOnlyList<Guid>> OwnersAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        if (await PlatformOrganizationIdAsync(cancellationToken) != organizationId)
+        {
+            return [];
+        }
+
+        return await QueryAsync("SELECT array_agg(user_ref) FROM platform.platform_admins WHERE role = 'platform-owner' AND status = 'Active'", null, cancellationToken) as Guid[] ?? [];
+    }
 
     public async Task<Guid?> PlatformOrganizationIdAsync(CancellationToken cancellationToken)
     {

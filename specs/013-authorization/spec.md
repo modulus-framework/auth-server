@@ -51,6 +51,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-AZ-09 [FR-AZ-004] Given a resource server token without scope authz.evaluate, when calling evaluate, then 403; a request exceeding the rate limit gets 429.
 - AS-AZ-10 [FR-AZ-005] Given a policy referencing a resource attribute marked organization B while evaluated in organization A, when published or evaluated, then it is rejected or ignored and no cross-organization data is used.
 - AS-AZ-11 [FR-AZ-001] Given 100 concurrent decision requests after a publish, when the policy-set version changes, then no request uses the superseded policy after the cache TTL (≤ 5 s).
+- AS-AZ-12 [FR-AZ-001] Given two holders of `organization-owner` of whom one is not `Active`, when the role is removed from the other, then 409 `owner.last_owner`.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-003.

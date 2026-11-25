@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.PlatformBootstrap.Domain;
+using Synvro.Modules.UsersCredentials.Contracts;
 
 namespace Synvro.Modules.PlatformBootstrap.Application.Admins;
 
@@ -69,6 +70,8 @@ public sealed record UpdatePlatformAdminCommand(Guid AdminId, string? Role, stri
 
 public sealed class UpdatePlatformAdminHandler(
     IPlatformRepository repository,
+    IOwnershipLock ownership,
+    IEnumerable<IActiveUserDirectory> users,
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
@@ -103,13 +106,29 @@ public sealed class UpdatePlatformAdminHandler(
             return Result.Failure<PlatformAdminDto>(Error.Validation("platform.admin_invalid", "Nothing to change."));
         }
 
-        // Lock the owner rows first: two concurrent demotions of the last two owners must not both pass the check.
-        var owners = await repository.CountActiveOwnersLockedAsync(cancellationToken);
+        // Lock first: two concurrent removals of the last two owners (here, by suspending a user, or both) must not both pass the check.
+        await ownership.AcquireAsync(cancellationToken);
+        var ownerRefs = await repository.ActiveOwnerUserRefsLockedAsync(cancellationToken);
         var admin = await repository.FindAdminAsync(command.AdminId, cancellationToken);
         if (admin is null)
         {
             return Result.Failure<PlatformAdminDto>(Error.NotFound("platform.admin_not_found", "No such administrator."));
         }
+
+        // Administrators exist only after setup, so the platform organization is set; if it is not, the data is inconsistent and nothing is changed.
+        if (await repository.PlatformOrganizationIdAsync(cancellationToken) is not { } platformOrganization)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Unavailable("platform.not_set_up", "The platform has not been set up."));
+        }
+
+        if (users.FirstOrDefault() is not { } directory)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Unavailable("owner.check_unavailable", "Ownership cannot be checked now, so nothing was changed."));
+        }
+
+        // The other platform owners who can sign in, plus this one: the domain refuses to demote or disable an owner when this is 1.
+        var others = ownerRefs.Where(o => o != admin.UserRef).ToArray();
+        var owners = (await directory.ActiveAmongAsync(platformOrganization, others, cancellationToken)).Count + 1;
 
         if (newRole is { } role)
         {
@@ -132,12 +151,6 @@ public sealed class UpdatePlatformAdminHandler(
         if (!await repository.UpdateAdminAsync(admin, expected, cancellationToken))
         {
             return Result.Failure<PlatformAdminDto>(Error.PreconditionFailed("concurrency.stale", "The administrator was changed by someone else; reload and retry."));
-        }
-
-        // Administrators exist only after setup, so the platform organization is set; if it is not, the data is inconsistent and nothing is changed.
-        if (await repository.PlatformOrganizationIdAsync(cancellationToken) is not { } platformOrganization)
-        {
-            return Result.Failure<PlatformAdminDto>(Error.Unavailable("platform.not_set_up", "The platform has not been set up."));
         }
 
         await Publish.ChangedAsync(outbox, admin, platformOrganization, correlation, actor, clock, cancellationToken);

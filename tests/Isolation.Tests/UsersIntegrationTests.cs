@@ -226,6 +226,7 @@ public class UsersIntegrationTests(PostgresFixture pg)
         services.AddSynvroPersistence(pg.AppConnectionString);
         services.AddOrganizationTenancy();
         services.AddUsersModule(new Pbkdf2Options(1000));
+        services.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
         var allow = new Allow();
         services.AddSingleton<IPermissionAuthorizer>(allow);
         services.AddSingleton<IStepUpVerifier>(allow);

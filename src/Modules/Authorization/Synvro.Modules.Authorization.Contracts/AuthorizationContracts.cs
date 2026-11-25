@@ -47,3 +47,9 @@ public interface IInvitedOwnerRolePort
 {
     Task<bool> TryGrantAsync(DbTransaction transaction, Guid organizationId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
 }
+
+/// <summary>The users (not machine clients) who hold <c>organization-owner</c> of an organization, whatever their status. Committed data, on its own connection.</summary>
+public interface IOrganizationOwnerDirectory
+{
+    Task<IReadOnlyList<Guid>> UserOwnersAsync(Guid organizationId, CancellationToken cancellationToken);
+}

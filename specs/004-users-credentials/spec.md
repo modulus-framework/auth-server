@@ -75,6 +75,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-USR-15 [FR-USR-010] Given logins and a password change, when the user opens activity history, then those events appear and only the user's own events are visible.
 - AS-USR-16 [FR-USR-004] Given a Suspended user, when login, token refresh or introspection occurs, then each is refused (BR-012).
 - AS-USR-17 [FR-USR-003] Given no breached-password list is loaded, when a password is set, then the breached check is skipped, an operator warning exists in the health view, and the other policy rules still apply; given a loaded list, a password on it is rejected.
+- AS-USR-18 [FR-USR-001] Given an administrator without a recent second factor, when they suspend, deactivate, archive or unlock a user, then 403 `auth.step_up_required` and nothing changes; reactivating and restoring need none (owner decision 2026-11-25).
+- AS-USR-19 [FR-USR-001] Given an organization whose only owner who can sign in is one user (other owners may exist but are not `Active`), when anyone suspends, deactivates or archives that user, or removes their `organization-owner` role, then 409 `owner.last_owner` and nothing changes; two such attempts at the same moment on two owners leave one of them able to sign in (owner decision 2026-11-25).
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-004.

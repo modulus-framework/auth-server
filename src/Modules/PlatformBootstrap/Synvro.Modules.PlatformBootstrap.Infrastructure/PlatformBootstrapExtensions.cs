@@ -26,6 +26,7 @@ public static class PlatformBootstrapExtensions
         services.AddSingleton<PostgresPlatformDirectory>();
         services.AddSingleton<IPlatformDirectory>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
         services.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
+        services.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
         services.RemoveAll<IPlatformCaller>();
         services.AddScoped<IPlatformCaller, PlatformCaller>();
         services.AddScoped<ICommandHandler<CompleteSetupCommand, SetupResult>, CompleteSetupHandler>();
