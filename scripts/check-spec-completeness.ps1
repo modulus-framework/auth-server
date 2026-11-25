@@ -54,7 +54,7 @@ $adrs = Get-ChildItem (Join-Path $root 'docs/architecture/adr') -Filter 'ADR-*.m
 $expected = 1
 foreach ($a in $adrs) { if ($a.Name -notmatch "^ADR-$('{0:000}' -f $expected)-") { $errors.Add("ADR numbering gap near $($a.Name) (expected $('{0:000}' -f $expected))") }; $expected++ }
 
-$mdFiles = Get-ChildItem $root -Recurse -Filter '*.md' | Where-Object { $_.FullName -notmatch '\\node_modules\\' }
+$mdFiles = Get-ChildItem $root -Recurse -Filter '*.md' | Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' }
 foreach ($f in $mdFiles) {
   $t = Get-Content $f.FullName -Raw
   $inFence = $false; $clean = New-Object System.Text.StringBuilder
