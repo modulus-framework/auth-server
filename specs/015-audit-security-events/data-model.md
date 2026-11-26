@@ -35,11 +35,27 @@ Audit trail. Monthly partitions by `occurred_at`.
 | `prev_hash` | bytea | NOT NULL | OPS |
 | `hash` | bytea | NOT NULL (SHA-256 of `prev_hash` and canonical JSON) | OPS |
 
-**As built (migration 0001, 2026-11-26):** also `hash_version`; `actor_type` also allows `anonymous` (first-run setup and other requests without a caller), and a service client is stored as `application`; `data_jsonb` keeps only `roles`, the `methods` of a sign-in, the fixed code of why one `failure` happened, and the `reason` of a platform-scope entry; `target_type` is `organization`, `user`, `client`, `application`, `role`, `key` or `notification_template` (also `session` for session records), and `target_id` that thing's id (a key's kid, a template's `key/locale`, a built-in role's name). A change of someone's access targets that user or client and lists the role references in `roles` (after a replacement, the roles then held). No target: replacing the reserved names, a configuration import dry run, platform-scope entries and sign-ins that matched no account. `ip` is not captured yet. Monthly partitions for 2026 to 2035 and a default partition. A unique index must contain the partition key, so `(scope_key, seq)` is a plain index and the chain-head lock prevents a fork. The application role has `SELECT` only.
+**As built (migration 0001, 2026-11-26):** also `hash_version`; `actor_type` also allows `anonymous` (first-run setup and other requests without a caller), and a service client is stored as `application`; `data_jsonb` keeps only `roles`, the `methods` of a sign-in, the fixed code of why one `failure` happened, and the `reason` of a platform-scope entry; `target_type` is `organization`, `user`, `client`, `application`, `role`, `key` or `notification_template` (also `session` for session records), and `target_id` that thing's id (a key's kid, a template's `key/locale`, a built-in role's name). A change of someone's access targets that user or client and lists the role references in `roles` (after a replacement, the roles then held). No target: replacing the reserved names, a configuration import dry run, platform-scope entries and sign-ins that matched no account. `ip` is **not used** (a constraint keeps it empty); instead `ip_digest` (SHA-256 of the record's random value and the address, `hash_version` 2) and the table `audit.event_addresses`. User-agent hash is not captured yet. Monthly partitions for 2026 to 2035 and a default partition. A unique index must contain the partition key, so `(scope_key, seq)` is a plain index and the chain-head lock prevents a fork. The application role has `SELECT` only.
 
 **Indexes and constraints:** unique `(scope_key, seq)`; `(organization_id, occurred_at DESC)`; `(organization_id, actor_id, occurred_at DESC)`; `(organization_id, action, occurred_at DESC)`.
 
 Organization-scoped rows follow RLS by `organization_id`; platform rows (NULL) are readable only in `PlatformScope`. Written in the same transaction as the change (Constitution V).
+
+### `audit.event_addresses`
+The client's address of a record, kept where it can be erased (owner decision 2026-11-26, migration 0003). Not part of the chain.
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `event_id` | uuid | PK (the record's id) | ID |
+| `scope_key` | text | NOT NULL | ID |
+| `organization_id` | uuid | NULL for platform records | ID |
+| `occurred_at` | timestamptz | NOT NULL | OPS |
+| `ip` | inet | NOT NULL | PII |
+| `salt` | bytea | NOT NULL, 32 bytes (244 random bits); erased with the address | PII |
+
+RLS as `audit_events`. The application and platform roles read only. `synvro_retention` may read and delete, nothing else. A record written without a client (Worker, provisioning) has no row.
+
+The address reaches the store as the transaction setting `app.client_ip`, never in the outbox payload. `audit.verify_chain` reports `address` when a kept address and value do not give the record's digest. It cannot tell an erasure from any other removal of an address.
 
 ### `audit.chain_heads`
 Last hash per chain scope (serialises appends).

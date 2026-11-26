@@ -25,6 +25,7 @@ Kubernetes is not required (BRS §7.4).
 
 ## 3. Reverse proxy requirements (HAProxy or Nginx)
 - Overwrite `X-Forwarded-For/Proto/Host`; the application trusts them only from configured `TrustedProxies` CIDRs.
+- **As built (2026-11-26):** only `X-Forwarded-For` is read, and only from a peer in a listed network: `SYNVRO_Network__TrustedProxies__0=10.1.2.3/32` (then `__1`, and so on) on the web host. It sets the client address that is audited and that rate limits count. **Behind a proxy without this setting, both see the proxy:** every record has its address and all clients share one rate limit. List only the proxies' own addresses: any host in a listed network can state any client address. The proxy must set or append the header. A value that is not a CIDR network, or covers every address, stops the host. `X-Forwarded-Host` and `X-Forwarded-Proto` are **not** read yet: keep `Host`, and connect the proxy to the app in a way the app's HTTPS requirement accepts.
 - Request size and header limits; slow-request timeouts; per-IP connection limits; health-check path `/health/ready`.
 - Do not terminate or rewrite `Host` for organization routing; pass it through.
 - Separate internal listener for `/metrics` (not exposed on the public interface).
