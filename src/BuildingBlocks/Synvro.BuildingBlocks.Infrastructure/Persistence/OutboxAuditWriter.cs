@@ -13,15 +13,7 @@ public sealed class OutboxAuditWriter(IDbSession session) : IAuditWriter
     public async Task WriteAsync(AuditRecord record, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(record);
-        await using var cmd = new NpgsqlCommand(
-            "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, 'audit.recorded', @payload::jsonb, @cid, @at)",
-            session.Connection,
-            session.Transaction);
-        cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        cmd.Parameters.AddWithValue("org", (object?)record.OrganizationId?.Value ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new { action = record.Action, actor = record.Actor, target = record.Target, roles = record.Roles }));
-        cmd.Parameters.AddWithValue("cid", record.CorrelationId);
-        cmd.Parameters.AddWithValue("at", record.OccurredAt);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await AuditOutbox.InsertAsync(session.Connection, session.Transaction!, AuditOutbox.Recorded, record.OrganizationId?.Value,
+            JsonSerializer.Serialize(new { action = record.Action, actor = record.Actor, target = record.Target, roles = record.Roles }), record.CorrelationId, record.OccurredAt, cancellationToken);
     }
 }

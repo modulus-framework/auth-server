@@ -22,10 +22,14 @@ public sealed class PostgresFixture : IAsyncLifetime
 {
     public const string AppPassword = "app-test-pw";
 
+    public const string RetentionPassword = "ret-test-pw";
+
     private string? _containerName;
     private string _cli = "docker";
 
     public string AppConnectionString { get; private set; } = null!;
+
+    public string AdminConnectionString { get; private set; } = null!;
 
     /// <summary>A development-mode OpenBao for the key lifecycle tests (Transit). In memory, unsealed, removed afterwards.</summary>
     public string OpenBaoAddress { get; private set; } = null!;
@@ -41,8 +45,9 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         var admin = Environment.GetEnvironmentVariable("SYNVRO_TEST_PG") ?? await StartContainerAsync();
-        var runner = new MigrationRunner(admin, [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, Synvro.Modules.Notifications.Infrastructure.NotificationsMigrations.Source, Synvro.Modules.MfaTotp.Infrastructure.MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source], new RolePasswords(AppPassword, "ret-test-pw"));
+        var runner = new MigrationRunner(admin, [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, Synvro.Modules.Notifications.Infrastructure.NotificationsMigrations.Source, Synvro.Modules.MfaTotp.Infrastructure.MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source], new RolePasswords(AppPassword, RetentionPassword));
         await runner.ApplyAsync(CancellationToken.None);
+        AdminConnectionString = admin;
         Migrator = NpgsqlDataSource.Create(admin);
         var app = new NpgsqlConnectionStringBuilder(admin) { Username = "synvro_app", Password = AppPassword, MaxPoolSize = 8, ConnectionIdleLifetime = 2, ConnectionPruningInterval = 1 }; // every test builds a host with its own pool: close idle connections fast so the server limit is not reached
         AppConnectionString = app.ConnectionString;

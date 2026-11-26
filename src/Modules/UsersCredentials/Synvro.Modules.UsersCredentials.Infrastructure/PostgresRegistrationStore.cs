@@ -1,3 +1,4 @@
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Npgsql;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Domain;
@@ -182,12 +183,7 @@ public sealed class PostgresRegistrationStore(NpgsqlDataSource dataSource) : IRe
     // Constitution V: the audit event commits with the change. Action, actor and ids only: no address, token or password. The actor is the person registering.
     private static async Task AuditAsync(PostgresLoginStore.Scope scope, Guid organizationId, string action, Guid userId, DateTimeOffset now, string correlationId, CancellationToken cancellationToken)
     {
-        await using var audit = scope.Command("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @o, 'audit.recorded', @payload::jsonb, @cid, @now)");
-        audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        audit.Parameters.AddWithValue("o", organizationId);
-        audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action, actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId } }));
-        audit.Parameters.AddWithValue("cid", correlationId);
-        audit.Parameters.AddWithValue("now", now);
-        await audit.ExecuteNonQueryAsync(cancellationToken);
+        await AuditOutbox.InsertAsync(scope.Connection, scope.Transaction, AuditOutbox.Recorded, organizationId,
+            System.Text.Json.JsonSerializer.Serialize(new { action, actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId } }), correlationId, now, cancellationToken);
     }
 }

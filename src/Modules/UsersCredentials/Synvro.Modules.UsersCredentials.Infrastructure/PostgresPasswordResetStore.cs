@@ -1,3 +1,4 @@
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Npgsql;
 using Synvro.Modules.UsersCredentials.Application;
 
@@ -102,15 +103,8 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
         }
 
         // Audit in the same transaction (Constitution V): action, actor and ids only. The user acts on their own account.
-        await using (var audit = scope.Command("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @o, 'audit.recorded', @payload::jsonb, @cid, @now)"))
-        {
-            audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
-            audit.Parameters.AddWithValue("o", organizationId);
-            audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action = "user.password.reset", actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId } }));
-            audit.Parameters.AddWithValue("cid", correlationId);
-            audit.Parameters.AddWithValue("now", now);
-            await audit.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await AuditOutbox.InsertAsync(scope.Connection, scope.Transaction, AuditOutbox.Recorded, organizationId,
+            System.Text.Json.JsonSerializer.Serialize(new { action = "user.password.reset", actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId } }), correlationId, now, cancellationToken);
 
         await scope.CommitAsync(cancellationToken);
         return true;

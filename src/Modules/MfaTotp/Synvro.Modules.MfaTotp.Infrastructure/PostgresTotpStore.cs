@@ -211,25 +211,20 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
         var actor = new EventActor("user", userId);
         var correlationId = correlation?.Id ?? Guid.CreateVersion7().ToString("N");
         var now = DateTimeOffset.UtcNow;
-        var records = new (string Type, object Payload)[]
-        {
-            ("audit.recorded", new { action = "user.mfa.recovery_code.use", actor, target = new { Type = "user", Id = userId } }),
-            (MfaEventTypes.RecoveryCodeUsed, new { actor, data = new MfaRecoveryCodeUsed(userId) }),
-        };
-        foreach (var (type, payload) in records)
-        {
-            await using var insert = new NpgsqlCommand(
-                "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, @type, @payload::jsonb, @cid, @at)",
-                connection.Connection,
-                connection.Transaction);
-            insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
-            insert.Parameters.AddWithValue("org", organizationId);
-            insert.Parameters.AddWithValue("type", type);
-            insert.Parameters.AddWithValue("payload", JsonSerializer.Serialize(payload));
-            insert.Parameters.AddWithValue("cid", correlationId);
-            insert.Parameters.AddWithValue("at", now);
-            await insert.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await AuditOutbox.InsertAsync(connection.Connection, connection.Transaction, AuditOutbox.Recorded, organizationId,
+            JsonSerializer.Serialize(new { action = "user.mfa.recovery_code.use", actor, target = new { Type = "user", Id = userId } }), correlationId, now, cancellationToken);
+
+        await using var insert = new NpgsqlCommand(
+            "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, @type, @payload::jsonb, @cid, @at)",
+            connection.Connection,
+            connection.Transaction);
+        insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        insert.Parameters.AddWithValue("org", organizationId);
+        insert.Parameters.AddWithValue("type", MfaEventTypes.RecoveryCodeUsed);
+        insert.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new { actor, data = new MfaRecoveryCodeUsed(userId) }));
+        insert.Parameters.AddWithValue("cid", correlationId);
+        insert.Parameters.AddWithValue("at", now);
+        await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<int> CountRecoveryCodesAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)

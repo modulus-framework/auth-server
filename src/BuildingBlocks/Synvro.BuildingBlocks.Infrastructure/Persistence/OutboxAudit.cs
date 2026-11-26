@@ -25,13 +25,7 @@ public static class OutboxAudit
     public static async Task AppendAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid organizationId, AuditEntry entry, string? correlationId, DateTimeOffset occurredAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        await using var insert = new NpgsqlCommand(
-            "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, 'audit.recorded', @payload::jsonb, @cid, @at)",
-            connection,
-            transaction);
-        insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        insert.Parameters.AddWithValue("org", organizationId);
-        insert.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new
+        var payload = JsonSerializer.Serialize(new
         {
             action = entry.Action,
             actor = new { Type = entry.ActorType, Id = entry.ActorId },
@@ -39,9 +33,7 @@ public static class OutboxAudit
             outcome = entry.Outcome,
             methods = entry.Methods,
             failure = entry.Failure,
-        }));
-        insert.Parameters.AddWithValue("cid", correlationId ?? Guid.CreateVersion7().ToString("N"));
-        insert.Parameters.AddWithValue("at", occurredAt);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        });
+        await AuditOutbox.InsertAsync(connection, transaction, AuditOutbox.Recorded, organizationId, payload, correlationId ?? Guid.CreateVersion7().ToString("N"), occurredAt, cancellationToken);
     }
 }

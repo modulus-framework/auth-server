@@ -1,3 +1,4 @@
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using System.Data.Common;
 using System.Text.Json;
 using Npgsql;
@@ -35,13 +36,8 @@ public sealed class InvitedOwnerRolePort : IInvitedOwnerRolePort
             await insert.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        await using var audit = new NpgsqlCommand("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, 'audit.recorded', @payload::jsonb, @cid, @at)", connection, current);
-        audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        audit.Parameters.AddWithValue("org", organizationId);
-        audit.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new { action = "organization.owner.accept", actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId }, roles = new[] { OrganizationOwner } }));
-        audit.Parameters.AddWithValue("cid", correlationId);
-        audit.Parameters.AddWithValue("at", now);
-        await audit.ExecuteNonQueryAsync(cancellationToken);
+        await AuditOutbox.InsertAsync(connection, current, AuditOutbox.Recorded, organizationId,
+            JsonSerializer.Serialize(new { action = "organization.owner.accept", actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId }, roles = new[] { OrganizationOwner } }), correlationId, now, cancellationToken);
         return true;
     }
 }

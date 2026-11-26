@@ -35,11 +35,17 @@ public static class HttpFoundationExtensions
         return services;
     }
 
-    /// <summary>First middleware of the pipeline: correlation id, then exception handling and status-code problem bodies.</summary>
+    /// <summary>First middleware of the pipeline: client address, correlation id, then exception handling and status-code problem bodies.</summary>
     public static IApplicationBuilder UseSynvroHttp(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
+        TrustedProxies.Use(app); // before anything that asks who the client is (rate limits, audit)
+        app.Use(async (context, next) =>
+        {
+            using var client = ClientAddress.Use(context.Connection.RemoteIpAddress);
+            await next(context);
+        });
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseExceptionHandler();
         app.UseStatusCodePages();

@@ -43,13 +43,8 @@ public sealed class PlatformOwnerRolePort(IDbSession session, PlatformScope plat
         }
 
         // One record for both roles of the first owner; the platform role itself is the row module 002 writes in this same transaction.
-        await using var audit = Command("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @org, 'audit.recorded', @payload::jsonb, @cid, @at)");
-        audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        audit.Parameters.AddWithValue("org", platformOrganizationId);
-        audit.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new { action = "platform.setup.owner_roles", actor = actor.Actor, target = new { Type = "user", Id = userRef }, roles = new[] { "platform-owner", OrganizationOwner } }));
-        audit.Parameters.AddWithValue("cid", correlation.Id);
-        audit.Parameters.AddWithValue("at", clock.UtcNow);
-        await audit.ExecuteNonQueryAsync(cancellationToken);
+        await AuditOutbox.InsertAsync(session.Connection, session.Transaction!, AuditOutbox.Recorded, platformOrganizationId,
+            JsonSerializer.Serialize(new { action = "platform.setup.owner_roles", actor = actor.Actor, target = new { Type = "user", Id = userRef }, roles = new[] { "platform-owner", OrganizationOwner } }), correlation.Id, clock.UtcNow, cancellationToken);
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);

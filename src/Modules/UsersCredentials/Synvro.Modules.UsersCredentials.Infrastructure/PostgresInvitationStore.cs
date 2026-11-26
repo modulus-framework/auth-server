@@ -1,3 +1,4 @@
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Npgsql;
 using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
@@ -236,13 +237,8 @@ public sealed class PostgresInvitationStore(NpgsqlDataSource dataSource, IOrgani
     private static async Task AuditAsync(PostgresLoginStore.Scope scope, Guid organizationId, string action, string actorType, Guid actorId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         // Same transaction as the change (Constitution V): action, actor and the user id only; never the token or the address.
-        await using var audit = scope.Command("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @o, 'audit.recorded', @payload::jsonb, @cid, @now)");
-        audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        audit.Parameters.AddWithValue("o", organizationId);
-        audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action, actor = new { Type = actorType, Id = actorId }, target = new { Type = "user", Id = userId } }));
-        audit.Parameters.AddWithValue("cid", correlationId);
-        audit.Parameters.AddWithValue("now", now);
-        await audit.ExecuteNonQueryAsync(cancellationToken);
+        await AuditOutbox.InsertAsync(scope.Connection, scope.Transaction, AuditOutbox.Recorded, organizationId,
+            System.Text.Json.JsonSerializer.Serialize(new { action, actor = new { Type = actorType, Id = actorId }, target = new { Type = "user", Id = userId } }), correlationId, now, cancellationToken);
     }
 
     private static async Task<InvitationTarget?> ReadAsync(NpgsqlCommand cmd, CancellationToken cancellationToken)
