@@ -68,3 +68,8 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - 001: documented the optional setting `registration.selfRegistration` (boolean). Any other type is now refused with `settings.invalid_value`.
 - 004: `Register.username` is no longer required: the username of a self-registered user is the email address.
 - 009: `/auth/register` and `/auth/verify-email` can answer 404 (registration not allowed).
+
+## 2026-11-25: tenant administration (modules 017, 008, 002, 001; description and behaviour)
+- 017: description only: the Console and its BFF are also served, over https, on each tenant's hostname.
+- 008: `PUT .../applications/{id}/mfa-policy` with `required: false` on an admin sign-in client answers 409 `application.system_managed`.
+- `GET /admin/v1/platform/admins` and `GET /admin/v1/reserved-slugs` now answer 403 `authz.denied` to anyone who is not a platform caller, whatever roles they hold. Both were meant for the platform only.

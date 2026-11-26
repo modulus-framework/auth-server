@@ -3,7 +3,7 @@ openapi: 3.1.0
 info:
   title: 'Synvro Identity Console: static SPA and BFF'
   version: 1.0.0-draft
-  description: 'The Console is a static React SPA served under /console/ on the Platform Organization host. The BFF performs
+  description: 'The Console is a static React SPA served under /console/ on the Platform Organization host and, over https, on the registered hostname of every other Active organization. The BFF performs
     the OIDC code flow as a confidential client, keeps tokens server-side, sets a __Host- session cookie and proxies
     /bff/api/* to /admin/v1/*. No token is ever reachable from JavaScript.
 

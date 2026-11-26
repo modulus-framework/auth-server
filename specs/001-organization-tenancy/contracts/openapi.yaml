@@ -704,6 +704,7 @@ paths:
       - Organizations
       operationId: listReservedSlugs
       summary: List reserved slugs
+      description: Platform callers only; holding the permission in another organization is not enough.
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
