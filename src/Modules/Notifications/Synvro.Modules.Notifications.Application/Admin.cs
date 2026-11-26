@@ -93,11 +93,13 @@ public static class SmtpSettingsRules
 }
 
 public sealed record PutEmailSettingsCommand(EmailSettingsDto Settings, int? IfMatch)
-    : ICommand<EmailSettingsDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+    : ICommand<EmailSettingsDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<EmailSettingsDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "notification.settings.update";
 
     string IAuditedCommand.AuditAction => "notification.settings.update";
+
+    AuditDetails IAuditedCommand<EmailSettingsDto>.Audit(EmailSettingsDto response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class PutEmailSettingsHandler(INotificationAdminStore store, IOrganizationContextAccessor context) : ICommandHandler<PutEmailSettingsCommand, EmailSettingsDto>
@@ -126,11 +128,13 @@ public sealed class PutEmailSettingsHandler(INotificationAdminStore store, IOrga
 }
 
 public sealed record PutTemplateCommand(string Key, string Locale, TemplateContent Content)
-    : ICommand<TemplateDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+    : ICommand<TemplateDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<TemplateDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "notification.template.update";
 
     string IAuditedCommand.AuditAction => "notification.template.update";
+
+    AuditDetails IAuditedCommand<TemplateDto>.Audit(TemplateDto response, OrganizationId? organization) => AuditDetails.On("notification_template", $"{response.Key}/{response.Locale}");
 }
 
 public sealed class PutTemplateHandler(INotificationAdminStore store, ITemplateValidator validator, ICurrentActor actor, IClock clock) : ICommandHandler<PutTemplateCommand, TemplateDto>

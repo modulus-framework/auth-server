@@ -73,10 +73,42 @@ public sealed class DenyAllPlatformCaller : IPlatformCaller
     public Task<bool> IsPlatformCallerAsync(CancellationToken cancellationToken) => Task.FromResult(false);
 }
 
-/// <summary>A privileged command: its audit event is written in the same transaction as the change (Constitution V).</summary>
+/// <summary>A privileged command: its audit event is written in the same transaction as the change (Constitution V). Declare <see cref="IAuditedCommand{TResponse}"/>.</summary>
 public interface IAuditedCommand
 {
     string AuditAction { get; }
+
+    /// <summary>What the command acted on, given its successful response (FR-AUD-001).</summary>
+    AuditDetails DescribeAudit(object response, OrganizationId? organization);
+}
+
+/// <summary>The form commands declare. There is no default target: a command that names none does not compile.</summary>
+public interface IAuditedCommand<TResponse> : IAuditedCommand
+{
+    /// <param name="response">The successful response, which carries the id of anything the command created.</param>
+    /// <param name="organization">The organization the request runs in, if any.</param>
+    AuditDetails Audit(TResponse response, OrganizationId? organization);
+
+    AuditDetails IAuditedCommand.DescribeAudit(object response, OrganizationId? organization) => Audit((TResponse)response, organization);
+}
+
+/// <summary>What an audit record is about. A type name and an id that is public inside its organization: never a name, an address or a secret (FR-AUD-006).</summary>
+public sealed record AuditTarget(string Type, string Id);
+
+/// <summary><paramref name="Roles"/> are role references, for a change of someone's access (the target is that user or client).</summary>
+public sealed record AuditDetails(AuditTarget? Target, IReadOnlyList<string>? Roles = null)
+{
+    /// <summary>For the few commands that have no single object to name.</summary>
+    public static AuditDetails NoTarget { get; } = new((AuditTarget?)null);
+
+    public static AuditDetails On(string type, string id, IReadOnlyList<string>? roles = null) => new(new AuditTarget(type, id), roles);
+
+    public static AuditDetails On(string type, Guid id, IReadOnlyList<string>? roles = null) => On(type, id.ToString(), roles);
+
+    public static AuditDetails OnOrganization(OrganizationId? organization) => organization is { } id ? On("organization", id.Value) : NoTarget;
+
+    /// <summary>A role reference is a built-in name or a custom role's id; an id is written one way, whatever the caller sent.</summary>
+    public static AuditDetails OnRole(string roleRef) => On("role", Guid.TryParse(roleRef, out var id) ? id.ToString() : roleRef);
 }
 
 /// <summary>A creating command that accepts an <c>Idempotency-Key</c>.</summary>
@@ -116,7 +148,7 @@ public interface IAuditWriter
     Task WriteAsync(AuditRecord record, CancellationToken cancellationToken);
 }
 
-public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt);
+public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null);
 
 public interface ICurrentActor
 {

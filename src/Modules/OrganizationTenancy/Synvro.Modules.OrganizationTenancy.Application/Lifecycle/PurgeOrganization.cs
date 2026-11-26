@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
 
@@ -15,9 +16,11 @@ public sealed record PurgeResult(Guid OrganizationId, string Slug, DateTimeOffse
 /// Removes the organization row, writes the tombstone, reserves the slug and publishes <c>organization.deleted</c>; the other modules destroy their data and,
 /// last, the keys when they consume it.
 /// </summary>
-public sealed record PurgeOrganizationCommand(Guid TargetOrganizationId) : ICommand<PurgeResult>, ISystemCommand, IAuditedCommand
+public sealed record PurgeOrganizationCommand(Guid TargetOrganizationId) : ICommand<PurgeResult>, ISystemCommand, IAuditedCommand<PurgeResult>
 {
     string IAuditedCommand.AuditAction => "organization.purge";
+
+    AuditDetails IAuditedCommand<PurgeResult>.Audit(PurgeResult response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 public sealed class PurgeOrganizationHandler(

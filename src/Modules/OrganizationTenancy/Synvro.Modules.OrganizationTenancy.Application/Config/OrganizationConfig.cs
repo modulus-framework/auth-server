@@ -31,11 +31,13 @@ public static class ConfigDocument
 }
 
 /// <summary>FR-RLM-006: export the configuration of the current organization. No secrets, no users; audited in the same transaction.</summary>
-public sealed record ExportOrganizationConfigCommand : ICommand<ConfigDocumentDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record ExportOrganizationConfigCommand : ICommand<ConfigDocumentDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ConfigDocumentDto>
 {
     string IPermissionGuarded.Permission => "organization.config.export";
 
     string IAuditedCommand.AuditAction => "organization.config.export";
+
+    AuditDetails IAuditedCommand<ConfigDocumentDto>.Audit(ConfigDocumentDto response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class ExportOrganizationConfigHandler(
@@ -82,11 +84,13 @@ public sealed class ExportOrganizationConfigHandler(
 /// A real import creates a normal organization, so it needs <c>OwnerEmail</c> like any other creation (FR-RLM-001). The address is not part of the document.
 /// </summary>
 public sealed record ImportOrganizationConfigCommand(ConfigDocumentDto? Document, bool DryRun, string? IdempotencyKey, string? OwnerEmail = null)
-    : ICommand<ImportResult>, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
+    : ICommand<ImportResult>, IPermissionGuarded, IAuditedCommand<ImportResult>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "organization.config.import";
 
     string IAuditedCommand.AuditAction => DryRun ? "organization.config.import_dry_run" : "organization.config.import";
+
+    AuditDetails IAuditedCommand<ImportResult>.Audit(ImportResult response, OrganizationId? organization) => response.CreatedOrganizationId is { } created ? AuditDetails.On("organization", created) : AuditDetails.NoTarget;
 }
 
 public sealed class ImportOrganizationConfigHandler(

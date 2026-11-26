@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Domain;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.OrganizationTenancy.Application.Provisioning;
 
@@ -29,15 +30,19 @@ public sealed record ProvisioningOutcome(Guid OrganizationId, ProvisioningState 
 /// FR-RLM-002: another module (006 keys, 013 roles, ...) reports that its provisioning step is done. System command, idempotent: reporting a step twice, or after
 /// activation, changes nothing. When every step before <c>activate</c> is done, the organization becomes <c>Active</c>, never earlier (AS-RLM-03).
 /// </summary>
-public sealed record CompleteProvisioningStepCommand(Guid TargetOrganizationId, string? Step) : ICommand<ProvisioningOutcome>, ISystemCommand, IAuditedCommand
+public sealed record CompleteProvisioningStepCommand(Guid TargetOrganizationId, string? Step) : ICommand<ProvisioningOutcome>, ISystemCommand, IAuditedCommand<ProvisioningOutcome>
 {
     string IAuditedCommand.AuditAction => "organization.provisioning_step";
+
+    AuditDetails IAuditedCommand<ProvisioningOutcome>.Audit(ProvisioningOutcome response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 /// <summary>FR-RLM-002: a module reports that its step failed. Retried up to <see cref="ProvisioningPlan.MaxAttempts"/> times, then compensated.</summary>
-public sealed record FailProvisioningStepCommand(Guid TargetOrganizationId, string? Step, string? Error) : ICommand<ProvisioningOutcome>, ISystemCommand, IAuditedCommand
+public sealed record FailProvisioningStepCommand(Guid TargetOrganizationId, string? Step, string? Error) : ICommand<ProvisioningOutcome>, ISystemCommand, IAuditedCommand<ProvisioningOutcome>
 {
     string IAuditedCommand.AuditAction => "organization.provisioning_failure";
+
+    AuditDetails IAuditedCommand<ProvisioningOutcome>.Audit(ProvisioningOutcome response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 public sealed class CompleteProvisioningStepHandler(

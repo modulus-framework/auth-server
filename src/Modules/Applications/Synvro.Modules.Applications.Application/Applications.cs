@@ -103,11 +103,13 @@ internal static class AppMapper
 
 /// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
 public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null)
-    : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
+    : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "app.create";
 
     string IAuditedCommand.AuditAction => "application.create";
+
+    AuditDetails IAuditedCommand<CreatedApplicationDto>.Audit(CreatedApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", response.Application.Id);
 }
 
 public sealed class CreateApplicationHandler(
@@ -165,11 +167,13 @@ public sealed class CreateApplicationHandler(
 
 /// <summary>FR-APP-002: rotate the client secret. The old secret keeps working for the overlap (0 to 168 hours), then only the new one. With <c>CredentialId</c> only that credential is ended; without, every active one.</summary>
 public sealed record RotateClientSecretCommand(Guid ApplicationId, int OverlapHours, Guid? CredentialId = null)
-    : ICommand<RotatedSecretDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<RotatedSecretDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RotatedSecretDto>
 {
     string IPermissionGuarded.Permission => "app.secret.rotate";
 
     string IAuditedCommand.AuditAction => "application.secret.rotate";
+
+    AuditDetails IAuditedCommand<RotatedSecretDto>.Audit(RotatedSecretDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class RotateClientSecretHandler(
@@ -211,11 +215,13 @@ public sealed class RotateClientSecretHandler(
 
 /// <summary>FR-APP-002: end one client secret at once (a leaked secret). Existing tokens stay valid; disable the application to end them.</summary>
 public sealed record RevokeCredentialCommand(Guid ApplicationId, Guid CredentialId)
-    : ICommand<CredentialInfoDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<CredentialInfoDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<CredentialInfoDto>
 {
     string IPermissionGuarded.Permission => "app.secret.rotate";
 
     string IAuditedCommand.AuditAction => "application.secret.revoke";
+
+    AuditDetails IAuditedCommand<CredentialInfoDto>.Audit(CredentialInfoDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class RevokeCredentialHandler(
@@ -250,11 +256,13 @@ public sealed class RevokeCredentialHandler(
 
 /// <summary>FR-APP-003: replace the redirect URIs or the post-logout URIs of an application (exact match, no wildcards). The new list applies to the next request.</summary>
 public sealed record ReplaceApplicationUrisCommand(Guid ApplicationId, bool PostLogout, IReadOnlyList<string>? Values)
-    : ICommand<UriListDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<UriListDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UriListDto>
 {
     string IPermissionGuarded.Permission => "app.update";
 
     string IAuditedCommand.AuditAction => PostLogout ? "application.post_logout_uris.replace" : "application.redirect_uris.replace";
+
+    AuditDetails IAuditedCommand<UriListDto>.Audit(UriListDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class ReplaceApplicationUrisHandler(
@@ -302,11 +310,13 @@ public sealed class ReplaceApplicationUrisHandler(
 
 /// <summary>FR-APP-003, FR-AUT-004: set (or, with a null URI, clear) the back-channel logout endpoint of an application. Applies to the next session that ends.</summary>
 public sealed record SetBackchannelLogoutCommand(Guid ApplicationId, string? Uri, bool SessionRequired)
-    : ICommand<BackchannelLogoutDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<BackchannelLogoutDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<BackchannelLogoutDto>
 {
     string IPermissionGuarded.Permission => "app.update";
 
     string IAuditedCommand.AuditAction => "application.backchannel_logout.set";
+
+    AuditDetails IAuditedCommand<BackchannelLogoutDto>.Audit(BackchannelLogoutDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class SetBackchannelLogoutHandler(
@@ -347,11 +357,13 @@ public sealed class SetBackchannelLogoutHandler(
 
 /// <summary>FR-MFA-004: require (or stop requiring) a second factor of everyone who signs in to the application. Applies to the next authorization request.</summary>
 public sealed record SetApplicationMfaPolicyCommand(Guid ApplicationId, bool Required)
-    : ICommand<MfaPolicyDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<MfaPolicyDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<MfaPolicyDto>
 {
     string IPermissionGuarded.Permission => "app.update";
 
     string IAuditedCommand.AuditAction => "application.mfa_policy.set";
+
+    AuditDetails IAuditedCommand<MfaPolicyDto>.Audit(MfaPolicyDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class SetApplicationMfaPolicyHandler(
@@ -391,11 +403,13 @@ public sealed class SetApplicationMfaPolicyHandler(
 
 /// <summary>FR-APP-001: change an application (merge semantics: an absent field is unchanged). Last write wins; the application type cannot change.</summary>
 public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null)
-    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ApplicationDto>
 {
     string IPermissionGuarded.Permission => "app.update";
 
     string IAuditedCommand.AuditAction => "application.update";
+
+    AuditDetails IAuditedCommand<ApplicationDto>.Audit(ApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class PatchApplicationHandler(
@@ -452,11 +466,13 @@ public sealed class PatchApplicationHandler(
 
 /// <summary>FR-APP-001 / BR-011: activate or deactivate an application. A disabled application cannot authenticate.</summary>
 public sealed record SetApplicationStatusCommand(Guid ApplicationId, bool Active)
-    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ApplicationDto>
 {
     string IPermissionGuarded.Permission => "app.update";
 
     string IAuditedCommand.AuditAction => Active ? "application.activate" : "application.deactivate";
+
+    AuditDetails IAuditedCommand<ApplicationDto>.Audit(ApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class SetApplicationStatusHandler(

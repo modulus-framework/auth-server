@@ -106,7 +106,7 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
         {
             audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
             audit.Parameters.AddWithValue("o", organizationId);
-            audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action = "user.password.reset", actor = new { Type = "user", Id = userId } }));
+            audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action = "user.password.reset", actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId } }));
             audit.Parameters.AddWithValue("cid", correlationId);
             audit.Parameters.AddWithValue("now", now);
             await audit.ExecuteNonQueryAsync(cancellationToken);

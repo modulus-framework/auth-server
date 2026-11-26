@@ -52,7 +52,7 @@ public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider t
             }
 
             await storeSecret(clientId, issued.Secret, cancellationToken);
-            await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.portal_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", now), cancellationToken);
+            await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.portal_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", now, new AuditTarget("application", created.Value.Id.ToString())), cancellationToken);
             await unit.CommitAsync(cancellationToken);
             return new ProvisionedClient(created.Value.Id, clientId);
         }

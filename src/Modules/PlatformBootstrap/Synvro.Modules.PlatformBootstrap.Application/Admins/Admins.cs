@@ -16,11 +16,13 @@ internal static class AdminMapper
 
 /// <summary>FR-PLT-003: invite a platform administrator. Needs <c>platform.admin.manage</c>, step-up, is audited and idempotent.</summary>
 public sealed record InvitePlatformAdminCommand(string? Email, string? Role, string? IdempotencyKey)
-    : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand, IIdempotentCommand
+    : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<PlatformAdminDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "platform.admin.manage";
 
     string IAuditedCommand.AuditAction => "platform.admin.invite";
+
+    AuditDetails IAuditedCommand<PlatformAdminDto>.Audit(PlatformAdminDto response, OrganizationId? organization) => AuditDetails.On("user", response.UserRef, [response.Role]);
 }
 
 public sealed class InvitePlatformAdminHandler(
@@ -61,11 +63,13 @@ public sealed class InvitePlatformAdminHandler(
 
 /// <summary>FR-PLT-003: change the role of, or disable, a platform administrator. The last active owner can be neither demoted nor disabled (409 <c>owner.last_owner</c>).</summary>
 public sealed record UpdatePlatformAdminCommand(Guid AdminId, string? Role, string? Status, int? IfMatch)
-    : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<PlatformAdminDto>
 {
     string IPermissionGuarded.Permission => "platform.admin.manage";
 
     string IAuditedCommand.AuditAction => "platform.admin.update";
+
+    AuditDetails IAuditedCommand<PlatformAdminDto>.Audit(PlatformAdminDto response, OrganizationId? organization) => AuditDetails.On("user", response.UserRef, [response.Role]);
 }
 
 public sealed class UpdatePlatformAdminHandler(

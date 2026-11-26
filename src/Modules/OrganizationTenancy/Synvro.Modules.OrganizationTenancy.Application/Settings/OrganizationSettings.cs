@@ -6,6 +6,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.OrganizationTenancy.Application.Settings;
 
@@ -178,11 +179,13 @@ public static partial class SettingsValidator
 /// from the ETag the caller read; a stale value gives 409. The change event carries the names of the changed fields only.
 /// </summary>
 public sealed record UpdateOrganizationSettingsCommand(OrganizationSettingsDto? Settings, int? IfMatch)
-    : ICommand<SettingsResult>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<SettingsResult>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<SettingsResult>
 {
     string IPermissionGuarded.Permission => "organization.settings.update";
 
     string IAuditedCommand.AuditAction => "organization.settings.update";
+
+    AuditDetails IAuditedCommand<SettingsResult>.Audit(SettingsResult response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class UpdateOrganizationSettingsHandler(

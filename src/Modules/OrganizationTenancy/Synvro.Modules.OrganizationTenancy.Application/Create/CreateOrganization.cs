@@ -13,13 +13,15 @@ namespace Synvro.Modules.OrganizationTenancy.Application.Create;
 /// <c>organization-owner</c> only by accepting. The one exception is the Platform Organization, which first-run setup creates through <see cref="OrganizationCreator"/>.
 /// </summary>
 public sealed record CreateOrganizationCommand(string? Name, string? Slug, string? PrimaryHostname, string? IdempotencyKey, string? OwnerEmail = null)
-    : ICommand<OrganizationDto>, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
+    : ICommand<OrganizationDto>, IPermissionGuarded, IAuditedCommand<OrganizationDto>, IIdempotentCommand
 {
     public const string RequiredPermission = "organization.create";
 
     string IPermissionGuarded.Permission => RequiredPermission;
 
     string IAuditedCommand.AuditAction => "organization.create";
+
+    AuditDetails IAuditedCommand<OrganizationDto>.Audit(OrganizationDto response, OrganizationId? organization) => AuditDetails.On("organization", response.Id);
 }
 
 public sealed class CreateOrganizationHandler(

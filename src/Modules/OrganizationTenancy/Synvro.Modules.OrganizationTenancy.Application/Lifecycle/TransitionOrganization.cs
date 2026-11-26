@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Domain;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
 
@@ -25,11 +26,13 @@ public sealed record OrganizationLifecycleOptions(int GraceDays = 30, int SlugRe
 /// and the permission is a platform permission, so an organization admin is refused (AS-RLM-06). A reason and step-up are mandatory; the audit record is written in the same transaction.
 /// </summary>
 public sealed record TransitionOrganizationCommand(Guid TargetOrganizationId, OrganizationAction Action, string? Reason)
-    : ICommand<OrganizationDto>, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+    : ICommand<OrganizationDto>, IPermissionGuarded, IAuditedCommand<OrganizationDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => PermissionFor(Action);
 
     string IAuditedCommand.AuditAction => $"organization.{Action.ToString().ToLowerInvariant()}";
+
+    AuditDetails IAuditedCommand<OrganizationDto>.Audit(OrganizationDto response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 
     private static string PermissionFor(OrganizationAction action) => action switch
     {

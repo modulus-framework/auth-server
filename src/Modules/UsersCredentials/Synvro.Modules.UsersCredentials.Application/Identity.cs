@@ -182,11 +182,13 @@ public sealed record CreateUserCommand(
     string? IdempotencyKey,
     string? Locale = null,
     IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Attributes = null)
-    : ICommand<UserDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IIdempotentCommand
+    : ICommand<UserDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "user.create";
 
     string IAuditedCommand.AuditAction => "user.create";
+
+    AuditDetails IAuditedCommand<UserDto>.Audit(UserDto response, OrganizationId? organization) => AuditDetails.On("user", response.Id);
 }
 
 public sealed class CreateUserHandler(
@@ -261,11 +263,13 @@ public sealed record PatchUserCommand(
     string? Locale,
     string? Timezone,
     IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Attributes,
-    bool EmailOrPhoneGiven) : ICommand<UserDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    bool EmailOrPhoneGiven) : ICommand<UserDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserDto>
 {
     string IPermissionGuarded.Permission => "user.update";
 
     string IAuditedCommand.AuditAction => "user.update";
+
+    AuditDetails IAuditedCommand<UserDto>.Audit(UserDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed class PatchUserHandler(
@@ -386,49 +390,61 @@ public interface IUserLifecycleCommand
     string? Reason { get; }
 }
 
-public sealed record SuspendUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+public sealed record SuspendUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.suspend";
 
     string IAuditedCommand.AuditAction => "user.suspend";
+
+    AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 /// <summary>Suspended or Inactive → Active. Sessions and tokens ended earlier stay ended.</summary>
-public sealed record ReactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record ReactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>
 {
     string IPermissionGuarded.Permission => "user.activate";
 
     string IAuditedCommand.AuditAction => "user.activate";
+
+    AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
-public sealed record DeactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+public sealed record DeactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.deactivate";
 
     string IAuditedCommand.AuditAction => "user.deactivate";
+
+    AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
-public sealed record ArchiveUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+public sealed record ArchiveUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.archive";
 
     string IAuditedCommand.AuditAction => "user.archive";
+
+    AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 /// <summary>Archived → Inactive.</summary>
-public sealed record RestoreUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record RestoreUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>
 {
     string IPermissionGuarded.Permission => "user.restore";
 
     string IAuditedCommand.AuditAction => "user.restore";
+
+    AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 /// <summary>FR-USR-004 / AS-USR-09: an administrator ends a lockout (the failure counter and the lock time). 409 when the user is not locked. The status is not changed.</summary>
-public sealed record UnlockUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+public sealed record UnlockUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "user.unlock";
 
     string IAuditedCommand.AuditAction => "user.unlock";
+
+    AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed class UserStatusHandlers(

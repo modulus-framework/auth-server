@@ -12,11 +12,13 @@ namespace Synvro.Modules.MfaTotp.Application;
 /// and with them any active lock, so the user can sign in with the password and enrol again. The user notification (module 003) is built from the <c>mfa.reset</c> event once that module exists.
 /// </summary>
 public sealed record ResetUserMfaCommand(Guid UserId)
-    : ICommand<MfaResetDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<MfaResetDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<MfaResetDto>
 {
     string IPermissionGuarded.Permission => "user.mfa.reset";
 
     string IAuditedCommand.AuditAction => "user.mfa.reset";
+
+    AuditDetails IAuditedCommand<MfaResetDto>.Audit(MfaResetDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed class ResetUserMfaHandler(

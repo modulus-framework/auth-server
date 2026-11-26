@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
 
@@ -30,11 +31,13 @@ public static partial class ReservedSlugRules
 
 /// <summary>FR-RLM-008: replace the reserved list. Platform owner only, step-up, audited. Protected platform slugs must stay in the list.</summary>
 public sealed record ReplaceReservedSlugsCommand(IReadOnlyList<ReservedSlugDto>? Slugs)
-    : ICommand<IReadOnlyList<ReservedSlugDto>>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<IReadOnlyList<ReservedSlugDto>>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<IReadOnlyList<ReservedSlugDto>>
 {
     string IPermissionGuarded.Permission => "platform.reserved_slugs.manage";
 
     string IAuditedCommand.AuditAction => "organization.reserved_slugs.replace";
+
+    AuditDetails IAuditedCommand<IReadOnlyList<ReservedSlugDto>>.Audit(IReadOnlyList<ReservedSlugDto> response, OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class ReplaceReservedSlugsHandler(IOrganizationRepository repository)

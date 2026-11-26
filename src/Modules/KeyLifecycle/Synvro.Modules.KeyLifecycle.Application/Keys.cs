@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.KeyLifecycle.Contracts;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.KeyLifecycle.Application;
 
@@ -131,11 +132,13 @@ public sealed class KeyService(IKeyStore store, IKeyBackend backend, KeyPolicy p
 }
 
 /// <summary>FR-KEY-003: rotate on demand. The new key signs (or encrypts) from the next token; the old one stays published for the overlap. Audited in the same transaction.</summary>
-public sealed record RotateKeysCommand(string? Reason, string? Purpose = null, string? Algorithm = null) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+public sealed record RotateKeysCommand(string? Reason, string? Purpose = null, string? Algorithm = null) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<KeyVersionDto>
 {
     string IPermissionGuarded.Permission => "key.rotate";
 
     string IAuditedCommand.AuditAction => "key.rotate";
+
+    AuditDetails IAuditedCommand<KeyVersionDto>.Audit(KeyVersionDto response, OrganizationId? organization) => AuditDetails.On("key", response.Kid);
 }
 
 public sealed class RotateKeysHandler(
@@ -191,11 +194,13 @@ public sealed class RotateKeysHandler(
 /// FR-KEY-004: emergency revocation of an organization's key. Needs step-up and a reason. The key is Revoked at once and leaves the JWKS; revoking the Active key activates a fresh one in the same transaction.
 /// Platform-level keys (second approver) do not exist yet. Audit and the security event commit with the change.
 /// </summary>
-public sealed record RevokeKeyCommand(string Kid, string? Reason) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+public sealed record RevokeKeyCommand(string Kid, string? Reason) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<KeyVersionDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "key.revoke";
 
     string IAuditedCommand.AuditAction => "key.revoke";
+
+    AuditDetails IAuditedCommand<KeyVersionDto>.Audit(KeyVersionDto response, OrganizationId? organization) => AuditDetails.On("key", Kid);
 }
 
 public sealed class RevokeKeyHandler(

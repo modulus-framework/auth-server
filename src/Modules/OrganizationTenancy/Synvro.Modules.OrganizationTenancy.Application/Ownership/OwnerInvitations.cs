@@ -15,19 +15,23 @@ public sealed record OwnerInvitationState(Guid RequestId, string? Email, bool Ac
 /// FR-RLM-001, AS-RLM-16: while nobody has accepted, send the owner invitation again. A platform command: it needs the permission to create organizations and gives no access to the
 /// organization's users, roles or data.
 /// </summary>
-public sealed record ResendOwnerInvitationCommand(Guid TargetOrganizationId) : ICommand<OwnerInvitationDto>, IPermissionGuarded, IAuditedCommand
+public sealed record ResendOwnerInvitationCommand(Guid TargetOrganizationId) : ICommand<OwnerInvitationDto>, IPermissionGuarded, IAuditedCommand<OwnerInvitationDto>
 {
     string IPermissionGuarded.Permission => Create.CreateOrganizationCommand.RequiredPermission;
 
     string IAuditedCommand.AuditAction => "organization.owner_invitation.resend";
+
+    AuditDetails IAuditedCommand<OwnerInvitationDto>.Audit(OwnerInvitationDto response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 /// <summary>FR-RLM-001, AS-RLM-16: while nobody has accepted, invite a different address instead. It decides who will own the organization, so it needs a step-up; resending does not.</summary>
-public sealed record ReplaceOwnerInvitationCommand(Guid TargetOrganizationId, string? OwnerEmail) : ICommand<OwnerInvitationDto>, IPermissionGuarded, IAuditedCommand, IRequiresStepUp
+public sealed record ReplaceOwnerInvitationCommand(Guid TargetOrganizationId, string? OwnerEmail) : ICommand<OwnerInvitationDto>, IPermissionGuarded, IAuditedCommand<OwnerInvitationDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => Create.CreateOrganizationCommand.RequiredPermission;
 
     string IAuditedCommand.AuditAction => "organization.owner_invitation.replace";
+
+    AuditDetails IAuditedCommand<OwnerInvitationDto>.Audit(OwnerInvitationDto response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 /// <summary>The rules shared by resend and replace. The mail itself is sent by module 004, which reacts to the event; the earlier link is already dead when the command commits.</summary>

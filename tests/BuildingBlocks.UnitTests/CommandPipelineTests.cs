@@ -100,11 +100,13 @@ public class CommandPipelineTests
     }
 
     // commands
-    private sealed record CreateThing(string Name) : ICommand<Guid>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    private sealed record CreateThing(string Name) : ICommand<Guid>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<Guid>
     {
         public string Permission => "thing.create";
 
         public string AuditAction => "thing.created";
+
+        public AuditDetails Audit(Guid response, OrganizationId? organization) => AuditDetails.On("thing", response, [Name]);
     }
 
     private sealed record Idem(string Name, string? IdempotencyKey) : ICommand<string>, IIdempotentCommand;

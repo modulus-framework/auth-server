@@ -1,0 +1,149 @@
+using System.Reflection;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Application;
+using Synvro.Modules.Applications.Contracts;
+using Synvro.Modules.Authorization.Application.Roles;
+using Synvro.Modules.Authorization.Contracts;
+using Synvro.Modules.KeyLifecycle.Application;
+using Synvro.Modules.KeyLifecycle.Contracts;
+using Synvro.Modules.MfaTotp.Application;
+using Synvro.Modules.MfaTotp.Contracts;
+using Synvro.Modules.Notifications.Application;
+using Synvro.Modules.Notifications.Contracts;
+using Synvro.Modules.OrganizationTenancy.Application.Config;
+using Synvro.Modules.OrganizationTenancy.Application.Create;
+using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
+using Synvro.Modules.OrganizationTenancy.Application.Provisioning;
+using Synvro.Modules.OrganizationTenancy.Application.Queries;
+using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
+using Synvro.Modules.OrganizationTenancy.Application.Settings;
+using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.PlatformBootstrap.Application.Admins;
+using Synvro.Modules.PlatformBootstrap.Application.Setup;
+using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Contracts;
+
+namespace Synvro.Host.Web.Tests;
+
+/// <summary>FR-AUD-001, AS-AUD-01: every audited command says what it acted on. A new audited command fails <see cref="Every_audited_command_has_a_case"/> until it has a case here.</summary>
+public sealed class AuditTargetTests
+{
+    private static readonly Guid Current = Guid.Parse("00000000-0000-0000-0000-0000000000a1"); // the organization the request runs in
+    private static readonly Guid Id = Guid.Parse("00000000-0000-0000-0000-0000000000b2"); // what the command names or creates
+    private static readonly Guid Other = Guid.Parse("00000000-0000-0000-0000-0000000000c3"); // an id that must not be taken for the target
+    private static readonly DateTimeOffset At = new(2026, 11, 26, 0, 0, 0, TimeSpan.Zero);
+
+    private sealed record Case(string Name, IAuditedCommand Command, object Response, string? Type, string? TargetId, string[]? Roles = null);
+
+    private static Case Of<TCommand, TResponse>(TCommand command, TResponse response, string? type, object? targetId, string[]? roles = null, string? variant = null)
+        where TCommand : ICommand<TResponse>, IAuditedCommand<TResponse>
+        where TResponse : notnull =>
+        new($"{typeof(TCommand).Name}{(variant is null ? string.Empty : " " + variant)}", command, response, type, targetId?.ToString(), roles);
+
+    private static OrganizationDto Organization(Guid id) => new(id, "acme", "Acme", "Active", "acme.example", "https://acme.example/", null, At, At);
+
+    private static UserDto User() => new(Id, "someone", "Active", "someone@example.com", true, null, null, null, At);
+
+    private static ApplicationDto App() => new(Id, "client-1", "App", "web", "Active", [], [], []);
+
+    private static KeyVersionDto Key(string kid) => new(kid, "signing", "ES256", "Active", null, null, null, At);
+
+    private static IEnumerable<Case> Cases()
+    {
+        // Organizations
+        yield return Of(new CreateOrganizationCommand("Acme", "acme", "acme.example", null), Organization(Id), "organization", Id);
+        yield return Of(new TransitionOrganizationCommand(Id, OrganizationAction.Suspend, "r"), Organization(Id), "organization", Id);
+        yield return Of(new PurgeOrganizationCommand(Id), new PurgeResult(Id, "acme", At), "organization", Id);
+        yield return Of(new CompleteProvisioningStepCommand(Id, "keys"), new ProvisioningOutcome(Id, default), "organization", Id);
+        yield return Of(new FailProvisioningStepCommand(Id, "keys", "e"), new ProvisioningOutcome(Id, default), "organization", Id);
+        yield return Of(new ResendOwnerInvitationCommand(Id), new OwnerInvitationDto(Id, "Requested", At), "organization", Id);
+        yield return Of(new ReplaceOwnerInvitationCommand(Id, "owner@example.com"), new OwnerInvitationDto(Id, "Requested", At), "organization", Id);
+        yield return Of(new UpdateOrganizationSettingsCommand(null, 1), new SettingsResult(null!, 2), "organization", Current);
+        yield return Of(new RenameOrganizationCommand("Acme", 1), new OrganizationResource(Organization(Current), 2), "organization", Current);
+        yield return Of(new ExportOrganizationConfigCommand(), (ConfigDocumentDto)new(1, [], [], [], [], [], []), "organization", Current);
+        yield return Of(new ImportOrganizationConfigCommand(null, false, null), new ImportResult(false, [], Id), "organization", Id);
+        yield return Of(new ImportOrganizationConfigCommand(null, true, null), new ImportResult(true, [], null), null, null, variant: "dry run"); // nothing exists yet
+        yield return Of(new ReplaceReservedSlugsCommand([]), (IReadOnlyList<ReservedSlugDto>)[], null, null); // the platform's one list has no id
+
+        // Platform administrators: the target is the person whose access changes, as platform.setup.owner_roles records it.
+        yield return Of(new InvitePlatformAdminCommand("a@example.com", "platform-admin", null), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
+        yield return Of(new UpdatePlatformAdminCommand(Other, "platform-auditor", null, 1), new PlatformAdminDto(Other, Id, "platform-auditor", "Active"), "user", Id, ["platform-auditor"]);
+        yield return Of(new CompleteSetupCommand("t", "a@example.com", "A", "not-a-real-password"), new SetupResult(Id), "organization", Id);
+
+        // Roles
+        yield return Of(new CreateCustomRoleCommand("r", null, [], null), new RoleDto(Id.ToString(), "r", null, []), "role", Id);
+        yield return Of(new UpdateCustomRoleCommand(Id.ToString().ToUpperInvariant(), "r", null), new RoleRefDto(Id.ToString().ToUpperInvariant()), "role", Id); // one spelling per role
+        yield return Of(new DeleteCustomRoleCommand(Id.ToString()), new RoleRefDto(Id.ToString()), "role", Id);
+        yield return Of(new AssignRoleCommand(Id, "organization-admin", null), new RoleAssignmentDto(Id, "organization-admin"), "user", Id, ["organization-admin"]);
+        yield return Of(new UnassignRoleCommand(Id, "organization-admin", "client"), new RoleAssignmentDto(Id, "organization-admin"), "client", Id, ["organization-admin"]);
+        yield return Of(new ReplaceRoleAssignmentsCommand("user", Id, ["a", "b"]), (IReadOnlyList<RoleAssignmentDto>)[new(Id, "a"), new(Id, "b")], "user", Id, ["a", "b"]); // the roles held afterwards
+
+        // Users
+        yield return Of(new CreateUserCommand("someone", "someone@example.com", null, null, null), User(), "user", Id);
+        yield return Of(new PatchUserCommand(Id, 1, null, null, null, null, false), User(), "user", Id);
+        yield return Of(new SuspendUserCommand(Id, "r"), new UserStatusDto(Id, "Suspended"), "user", Id);
+        yield return Of(new ReactivateUserCommand(Id, "r"), new UserStatusDto(Id, "Active"), "user", Id);
+        yield return Of(new DeactivateUserCommand(Id, "r"), new UserStatusDto(Id, "Inactive"), "user", Id);
+        yield return Of(new ArchiveUserCommand(Id, "r"), new UserStatusDto(Id, "Archived"), "user", Id);
+        yield return Of(new RestoreUserCommand(Id, "r"), new UserStatusDto(Id, "Inactive"), "user", Id);
+        yield return Of(new UnlockUserCommand(Id, "r"), new UserStatusDto(Id, "Active"), "user", Id);
+        yield return Of(new ResetUserMfaCommand(Id), new MfaResetDto(Id), "user", Id);
+
+        // Applications
+        yield return Of(new CreateApplicationCommand("App", "web", [], [], [], false, null), new CreatedApplicationDto(App(), "not-a-real-secret"), "application", Id);
+        yield return Of(new RotateClientSecretCommand(Id, 24), new RotatedSecretDto(Id, "not-a-real-secret", null, Other), "application", Id);
+        yield return Of(new RevokeCredentialCommand(Id, Other), new CredentialInfoDto(Other, "secret", "Revoked", null, At), "application", Id);
+        yield return Of(new ReplaceApplicationUrisCommand(Id, false, []), new UriListDto([]), "application", Id);
+        yield return Of(new SetBackchannelLogoutCommand(Id, null, false), new BackchannelLogoutDto(null, false), "application", Id);
+        yield return Of(new SetApplicationMfaPolicyCommand(Id, true), new MfaPolicyDto(true), "application", Id);
+        yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);
+        yield return Of(new SetApplicationStatusCommand(Id, false), App(), "application", Id);
+
+        // Keys and notifications
+        yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");
+        yield return Of(new RevokeKeyCommand("old-kid", "r"), Key("old-kid"), "key", "old-kid");
+        yield return Of(new PutEmailSettingsCommand(null!, 1), new EmailSettingsDto("smtp.example", 587, "StartTls", null, null, "a@example.com", null, true), "organization", Current);
+        yield return Of(new PutTemplateCommand("some.key", "EN", new TemplateContent("s", "b", null)), new TemplateDto("some.key", "en", "s", "b", null, 2, false), "notification_template", "some.key/en");
+    }
+
+    public static TheoryData<string> Names() => [.. Cases().Select(c => c.Name)];
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-01")]
+    public void Audited_command_names_what_it_acted_on(string name)
+    {
+        var expected = Cases().Single(c => c.Name == name);
+
+        var details = expected.Command.DescribeAudit(expected.Response, new OrganizationId(Current));
+
+        Assert.Equal(expected.Type, details.Target?.Type);
+        Assert.Equal(expected.TargetId, details.Target?.Id);
+        Assert.Equal(expected.Roles, details.Roles);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-01")]
+    public void Every_audited_command_has_a_case()
+    {
+        var types = ModuleTypes().Where(t => !t.IsAbstract && typeof(IAuditedCommand).IsAssignableFrom(t)).ToList();
+        var covered = Cases().Select(c => c.Command.GetType()).ToHashSet();
+
+        Assert.True(types.Count >= covered.Count);
+        Assert.Empty(types.Where(t => !covered.Contains(t)).Select(t => t.Name));
+        // The pipeline passes the command's own response: the typed declaration must be for that type.
+        Assert.All(types, t =>
+        {
+            var response = t.GetInterfaces().Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICommand<>)).GetGenericArguments()[0];
+            Assert.True(typeof(IAuditedCommand<>).MakeGenericType(response).IsAssignableFrom(t), $"{t.Name} must declare IAuditedCommand<{response.Name}>");
+        });
+    }
+
+    private static IEnumerable<Type> ModuleTypes() =>
+        Directory.EnumerateFiles(AppContext.BaseDirectory, "Synvro.Modules.*.dll").SelectMany(f => Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes());
+}

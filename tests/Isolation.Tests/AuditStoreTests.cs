@@ -56,6 +56,30 @@ public sealed class AuditStoreTests(PostgresFixture pg)
         }
     }
 
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-01")]
+    public async Task A_command_record_stores_what_was_acted_on()
+    {
+        var organization = Guid.CreateVersion7();
+        var user = Guid.CreateVersion7().ToString();
+        await using (var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization)))
+        {
+            await uow.BeginAsync(default);
+            var writer = new OutboxAuditWriter(uow);
+            var actor = new EventActor("user", Guid.CreateVersion7());
+            await writer.WriteAsync(new AuditRecord("role.assign", new OrganizationId(organization), actor, "corr-t", DateTimeOffset.UtcNow, new AuditTarget("user", user), ["organization-admin"]), default);
+            await writer.WriteAsync(new AuditRecord("organization.reserved_slugs.replace", new OrganizationId(organization), actor, "corr-t", DateTimeOffset.UtcNow), default);
+            await uow.CommitAsync(default);
+        }
+
+        var rows = await OfAsync(organization);
+
+        Assert.Equal(("user", user, "{\"roles\": [\"organization-admin\"]}"), (rows[0].TargetType, rows[0].TargetId, rows[0].Data));
+        Assert.Equal(((string?)null, (string?)null, "{}"), (rows[1].TargetType, rows[1].TargetId, rows[1].Data));
+        Assert.Empty(await VerifyAsync(organization.ToString()));
+    }
+
     /// <summary>An audit record as the other modules write it inside their own transactions.</summary>
     private async Task WriteRawAsync(Guid organization, string payload)
     {

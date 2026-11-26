@@ -258,6 +258,8 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
         Assert.Equal("user.register,user.register.verify", await ScalarAsync(pg, "SELECT string_agg(payload->>'action', ',' ORDER BY created_at, id) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' LIKE 'user.register%'", ("o", site.Organization)));
         // The audit records carry the id of the request that caused them, also for the work done after the answer (FR-FND-004).
         Assert.Equal("corr-registration-0001", await ScalarAsync(pg, "SELECT string_agg(DISTINCT correlation_id, ',') FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' LIKE 'user.register%'", ("o", site.Organization)));
+        // Both name the account they are about (FR-AUD-001).
+        Assert.Equal("2", await ScalarAsync(pg, "SELECT count(*)::text FROM audit.audit_events WHERE organization_id = @o AND action LIKE 'user.register%' AND target_type = 'user' AND target_id = actor_id::text", ("o", site.Organization)));
         var leaked = "SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND (position(@t in payload::text) > 0 OR position(@p in payload::text) > 0 OR position(lower(@m) in lower(payload::text)) > 0)";
         Assert.Equal("0", await ScalarAsync(pg, leaked, ("o", site.Organization), ("t", token), ("p", Password), ("m", email)));
         Assert.Equal("0", await ScalarAsync(pg, "SELECT count(*) FROM users.registration_tokens WHERE organization_id = @o AND position(@t in encode(token_hash, 'escape')) > 0", ("o", site.Organization), ("t", token)));

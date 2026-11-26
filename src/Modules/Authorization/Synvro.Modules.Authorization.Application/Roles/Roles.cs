@@ -67,11 +67,13 @@ internal static class RoleEvents
 
 /// <summary>FR-AZ-001: create a custom role. Catalogue permissions only, within the actor's own permissions (grant ceiling), acyclic hierarchy at most 5 deep.</summary>
 public sealed record CreateCustomRoleCommand(string? Name, string? ParentId, IReadOnlyList<string>? Permissions, string? IdempotencyKey)
-    : ICommand<RoleDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand, IIdempotentCommand
+    : ICommand<RoleDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RoleDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "role.manage";
 
     string IAuditedCommand.AuditAction => "role.create";
+
+    AuditDetails IAuditedCommand<RoleDto>.Audit(RoleDto response, OrganizationId? organization) => AuditDetails.OnRole(response.Id);
 }
 
 public sealed class CreateCustomRoleHandler(
@@ -133,11 +135,13 @@ public sealed class CreateCustomRoleHandler(
 
 /// <summary>FR-AZ-001: assign a role to a user in the organization. Idempotent; the grant ceiling applies to the role's effective permissions.</summary>
 public sealed record AssignRoleCommand(Guid SubjectId, string? RoleRef, string? IdempotencyKey, string SubjectType = "user")
-    : ICommand<RoleAssignmentDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<RoleAssignmentDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RoleAssignmentDto>
 {
     string IPermissionGuarded.Permission => "role.assign";
 
     string IAuditedCommand.AuditAction => "role.assign";
+
+    AuditDetails IAuditedCommand<RoleAssignmentDto>.Audit(RoleAssignmentDto response, OrganizationId? organization) => AuditDetails.On(SubjectType, SubjectId, [response.RoleRef]);
 }
 
 public sealed class AssignRoleHandler(
@@ -212,11 +216,13 @@ public sealed class OwnerRemovalRule(IRoleWriter writer, IOwnershipLock ownershi
 
 /// <summary>FR-AZ-001: remove a user's role assignment. The last <c>organization-owner</c> cannot be removed (409 <c>owner.last_owner</c>).</summary>
 public sealed record UnassignRoleCommand(Guid SubjectId, string? RoleRef, string SubjectType = "user")
-    : ICommand<RoleAssignmentDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<RoleAssignmentDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RoleAssignmentDto>
 {
     string IPermissionGuarded.Permission => "role.assign";
 
     string IAuditedCommand.AuditAction => "role.unassign";
+
+    AuditDetails IAuditedCommand<RoleAssignmentDto>.Audit(RoleAssignmentDto response, OrganizationId? organization) => AuditDetails.On(SubjectType, SubjectId, [response.RoleRef]);
 }
 
 public sealed class UnassignRoleHandler(
@@ -257,11 +263,13 @@ public sealed class UnassignRoleHandler(
 
 /// <summary>FR-AZ-001: change the name, the permissions and/or the parent of a custom role (absent = unchanged; <c>ParentGiven</c> with a null parent removes it). <c>IfMatch</c> is the ETag (row version) the caller read: missing 422, stale 409. Built-in roles are immutable; the grant ceiling applies to the resulting permissions.</summary>
 public sealed record UpdateCustomRoleCommand(string RoleId, string? Name, IReadOnlyList<string>? Permissions, int? IfMatch = null, bool ParentGiven = false, string? ParentId = null)
-    : ICommand<RoleRefDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<RoleRefDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RoleRefDto>
 {
     string IPermissionGuarded.Permission => "role.manage";
 
     string IAuditedCommand.AuditAction => "role.update";
+
+    AuditDetails IAuditedCommand<RoleRefDto>.Audit(RoleRefDto response, OrganizationId? organization) => AuditDetails.OnRole(response.RoleId);
 }
 
 public sealed class UpdateCustomRoleHandler(
@@ -363,11 +371,13 @@ public sealed class UpdateCustomRoleHandler(
 
 /// <summary>FR-AZ-001: delete a custom role. Refused (409 <c>role.in_use</c>) while anyone holds it or another role inherits from it.</summary>
 public sealed record DeleteCustomRoleCommand(string RoleId)
-    : ICommand<RoleRefDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<RoleRefDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RoleRefDto>
 {
     string IPermissionGuarded.Permission => "role.manage";
 
     string IAuditedCommand.AuditAction => "role.delete";
+
+    AuditDetails IAuditedCommand<RoleRefDto>.Audit(RoleRefDto response, OrganizationId? organization) => AuditDetails.OnRole(response.RoleId);
 }
 
 public sealed class DeleteCustomRoleHandler(
@@ -410,11 +420,13 @@ public sealed class DeleteCustomRoleHandler(
 /// The same rules as the single commands hold: platform roles are not assignable, roles must exist, the grant ceiling applies to every added role, and the last owner stays (409).
 /// </summary>
 public sealed record ReplaceRoleAssignmentsCommand(string SubjectType, Guid SubjectId, IReadOnlyList<string> RoleRefs)
-    : ICommand<IReadOnlyList<RoleAssignmentDto>>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand
+    : ICommand<IReadOnlyList<RoleAssignmentDto>>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<IReadOnlyList<RoleAssignmentDto>>
 {
     string IPermissionGuarded.Permission => "role.assign";
 
     string IAuditedCommand.AuditAction => "role.assignments.replace";
+
+    AuditDetails IAuditedCommand<IReadOnlyList<RoleAssignmentDto>>.Audit(IReadOnlyList<RoleAssignmentDto> response, OrganizationId? organization) => AuditDetails.On(SubjectType, SubjectId, [.. response.Select(a => a.RoleRef)]);
 }
 
 public sealed class ReplaceRoleAssignmentsHandler(

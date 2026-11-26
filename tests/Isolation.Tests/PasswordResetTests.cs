@@ -213,6 +213,7 @@ public class PasswordResetTests(PostgresFixture pg)
         Assert.Equal(TemplateKeys.SecurityAlert, notifier.Sent[^1].TemplateKey);
         Assert.Equal("password_changed", notifier.Sent[^1].Variables["event"]);
         Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'user.password.reset'", ("o", org)));
+        Assert.Equal($"user:{user}", await ScalarAsync<string>("SELECT concat(target_type, ':', target_id) FROM audit.audit_events WHERE organization_id = @o AND action = 'user.password.reset'", ("o", org))); // FR-AUD-001
 
         var again = await service.CompleteAsync(org, token, "another-password-4567", default);
         Assert.True(again.IsFailure);

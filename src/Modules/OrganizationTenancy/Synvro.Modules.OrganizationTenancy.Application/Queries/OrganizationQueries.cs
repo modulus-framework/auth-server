@@ -136,11 +136,13 @@ public sealed class OrganizationQueries(
 
 /// <summary>FR-RLM-001: rename the current organization (<c>PATCH</c>). The organization comes from the context; <c>IfMatch</c> is the ETag (row version).</summary>
 public sealed record RenameOrganizationCommand(string? Name, int? IfMatch)
-    : ICommand<OrganizationResource>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand
+    : ICommand<OrganizationResource>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<OrganizationResource>
 {
     string IPermissionGuarded.Permission => "organization.update";
 
     string IAuditedCommand.AuditAction => "organization.update";
+
+    AuditDetails IAuditedCommand<OrganizationResource>.Audit(OrganizationResource response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class RenameOrganizationHandler(IOrganizationRepository repository, IOrganizationContextAccessor context, IClock clock)

@@ -185,7 +185,7 @@ public sealed class PostgresRegistrationStore(NpgsqlDataSource dataSource) : IRe
         await using var audit = scope.Command("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (@id, @o, 'audit.recorded', @payload::jsonb, @cid, @now)");
         audit.Parameters.AddWithValue("id", Guid.CreateVersion7());
         audit.Parameters.AddWithValue("o", organizationId);
-        audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action, actor = new { Type = "user", Id = userId } }));
+        audit.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(new { action, actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId } }));
         audit.Parameters.AddWithValue("cid", correlationId);
         audit.Parameters.AddWithValue("now", now);
         await audit.ExecuteNonQueryAsync(cancellationToken);

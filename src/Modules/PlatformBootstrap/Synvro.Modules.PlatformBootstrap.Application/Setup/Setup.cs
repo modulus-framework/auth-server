@@ -6,6 +6,7 @@ using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.PlatformBootstrap.Domain;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.Modules.PlatformBootstrap.Application.Setup;
 
@@ -21,11 +22,13 @@ public sealed record PlatformOptions(string Hostname = "platform.auth.localhost"
 /// <c>organization-owner</c> of that organization (so that a person, not a service client, can administer it) and marks setup completed.
 /// A failure anywhere rolls everything back, so a failed attempt does not burn the token and a second attempt after success is 409.
 /// </summary>
-public sealed record CompleteSetupCommand(string? SetupToken, string? Email, string? DisplayName, string? Password) : ICommand<SetupResult>, IAuditedCommand
+public sealed record CompleteSetupCommand(string? SetupToken, string? Email, string? DisplayName, string? Password) : ICommand<SetupResult>, IAuditedCommand<SetupResult>
 {
     public const int MinPasswordLength = 12;
 
     string IAuditedCommand.AuditAction => "platform.setup.complete";
+
+    AuditDetails IAuditedCommand<SetupResult>.Audit(SetupResult response, OrganizationId? organization) => AuditDetails.On("organization", response.PlatformOrganizationId);
 }
 
 public sealed class CompleteSetupHandler(

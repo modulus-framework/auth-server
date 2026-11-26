@@ -90,7 +90,7 @@ public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvi
                 await vault!.PutAsync(secretPath, new Dictionary<string, string> { ["client_id"] = AdminAccess.SignInClientId, [AdminSignInOptions.SecretKey] = secret }, cancellationToken);
             }
 
-            await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.admin_sign_in_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", time.GetUtcNow()), cancellationToken);
+            await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.admin_sign_in_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", time.GetUtcNow(), new AuditTarget("application", created.Value.Id.ToString())), cancellationToken);
             await unit.CommitAsync(cancellationToken);
             return new ProvisionedClient(created.Value.Id, created.Value.ClientId);
         }

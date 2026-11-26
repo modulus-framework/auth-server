@@ -138,12 +138,15 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
 
             if (command is IAuditedCommand audited)
             {
+                var subject = audited.DescribeAudit(result.Value!, organization?.OrganizationId);
                 var record = new AuditRecord(
                     audited.AuditAction,
                     organization?.OrganizationId,
                     services.GetRequiredService<ICurrentActor>().Actor,
                     services.GetRequiredService<ICorrelationContext>().Id,
-                    services.GetRequiredService<IClock>().UtcNow);
+                    services.GetRequiredService<IClock>().UtcNow,
+                    subject.Target,
+                    subject.Roles);
                 await services.GetRequiredService<IAuditWriter>().WriteAsync(record, cancellationToken);
             }
 
