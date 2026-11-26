@@ -57,3 +57,5 @@
 **Fix (2026-11-25, AS-RLM-17):** the Platform Organization could be suspended, archived or deleted by any platform administrator with step-up, which would have locked the installation out. Now 409 `organization.platform_protected`. Found while testing the Console.
 
 **Open (found 2026-11-26, gap G-26):** FR-RLM-005 stores and validates every setting, but only `mfa.required`, `registration.selfRegistration` and `registration.invitationLifetimeDays` are read by anything.
+
+**Slice (2026-11-26):** `password.minLength` is enforced (spec 004, AS-USR-23); the default platform ceiling is 12, was 10, and no configuration lets less than 12 be stored. This narrows the "Open" note on G-26 above.
