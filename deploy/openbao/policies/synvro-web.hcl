@@ -22,7 +22,13 @@ path "secret/data/organizations/+/account-portal-client" {
   capabilities = ["create", "update"]
 }
 
-# The Identity Console's own client (AS-PLT-21): the web host writes it at first-run setup and its backend-for-frontend reads it. The only secret this role can read.
+# The Identity Console's own clients, one per organization: the web host writes each secret and its backend-for-frontend reads it. The only secrets this role can read.
+# The Platform Organization's (AS-PLT-21):
 path "secret/data/platform/console-client" {
+  capabilities = ["create", "read", "update"]
+}
+
+# Every other organization's, for its administrators (FR-APP-008, AS-APP-16):
+path "secret/data/organizations/+/console-client" {
   capabilities = ["create", "read", "update"]
 }

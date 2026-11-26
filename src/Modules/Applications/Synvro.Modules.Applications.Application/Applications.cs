@@ -370,7 +370,11 @@ public sealed class SetApplicationMfaPolicyHandler(
             return Result.Failure<MfaPolicyDto>(Error.NotFound("application.not_found", "No such application."));
         }
 
-        application.SetMfaRequired(command.Required);
+        if (application.SetMfaRequired(command.Required) is { IsFailure: true } refused)
+        {
+            return Result.Failure<MfaPolicyDto>(refused.Error);
+        }
+
         await store.UpdateAsync(application, cancellationToken);
         await AppMapper.PublishAsync(
             outbox,

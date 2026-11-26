@@ -55,7 +55,14 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 
-    private ServiceProvider Services(bool failingVault)
+    /// <summary>Works for every path except the one given.</summary>
+    private sealed class VaultFailingFor(ISecretVault inner, string suffix) : ISecretVault
+    {
+        public Task PutAsync(string path, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken) =>
+            path.EndsWith(suffix, StringComparison.Ordinal) ? throw new InvalidOperationException("vault down") : inner.PutAsync(path, values, cancellationToken);
+    }
+
+    private ServiceProvider Services(bool failingVault, string? console = null, string? failingSuffix = null)
     {
         var s = new ServiceCollection();
         s.AddLogging();
@@ -76,7 +83,13 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
         s.AddSingleton(new KeyService(new PostgresKeyStore(pg.App), new OpenBaoTransit(http, options), KeyPolicy.Default, TimeProvider.System));
         s.AddScoped<IIntegrationEventConsumer, KeysProvisioningConsumer>();
         s.AddScoped<IIntegrationEventConsumer, NotificationsProvisioningConsumer>();
-        s.AddSingleton<ISecretVault>(failingVault ? new FailingVault() : new OpenBaoKvVault(http, options));
+        ISecretVault vault = failingVault ? new FailingVault() : new OpenBaoKvVault(http, options);
+        s.AddSingleton(failingSuffix is null ? vault : new VaultFailingFor(vault, failingSuffix));
+        if (console is not null)
+        {
+            s.AddSingleton(new Synvro.Modules.Applications.Contracts.AdminSignInOptions(Confidential: true, ConsoleAddress: new Uri(console)));
+        }
+
         s.AddPortalClientProvisioning();
         return s.BuildServiceProvider();
     }
@@ -152,6 +165,65 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
 
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM apps.applications WHERE organization_id = @o", ("o", organization)));
         Assert.Equal("Provisioning", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", ("o", organization)));
+    }
+
+    private const string AdminClients = "SELECT count(*) FROM apps.applications WHERE organization_id = @o AND system_purpose = 'admin-sign-in'";
+
+    [Fact]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-16")]
+    public async Task With_the_console_a_new_organization_gets_its_own_confidential_admin_sign_in_client_on_its_own_hostname()
+    {
+        await using var sp = Services(failingVault: false, console: "https://platform.auth.localhost:18443/");
+        var slug = "tenant-" + Guid.NewGuid().ToString("N")[..10];
+        var organization = await CreateOrganizationAsync(sp, slug);
+        await RunAsync(sp, 6);
+
+        Assert.Equal("1", await ScalarAsync(AdminClients, ("o", organization)));
+        var app = Guid.Parse(await ScalarAsync("SELECT id FROM apps.applications WHERE organization_id = @o AND system_purpose = 'admin-sign-in'", ("o", organization)));
+        Assert.Equal("synvro-admin-console|web|authorization_code", await ScalarAsync("SELECT concat_ws('|', client_id, type, array_to_string(grant_types, ',')) FROM apps.applications WHERE id = @a", ("a", app)));
+        Assert.Equal($"https://{slug}.auth.localhost:18443/bff/callback", await ScalarAsync("SELECT string_agg(uri, ',') FROM apps.redirect_uris WHERE application_id = @a", ("a", app)));
+
+        using var http = new HttpClient();
+        using var read = new HttpRequestMessage(HttpMethod.Get, $"{pg.OpenBaoAddress}/v1/secret/data/organizations/{organization}/console-client");
+        read.Headers.Add("X-Vault-Token", PostgresFixture.OpenBaoToken);
+        using var response = await http.SendAsync(read);
+        response.EnsureSuccessStatusCode();
+        var secret = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["data"]!["data"]!["client_secret"]!.GetValue<string>();
+        var clients = sp.GetRequiredService<Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory>();
+        Assert.NotNull(await clients.AuthenticateAsync(organization, "synvro-admin-console", secret, default));
+        Assert.True((await clients.FindAsync(organization, "synvro-admin-console", default))!.MfaRequired); // what sign-in asks (AS-APP-15)
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND position(@s in payload::text) > 0", ("o", organization), ("s", secret)));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND payload->>'action' = 'application.admin_sign_in_client.create'", ("o", organization)));
+        Assert.Equal("Active", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", ("o", organization)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-16")]
+    public async Task When_the_admin_sign_in_secret_cannot_be_stored_the_organization_stays_provisioning()
+    {
+        await using var sp = Services(failingVault: false, console: "https://platform.auth.localhost/", failingSuffix: "/console-client");
+        var organization = await CreateOrganizationAsync(sp, "tenant-" + Guid.NewGuid().ToString("N")[..10]);
+        await RunAsync(sp, 3);
+
+        Assert.Equal("0", await ScalarAsync(AdminClients, ("o", organization)));
+        Assert.Equal("Provisioning", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", ("o", organization)));
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-16")]
+    [InlineData(null)]
+    [InlineData("http://localhost:8080/")]
+    public async Task Without_a_console_served_over_https_a_tenant_gets_no_admin_sign_in_client(string? console)
+    {
+        await using var sp = Services(failingVault: false, console: console);
+        var organization = await CreateOrganizationAsync(sp, "tenant-" + Guid.NewGuid().ToString("N")[..10]);
+        await RunAsync(sp, 6);
+
+        Assert.Equal("0", await ScalarAsync(AdminClients, ("o", organization)));
+        Assert.Equal("Active", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", ("o", organization)));
     }
 
     private static async Task<Result<T>> AsAdminAsync<T>(ServiceProvider sp, Guid organization, ICommand<T> command)

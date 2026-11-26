@@ -28,6 +28,7 @@ As an administrator of many organizations, I want a clear organization context b
 Format: `FR-id` — requirement `⇢ BRS reference`.
 
 - **FR-CON-001** The Console is a static SPA behind a BFF: it holds no tokens, uses the `__Host-` session cookie, and has antiforgery on mutating calls: the token from `GET /bff/user` is sent in the `X-CSRF-Token` header and a missing or wrong token returns 403 `csrf.invalid`. ⇢ ADR-007, SEC-004/008
+- **FR-CON-001 (hosts)** *(architect decision, 2026-11-25, delegated by the owner; gap G-23)* The Console is served on the Platform Organization's host and, over https, on the registered hostname of every other `Active` organization. On each host it signs people in at that organization with that organization's admin sign-in client and secret. The origin it trusts is built from the installation's Console address (scheme and port) and the organization's registered hostname, never from request headers. A session works only on the host that created it.
 - **FR-CON-002** Navigation per §8.1, but **menu items and routes are generated from the effective permission set** returned by `/admin/v1/me/capabilities`. The server remains the sole authority. ⇢ §8.1
 - **FR-CON-003** Organization switcher with explicit context banner, so every screen shows which organization is being administered. ⇢ AB-03
 - **FR-CON-004** Screens (R1): dashboard, organizations, organization settings, users, units, groups, applications, scopes, roles/permissions, policies, authentication policy (when 106 ships), IdPs, sessions, devices and device lock policy, keys, security events, audit, notifications, platform settings, health. Destructive operations require typed confirmation and step-up. ⇢ §8.1
@@ -45,6 +46,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-CON-06 [FR-CON-005] Given a concurrent edit conflict, when saving, then a conflict dialog shows the correlation id and lets the admin reload or merge.
 - AS-CON-07 [FR-CON-006] Given the generated API client, when the OpenAPI changes, then the TypeScript build fails on incompatible usage; the Playwright suite covers login, create organization, create user, create app, revoke session.
 - AS-CON-08 [FR-CON-001] Given a signed-in Console, when the administrator signs in again or their privileges change, then `csrfToken` changes and a request using the previous token is rejected with 403 `csrf.invalid`.
+- AS-CON-09 [FR-CON-001] Given two organizations, when someone opens the Console on a tenant's host, then they sign in at that organization with its own client and secret and administer only it; the session cookie or token of one organization is refused on another's host, and with an http Console address a tenant host serves no Console.
+- AS-CON-10 [FR-CON-002] Given a tenant administrator, when the Console opens, then screens that only the platform may use (dashboard, organizations) are not offered and cannot be opened by address, and the first permitted screen is shown; with no permitted screen it says that this account has no administrative access.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-A11Y-001, NFR-I18N-001.

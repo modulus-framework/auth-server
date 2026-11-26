@@ -48,8 +48,10 @@ export function App() {
   }
 
   const user = session.user!;
-  const routes = visibleRoutes(user.capabilities);
-  const routeId = currentRouteId(hash);
+  const routes = visibleRoutes(user.capabilities, user.platformCapabilities);
+  // A screen the caller was not offered cannot be opened by address either (FR-CON-002): the first permitted one is shown instead.
+  const asked = currentRouteId(hash);
+  const routeId = (routes.find((r) => r.id === asked) ?? routes[0])?.id;
   const t = createTranslator(getCatalog("en"));
 
   return (
@@ -64,7 +66,7 @@ export function App() {
           ))}
         </ul>
       </nav>
-      <main id="main">{renderScreen(routeId, user, session.getCsrfToken)}</main>
+      <main id="main">{routeId === undefined ? <p>This account has no administrative access.</p> : renderScreen(routeId, user, session.getCsrfToken)}</main>
     </ErrorBoundary>
   );
 }

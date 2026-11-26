@@ -42,18 +42,28 @@ public sealed record RotatedSecretDto(Guid ApplicationId, string ClientSecret, D
 public sealed record ProvisionedClient(Guid ApplicationId, string ClientId);
 
 /// <summary>
-/// How the admin sign-in client is made. <c>Confidential</c> is set when this installation serves the Identity Console (AS-PLT-21): the client then has a secret, kept in the vault at
-/// <see cref="SecretPath"/> where only the web host's role can read it. Otherwise it is public.
+/// How the admin sign-in clients are made. <c>Confidential</c> is set when this installation serves the Identity Console (AS-PLT-21): the client then has a secret, kept in the vault where
+/// only the web host's role can read it. Otherwise the Platform Organization's client is public. <c>ConsoleAddress</c> is the address the Console is served at.
 /// </summary>
-public sealed record AdminSignInOptions(bool Confidential)
+public sealed record AdminSignInOptions(bool Confidential, Uri? ConsoleAddress = null)
 {
+    /// <summary>Where the secret of the Platform Organization's client is.</summary>
     public const string SecretPath = "platform/console-client";
 
     public const string SecretKey = "client_secret";
+
+    public static string TenantSecretPath(Guid organizationId) => $"organizations/{organizationId:D}/console-client";
+
+    /// <summary>
+    /// The one redirect address of a tenant's client: <c>/bff/callback</c> on its registered hostname, with the Console's port. Null when tenants get no such client: no Console, or one
+    /// served over http (FR-APP-008, AS-APP-16).
+    /// </summary>
+    public string? TenantRedirectUri(string hostname) =>
+        Confidential && ConsoleAddress is { Scheme: "https" } console ? new UriBuilder("https", hostname, console.Port, "/bff/callback").Uri.AbsoluteUri : null;
 }
 
 /// <summary>
-/// The admin sign-in client of the Platform Organization (FR-PLT-002, FR-APP-008): authorization code with PKCE (public, or confidential with the Console: <see cref="AdminSignInOptions"/>), the only client through which a person may receive the admin scope.
+/// The admin sign-in client of an organization (FR-PLT-002, FR-APP-008): authorization code with PKCE (public, or confidential with the Console: <see cref="AdminSignInOptions"/>), the only client through which a person may receive the admin scope.
 /// Found by its stored purpose, so a repeat is safe. Not an HTTP operation and not a command: only platform provisioning may call it.
 /// </summary>
 public interface IAdminSignInClientPort
@@ -61,7 +71,11 @@ public interface IAdminSignInClientPort
     /// <summary>True when there is at least one address and every one is an exact https URL, or http on loopback.</summary>
     bool AcceptsRedirectUris(IReadOnlyList<string> redirectUris);
 
+    /// <summary>The Platform Organization's client, made at first-run setup.</summary>
     Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, CancellationToken cancellationToken);
+
+    /// <summary>Any other organization's client: always confidential, with its secret at <see cref="AdminSignInOptions.TenantSecretPath"/>.</summary>
+    Task<ProvisionedClient> EnsureForTenantAsync(Guid organizationId, string redirectUri, CancellationToken cancellationToken);
 }
 
 

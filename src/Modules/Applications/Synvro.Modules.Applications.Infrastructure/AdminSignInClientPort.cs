@@ -11,7 +11,7 @@ using Synvro.Modules.Applications.Domain;
 namespace Synvro.Modules.Applications.Infrastructure;
 
 /// <summary>
-/// FR-PLT-002, FR-APP-008: one unit of work that creates the admin sign-in client and its audit event, found by its stored purpose on a repeat. It has no roles: whoever signs in through it
+/// FR-PLT-002, FR-APP-008: one organization's admin sign-in client. One unit of work that creates the admin sign-in client and its audit event, found by its stored purpose on a repeat. It has no roles: whoever signs in through it
 /// acts with their own roles. Its redirect addresses come from the installation's configuration and no administrator operation can change them. With the Console it is confidential
 /// (AS-PLT-21): its secret goes to the vault before the commit, so a failure creates nothing, and a retry after a failed commit overwrites the vault with the new secret.
 /// </summary>
@@ -27,9 +27,20 @@ public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvi
         return redirectUris.Count is > 0 and <= ReplaceApplicationUrisHandler.MaxUris && redirectUris.All(u => RedirectUriRules.Validate(u, ApplicationType.Spa).IsSuccess);
     }
 
-    public async Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, CancellationToken cancellationToken)
+    public Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(redirectUris);
+        return EnsureAsync(organizationId, redirectUris, options?.Confidential == true, AdminSignInOptions.SecretPath, cancellationToken);
+    }
+
+    public Task<ProvisionedClient> EnsureForTenantAsync(Guid organizationId, string redirectUri, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(redirectUri);
+        return EnsureAsync(organizationId, [redirectUri], true, AdminSignInOptions.TenantSecretPath(organizationId), cancellationToken);
+    }
+
+    private async Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, bool confidential, string secretPath, CancellationToken cancellationToken)
+    {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         services.GetRequiredService<IOrganizationContextSetter>().Set(new EventOrganizationContext(new OrganizationId(organizationId)));
@@ -49,7 +60,6 @@ public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvi
                 throw new InvalidOperationException("the admin sign-in client needs valid redirect addresses (Platform:AdminSignInRedirectUris)");
             }
 
-            var confidential = options?.Confidential == true;
             if (confidential && vault is null)
             {
                 throw new InvalidOperationException("the Console's confidential sign-in client needs the secret vault (OpenBao)");
@@ -77,7 +87,7 @@ public sealed class AdminSignInClientPort(IServiceScopeFactory scopes, TimeProvi
 
             if (secret is not null)
             {
-                await vault!.PutAsync(AdminSignInOptions.SecretPath, new Dictionary<string, string> { ["client_id"] = AdminAccess.SignInClientId, [AdminSignInOptions.SecretKey] = secret }, cancellationToken);
+                await vault!.PutAsync(secretPath, new Dictionary<string, string> { ["client_id"] = AdminAccess.SignInClientId, [AdminSignInOptions.SecretKey] = secret }, cancellationToken);
             }
 
             await services.GetRequiredService<IAuditWriter>().WriteAsync(new AuditRecord("application.admin_sign_in_client.create", new OrganizationId(organizationId), new EventActor("system", null), "provisioning", time.GetUtcNow()), cancellationToken);

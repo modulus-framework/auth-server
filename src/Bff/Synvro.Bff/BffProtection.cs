@@ -77,7 +77,7 @@ internal static class BffRequest
         left is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(left), Encoding.UTF8.GetBytes(right));
 
     /// <summary>False when the browser says the request comes from another site or origin. Absent headers are not proof of either, so state changes also need the antiforgery token.</summary>
-    public static bool FromOwnOrigin(HttpRequest request, BffOptions options)
+    public static bool FromOwnOrigin(HttpRequest request, BffTenant tenant)
     {
         var site = request.Headers["Sec-Fetch-Site"].ToString();
         if (site is not ("" or "same-origin" or "none"))
@@ -86,7 +86,7 @@ internal static class BffRequest
         }
 
         var origin = request.Headers.Origin.ToString();
-        return origin.Length == 0 || string.Equals(origin, options.Origin, StringComparison.OrdinalIgnoreCase);
+        return origin.Length == 0 || string.Equals(origin, tenant.OriginText, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Where to go after sign-in: a path inside the Console only, so the sign-in can never be used to send a browser elsewhere.</summary>

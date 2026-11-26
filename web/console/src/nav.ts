@@ -7,12 +7,14 @@ export interface ConsoleRoute {
   labelKey: string;
   /** `x-required-permission` from the API operations this screen uses. */
   capability: string;
+  /** Its operations are the platform's: only a platform caller may use them, whatever the permission says elsewhere. */
+  platformOnly?: boolean;
 }
 
 // Permission ids are verbatim from specs/013-authorization/contracts/permission-catalogue.md.
 export const consoleRoutes: readonly ConsoleRoute[] = [
-  { id: "dashboard", path: "/", labelKey: "nav.dashboard", capability: "platform.stats.read" },
-  { id: "organizations", path: "/organizations", labelKey: "nav.organizations", capability: "organization.read" },
+  { id: "dashboard", path: "/", labelKey: "nav.dashboard", capability: "platform.stats.read", platformOnly: true },
+  { id: "organizations", path: "/organizations", labelKey: "nav.organizations", capability: "organization.read", platformOnly: true },
   { id: "users", path: "/users", labelKey: "nav.users", capability: "user.read" },
   { id: "units", path: "/units", labelKey: "nav.units", capability: "unit.read" },
   { id: "applications", path: "/applications", labelKey: "nav.applications", capability: "app.read" },
@@ -26,7 +28,9 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
 /** The screens that exist. A route without a screen is not offered, so the menu never promises what is not built. */
 const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users"]);
 
-export function visibleRoutes(capabilities: readonly string[]): ConsoleRoute[] {
-  const set = new Set(capabilities);
-  return consoleRoutes.filter((r) => builtScreens.has(r.id) && set.has(r.capability));
+/** `capabilities`: everything the caller may do here. `platformCapabilities`: what they may do as a platform caller (empty on a tenant's host). */
+export function visibleRoutes(capabilities: readonly string[], platformCapabilities: readonly string[]): ConsoleRoute[] {
+  const all = new Set(capabilities);
+  const platform = new Set(platformCapabilities);
+  return consoleRoutes.filter((r) => builtScreens.has(r.id) && (r.platformOnly === true ? platform : all).has(r.capability));
 }

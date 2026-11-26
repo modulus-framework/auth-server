@@ -53,6 +53,7 @@ describe("useSession [FR=FR-CON-001]", () => {
     expect(result.user?.organization.name).toBe("Platform");
     // Platform permissions and those of this organization only.
     expect(result.user?.capabilities).toEqual(["platform.stats.read", "user.read"]);
+    expect(result.user?.platformCapabilities).toEqual(["platform.stats.read"]);
     // The CSRF token stays in memory; it is not part of the public user shape.
     expect(result.user).not.toHaveProperty("csrfToken");
     expect(result.getCsrfToken()).toBe("tok-1");

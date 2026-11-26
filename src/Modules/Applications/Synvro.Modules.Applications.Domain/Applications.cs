@@ -146,6 +146,7 @@ public sealed class OAuthApplication
     public const int MaxOverlapHours = 168;
 
     private readonly List<ClientCredential> _credentials;
+    private bool _mfaRequired;
 
     private OAuthApplication(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string> postLogoutUris, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false)
     {
@@ -160,7 +161,7 @@ public sealed class OAuthApplication
         PostLogoutUris = postLogoutUris;
         BackchannelLogoutUri = backchannelLogoutUri;
         BackchannelLogoutSessionRequired = backchannelLogoutSessionRequired;
-        MfaRequired = mfaRequired;
+        _mfaRequired = mfaRequired;
         AllowedScopes = scopes;
         _credentials = [.. credentials];
         RowVersion = rowVersion;
@@ -193,7 +194,7 @@ public sealed class OAuthApplication
     public bool BackchannelLogoutSessionRequired { get; private set; }
 
     /// <summary>Everyone who signs in to this application needs a second factor (FR-MFA-004). A session that did not pass one is sent back to the login; a user without an authenticator enrols there.</summary>
-    public bool MfaRequired { get; private set; }
+    public bool MfaRequired => _mfaRequired || SystemPurpose == SystemPurposes.AdminSignIn;
 
     public IReadOnlyList<string> AllowedScopes { get; private set; }
 
@@ -203,7 +204,8 @@ public sealed class OAuthApplication
 
     /// <summary>
     /// Set once, by provisioning (see <see cref="SystemPurposes"/>). The secret of such a client lives only in the vault and its sign-in addresses are fixed by the platform, so nothing that
-    /// issues or ends a secret, or changes URIs, grants, scopes, name or consent, is allowed. Deactivation and requiring MFA stay possible: both only restrict access.
+    /// issues or ends a secret, or changes URIs, grants, scopes, name or consent, is allowed. Deactivation and requiring MFA stay possible: both only restrict access. Ending the requirement does not, so the admin
+    /// sign-in client always requires a second factor, whatever is stored (FR-APP-008: MFA is mandatory for all admin roles).
     /// </summary>
     public string? SystemPurpose { get; private set; }
 
@@ -464,7 +466,16 @@ public sealed class OAuthApplication
         return Result.Success();
     }
 
-    public void SetMfaRequired(bool required) => MfaRequired = required;
+    public Result SetMfaRequired(bool required)
+    {
+        if (!required && SystemPurpose == SystemPurposes.AdminSignIn)
+        {
+            return Result.Failure(Error.Conflict("application.system_managed", "Signing in to administer always needs a second factor."));
+        }
+
+        _mfaRequired = required;
+        return Result.Success();
+    }
 
     /// <summary>Sets or clears (null) the back-channel logout endpoint. The URI is absolute, https (http only on loopback), has no fragment, wildcard or credentials; custom schemes make no sense for a server-to-server call.</summary>
     public Result SetBackchannelLogout(string? uri, bool sessionRequired)

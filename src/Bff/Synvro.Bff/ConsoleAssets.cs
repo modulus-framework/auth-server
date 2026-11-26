@@ -21,7 +21,7 @@ public static class ConsoleAssets
         "; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
     /// <summary>
-    /// Serves the built Console under <c>/console/</c> on the Platform Organization's host, with a fall back to <c>index.html</c> for the app's own paths. <paramref name="directory"/> is the
+    /// Serves the built Console under <c>/console/</c> on the hosts that have a Console, with a fall back to <c>index.html</c> for the app's own paths. <paramref name="directory"/> is the
     /// build output; a host configured with one that has no <c>index.html</c> does not start.
     /// </summary>
     public static IApplicationBuilder UseSynvroConsoleAssets(this IApplicationBuilder app, string directory)
@@ -44,9 +44,7 @@ public static class ConsoleAssets
                 return;
             }
 
-            var platform = await http.RequestServices.GetRequiredService<IBffOrganization>().IdAsync(http.RequestAborted);
-            var current = http.RequestServices.GetRequiredService<Synvro.BuildingBlocks.Application.Commands.IOrganizationContextAccessor>().Current;
-            if (current is null || platform != current.OrganizationId.Value)
+            if (await BffEndpoints.TenantAsync(http) is null)
             {
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;

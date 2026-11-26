@@ -3,7 +3,7 @@ using Synvro.Modules.PlatformBootstrap.Application;
 
 namespace Synvro.Host.Web;
 
-/// <summary>The Console is served on the Platform Organization's host only.</summary>
+/// <summary>Tells the Console which organization is the platform's.</summary>
 internal sealed class PlatformBffOrganization(IServiceScopeFactory scopes) : IBffOrganization
 {
     public async Task<Guid?> IdAsync(CancellationToken cancellationToken)

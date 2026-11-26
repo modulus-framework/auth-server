@@ -9,6 +9,8 @@ export interface BffUser {
   displayName: string;
   organization: { id: string; name: string };
   capabilities: string[];
+  /** What the caller may do as a platform caller; empty for anyone administering a tenant. */
+  platformCapabilities: string[];
 }
 
 interface BffUserResponse {
@@ -77,6 +79,7 @@ export function useSession(): Session {
           displayName: body.displayName ?? "",
           organization: { id: body.organization, name: organization.name },
           capabilities: [...new Set([...capabilities.platform, ...own])].sort(),
+          platformCapabilities: [...capabilities.platform].sort(),
         },
       });
     } catch (failure) {

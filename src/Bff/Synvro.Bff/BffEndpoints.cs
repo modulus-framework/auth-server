@@ -15,17 +15,25 @@ using Synvro.BuildingBlocks.Web;
 
 namespace Synvro.Bff;
 
-/// <summary>The secret of the Console's confidential sign-in client (AS-PLT-21). The host reads it from the vault.</summary>
-public interface IBffClientSecret
+/// <summary>The organization whose Console a request is for, and the origin the Console has there.</summary>
+public sealed record BffTenant(Guid OrganizationId, bool IsPlatform, Uri Origin)
 {
-    /// <summary>The secret, or null when it cannot be read. There is no sign-in without it.</summary>
-    Task<string?> GetAsync(CancellationToken cancellationToken);
+    public string OriginText => Origin.GetLeftPart(UriPartial.Authority);
 
-    /// <summary>The token endpoint refused a sign-in: read the secret again next time (it may have been replaced).</summary>
-    void Forget();
+    public string RedirectUri => OriginText + "/bff/callback";
 }
 
-/// <summary>The one organization whose host serves the Console: the Platform Organization.</summary>
+/// <summary>The secrets of the organizations' confidential sign-in clients (AS-PLT-21, FR-APP-008). The host reads them from the vault.</summary>
+public interface IBffClientSecret
+{
+    /// <summary>The secret of that organization's client, or null when it cannot be read. There is no sign-in without it.</summary>
+    Task<string?> GetAsync(BffTenant tenant, CancellationToken cancellationToken);
+
+    /// <summary>The token endpoint refused a sign-in: read the secret again next time (it may have been replaced).</summary>
+    void Forget(BffTenant tenant);
+}
+
+/// <summary>Which organization is the Platform Organization. Null until first-run setup, and then there is no Console anywhere.</summary>
 public interface IBffOrganization
 {
     Task<Guid?> IdAsync(CancellationToken cancellationToken);
@@ -78,15 +86,15 @@ public static class BffEndpoints
                 return;
             }
 
-            var options = http.RequestServices.GetRequiredService<BffOptions>();
-            if (await PlatformOrganizationAsync(http) is not { } organization)
+            if (await TenantAsync(http) is not { } tenant)
             {
                 await WriteAsync(http, Results.NotFound());
                 return;
             }
 
+            var organization = tenant.OrganizationId;
             var safe = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method);
-            if (!BffRequest.FromOwnOrigin(http.Request, options))
+            if (!BffRequest.FromOwnOrigin(http.Request, tenant))
             {
                 await WriteAsync(http, Problem(Error.Forbidden("csrf.invalid", "The request does not come from the Console.")));
                 return;
@@ -143,11 +151,12 @@ public static class BffEndpoints
     private static async Task<IResult> LoginAsync(HttpContext http, string? returnTo, bool? reauthenticate)
     {
         var options = http.RequestServices.GetRequiredService<BffOptions>();
-        if (await PlatformOrganizationAsync(http) is not { } organization)
+        if (await TenantAsync(http) is not { } tenant)
         {
             return Results.NotFound();
         }
 
+        var organization = tenant.OrganizationId;
         var pending = new PendingSignIn(BffRequest.Random(), BffRequest.Random(), BffRequest.Random(), BffRequest.SafeReturnTo(returnTo), Now(http) + SignInLifetime);
         var sealedPending = Seal.Protect(options.SessionKey, pending, BffRequest.SignInContext(organization));
         // Lax, not Strict: the callback is reached by a redirect, and some browsers withhold Strict cookies when the chain of redirects passed through another site.
@@ -157,7 +166,7 @@ public static class BffEndpoints
         {
             ["response_type"] = "code",
             ["client_id"] = options.ClientId,
-            ["redirect_uri"] = options.RedirectUri,
+            ["redirect_uri"] = tenant.RedirectUri,
             ["scope"] = "openid profile admin",
             ["state"] = pending.State,
             ["nonce"] = pending.Nonce,
@@ -169,17 +178,18 @@ public static class BffEndpoints
             query["prompt"] = "login"; // step-up: the sign-in session is not enough, the person must authenticate again
         }
 
-        return Results.Redirect(QueryHelpers.AddQueryString(options.Origin + "/connect/authorize", query));
+        return Results.Redirect(QueryHelpers.AddQueryString(tenant.OriginText + "/connect/authorize", query));
     }
 
     private static async Task<IResult> CallbackAsync(HttpContext http, string? code, string? state)
     {
         var options = http.RequestServices.GetRequiredService<BffOptions>();
-        if (await PlatformOrganizationAsync(http) is not { } organization)
+        if (await TenantAsync(http) is not { } tenant)
         {
             return Results.NotFound();
         }
 
+        var organization = tenant.OrganizationId;
         http.Response.Headers.CacheControl = "no-store";
         var pending = http.Request.Cookies[BffRequest.SignInCookie] is { } cookie && BffRequest.FromBase64Url(cookie) is { } bytes
             ? Seal.Open<PendingSignIn>(options.SessionKey, bytes, BffRequest.SignInContext(organization))
@@ -190,7 +200,7 @@ public static class BffEndpoints
             return Problem(Error.Validation("bff.sign_in_invalid", "The sign-in could not be completed. Start again."));
         }
 
-        if (await ExchangeAsync(http, options, code, pending) is not { } tokens)
+        if (await ExchangeAsync(http, options, tenant, code, pending) is not { } tokens)
         {
             return Problem(Error.Validation("bff.sign_in_failed", "The sign-in could not be completed. Start again."));
         }
@@ -213,10 +223,10 @@ public static class BffEndpoints
     /// Exchanges the code at this installation's own token endpoint. The ID token comes straight from that endpoint over the back channel (OpenID Connect Core 3.1.3.7), so its claims are checked
     /// (audience, nonce, issuer) and its signature is not checked again here.
     /// </summary>
-    private static async Task<Tokens?> ExchangeAsync(HttpContext http, BffOptions options, string code, PendingSignIn pending)
+    private static async Task<Tokens?> ExchangeAsync(HttpContext http, BffOptions options, BffTenant tenant, string code, PendingSignIn pending)
     {
         var secrets = http.RequestServices.GetRequiredService<IBffClientSecret>();
-        if (await secrets.GetAsync(http.RequestAborted) is not { Length: > 0 } secret)
+        if (await secrets.GetAsync(tenant, http.RequestAborted) is not { Length: > 0 } secret)
         {
             return Failed(http, "the Console's client secret is not available");
         }
@@ -231,10 +241,10 @@ public static class BffEndpoints
                 ["client_secret"] = secret,
                 ["code"] = code,
                 ["code_verifier"] = pending.Verifier,
-                ["redirect_uri"] = options.RedirectUri,
+                ["redirect_uri"] = tenant.RedirectUri,
             }),
         };
-        request.Headers.Host = options.PublicOrigin.Authority; // the organization and the issuer follow the host name the browser uses
+        request.Headers.Host = tenant.Origin.Authority; // the organization and the issuer follow the host name the browser uses
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         try
         {
@@ -243,7 +253,7 @@ public static class BffEndpoints
             {
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.BadRequest)
                 {
-                    secrets.Forget();
+                    secrets.Forget(tenant);
                 }
 
                 return Failed(http, "the token endpoint answered " + (int)response.StatusCode);
@@ -304,7 +314,7 @@ public static class BffEndpoints
 
     private static async Task<IResult> UserAsync(HttpContext http)
     {
-        if (await PlatformOrganizationAsync(http) is not { } organization)
+        if (await TenantAsync(http) is not { OrganizationId: var organization })
         {
             return Results.NotFound();
         }
@@ -320,12 +330,13 @@ public static class BffEndpoints
     private static async Task<IResult> LogoutAsync(HttpContext http)
     {
         var options = http.RequestServices.GetRequiredService<BffOptions>();
-        if (await PlatformOrganizationAsync(http) is not { } organization)
+        if (await TenantAsync(http) is not { } tenant)
         {
             return Results.NotFound();
         }
 
-        if (!BffRequest.FromOwnOrigin(http.Request, options))
+        var organization = tenant.OrganizationId;
+        if (!BffRequest.FromOwnOrigin(http.Request, tenant))
         {
             return Problem(Error.Forbidden("csrf.invalid", "The request does not come from the Console."));
         }
@@ -337,7 +348,7 @@ public static class BffEndpoints
         // The organization's end-session endpoint then ends the sign-in session itself.
         return Results.Redirect(current is null
             ? "/console/signed-out"
-            : QueryHelpers.AddQueryString(options.Origin + "/connect/logout", new Dictionary<string, string?> { ["client_id"] = options.ClientId, ["id_token_hint"] = current.Value.Session.IdToken }));
+            : QueryHelpers.AddQueryString(tenant.OriginText + "/connect/logout", new Dictionary<string, string?> { ["client_id"] = options.ClientId, ["id_token_hint"] = current.Value.Session.IdToken }));
     }
 
     private static async Task<(BffSession Session, byte[] IdHash)?> SessionAsync(HttpContext http, Guid organization)
@@ -361,12 +372,27 @@ public static class BffEndpoints
         }
     }
 
-    /// <summary>The Platform Organization, when this request is on its host; otherwise null, so no other organization's host serves the Console.</summary>
-    private static async Task<Guid?> PlatformOrganizationAsync(HttpContext http)
+    /// <summary>
+    /// The organization this request's Console is for (AS-CON-09): the one the host resolved to (only an <c>Active</c> one gets this far). A tenant is served on its registered hostname only,
+    /// over https. Null: no Console here. Everything comes from the resolved organization and configuration, never from request headers.
+    /// </summary>
+    internal static async Task<BffTenant?> TenantAsync(HttpContext http)
     {
-        var current = http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current;
-        var platform = await http.RequestServices.GetRequiredService<IBffOrganization>().IdAsync(http.RequestAborted);
-        return current is not null && platform == current.OrganizationId.Value ? platform : null;
+        if (http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current is not { } current
+            || await http.RequestServices.GetRequiredService<IBffOrganization>().IdAsync(http.RequestAborted) is not { } platform)
+        {
+            return null;
+        }
+
+        var isPlatform = platform == current.OrganizationId.Value;
+        if (!isPlatform && !string.Equals(http.Request.Host.Host, current.Issuer.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return http.RequestServices.GetRequiredService<BffOptions>().OriginFor(isPlatform, current.Issuer) is { } origin
+            ? new BffTenant(current.OrganizationId.Value, isPlatform, origin)
+            : null;
     }
 
     private static IBffSessionStore Store(HttpContext http) => http.RequestServices.GetRequiredService<IBffSessionStore>();

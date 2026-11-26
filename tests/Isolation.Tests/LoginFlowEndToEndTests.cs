@@ -406,6 +406,38 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         Assert.Contains("<a href=\"/auth/register\">Create an account</a>", await LoginPageAsync());
     }
 
+    // AS-APP-15: every admin role needs MFA, so every sign-in through an admin sign-in client does, even for a stored client without the requirement.
+    [Fact]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-15")]
+    public async Task Signing_in_through_the_admin_sign_in_client_always_needs_a_second_factor()
+    {
+        var username = "adm-" + Guid.NewGuid().ToString("N")[..8];
+        await SeedUserAsync(OrgA, username);
+        var client = await _host.Services.GetRequiredService<Synvro.Modules.Applications.Contracts.IAdminSignInClientPort>().EnsureAsync(OrgA, [Redirect], default);
+        await using (var connection = await pg.Migrator.OpenConnectionAsync())
+        {
+            await using var cmd = new Npgsql.NpgsqlCommand("UPDATE apps.applications SET mfa_required = false WHERE id = @id", connection);
+            cmd.Parameters.AddWithValue("id", client.ApplicationId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var browser = new Browser(_host);
+        var authorize = await browser.GetAsync(AuthorizeUrl(client.ClientId, Pkce().Challenge));
+        var html = await (await browser.GetAsync(authorize.Headers.Location!.OriginalString)).Content.ReadAsStringAsync();
+        var login = await browser.PostAsync("/auth/login", new Dictionary<string, string>
+        {
+            ["username"] = username,
+            ["password"] = Password,
+            ["return_url"] = System.Net.WebUtility.HtmlDecode(ReturnField().Match(html).Groups[1].Value),
+            ["csrf"] = CsrfField().Match(html).Groups[1].Value,
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, login.StatusCode);
+        Assert.Contains("Set up two-step verification", await login.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Null(browser.Cookie("__Host-synvro_session"));
+    }
+
     // AS-AUT-11: logging in again replaces the session.
     [Fact]
     [Trait("FR", "FR-AUT-001")]

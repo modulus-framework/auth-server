@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Synvro.Bff;
 using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.Modules.Applications.Contracts;
@@ -5,32 +6,33 @@ using Synvro.Modules.KeyLifecycle.Infrastructure;
 
 namespace Synvro.Host.Web;
 
-/// <summary>Reads the Console client's secret from OpenBao with the web host's own role, and keeps it in memory until a sign-in is refused. It is never logged.</summary>
+/// <summary>Reads each organization's Console client secret from OpenBao with the web host's own role, and keeps it in memory until a sign-in there is refused. It is never logged.</summary>
 internal sealed partial class VaultBffClientSecret(ISecretResolver secrets, OpenBaoOptions openBao, ILogger<VaultBffClientSecret> logger) : IBffClientSecret
 {
-    private volatile string? _secret;
+    private readonly ConcurrentDictionary<Guid, string> _known = new();
 
-    public async Task<string?> GetAsync(CancellationToken cancellationToken)
+    public async Task<string?> GetAsync(BffTenant tenant, CancellationToken cancellationToken)
     {
-        if (_secret is { } known)
+        if (_known.TryGetValue(tenant.OrganizationId, out var known))
         {
             return known;
         }
 
+        var path = tenant.IsPlatform ? AdminSignInOptions.SecretPath : AdminSignInOptions.TenantSecretPath(tenant.OrganizationId);
         try
         {
-            return _secret = await secrets.ResolveAsync($"bao://{openBao.KvMount}/{AdminSignInOptions.SecretPath}#{AdminSignInOptions.SecretKey}", cancellationToken);
+            return _known[tenant.OrganizationId] = await secrets.ResolveAsync($"bao://{openBao.KvMount}/{path}#{AdminSignInOptions.SecretKey}", cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // A 404 here usually means the sign-in client was created before the Console was enabled, so it is public and has no secret.
-            LogUnreadable(logger, AdminSignInOptions.SecretPath, ex is HttpRequestException { StatusCode: { } status } ? ((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture) : ex.GetType().Name);
+            // A 404 here usually means there is no confidential sign-in client: the organization (or first-run setup) is older than the Console.
+            LogUnreadable(logger, path, ex is HttpRequestException { StatusCode: { } status } ? ((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture) : ex.GetType().Name);
             return null;
         }
     }
 
-    public void Forget() => _secret = null;
+    public void Forget(BffTenant tenant) => _known.TryRemove(tenant.OrganizationId, out _);
 
-    [LoggerMessage(EventId = 61, Level = LogLevel.Error, Message = "The Console's client secret cannot be read from the vault at {Path}: {Reason}. If setup ran before the Console was enabled, the sign-in client has no secret.")]
+    [LoggerMessage(EventId = 61, Level = LogLevel.Error, Message = "The Console's client secret cannot be read from the vault at {Path}: {Reason}. An organization created before the Console was enabled has no confidential sign-in client.")]
     private static partial void LogUnreadable(ILogger logger, string path, string reason);
 }

@@ -110,9 +110,11 @@ if (consoleEnabled)
 
     builder.Services.AddSingleton<IBffOrganization, PlatformBffOrganization>();
     builder.Services.AddSingleton<IBffClientSecret, Synvro.Host.Web.VaultBffClientSecret>();
-    builder.Services.AddSingleton(new Synvro.Modules.Applications.Contracts.AdminSignInOptions(Confidential: true)); // first-run setup then makes the sign-in client confidential (AS-PLT-21)
-    builder.Services.AddSynvroBff(BffOptions.Create(
-        builder.Configuration["Console:PublicOrigin"], builder.Configuration["Console:BackchannelAddress"], builder.Configuration["Console:SessionKey"], AdminAccess.SignInClientId));
+    var console = BffOptions.Create(
+        builder.Configuration["Console:PublicOrigin"], builder.Configuration["Console:BackchannelAddress"], builder.Configuration["Console:SessionKey"], AdminAccess.SignInClientId);
+    // The sign-in clients are then confidential: the platform's at first-run setup (AS-PLT-21), and over https every new tenant's at provisioning (FR-APP-008).
+    builder.Services.AddSingleton(new Synvro.Modules.Applications.Contracts.AdminSignInOptions(Confidential: true, ConsoleAddress: console.PublicOrigin));
+    builder.Services.AddSynvroBff(console);
 }
 
 var app = builder.Build();

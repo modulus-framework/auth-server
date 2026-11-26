@@ -6,7 +6,7 @@ import { consoleRoutes, visibleRoutes } from "../src/nav.js";
 
 describe("visibleRoutes [FR=FR-CON-002]", () => {
   it("shows only routes backed by a capability the caller has", () => {
-    const routes = visibleRoutes(["platform.stats.read", "user.read"]);
+    const routes = visibleRoutes(["platform.stats.read", "user.read"], ["platform.stats.read", "user.read"]);
     const ids = routes.map((r) => r.id);
     expect(ids).toContain("dashboard");
     expect(ids).toContain("users");
@@ -17,11 +17,18 @@ describe("visibleRoutes [FR=FR-CON-002]", () => {
   it("lists no screen that does not exist yet, whatever the caller may do", () => {
     const everything = consoleRoutes.map((r) => r.capability);
 
-    expect(visibleRoutes(everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "users"]);
+    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "users"]);
   });
 
   it("returns no routes for an empty capability set", () => {
-    expect(visibleRoutes([])).toHaveLength(0);
+    expect(visibleRoutes([], [])).toHaveLength(0);
+  });
+
+  // AS-CON-10: listing organizations and platform statistics are the platform's. A tenant owner holds organization.read for their own organization only.
+  it("offers a tenant administrator no screen that only the platform may use [AS=AS-CON-10]", () => {
+    const tenantOwner = ["organization.read", "organization.settings.update", "platform.stats.read", "user.read"];
+
+    expect(visibleRoutes(tenantOwner, []).map((r) => r.id)).toEqual(["users"]);
   });
 
   it("every declared route requires a capability", () => {

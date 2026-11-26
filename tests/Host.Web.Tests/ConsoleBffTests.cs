@@ -24,6 +24,7 @@ namespace Synvro.Host.Web.Tests;
 public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
 {
     private const string Origin = "https://console.example.test";
+    private const string TenantOrigin = "https://tenant.example.test";
     private const string ClientId = "synvro-admin-console";
     private static readonly Guid Platform = Guid.CreateVersion7();
     private static readonly Guid Tenant = Guid.CreateVersion7();
@@ -95,9 +96,15 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
 
         public int Forgotten;
 
-        public Task<string?> GetAsync(CancellationToken cancellationToken) => Task.FromResult(Value);
+        public ConcurrentQueue<BffTenant> Asked { get; } = new();
 
-        public void Forget() => Interlocked.Increment(ref Forgotten);
+        public Task<string?> GetAsync(BffTenant tenant, CancellationToken cancellationToken)
+        {
+            Asked.Enqueue(tenant);
+            return Task.FromResult(Value);
+        }
+
+        public void Forget(BffTenant tenant) => Interlocked.Increment(ref Forgotten);
     }
 
     private readonly Secrets _secrets = new();
@@ -138,8 +145,10 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
                 app.UseSynvroHttp();
                 app.Use(async (http, next) =>
                 {
-                    var id = http.Request.Host.Host == "tenant.example.test" ? Tenant : Platform;
-                    http.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(id), "o", new Uri("https://issuer.example.test/")));
+                    // As the real resolution does: the organization follows the host (also an alias of it), the issuer is the organization's registered hostname.
+                    var tenant = http.Request.Host.Host is "tenant.example.test" or "alias.example.test";
+                    http.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(
+                        new Ctx(new OrganizationId(tenant ? Tenant : Platform), "o", new Uri(tenant ? TenantOrigin + "/" : "https://issuer.example.test/")));
                     await next();
                 });
                 app.UseSynvroConsoleAssets(_assets);
@@ -507,21 +516,94 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
         Assert.DoesNotContain("\"path\":\"/setup", body, StringComparison.Ordinal);
     }
 
+    private async Task<(Browser Browser, string Csrf)> SignInAtTenantAsync()
+    {
+        _tokens.Issuer = TenantOrigin + "/";
+        return await SignInAsync(NewBrowser(TenantOrigin));
+    }
+
     [Fact]
     [Trait("FR", "FR-CON-001")]
-    public async Task Another_organizations_host_serves_no_console_and_a_session_does_not_work_there()
+    [Trait("AS", "AS-CON-09")]
+    public async Task A_tenant_signs_in_on_its_own_host_with_its_own_client_secret_and_administers_only_itself()
     {
-        var (browser, _) = await SignInAsync();
-        var elsewhere = NewBrowser("https://tenant.example.test");
-        foreach (var (name, value) in browser.Cookies)
+        var browser = NewBrowser(TenantOrigin);
+        var (login, _) = await browser.SendAsync(HttpMethod.Get, "/bff/login", ("X-Forwarded-Host", "evil.example"));
+        var location = login.Headers.Location!;
+        var sent = QueryHelpers.ParseQuery(location.Query);
+        Assert.StartsWith(TenantOrigin + "/connect/authorize?", location.ToString(), StringComparison.Ordinal);
+        Assert.Equal(TenantOrigin + "/bff/callback", sent["redirect_uri"]);
+
+        _tokens.Nonce = sent["nonce"];
+        _tokens.Issuer = TenantOrigin + "/";
+        var (callback, body) = await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+
+        Assert.True(callback.StatusCode == HttpStatusCode.Redirect, body);
+        Assert.Equal(TenantOrigin + "/bff/callback", _tokens.LastForm["redirect_uri"]);
+        Assert.Equal("tenant.example.test", _tokens.LastHost);
+        Assert.Equal(new BffTenant(Tenant, false, new Uri(TenantOrigin)), Assert.Single(_secrets.Asked));
+        var (_, user) = await browser.SendAsync(HttpMethod.Get, "/bff/user");
+        var session = JsonDocument.Parse(user).RootElement;
+        Assert.Equal(Tenant.ToString(), session.GetProperty("organization").GetString());
+        var (write, echoed) = await browser.SendAsync(HttpMethod.Post, "/bff/api/organizations/x/settings", ("Origin", TenantOrigin), ("X-CSRF-Token", session.GetProperty("csrfToken").GetString()!));
+        Assert.True(write.StatusCode == HttpStatusCode.OK, echoed);
+        Assert.Equal(HttpStatusCode.OK, (await browser.SendAsync(HttpMethod.Get, "/console/")).Response.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-09")]
+    public async Task A_session_works_only_on_the_host_that_created_it_and_one_hosts_origin_may_not_write_on_another()
+    {
+        var (platform, platformCsrf) = await SignInAsync();
+        var (tenant, tenantCsrf) = await SignInAtTenantAsync();
+
+        foreach (var (from, to) in new[] { (platform, TenantOrigin), (tenant, Origin) })
         {
-            elsewhere.Cookies[name] = value;
+            var elsewhere = NewBrowser(to);
+            foreach (var (name, value) in from.Cookies)
+            {
+                elsewhere.Cookies[name] = value;
+            }
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.SendAsync(HttpMethod.Get, "/bff/api/organizations")).Response.StatusCode);
+            Assert.Contains("\"authenticated\":false", (await elsewhere.SendAsync(HttpMethod.Get, "/bff/user")).Body, StringComparison.Ordinal);
         }
+
+        var (crossed, body) = await tenant.SendAsync(HttpMethod.Post, "/bff/api/x", ("Origin", Origin), ("X-CSRF-Token", tenantCsrf));
+        Assert.Equal(HttpStatusCode.Forbidden, crossed.StatusCode);
+        Assert.Equal("csrf.invalid", Code(body));
+        Assert.Equal(HttpStatusCode.Forbidden, (await platform.SendAsync(HttpMethod.Post, "/bff/api/x", ("Origin", TenantOrigin), ("X-CSRF-Token", platformCsrf))).Response.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-09")]
+    public async Task Another_name_of_a_tenant_that_is_not_its_registered_hostname_serves_no_console()
+    {
+        var alias = NewBrowser("https://alias.example.test");
 
         foreach (var path in new[] { "/bff/login", "/bff/callback?code=a&state=b", "/bff/user", "/bff/logout", "/bff/api/organizations", "/console/" })
         {
-            Assert.Equal(HttpStatusCode.NotFound, (await elsewhere.SendAsync(HttpMethod.Get, path)).Response.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await alias.SendAsync(HttpMethod.Get, path)).Response.StatusCode);
         }
+    }
+
+    [Theory]
+    [Trait("FR", "FR-CON-001")]
+    [Trait("AS", "AS-CON-09")]
+    [InlineData("https://platform.example.test", true, "https://platform.example.test")]
+    [InlineData("https://platform.example.test", false, "https://acme.example.test")]
+    [InlineData("https://platform.example.test:18443", false, "https://acme.example.test:18443")]
+    [InlineData("http://localhost:8080", true, "http://localhost:8080")]
+    [InlineData("http://localhost:8080", false, null)]
+    public void A_hosts_origin_comes_from_the_configured_address_and_the_organizations_registered_hostname(string configured, bool isPlatform, string? expected)
+    {
+        var options = BffOptions.Create(configured, null, Convert.ToBase64String(new byte[32]), ClientId);
+
+        var origin = options.OriginFor(isPlatform, new Uri("https://acme.example.test/"));
+
+        Assert.Equal(expected, origin?.GetLeftPart(UriPartial.Authority));
     }
 
     [Theory]

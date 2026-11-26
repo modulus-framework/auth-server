@@ -19,7 +19,7 @@ public sealed class BffOptions
         SessionKey = sessionKey;
     }
 
-    /// <summary>Scheme, host and port the browser uses for the Platform Organization.</summary>
+    /// <summary>Scheme, host and port the browser uses for the Platform Organization. Its scheme and port are those of every tenant's host too.</summary>
     public Uri PublicOrigin { get; }
 
     /// <summary>Where the web host reaches its own token endpoint.</summary>
@@ -29,9 +29,20 @@ public sealed class BffOptions
 
     public byte[] SessionKey { get; }
 
-    public string RedirectUri => Origin + "/bff/callback";
+    /// <summary>
+    /// The origin the Console is served at for one organization, or null when it is not served there: the configured one for the Platform Organization; for any other, its registered hostname
+    /// (the host of its issuer, which only the platform sets) with the configured port, over https only.
+    /// </summary>
+    public Uri? OriginFor(bool isPlatform, Uri issuer)
+    {
+        ArgumentNullException.ThrowIfNull(issuer);
+        if (isPlatform)
+        {
+            return PublicOrigin;
+        }
 
-    public string Origin => PublicOrigin.GetLeftPart(UriPartial.Authority);
+        return PublicOrigin.Scheme == Uri.UriSchemeHttps ? new UriBuilder(Uri.UriSchemeHttps, issuer.Host, PublicOrigin.Port).Uri : null;
+    }
 
     /// <summary>Builds the options or stops the host, naming the setting and never a value (FR-FND-005). Plain http is accepted for a localhost origin only.</summary>
     public static BffOptions Create(string? publicOrigin, string? backchannel, string? sessionKey, string clientId)

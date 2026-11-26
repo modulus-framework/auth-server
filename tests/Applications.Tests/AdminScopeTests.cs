@@ -11,6 +11,34 @@ public class AdminScopeTests
     private const string Reserved = "application.admin_scope_reserved";
     private static readonly string[] Redirect = ["https://app.example/cb"];
 
+    [Fact]
+    [Trait("FR", "FR-APP-008")]
+    [Trait("AS", "AS-APP-15")]
+    public void The_admin_sign_in_client_requires_a_second_factor_whatever_is_stored_and_it_cannot_be_turned_off()
+    {
+        var created = OAuthApplication.Create(Guid.CreateVersion7(), AdminAccess.SignInClientId, "Admin", ApplicationType.Spa, null, Redirect, ["openid", "admin"], true, null, SystemPurposes.AdminSignIn).Value;
+        var stored = OAuthApplication.Rehydrate(created.Id, created.OrganizationId, created.ClientId, created.Name, created.Type, created.Status, created.GrantTypes, created.RedirectUris, created.AllowedScopes, [], 1, true, mfaRequired: false, systemPurpose: SystemPurposes.AdminSignIn);
+
+        Assert.True(created.MfaRequired);
+        Assert.True(stored.MfaRequired);
+        Assert.Equal("application.system_managed", stored.SetMfaRequired(false).Error?.Code);
+        Assert.True(stored.MfaRequired);
+        Assert.True(stored.SetMfaRequired(true).IsSuccess);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-MFA-004")]
+    public void Any_other_application_can_switch_its_second_factor_requirement_both_ways()
+    {
+        var app = OAuthApplication.Create(Guid.CreateVersion7(), "c1", "Web", ApplicationType.Spa, null, Redirect, ["openid"], true).Value;
+
+        Assert.False(app.MfaRequired);
+        Assert.True(app.SetMfaRequired(true).IsSuccess);
+        Assert.True(app.MfaRequired);
+        Assert.True(app.SetMfaRequired(false).IsSuccess);
+        Assert.False(app.MfaRequired);
+    }
+
     [Theory]
     [InlineData(ApplicationType.Spa)]
     [InlineData(ApplicationType.Web)]
