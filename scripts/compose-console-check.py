@@ -409,13 +409,17 @@ def scenario(base):
     check("signed out" in page.lower(), f"unexpected sign-out page: {page}")
     check(SESSION not in browser.cookies and SSO not in browser.cookies, "both cookies must be gone")
     check(sql("select count(*) from bff.sessions") == "0", "the Console session must be removed")
-    login_page(browser)  # a password is asked for again
+    page = login_page(browser)  # a password is asked for again
+    browser.request("/auth/login", {"username": "nobody-" + secrets.token_hex(4), "password": "wrong-" + secrets.token_hex(8), "return_url": field(page, "return_url"), "csrf": field(page, "csrf")})
+    check(sql("select count(*) from audit.audit_events where action = 'user.sign_in' and outcome = 'failure' and data_jsonb ->> 'failure' = 'unknown_user'") == "1", "a failed sign-in is not in the stored trail")
 
     # 9. Everything above that was audited is in the stored trail, written by the real hosts under their own database role, and every chain holds (FR-AUD-001, FR-AUD-002).
     audited = "type in ('audit.recorded','audit.platform_scope_entered')"
     check(sql(f"select count(*) from core.outbox_messages o where {audited} and not exists (select 1 from audit.audit_events a where a.id = o.id)") == "0", "an audit record is not in the stored trail")
     check(sql("select count(*) from audit.audit_events") == sql(f"select count(*) from core.outbox_messages where {audited}") != "0", "the stored trail and the audit records differ in number")
     check(sql("select count(distinct scope_key) >= 3 from audit.chain_heads") == "t", "expected the platform's chain and one per organization that changed something")
+    for action, outcome in (("user.sign_in", "success"), ("session.end", "success")):  # AS-AUD-02, as the real hosts write them
+        check(sql(f"select count(*) > 0 from audit.audit_events where action = '{action}' and outcome = '{outcome}'") == "t", f"no {action} record in the stored trail")
     broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
     check(broken == "", f"a chain does not hold: {broken}")
 
