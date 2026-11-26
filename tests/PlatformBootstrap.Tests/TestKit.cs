@@ -127,6 +127,8 @@ internal sealed class FakeSignInClients : IAdminSignInClientPort
     public bool AcceptsRedirectUris(IReadOnlyList<string> redirectUris) => redirectUris.Count > 0 && redirectUris.All(u => u.StartsWith("https://", StringComparison.Ordinal));
 
     public Task<ProvisionedClient> EnsureAsync(Guid organizationId, IReadOnlyList<string> redirectUris, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<ProvisionedClient> EnsureForTenantAsync(Guid organizationId, string redirectUri, CancellationToken cancellationToken) => throw new NotSupportedException();
 }
 
 internal sealed class RecordingAudit : IAuditWriter
@@ -153,6 +155,11 @@ internal sealed class TestClock : IClock
     public DateTimeOffset UtcNow => Now;
 }
 
+internal sealed class PlatformCallerIs(bool yes) : IPlatformCaller
+{
+    public Task<bool> IsPlatformCallerAsync(CancellationToken ct) => Task.FromResult(yes);
+}
+
 internal sealed class Permissions(params string[] allowed) : IPermissionAuthorizer
 {
     public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(allowed.Contains(permission));
@@ -165,10 +172,11 @@ internal sealed class StepUp(bool ok) : IStepUpVerifier
 
 internal sealed class Harness
 {
-    public Harness(bool withIdentity = true, bool withOwnerRoles = true, bool stepUp = true, string[]? permissions = null, string actorType = "platform_admin", string[]? signInRedirect = null)
+    public Harness(bool withIdentity = true, bool withOwnerRoles = true, bool stepUp = true, string[]? permissions = null, string actorType = "platform_admin", string[]? signInRedirect = null, bool platformCaller = true)
     {
         var s = new ServiceCollection();
         s.AddSynvroCommands();
+        s.AddSingleton<IPlatformCaller>(new PlatformCallerIs(platformCaller));
         s.AddSingleton<IPermissionAuthorizer>(new Permissions(permissions ?? ["platform.admin.manage", "platform.admin.read"]));
         s.AddSingleton<IStepUpVerifier>(new StepUp(stepUp));
         s.AddSingleton<IPlatformRepository>(Repository);

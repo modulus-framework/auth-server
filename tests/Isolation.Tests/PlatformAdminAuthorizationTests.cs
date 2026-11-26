@@ -7,6 +7,8 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Authorization.Infrastructure;
+using Synvro.Modules.OrganizationTenancy.Application.Queries;
+using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
 using Synvro.Modules.OrganizationTenancy.Infrastructure;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
@@ -145,6 +147,45 @@ public class PlatformAdminAuthorizationTests(PostgresFixture pg)
         await using var cmd = new NpgsqlCommand("SELECT status FROM users.users WHERE organization_id = @o AND username = 'new.admin@example.com'", c);
         cmd.Parameters.AddWithValue("o", platform);
         Assert.Equal("Pending", (string)(await cmd.ExecuteScalarAsync())!);
+    }
+
+    // AS-PLT-07: a tenant owner may assign any organization role to anyone in the tenant, also built-in ones that carry platform permissions (auditor). Holding the permission is not
+    // enough for what belongs to the whole installation: the caller must be a platform caller.
+    [Fact]
+    [Trait("FR", "FR-PLT-004")]
+    [Trait("FR", "FR-AZ-002")]
+    [Trait("AS", "AS-PLT-07")]
+    public async Task No_organization_role_lets_a_tenant_read_what_belongs_to_the_platform()
+    {
+        await SeedPlatformAsync();
+        Guid tenant = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        foreach (var role in new[] { "organization-owner", "security-admin", "auditor", "app-admin" })
+        {
+            await ExecAsync("INSERT INTO authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) VALUES (@id, @o, 'user', @u, @r, @u)", ("id", Guid.CreateVersion7()), ("o", tenant), ("u", user), ("r", role));
+        }
+
+        await using var sp = Services(new EventActor("user", user));
+        Assert.True(await AllowedAsync(sp, tenant, "platform.admin.read")); // the permission alone is held: the refusals below must not rest on it
+
+        var admins = await InAsync(sp, tenant, p => p.GetRequiredService<PlatformAdminQueries>().ListAsync(null, default));
+        var reserved = await InAsync(sp, tenant, p => p.GetRequiredService<ReservedSlugReader>().ListAsync(default));
+        var organizations = await InAsync(sp, tenant, p => p.GetRequiredService<OrganizationQueries>().ListAsync(null, null, default));
+
+        Assert.Equal("authz.denied", admins.IsFailure ? admins.Error.Code : "platform administrators were listed");
+        Assert.Equal("authz.denied", reserved.IsFailure ? reserved.Error.Code : "reserved names were listed");
+        Assert.Equal("authz.denied", organizations.IsFailure ? organizations.Error.Code : "organizations were listed");
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-004")]
+    [Trait("AS", "AS-PLT-07")]
+    public async Task A_platform_auditor_reads_administrators_and_reserved_names_in_the_platform_organization()
+    {
+        var (platform, auditor) = await SeedPlatformAsync("platform-auditor");
+        await using var sp = Services(new EventActor("platform_admin", auditor));
+
+        Assert.True((await InAsync(sp, platform, p => p.GetRequiredService<PlatformAdminQueries>().ListAsync(null, default))).IsSuccess);
+        Assert.True((await InAsync(sp, platform, p => p.GetRequiredService<ReservedSlugReader>().ListAsync(default))).IsSuccess);
     }
 
     [Fact]

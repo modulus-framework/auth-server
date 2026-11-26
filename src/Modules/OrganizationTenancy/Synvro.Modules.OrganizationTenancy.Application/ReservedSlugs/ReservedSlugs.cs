@@ -84,11 +84,12 @@ public sealed class ReplaceReservedSlugsHandler(IOrganizationRepository reposito
 }
 
 /// <summary>Read side of FR-RLM-008 (permission <c>organization.read</c>).</summary>
-public sealed class ReservedSlugReader(IOrganizationRepository repository, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
+public sealed class ReservedSlugReader(IOrganizationRepository repository, IPermissionAuthorizer authorizer, IPlatformCaller platform, IUnitOfWork unitOfWork)
 {
     public async Task<Result<IReadOnlyList<ReservedSlugDto>>> ListAsync(CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("organization.read", cancellationToken))
+        // Platform callers only: the list is the installation's and holds the names of deleted organizations, while every tenant role has organization.read (AS-PLT-07).
+        if (!await authorizer.IsAllowedAsync("organization.read", cancellationToken) || !await platform.IsPlatformCallerAsync(cancellationToken))
         {
             return Result.Failure<IReadOnlyList<ReservedSlugDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
         }

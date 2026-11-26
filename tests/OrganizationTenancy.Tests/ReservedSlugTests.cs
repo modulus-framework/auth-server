@@ -44,6 +44,11 @@ public class ReservedSlugTests
         Synvro.BuildingBlocks.Application.Events.EventActor ICurrentActor.Actor => Actor_;
     }
 
+    private sealed class PlatformCallerIs(bool yes) : IPlatformCaller
+    {
+        public Task<bool> IsPlatformCallerAsync(CancellationToken ct) => Task.FromResult(yes);
+    }
+
     private sealed class Correlation : ICorrelationContext
     {
         public string Id => "corr-5";
@@ -56,10 +61,11 @@ public class ReservedSlugTests
 
     private sealed class Harness
     {
-        public Harness(bool owner, bool stepUp = true)
+        public Harness(bool owner, bool stepUp = true, bool platformCaller = true)
         {
             var services = new ServiceCollection();
             services.AddSynvroCommands();
+            services.AddSingleton<IPlatformCaller>(new PlatformCallerIs(platformCaller));
             services.AddSingleton<IPermissionAuthorizer>(owner ? new Permissions("organization.read", "platform.reserved_slugs.manage") : new Permissions("organization.read"));
             services.AddSingleton<IStepUpVerifier>(new StepUp(stepUp));
             services.AddSingleton<IOrganizationRepository>(Repository);
@@ -105,6 +111,16 @@ public class ReservedSlugTests
 
     [Fact]
     [Trait("FR", "FR-RLM-008")]
+    [Trait("AS", "AS-PLT-07")]
+    public async Task Read_permission_without_being_a_platform_caller_does_not_show_the_list()
+    {
+        var h = new Harness(owner: false, platformCaller: false);
+
+        Assert.Equal("authz.denied", (await h.Reader.ListAsync(default)).Error?.Code);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-008")]
     public async Task The_owner_needs_a_step_up_too()
     {
         var h = new Harness(owner: true, stepUp: false);
@@ -118,7 +134,7 @@ public class ReservedSlugTests
     [Fact]
     [Trait("FR", "FR-RLM-008")]
     [Trait("AS", "AS-RLM-13")]
-    public async Task The_owner_replaces_the_list_with_an_audit_record_and_everyone_with_read_access_can_list_it()
+    public async Task The_owner_replaces_the_list_with_an_audit_record_and_a_platform_caller_can_list_it()
     {
         var h = new Harness(owner: true);
         var next = Baseline();

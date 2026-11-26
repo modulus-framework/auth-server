@@ -172,12 +172,15 @@ internal static class Publish
             ct);
 }
 
-/// <summary>Read side: platform administrators (<c>platform.admin.read</c>).</summary>
-public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
+/// <summary>
+/// Read side: platform administrators (<c>platform.admin.read</c>, platform callers only). The list belongs to the whole installation, and a tenant can assign built-in roles that carry the
+/// permission (<c>auditor</c>), so the permission alone never opens it (AS-PLT-07).
+/// </summary>
+public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermissionAuthorizer authorizer, IPlatformCaller platform, IUnitOfWork unitOfWork)
 {
     public async Task<Result<IReadOnlyList<PlatformAdminDto>>> ListAsync(int? limit, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("platform.admin.read", cancellationToken))
+        if (!await authorizer.IsAllowedAsync("platform.admin.read", cancellationToken) || !await platform.IsPlatformCallerAsync(cancellationToken))
         {
             return Result.Failure<IReadOnlyList<PlatformAdminDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
         }

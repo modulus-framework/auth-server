@@ -20,8 +20,10 @@ namespace Synvro.Isolation.Tests;
 [Collection("postgres")]
 public class LifecycleIntegrationTests(PostgresFixture pg)
 {
-    private sealed class AllowAll : IPermissionAuthorizer, IStepUpVerifier
+    private sealed class AllowAll : IPermissionAuthorizer, IStepUpVerifier, IPlatformCaller
     {
+        public Task<bool> IsPlatformCallerAsync(CancellationToken ct) => Task.FromResult(true);
+
         public Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<bool> IsSatisfiedAsync(CancellationToken cancellationToken) => Task.FromResult(true);
@@ -51,6 +53,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         var allow = new AllowAll();
         s.AddSingleton<IPermissionAuthorizer>(allow);
         s.AddSingleton<IStepUpVerifier>(allow);
+        s.AddSingleton<IPlatformCaller>(allow); // these tests act as the platform
         s.AddSingleton<ICurrentActor, TestActor>();
         s.AddSingleton<ICorrelationContext, TestCorrelation>();
         s.AddSingleton<IClock, TestClock>();

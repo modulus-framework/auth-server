@@ -134,8 +134,13 @@ public class AdminTests
 
     [Fact]
     [Trait("FR", "FR-PLT-003")]
-    public async Task Listing_needs_the_read_permission()
+    [Trait("AS", "AS-PLT-07")]
+    public async Task Listing_needs_the_read_permission_and_a_platform_caller()
     {
+        var tenant = new Harness(platformCaller: false);
+        tenant.SeedOwner();
+        Assert.Equal("authz.denied", (await tenant.Queries.ListAsync(null, default)).Error?.Code);
+
         var allowed = new Harness();
         allowed.SeedOwner();
         var denied = new Harness(permissions: []);
