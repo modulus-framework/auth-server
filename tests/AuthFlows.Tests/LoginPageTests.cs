@@ -56,6 +56,8 @@ public sealed partial class LoginPageTests : IAsyncLifetime
             return Task.FromResult(new CreatedSession(token, new SessionInfo(Guid.CreateVersion7(), userId, DateTimeOffset.UtcNow, amr)));
         }
 
+        public Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken ct) => Task.FromResult<SessionInfo?>(null);
 
         public Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken ct) { Revoked.Add(token); return Task.FromResult(true); }

@@ -28,16 +28,23 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISession
             cancellationToken);
     }
 
-    public async Task<SessionRecord?> FindByHashAsync(Guid organizationId, byte[] tokenHash, CancellationToken cancellationToken)
+    public Task<SessionRecord?> FindByHashAsync(Guid organizationId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        FindAsync(organizationId, "token_hash = @key", new NpgsqlParameter("key", NpgsqlDbType.Bytea) { Value = tokenHash }, cancellationToken);
+
+    public Task<SessionRecord?> FindByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) =>
+        FindAsync(organizationId, "id = @key", new NpgsqlParameter("key", NpgsqlDbType.Uuid) { Value = sessionId }, cancellationToken);
+
+    /// <summary><paramref name="condition"/> is one of the two constants above, never input.</summary>
+    private async Task<SessionRecord?> FindAsync(Guid organizationId, string condition, NpgsqlParameter key, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at FROM sessions.sessions WHERE token_hash = @hash",
+            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at FROM sessions.sessions WHERE " + condition,
             connection,
             transaction);
-        cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = tokenHash });
+        cmd.Parameters.Add(key);
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         if (!await r.ReadAsync(cancellationToken))
         {

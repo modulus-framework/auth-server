@@ -5,6 +5,19 @@
       "synvro.buildingblocks.domain": {
         "type": "Project"
       },
+      "synvro.buildingblocks.organizations": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.organizationtenancy.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
       "synvro.modules.sessions.contracts": {
         "type": "Project",
         "dependencies": {

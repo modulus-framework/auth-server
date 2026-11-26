@@ -17,6 +17,12 @@ public interface ISessionService
     /// <summary>The session when the token is known, not revoked, within its idle timeout and its absolute lifetime; null otherwise. Records activity.</summary>
     Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether the session is still inside its absolute lifetime (AS-SES-19), for module 007 when a code or refresh token of it is exchanged. Idle expiry and revocation are not
+    /// judged here: a new sign-in revokes the session it replaces, and the paths that end a user's access revoke the tokens themselves. False when unknown or of another organization.
+    /// </summary>
+    Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+
     /// <summary>Ends the session (logout). False when the token was unknown or already revoked.</summary>
     Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
 

@@ -1,13 +1,17 @@
 using System.Security.Cryptography;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.Sessions.Contracts;
 
 namespace Synvro.Modules.Sessions.Application;
 
-/// <summary>Defaults are 1 hour idle and 12 hours absolute *(proposed)*; per-organization policies come with FR-SES-002.</summary>
-public sealed record SessionPolicy(TimeSpan IdleTimeout, TimeSpan AbsoluteLifetime)
+/// <summary>
+/// The idle timeout, 1 hour *(proposed)*. The absolute lifetime is each organization's (<see cref="IOrganizationSessionPolicy"/>); an idle timeout per organization, the concurrent-session
+/// limit and remember-me of FR-SES-002 are not built.
+/// </summary>
+public sealed record SessionPolicy(TimeSpan IdleTimeout)
 {
     public SessionPolicy()
-        : this(TimeSpan.FromHours(1), TimeSpan.FromHours(12))
+        : this(TimeSpan.FromHours(1))
     {
     }
 }
@@ -30,6 +34,8 @@ public interface ISessionStore
 
     Task<SessionRecord?> FindByHashAsync(Guid organizationId, byte[] tokenHash, CancellationToken cancellationToken);
 
+    Task<SessionRecord?> FindByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+
     Task TouchAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
@@ -37,7 +43,7 @@ public interface ISessionStore
     Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
-public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy) : ISessionService
+public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
@@ -46,7 +52,8 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         ArgumentNullException.ThrowIfNull(amr);
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var now = time.GetUtcNow();
-        var record = new SessionRecord(Guid.CreateVersion7(), userId, Hash(token), now, now, now, now + policy.AbsoluteLifetime, [.. amr], null);
+        var lifetime = await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
+        var record = new SessionRecord(Guid.CreateVersion7(), userId, Hash(token), now, now, now, now + lifetime, [.. amr], null);
         await store.AddAsync(organizationId, record, cancellationToken);
         return new CreatedSession(token, ToInfo(record));
     }
@@ -60,7 +67,7 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 
         var record = await store.FindByHashAsync(organizationId, Hash(token), cancellationToken);
         var now = time.GetUtcNow();
-        if (record is null || record.RevokedAt is not null || now >= record.AbsoluteExpiresAt || now - record.LastSeenAt >= policy.IdleTimeout)
+        if (record is null || record.RevokedAt is not null || now - record.LastSeenAt >= policy.IdleTimeout || !await WithinLifetimeAsync(organizationId, record, now, cancellationToken))
         {
             return null;
         }
@@ -72,6 +79,10 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 
         return ToInfo(record);
     }
+
+    public async Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) =>
+        await store.FindByIdAsync(organizationId, sessionId, cancellationToken) is { } record
+        && await WithinLifetimeAsync(organizationId, record, time.GetUtcNow(), cancellationToken);
 
     public async Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken)
     {
@@ -89,6 +100,12 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 
     public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
         store.RevokeAllForUserAsync(organizationId, userId, time.GetUtcNow(), cancellationToken);
+
+    /// <summary>
+    /// AS-SES-18: the earlier of the end fixed at sign-in (so a lengthened setting extends nothing) and sign-in plus the organization's lifetime of now (so a shortened one applies at once).
+    /// </summary>
+    private async Task<bool> WithinLifetimeAsync(Guid organizationId, SessionRecord record, DateTimeOffset now, CancellationToken cancellationToken) =>
+        now < record.AbsoluteExpiresAt && now < record.CreatedAt + await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
 
     private static byte[] Hash(string token) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));
 

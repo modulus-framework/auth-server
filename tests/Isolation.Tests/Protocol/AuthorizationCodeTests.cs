@@ -93,6 +93,11 @@ public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
 
         public string[] Amr { get; set; } = ["pwd"];
 
+        public bool PastItsLifetime { get; set; }
+
+        public Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(!PastItsLifetime && organizationId == OrgA && sessionId == SessionId);
+
         public Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken ct) =>
@@ -469,6 +474,36 @@ public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
         Assert.NotEqual(first, second);
         Assert.False(string.IsNullOrEmpty(body.GetProperty("access_token").GetString()));
         Assert.True((await RefreshAsync(Client(), second!)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-19")]
+    public async Task A_refresh_token_is_refused_once_its_sign_in_session_is_past_its_lifetime()
+    {
+        var refresh = await RefreshTokenAsync();
+        _sessions.PastItsLifetime = true;
+
+        var response = await RefreshAsync(Client(), refresh);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_grant", await ErrorOf(response));
+        Assert.DoesNotContain("access_token", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-19")]
+    public async Task A_code_is_not_exchanged_once_its_sign_in_session_is_past_its_lifetime()
+    {
+        var (verifier, challenge) = Pkce();
+        var code = await CodeAsync(challenge);
+        _sessions.PastItsLifetime = true;
+
+        var response = await ExchangeAsync(Client(), code, verifier);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_grant", await ErrorOf(response));
     }
 
     [Fact]

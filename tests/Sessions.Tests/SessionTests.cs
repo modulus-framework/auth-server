@@ -1,3 +1,4 @@
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.Sessions.Application;
 using Synvro.Modules.Sessions.Contracts;
 
@@ -19,6 +20,9 @@ public class SessionTests
 
         public Task<SessionRecord?> FindByHashAsync(Guid organizationId, byte[] tokenHash, CancellationToken ct) =>
             Task.FromResult(Rows.Where(r => r.Key.Org == organizationId && r.Value.TokenHash.SequenceEqual(tokenHash)).Select(r => r.Value).FirstOrDefault());
+
+        public Task<SessionRecord?> FindByIdAsync(Guid organizationId, Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(Rows.GetValueOrDefault((organizationId, sessionId)));
 
         public Task TouchAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken ct)
         {
@@ -52,11 +56,125 @@ public class SessionTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private static (SessionService Sut, Store Store, Clock Clock) Make(SessionPolicy? policy = null)
+    private sealed class Lifetimes : IOrganizationSessionPolicy
+    {
+        public TimeSpan Value { get; set; } = TimeSpan.FromHours(12);
+        public bool Unreadable { get; set; }
+
+        public Task<TimeSpan> AbsoluteLifetimeAsync(Guid organizationId, CancellationToken ct) =>
+            Unreadable ? throw new InvalidOperationException("unreadable") : Task.FromResult(Value);
+    }
+
+    private static (SessionService Sut, Store Store, Clock Clock) Make(Lifetimes? lifetimes = null)
     {
         var store = new Store();
         var clock = new Clock();
-        return (new SessionService(store, clock, policy ?? new SessionPolicy(TimeSpan.FromHours(1), TimeSpan.FromHours(12))), store, clock);
+        return (new SessionService(store, clock, new SessionPolicy(TimeSpan.FromHours(1)), lifetimes ?? new Lifetimes()), store, clock);
+    }
+
+    /// <summary>Stays active every 50 minutes until <paramref name="minutes"/> after now, so idle expiry never decides.</summary>
+    private static async Task ActiveForAsync(SessionService sut, Clock clock, string token, int minutes)
+    {
+        for (var left = minutes; left > 0; left -= 50)
+        {
+            clock.Now = clock.Now.AddMinutes(Math.Min(50, left));
+            await sut.ValidateAsync(Org, token, default);
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-18")]
+    public async Task A_new_session_ends_after_the_lifetime_of_its_organization()
+    {
+        var lifetimes = new Lifetimes { Value = TimeSpan.FromHours(2) };
+        var (sut, store, clock) = Make(lifetimes);
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+
+        Assert.Equal(clock.Now.AddHours(2), Assert.Single(store.Rows.Values).AbsoluteExpiresAt);
+        await ActiveForAsync(sut, clock, created.Token, 119);
+        Assert.NotNull(await sut.ValidateAsync(Org, created.Token, default));
+        clock.Now = clock.Now.AddMinutes(1);
+        Assert.Null(await sut.ValidateAsync(Org, created.Token, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-18")]
+    public async Task A_shortened_lifetime_ends_an_older_open_session_at_its_next_use()
+    {
+        var lifetimes = new Lifetimes();
+        var (sut, _, clock) = Make(lifetimes);
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+        await ActiveForAsync(sut, clock, created.Token, 90);
+        Assert.NotNull(await sut.ValidateAsync(Org, created.Token, default));
+
+        lifetimes.Value = TimeSpan.FromMinutes(60);
+
+        Assert.Null(await sut.ValidateAsync(Org, created.Token, default));
+        Assert.False(await sut.IsWithinLifetimeAsync(Org, created.Session.SessionId, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-18")]
+    public async Task A_lengthened_lifetime_does_not_extend_an_open_session()
+    {
+        var lifetimes = new Lifetimes { Value = TimeSpan.FromHours(2) };
+        var (sut, _, clock) = Make(lifetimes);
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+
+        lifetimes.Value = TimeSpan.FromHours(24);
+        await ActiveForAsync(sut, clock, created.Token, 120);
+
+        Assert.Null(await sut.ValidateAsync(Org, created.Token, default));
+        Assert.False(await sut.IsWithinLifetimeAsync(Org, created.Session.SessionId, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-18")]
+    public async Task An_unreadable_lifetime_creates_and_accepts_no_session()
+    {
+        var lifetimes = new Lifetimes();
+        var (sut, store, _) = Make(lifetimes);
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+        lifetimes.Unreadable = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.CreateAsync(Org, User, ["pwd"], default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ValidateAsync(Org, created.Token, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.IsWithinLifetimeAsync(Org, created.Session.SessionId, default));
+        Assert.Single(store.Rows);
+    }
+
+    // AS-SES-19: for tokens only the absolute lifetime counts here.
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-19")]
+    public async Task An_idle_or_replaced_session_is_still_within_its_lifetime()
+    {
+        var (sut, _, clock) = Make();
+        var idle = await sut.CreateAsync(Org, User, ["pwd"], default);
+        var replaced = await sut.CreateAsync(Org, User, ["pwd"], default);
+        await sut.RevokeAsync(Org, replaced.Token, default);
+        clock.Now = clock.Now.AddHours(3);
+
+        Assert.True(await sut.IsWithinLifetimeAsync(Org, idle.Session.SessionId, default));
+        Assert.True(await sut.IsWithinLifetimeAsync(Org, replaced.Session.SessionId, default));
+        clock.Now = clock.Now.AddHours(9);
+        Assert.False(await sut.IsWithinLifetimeAsync(Org, idle.Session.SessionId, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-19")]
+    public async Task An_unknown_session_or_one_of_another_organization_is_not_within_its_lifetime()
+    {
+        var (sut, _, _) = Make();
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+
+        Assert.False(await sut.IsWithinLifetimeAsync(OtherOrg, created.Session.SessionId, default));
+        Assert.False(await sut.IsWithinLifetimeAsync(Org, Guid.CreateVersion7(), default));
     }
 
     [Fact]
@@ -220,7 +338,8 @@ public class SessionTests
     public void The_default_policy_is_bounded()
     {
         var policy = new SessionPolicy();
-        Assert.True(policy.IdleTimeout > TimeSpan.Zero && policy.IdleTimeout <= policy.AbsoluteLifetime);
-        Assert.True(policy.AbsoluteLifetime <= TimeSpan.FromDays(1));
+        var absolute = TimeSpan.FromMinutes(IOrganizationSessionPolicy.DefaultAbsoluteMinutes);
+        Assert.True(policy.IdleTimeout > TimeSpan.Zero && policy.IdleTimeout <= absolute);
+        Assert.True(absolute <= TimeSpan.FromDays(1));
     }
 }

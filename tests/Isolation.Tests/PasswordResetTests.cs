@@ -43,6 +43,8 @@ public class PasswordResetTests(PostgresFixture pg)
 
         public Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<bool> RevokeByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)

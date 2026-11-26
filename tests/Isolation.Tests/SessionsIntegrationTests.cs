@@ -8,8 +8,8 @@ namespace Synvro.Isolation.Tests;
 [Collection("postgres")]
 public class SessionsIntegrationTests(PostgresFixture pg)
 {
-    private SessionService Service(SessionPolicy? policy = null, TimeProvider? time = null) =>
-        new(new PostgresSessionStore(pg.App), time ?? TimeProvider.System, policy ?? new SessionPolicy());
+    private SessionService Service(SessionPolicy? policy = null, TimeProvider? time = null, TimeSpan? lifetime = null) =>
+        new(new PostgresSessionStore(pg.App), time ?? TimeProvider.System, policy ?? new SessionPolicy(), new TestSessionPolicy { Lifetime = lifetime ?? TimeSpan.FromHours(12) });
 
     private async Task<string> ScalarAsync(string sql, params (string, object)[] ps)
     {
@@ -76,7 +76,7 @@ public class SessionsIntegrationTests(PostgresFixture pg)
     {
         var clock = new Clock();
         Guid org = Guid.CreateVersion7(), user = Guid.CreateVersion7();
-        var sut = Service(new SessionPolicy(TimeSpan.FromMinutes(30), TimeSpan.FromHours(2)), clock);
+        var sut = Service(new SessionPolicy(TimeSpan.FromMinutes(30)), clock, TimeSpan.FromHours(2));
         var created = await sut.CreateAsync(org, user, ["pwd"], default);
 
         clock.Now = clock.Now.AddMinutes(20);
@@ -85,6 +85,23 @@ public class SessionsIntegrationTests(PostgresFixture pg)
         Assert.NotNull(await sut.ValidateAsync(org, created.Token, default));
         clock.Now = clock.Now.AddMinutes(31);
         Assert.Null(await sut.ValidateAsync(org, created.Token, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-19")]
+    [Trait("Category", "Isolation")]
+    public async Task The_lifetime_of_a_session_is_found_by_id_only_in_its_organization()
+    {
+        var clock = new Clock();
+        var org = Guid.CreateVersion7();
+        var sut = Service(time: clock, lifetime: TimeSpan.FromHours(2));
+        var created = await sut.CreateAsync(org, Guid.CreateVersion7(), ["pwd"], default);
+
+        Assert.True(await sut.IsWithinLifetimeAsync(org, created.Session.SessionId, default));
+        Assert.False(await sut.IsWithinLifetimeAsync(Guid.CreateVersion7(), created.Session.SessionId, default));
+        clock.Now = clock.Now.AddHours(2);
+        Assert.False(await sut.IsWithinLifetimeAsync(org, created.Session.SessionId, default));
     }
 
     [Fact]

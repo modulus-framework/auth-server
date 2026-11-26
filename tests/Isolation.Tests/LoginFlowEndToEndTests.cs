@@ -75,6 +75,8 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
 
     private readonly RegistrationPolicy _registration = new();
 
+    private readonly TestSessionPolicy _sessionPolicy = new();
+
     private sealed class Admin : ICurrentActor
     {
         public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
@@ -104,6 +106,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationSessionPolicy>(_sessionPolicy);
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(MfaKey));
                     // Signing in OpenBao Transit and codes and refresh tokens encrypted with the Transit-wrapped data key: the whole sign-in runs on module 006.
                     s.AddKeyLifecycleModule(new Synvro.Modules.KeyLifecycle.Infrastructure.OpenBaoOptions { Address = pg.OpenBaoAddress, Token = PostgresFixture.OpenBaoToken, EnsureMount = true });
@@ -234,11 +237,11 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         return id;
     }
 
-    private async Task<string> CreateSpaAsync(Guid org)
+    private async Task<string> CreateSpaAsync(Guid org, params string[] moreScopes)
     {
         await using var scope = _host.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(org), "x", new Uri("https://x.auth.localhost/")));
-        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateApplicationCommand("SPA", "spa", [Redirect], ["openid", "profile"], null, false, null, FirstParty: true));
+        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateApplicationCommand("SPA", "spa", [Redirect], ["openid", "profile", .. moreScopes], null, false, null, FirstParty: true));
         Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
         return created.Value.Application.ClientId;
     }
@@ -463,6 +466,63 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         Assert.Equal(System.Net.HttpStatusCode.Redirect, login.StatusCode);
         Assert.NotEqual(first, browser.Cookie("__Host-synvro_session"));
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM sessions.sessions WHERE organization_id = @o AND user_id = @u AND revoked_at IS NULL", ("o", OrgA), ("u", userId)));
+    }
+
+    // AS-SES-18, AS-SES-19: on the real session, token and application stores.
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-18")]
+    [Trait("AS", "AS-SES-19")]
+    public async Task A_shortened_session_lifetime_ends_single_sign_on_and_offline_access_even_after_a_new_sign_in_in_the_browser()
+    {
+        var username = "sol-" + Guid.NewGuid().ToString("N")[..8];
+        await SeedUserAsync(OrgA, username);
+        var clientId = await CreateSpaAsync(OrgA, "offline_access");
+        var (verifier, challenge) = Pkce();
+        var browser = new Browser(_host);
+        var offline = AuthorizeUrl(clientId, challenge).Replace("openid%20profile", "openid%20offline_access", StringComparison.Ordinal);
+
+        async Task<HttpResponseMessage> LogInAsync(string authorizeUrl)
+        {
+            var authorize = await browser.GetAsync(authorizeUrl);
+            var page = await (await browser.GetAsync(authorize.Headers.Location!.OriginalString)).Content.ReadAsStringAsync();
+            var login = await browser.PostAsync("/auth/login", new Dictionary<string, string>
+            {
+                ["username"] = username,
+                ["password"] = Password,
+                ["return_url"] = System.Net.WebUtility.HtmlDecode(ReturnField().Match(page).Groups[1].Value),
+                ["csrf"] = CsrfField().Match(page).Groups[1].Value,
+            });
+            return await browser.GetAsync(login.Headers.Location!.OriginalString);
+        }
+
+        var back = await LogInAsync(offline);
+        var token = await browser.TokenAsync(new Dictionary<string, string> { ["grant_type"] = "authorization_code", ["code"] = Param(back.Headers.Location!, "code"), ["code_verifier"] = verifier, ["client_id"] = clientId, ["redirect_uri"] = Redirect });
+        Assert.Equal(System.Net.HttpStatusCode.OK, token.StatusCode);
+        var refresh = JsonDocument.Parse(await token.Content.ReadAsStringAsync()).RootElement.GetProperty("refresh_token").GetString()!;
+
+        async Task<HttpResponseMessage> RefreshAsync()
+        {
+            var response = await browser.TokenAsync(new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = clientId });
+            if (response.IsSuccessStatusCode)
+            {
+                refresh = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("refresh_token").GetString()!;
+            }
+
+            return response;
+        }
+
+        // A new sign-in in the same browser replaces the session; the tokens of the replaced one keep working inside its lifetime.
+        await LogInAsync(offline + "&prompt=login");
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await RefreshAsync()).StatusCode);
+        Assert.Equal(string.Empty, Param((await browser.GetAsync(AuthorizeUrl(clientId, Pkce().Challenge) + "&prompt=none")).Headers.Location!, "error"));
+
+        _sessionPolicy.Lifetime = TimeSpan.FromMilliseconds(1); // the administrator shortens it; both sessions are older than that
+
+        var refused = await RefreshAsync();
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("invalid_grant", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal("login_required", Param((await browser.GetAsync(AuthorizeUrl(clientId, Pkce().Challenge) + "&prompt=none")).Headers.Location!, "error"));
     }
 
     // Logout ends the session on the server.

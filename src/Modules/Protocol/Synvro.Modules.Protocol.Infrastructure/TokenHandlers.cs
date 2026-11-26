@@ -74,7 +74,11 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
     }
 }
 
-public sealed class HandleTokenRequest(IOrganizationContextAccessor context, Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader profiles) : IOpenIddictServerHandler<HandleTokenRequestContext>
+public sealed class HandleTokenRequest(
+    IOrganizationContextAccessor context,
+    Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader profiles,
+    IServiceProvider services,
+    Stores.ProtocolDbContext db) : IOpenIddictServerHandler<HandleTokenRequestContext>
 {
     public async ValueTask HandleAsync(HandleTokenRequestContext handlerContext)
     {
@@ -124,6 +128,13 @@ public sealed class HandleTokenRequest(IOrganizationContextAccessor context, Syn
                 return;
             }
 
+            // AS-SES-19: nothing issued under a sign-in outlives the organization's session lifetime, offline_access included. A grant whose session cannot be found is refused.
+            if (!await SignInStillWithinLifetimeAsync(source, handlerContext.CancellationToken))
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
             var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
             foreach (var claim in source.Claims.Where(c => c.Type is Claims.Subject or Claims.AuthenticationTime or Claims.AuthenticationMethodReference or "sid"))
             {
@@ -164,6 +175,19 @@ public sealed class HandleTokenRequest(IOrganizationContextAccessor context, Syn
 
             handlerContext.SignIn(principal);
         }
+    }
+
+    /// <summary>The session is recorded on the token family (the authorization) when the code is issued.</summary>
+    private async Task<bool> SignInStillWithinLifetimeAsync(ClaimsPrincipal source, CancellationToken cancellationToken)
+    {
+        if (context.Current is not { } current || !Guid.TryParse(source.GetAuthorizationId(), out var authorizationId)
+            || services.GetService(typeof(ISessionService)) is not ISessionService sessions)
+        {
+            return false;
+        }
+
+        var sessionId = await db.Set<Stores.OidcAuthorization>().Where(a => a.Id == authorizationId).Select(a => a.SessionId).SingleOrDefaultAsync(cancellationToken);
+        return sessionId is { } session && await sessions.IsWithinLifetimeAsync(current.OrganizationId.Value, session, cancellationToken);
     }
 }
 

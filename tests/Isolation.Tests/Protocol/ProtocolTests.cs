@@ -273,6 +273,8 @@ internal sealed class NoSessions : Synvro.Modules.Sessions.Contracts.ISessionSer
 
     public Task<Synvro.Modules.Sessions.Contracts.SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken ct) => Task.FromResult<Synvro.Modules.Sessions.Contracts.SessionInfo?>(null);
 
+    public Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken ct) => Task.FromResult(false);
+
     public Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken ct) => Task.FromResult(false);
 
     public Task<bool> RevokeByIdAsync(Guid organizationId, Guid sessionId, CancellationToken ct) => Task.FromResult(false);
