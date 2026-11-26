@@ -32,7 +32,7 @@ See `data-model.md`. Forward-only expand/contract migrations in the module's own
 
 ## 5. Key design decisions
 State machines: `docs/architecture/state-machines.md`. ADRs that bind this module: 010
-- **Append (FR-AUD-001/002):** the audit row is written by the unit-of-work in the same transaction; it takes a row lock on `chain_heads(scope_key)`, computes `hash = SHA-256(prev_hash ‖ canonical_json)`, inserts, and updates the head, so chains cannot fork.
+- **Append (FR-AUD-001/002):** writers insert the audit record into the transactional outbox, as before; a **deferred constraint trigger** on `core.outbox_messages` appends it to `audit.audit_events` as the transaction commits. It takes a row lock on `chain_heads(scope_key)`, computes `hash = SHA-256(prev_hash ‖ canonical fields)` (jsonb text, UTC time, `hash_version`), inserts and updates the head, so chains cannot fork. *(Changed 2026-11-26 from "the unit-of-work computes the hash": eight places write audit records, six on their own transactions, and the trigger cannot be left out by any of them. It also lets the application role hold `SELECT` only, stricter than the `INSERT, SELECT` of ADR-010. Deferred to commit so a command never holds the chain lock while it works or waits for another connection.)*
 - **Verification:** the verify endpoint recomputes a range and compares with the daily anchors exported off-host by the Worker.
 - **Redaction (FR-AUD-006):** one central redactor with a canary corpus; audit `data_jsonb` is built from an allow-list of field names.
 - **Retention (FR-AUD-004):** the retention role drops expired partitions; legal hold blocks drops and erasure; privacy erasure pseudonymises actor references (ADR-018).

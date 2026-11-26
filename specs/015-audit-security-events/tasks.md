@@ -25,6 +25,8 @@
 - [ ] T016 [P] Test: AS-AUD-08 `[FR-AUD-006]`. *Done-check:* tests exist, tagged `FR=FR-AUD-006`, and fail for the right reason
 - [ ] T017 Implement `FR-AUD-006`: Redaction corpus tests (NFR-SEC-003, BR-025). *Done-check:* `dotnet test --filter "FR=FR-AUD-006"` green
 
+**Slice (2026-11-26): the stored trail (parts of FR-AUD-001 and FR-AUD-002; T002, T004, T006 to T009 partly).** Project `Synvro.Modules.Audit.Infrastructure`, schema `audit` (events, chain heads). Every `audit.recorded` and platform-scope record of a committed transaction is in a per-scope hash chain (plan section 5); the application role reads only, organizations see only their own; `audit.verify_chain(scope)` reports the first missing, relinked or changed record. Tests: `AuditStoreTests` (AS-AUD-01, 03 and 04 as far as built), `compose-console-check.py` (the real hosts' records are all stored and every chain holds). **Open:** AS-AUD-01 in full (the command pipeline's records have no target, and no record has an IP or user-agent hash); AS-AUD-02 (sign-in success and failure, logout and revocation are **not audited**), and failure and denied outcomes generally; the verify endpoint, daily off-host anchors (without them, a database owner can rewrite a chain consistently) and a scheduled check; search and export; retention and legal hold; security events; the AS-AUD-08 corpus through all modules; the outbox keeps the audit rows too and nothing prunes them.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T019 Add every new organization-scoped endpoint to `Isolation.Tests`

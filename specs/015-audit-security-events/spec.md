@@ -63,7 +63,8 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None at drafting time.
+- **(found 2026-11-26)** FR-AUD-001 asks for the IP address, which is personal data, while ADR-018 removes or pseudonymises personal data on erasure and the hash chain forbids changing a record. Before addresses are stored: is the hash taken over a digest of the address (so the address can be erased and the chain still verifies), is the address kept for its retention period and not erased, or is it left out?
+- **(found 2026-11-26)** Audit records written before the store existed stay in the outbox only. Is that acceptable for every installation that exists? (Assumed yes, with decision 2 of 2026-11-25: no installation has to be kept.)
 
 ## 10. BRS coverage
 | FR | BRS reference |
