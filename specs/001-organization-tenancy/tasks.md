@@ -55,3 +55,5 @@
 **Slice (2026-11-25): `settings.registration.selfRegistration`** (boolean, default off, never for the Platform Organization), read by module 004 through `IOrganizationRegistrationPolicy`.
 
 **Fix (2026-11-25, AS-RLM-17):** the Platform Organization could be suspended, archived or deleted by any platform administrator with step-up, which would have locked the installation out. Now 409 `organization.platform_protected`. Found while testing the Console.
+
+**Open (found 2026-11-26, gap G-26):** FR-RLM-005 stores and validates every setting, but only `mfa.required`, `registration.selfRegistration` and `registration.invitationLifetimeDays` are read by anything.
