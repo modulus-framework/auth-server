@@ -2,8 +2,8 @@
 """Compose registration checkpoint (FR-USR-002, FR-AUT-005, AS-USR-03, AS-USR-21): a visitor registers at a tenant organization through the real stack. The pages, the queue, the worker, the real
 SMTP delivery to Mailpit with the real system template, and the login with the chosen password.
 
-ONE DIRECT DATABASE WRITE: the check switches `settings.registration.selfRegistration` on with SQL. No API can do it yet: only an organization's own administrator may change its settings, and a
-tenant has no admin sign-in client (gap G-23). Everything else goes through the real endpoints.
+ONE DIRECT DATABASE WRITE: the check switches `settings.registration.selfRegistration` on with SQL. This stack runs without the Console, so a tenant has no admin sign-in client here. A tenant
+owner switching it on through the API is checked by scripts/compose-console-check.py. Everything else goes through the real endpoints.
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
@@ -142,7 +142,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}", port)
-        print("OK: a visitor registered at a tenant, confirmed by real mail, chose a password and signed in; off by default and never on the Platform Organization (one setting written directly: gap G-23)")
+        print("OK: a visitor registered at a tenant, confirmed by real mail, chose a password and signed in; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

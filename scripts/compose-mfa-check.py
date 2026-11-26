@@ -52,20 +52,16 @@ def second_step(browser, return_url, page, code, correlation=None):
     return browser.request("/auth/login/mfa", {"code": code, "return_url": return_url, "csrf": field(page, "csrf")}, headers={"X-Correlation-Id": correlation} if correlation else None)
 
 
-def enrol(browser):
-    """Sets up an authenticator on the account security page of a signed-in browser; returns the key and the recovery codes."""
-    status, _, page = browser.request("/auth/account/security")
-    check(status == 200, f"account security answered {status}: {page}")
-    status, _, page = browser.request("/auth/account/security/enroll", {"csrf": field(page, "csrf")})
+def enrol_at_sign_in(browser, return_url, status, page):
+    """The admin sign-in client always needs a second factor (AS-APP-15): someone without an authenticator sets one up before any session exists. Returns the recovery codes."""
     match = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", page)
-    check(status == 200 and match, f"enrolment gave no key ({status}): {page[-600:]}")
-    key = match.group(1).replace(" ", "")
-    status, _, page = browser.request("/auth/account/security/confirm", {"csrf": field(page, "csrf"), "code": totp(key)})
+    check(status == 200 and match and "__Host-synvro_session" not in browser.cookies, f"without an authenticator the password alone must lead to enrolment and no session ({status}): {page[-600:]}")
+    status, _, page = browser.request("/auth/login/enroll", {"code": totp(match.group(1).replace(" ", "")), "return_url": return_url, "csrf": field(page, "csrf")})
     block = re.search(r"<pre>([^<]+)</pre>", page)
-    check(status == 200 and block, f"confirmation gave no recovery codes ({status}): {page[-600:]}")
+    check(status == 200 and block and "__Host-synvro_session" in browser.cookies, f"enrolment at sign-in gave no session or no recovery codes ({status}): {page[-600:]}")
     codes = block.group(1).split()
     check(len(codes) == 10, f"expected 10 recovery codes, got {len(codes)}")
-    return key, codes
+    return codes
 
 
 def mails():
@@ -141,10 +137,9 @@ def scenario(base):
     _, _, page = page_browser.request("/auth/accept-invitation", {"csrf": field(page, "csrf"), "token": token_value, "password": USER_PASSWORD, "confirm": USER_PASSWORD})
     check("Account ready" in page, f"acceptance did not complete: {page}")
 
-    # She signs in with the password and sets up an authenticator.
-    first, _, _, status, _ = start_sign_in(base, "grace", USER_PASSWORD)
-    check(status in (302, 303), f"password sign-in of the user answered {status}")
-    _, codes = enrol(first)
+    # She signs in through the admin sign-in client, where the password alone is not enough: she sets up an authenticator first.
+    first, _, return_url, status, page = start_sign_in(base, "grace", USER_PASSWORD)
+    codes = enrol_at_sign_in(first, return_url, status, page)
 
     # A recovery code signs her in once; that sends the first notice.
     recovery_correlation = "mfa-check-recovery-" + secrets.token_hex(8)
@@ -192,9 +187,9 @@ def scenario(base):
     check(client_token(bot_secret)[0] in (400, 401), "the old secret still authenticates")
     check(client_token(replacement)[0] == 200, "the new secret does not authenticate")
 
-    # After the reset the password alone signs her in again.
-    after, _, _, status, _ = start_sign_in(base, "grace", USER_PASSWORD)
-    check(status in (302, 303) and "__Host-synvro_session" in after.cookies, f"after the reset the password should sign in, got {status}")
+    # After the reset the old authenticator is gone: she is asked to set up a new one, not for a code, and the password alone still gives no session.
+    after, _, _, status, page = start_sign_in(base, "grace", USER_PASSWORD)
+    check(status == 200 and re.search(r"<strong>Key</strong><br><code>[A-Z2-7 ]+</code>", page) and "__Host-synvro_session" not in after.cookies, f"after the reset she should be asked to enrol again, got {status}: {page[-600:]}")
 
     time.sleep(5)  # a duplicate would arrive by now
     check(len(mails_to(USER_EMAIL, "A recovery code was used on your account")) == 1, "exactly one recovery-code notice is expected")

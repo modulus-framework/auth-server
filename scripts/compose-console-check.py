@@ -5,11 +5,15 @@ The stack runs with compose.console.yaml: the web image holds the built Console 
 authenticator that a platform administrator needs), reads and writes through /bff/api, and signs out. Checked along the way: no token reaches the browser, the logs or the database in clear; changes
 need the antiforgery token; requests from elsewhere are refused; step-up asks for a new authentication. This script reads PostgreSQL and never writes to it.
 
+Tenant administration (AS-CON-09, AS-APP-15, AS-APP-16, gap G-23): the owner creates a tenant; its owner accepts the invitation from the real mail, signs in on the tenant's own host (where
+an authenticator is forced) and switches self-registration on through the API. Sessions of one host do not work on the other. Then the tenant owner takes every built-in organization role
+and tries what belongs to the platform or to another organization: all of it is refused (AS-PLT-07).
+
 With --browser the same stack is driven by a real Chromium instead (web/e2e/console.e2e.mjs; needs `npm ci` in web/; CHROMIUM_PATH selects a browser, SCREENSHOTS a directory).
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import base64, hashlib, json, os, re, secrets, shlex, ssl, subprocess, sys, time, urllib.parse, urllib.request
+import base64, hashlib, json, os, re, secrets, shlex, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import compose_owner
@@ -19,6 +23,8 @@ DIRECTORY = Path(__file__).resolve().parent.parent / "deploy" / "compose"
 COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml"]
 CLI = COMPOSE[0]
 SESSION, SSO = "__Host-synvro_console", "__Host-synvro_session"
+MAILPIT_PORT = os.environ.get("MAILPIT_PORT", "18025")
+TENANT_PASSWORD = "violet-harbour-lantern-47"
 
 
 def wait(what, probe, seconds=90):
@@ -98,6 +104,143 @@ def code_of(body):
 
 
 browser_origin = ""
+tls_port = "18443"
+
+
+def mails_to(address):
+    # A plain opener: Mailpit is not the HTTPS stack.
+    with urllib.request.urlopen(f"http://127.0.0.1:{MAILPIT_PORT}/api/v1/messages?limit=100", timeout=10) as response:
+        listed = json.load(response)["messages"]
+    found = []
+    for item in listed:
+        if any(t["Address"].lower() == address.lower() for t in item["To"]):
+            with urllib.request.urlopen(f"http://127.0.0.1:{MAILPIT_PORT}/api/v1/message/{item['ID']}", timeout=10) as response:
+                found.append(json.load(response))
+    return found
+
+
+def secret_at(path):
+    """Read with the development root token, which no host holds."""
+    token_line = next(line for line in (DIRECTORY / ".env").read_text().splitlines() if line.startswith("OPENBAO_DEV_TOKEN="))
+    stored = run(CLI, "exec", container("openbao"), "wget", "-qO-", "--header", "X-Vault-Token: " + token_line.split("=", 1)[1], "http://127.0.0.1:8200/v1/secret/data/" + path).stdout
+    return json.loads(stored)["data"]["data"]["client_secret"]
+
+
+def tenant_scenario(base, platform_browser, platform_token, platform_organization):
+    """Leaves the platform's host and origin as they were."""
+    global browser_origin
+    platform_host, platform_origin = compose_owner.HOST, browser_origin
+    slug = "adm" + secrets.token_hex(4)
+    host, email = f"{slug}.auth.localhost", f"owner-{slug}@mail.example"
+    status, _, body = platform_browser.request("/bff/api/organizations", body={"name": "Tenant Admins", "slug": slug, "primaryHostname": host, "ownerEmail": email}, method="POST",
+                                               headers={"X-CSRF-Token": platform_token, "Origin": platform_origin, "Idempotency-Key": "adm-" + slug})
+    check(status == 202, f"creating the tenant answered {status}: {body}")
+    wait("an Active tenant", lambda: sql(f"select status from organizations.organizations where slug='{slug}'") == "Active")
+    tenant = sql(f"select id from organizations.organizations where slug='{slug}'")
+    check(sql(f"select concat_ws(' ', a.client_id, a.type, r.uri) from apps.applications a join apps.redirect_uris r on r.application_id = a.id where a.organization_id='{tenant}' and a.system_purpose='admin-sign-in'")
+          == f"synvro-admin-console web https://{host}:{tls_port}/bff/callback", "the tenant needs its own confidential sign-in client on its own host")
+    client_secret = secret_at(f"organizations/{tenant}/console-client")
+    check(client_secret != secret_at("platform/console-client"), "every organization has its own secret")
+
+    mail = wait("the owner invitation", lambda: mails_to(email))[0]
+    link = re.search(rf"https://{re.escape(host)}(?::\d+)?/auth/accept-invitation\?token=([A-Za-z0-9_-]+)", (mail.get("Text") or "") + (mail.get("HTML") or ""))
+    check(link, "no invitation link on the tenant's host")
+
+    compose_owner.HOST, browser_origin = f"{host}:{tls_port}", f"https://{host}:{tls_port}"
+    try:
+        owner = Recorder(base)
+        status, _, page = wait("the tenant's host", lambda: (lambda answer: answer if answer[0] == 200 else None)(owner.request("/auth/accept-invitation?token=" + link.group(1))))
+        status, _, answer = owner.request("/auth/accept-invitation", {"csrf": field(page, "csrf"), "token": link.group(1), "password": TENANT_PASSWORD, "confirm": TENANT_PASSWORD})
+        check("Account ready" in answer, f"accepting the invitation answered {status}: {answer[-400:]}")
+        check(owner.request("/auth/register")[0] == 404, "registration is off for a new tenant")
+
+        # The platform's session cookie means nothing on the tenant's host.
+        intruder = Browser(base)
+        intruder.cookies = dict(platform_browser.cookies)
+        check(intruder.request("/bff/api/organizations")[0] == 401 and user_of(intruder) == {"authenticated": False}, "a platform session must not work on a tenant's host")
+
+        # Sign in on the tenant's own host. The password alone gives no session: administering always needs a second factor.
+        status, _, page = owner.request("/console/")
+        check(status == 200 and '<div id="root">' in page, f"the tenant's Console answered {status}")
+        page = login_page(owner)
+        return_url = field(page, "return_url")
+        status, _, page = owner.request("/auth/login", {"username": email, "password": TENANT_PASSWORD, "return_url": return_url, "csrf": field(page, "csrf")})
+        key = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", page)
+        check(status == 200 and key and SSO not in owner.cookies, f"the tenant owner must be made to enrol ({status}): {page[-500:]}")
+        status, _, answer = owner.request("/auth/login/enroll", {"code": totp(key.group(1).replace(" ", "")), "return_url": return_url, "csrf": field(page, "csrf")})
+        check(status == 200 and SSO in owner.cookies, f"enrolment answered {status}: {answer[-500:]}")
+        check(finish(owner, return_url) == "/console/users", "sign-in must return to the page asked for")
+        me = user_of(owner)
+        check(me["authenticated"] and me["organization"] == tenant, f"unexpected user: {me}")
+
+        def call(path, body=None, method="GET", headers=None):
+            own = {"X-CSRF-Token": me["csrfToken"], "Origin": browser_origin, "Sec-Fetch-Site": "same-origin"} if method != "GET" else {}
+            return owner.request("/bff/api/" + path, body=body, headers={**own, **(headers or {})}, method=method)
+
+        status, _, body = call("me/capabilities")
+        capabilities = json.loads(body)
+        check(status == 200 and capabilities["platform"] == [], f"a tenant owner is no platform caller: {body[:300]}")
+        check("organization.settings.update" in capabilities["organizations"][0]["permissions"], "the owner may change the settings")
+        check(call("organizations?limit=25")[0] == 403, "listing organizations is the platform's")
+        check(call(f"organizations/{platform_organization}/users")[0] == 404, "another organization must not be found")
+
+        # The point of it all (gap G-23): the tenant changes its own setting through the API.
+        status, headers, body = call(f"organizations/{tenant}/settings")
+        check(status == 200, f"reading the settings answered {status}: {body}")
+        settings = json.loads(body)
+        settings["registration"] = {**(settings.get("registration") or {}), "selfRegistration": True}
+        status, _, body = call(f"organizations/{tenant}/settings", body=settings, method="PUT", headers={"If-Match": headers.get("ETag")})
+        check(status == 200, f"changing the settings answered {status}: {body}")
+        wait("registration to open", lambda: owner.request("/auth/register")[0] == 200)
+
+        # Whatever organization roles its administrator takes, nothing of the platform or of another organization opens (AS-PLT-07).
+        status, _, body = call(f"organizations/{tenant}/users?limit=25")
+        user_id = next(u["id"] for u in json.loads(body)["items"] if u["username"] == email)
+        roles = ["organization-owner", "organization-admin", "security-admin", "app-admin", "unit-admin", "auditor"]
+        status, _, body = call(f"organizations/{tenant}/role-assignments", body={"assignments": [{"subjectId": user_id, "roleId": role} for role in roles]}, method="PUT")
+        check(status == 200, f"assigning organization roles answered {status}: {body}")
+        check(set(roles) <= set(json.loads(call("me/capabilities")[2])["organizations"][0]["roles"]), "the roles must be held for the refusals to mean anything")
+        status, _, body = call(f"organizations/{tenant}/role-assignments", body={"assignments": [{"subjectId": user_id, "roleId": r} for r in roles + ["platform-owner"]]}, method="PUT")
+        check(status in (403, 422), f"a platform role answered {status}: {body}")
+        reason = {"reason": "check"}
+        attempts = [("GET", "platform/admins", None), ("POST", "platform/admins", {"email": "intruder@mail.example", "role": "platform-owner"}),
+                    ("PATCH", f"platform/admins/{user_id}", {"status": "Disabled"}), ("GET", "organizations", None),
+                    ("POST", "organizations", {"name": "X", "slug": "intruder-org", "primaryHostname": "intruder.auth.localhost", "ownerEmail": email}),
+                    ("POST", "organizations:validate-hostname", {"hostname": "x.auth.localhost"}), ("POST", "organizations:import", {"document": {}, "dryRun": True}),
+                    ("GET", "reserved-slugs", None), ("PUT", "reserved-slugs", []), ("GET", f"organizations/{platform_organization}", None),
+                    ("GET", f"organizations/{platform_organization}/settings", None), ("PATCH", f"organizations/{platform_organization}", {"name": "Mine"}),
+                    ("POST", f"organizations/{platform_organization}/users", {"username": "intruder", "email": "intruder@mail.example", "displayName": "I"}),
+                    ("GET", f"organizations/{platform_organization}/applications", None), ("GET", f"organizations/{platform_organization}/keys", None),
+                    ("POST", f"organizations/{platform_organization}:suspend", reason), ("POST", f"organizations/{tenant}:suspend", reason),
+                    ("POST", f"organizations/{tenant}:delete", reason), ("POST", f"organizations/{platform_organization}/owner-invitation:resend", None),
+                    ("PUT", f"organizations/{tenant}/owner-invitation", {"ownerEmail": "other@mail.example"})]
+        allowed = []
+        for index, (method, path, payload) in enumerate(attempts):
+            status, _, body = call(path, body=payload, method=method, headers={"Idempotency-Key": f"intrude-{slug}-{index}", "If-Match": '"1"'})
+            if status not in (403, 404):
+                allowed.append(f"{method} {path} -> {status} {body[:160]}")
+        check(not allowed, "a tenant reached what is not its own:\n" + "\n".join(allowed))
+        for path in ("platform/admins", "organizations", "reserved-slugs"):  # real routes, so this is the permission check answering and not a wrong path
+            status, _, body = call(path)
+            check(status == 403 and code_of(body) == "authz.denied", f"GET {path} answered {status}: {body}")
+        check(sql(f"select status from organizations.organizations where slug='{slug}'") == "Active" and sql("select count(*) from organizations.organizations where slug='intruder-org'") == "0", "a refused call changed something")
+
+        # The sign-in client's second factor cannot be turned off (AS-APP-15).
+        application = sql(f"select id from apps.applications where organization_id='{tenant}' and system_purpose='admin-sign-in'")
+        status, _, body = call(f"organizations/{tenant}/applications/{application}/mfa-policy", body={"required": False}, method="PUT")
+        check(status == 409 and code_of(body) == "application.system_managed", f"turning off the second factor answered {status}: {body}")
+
+        check(not any(re.search(r'eyJ[A-Za-z0-9_-]{20,}\.', seen) or client_secret in seen for seen in owner.received), "a token or the secret reached the tenant's browser")
+        for name in ("web", "worker"):
+            result = run(CLI, "logs", container(name))
+            check(client_secret not in result.stdout + result.stderr, f"the tenant's client secret is in the {name} log")
+
+        location, _ = go(owner, "/bff/logout", headers={"Sec-Fetch-Site": "same-origin"})
+        check(location.startswith(browser_origin + "/connect/logout?"), "sign-out must end the tenant's sign-in session")
+        go(owner, local(location), expect=(200,))
+        check(SESSION not in owner.cookies and SSO not in owner.cookies, "both cookies must be gone")
+    finally:
+        compose_owner.HOST, browser_origin = platform_host, platform_origin
 
 
 def scenario(base):
@@ -217,6 +360,9 @@ def scenario(base):
         result = run(CLI, "logs", container(name))
         check(client_secret not in result.stdout + result.stderr, f"the client secret is in the {name} log")
 
+    # Tenant administration, while the platform owner's step-up is fresh.
+    tenant_scenario(base, browser, user_of(browser)["csrfToken"], organization)
+
     # 8. Signing out ends the Console session and the sign-in session.
     status, _, _ = browser.request("/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})
     check(status == 403, f"sign-out from another site answered {status}")
@@ -234,12 +380,12 @@ def browser_scenario(base):
     wait("the stack", lambda: '"status":"up"' in probe.request("/health/ready")[2], 180)
     setup = wait("the setup token", lambda: run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
     web = Path(__file__).resolve().parent.parent / "web"
-    result = subprocess.run(["node", str(web / "e2e" / "console.e2e.mjs")], cwd=web, env={**os.environ, "CONSOLE_ORIGIN": browser_origin, "SETUP_TOKEN": setup})
+    result = subprocess.run(["node", str(web / "e2e" / "console.e2e.mjs")], cwd=web, env={**os.environ, "CONSOLE_ORIGIN": browser_origin, "SETUP_TOKEN": setup, "MAILPIT_URL": f"http://127.0.0.1:{MAILPIT_PORT}"})
     check(result.returncode == 0, "the browser check failed")
 
 
 def main():
-    global browser_origin
+    global browser_origin, tls_port
     subprocess.run([str(Path(__file__).resolve().parent / "dev-cert.sh")], check=True)
     # The certificate is trusted for these requests and the host name verified against it.
     context = ssl.create_default_context(cafile=str(DIRECTORY / "certs" / "dev.crt"))
@@ -248,22 +394,27 @@ def main():
     if not environment.exists():
         environment.write_text((DIRECTORY / ".env.example").read_text())
     port = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#")).get("SYNVRO_TLS_PORT", "18443")
+    tls_port = port
     compose_owner.HOST = f"platform.auth.localhost:{port}"
     browser_origin = f"https://platform.auth.localhost:{port}"
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as override:
+        override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{MAILPIT_PORT}:8025"\n')
+    compose = [*COMPOSE, "-f", override.name]
     try:
-        subprocess.run([*COMPOSE, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
+        subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         if "--browser" in sys.argv[1:]:
             browser_scenario(f"https://127.0.0.1:{port}")
             return 0
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: the Console is served, the owner signs in through the BFF, reads and writes through it, steps up and signs out; no token reaches the browser, the logs or the database in clear")
+        print("OK: the Console is served, the owner signs in through the BFF, reads and writes through it, steps up and signs out; a tenant owner does the same on the tenant's host with forced MFA and changes a setting through the API; no token reaches the browser, the logs or the database in clear")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
         return 1
     finally:
         if os.environ.get("KEEP") != "1":
-            subprocess.run([*COMPOSE, "down", "-v"], cwd=DIRECTORY, capture_output=True)
+            subprocess.run([*compose, "down", "-v"], cwd=DIRECTORY, capture_output=True)
+        os.unlink(override.name)
 
 
 if __name__ == "__main__":

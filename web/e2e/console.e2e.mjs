@@ -1,5 +1,5 @@
 // The Identity Console in a real browser against the running Compose stack (FR-CON-001, FR-CON-002, FR-CON-005, AS-CON-01, AS-CON-05).
-// Run it with scripts/compose-console-check.py --browser (a fresh stack: it performs first-run setup). Environment: CONSOLE_ORIGIN, SETUP_TOKEN, optional CHROMIUM_PATH and SCREENSHOTS.
+// Run it with scripts/compose-console-check.py --browser (a fresh stack: it performs first-run setup). Environment: CONSOLE_ORIGIN, SETUP_TOKEN, MAILPIT_URL, optional CHROMIUM_PATH and SCREENSHOTS.
 import { chromium } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
@@ -138,6 +138,53 @@ try {
   await page.goto(origin + "/console/");
   await page.waitForURL(/\/auth\/login/);
 
+  // AS-CON-09, AS-CON-10: the owner of the tenant created above accepts the invitation from the mail and administers on the tenant's own host.
+  step = "the tenant owner's invitation";
+  const tenantOrigin = origin.replace("platform.auth.localhost", "acme-browser.auth.localhost");
+  let link;
+  for (const end = Date.now() + 90000; !link; ) {
+    assert.ok(Date.now() < end, "no invitation reached Mailpit");
+    const { messages } = await (await fetch(process.env.MAILPIT_URL + "/api/v1/messages?limit=100")).json();
+    const found = messages.find((m) => m.To.some((t) => t.Address === "tenant-owner@mail.example"));
+    if (found) {
+      const mail = await (await fetch(`${process.env.MAILPIT_URL}/api/v1/message/${found.ID}`)).json();
+      link = `${mail.Text}${mail.HTML}`.match(/https:\/\/acme-browser\.auth\.localhost\/auth\/accept-invitation\?token=[A-Za-z0-9_-]+/)?.[0];
+    }
+    if (!link) await page.waitForTimeout(2000);
+  }
+  await page.goto(link.replace("https://acme-browser.auth.localhost", tenantOrigin)); // the development stack's port is not in the mailed address
+  await page.fill('input[name="password"]', "violet-harbour-lantern-47");
+  await page.fill('input[name="confirm"]', "violet-harbour-lantern-47");
+  await snapshot("8-tenant-accept");
+  await page.click('button[type="submit"]');
+  await page.getByText("Account ready").first().waitFor();
+
+  step = "the tenant owner signs in with a second factor";
+  await page.goto(tenantOrigin + "/console/");
+  await page.waitForURL(/\/auth\/login/);
+  await page.fill('input[name="username"]', "tenant-owner@mail.example");
+  await page.fill('input[name="password"]', "violet-harbour-lantern-47");
+  await page.click('button[type="submit"]');
+  await page.getByText("Set up two-step verification").first().waitFor();
+  const tenantKey = (await page.locator("code").filter({ hasText: /^[A-Z2-7 ]{16,}$/ }).first().innerText()).replaceAll(" ", "");
+  await page.fill('input[name="code"]', totp(tenantKey));
+  await page.click('button[type="submit"]');
+  await page.locator("pre").waitFor();
+  await page.getByRole("link").filter({ hasText: /continue/i }).first().click();
+  await page.waitForURL(tenantOrigin + "/console/");
+
+  step = "the tenant's console shows the tenant and only what a tenant may use";
+  await page.getByText("Administering organization:").waitFor();
+  await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
+  assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
+  assert.equal(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").count(), 1, "users only");
+  await page.goto(tenantOrigin + "/console/#organizations");
+  await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
+  await snapshot("9-tenant-users");
+  await page.getByRole("link", { name: "Sign out" }).click();
+  await page.getByText("You have been signed out.").waitFor();
+
   // Platform statistics (module 002) are not built; the dashboard says so. No other request may be missing.
   assert.deepEqual([...new Set(notFound)], ["/bff/api/platform/stats"], "only the known missing endpoint");
   // The browser logs every failed request: the missing statistics (404) and the one refused suspension this script asked for (409).
@@ -145,7 +192,7 @@ try {
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
   assert.deepEqual(unexpected, [], "no page error and no policy violation");
   assert.deepEqual(accessibility, [], "no WCAG violation in a real browser");
-  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; no CSP violation, page error or axe violation");
+  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users screen; no CSP violation, page error or axe violation");
 } catch (failure) {
   if (shots) await page.screenshot({ path: `${shots}/failure.png`, fullPage: true }).catch(() => {});
   console.log(`FAIL at step "${step}" (${page.url().split("?")[0]}): ${failure.message.split("\n").slice(0, 12).join("\n")}`);
