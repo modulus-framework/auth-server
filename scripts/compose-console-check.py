@@ -411,6 +411,14 @@ def scenario(base):
     check(sql("select count(*) from bff.sessions") == "0", "the Console session must be removed")
     login_page(browser)  # a password is asked for again
 
+    # 9. Everything above that was audited is in the stored trail, written by the real hosts under their own database role, and every chain holds (FR-AUD-001, FR-AUD-002).
+    audited = "type in ('audit.recorded','audit.platform_scope_entered')"
+    check(sql(f"select count(*) from core.outbox_messages o where {audited} and not exists (select 1 from audit.audit_events a where a.id = o.id)") == "0", "an audit record is not in the stored trail")
+    check(sql("select count(*) from audit.audit_events") == sql(f"select count(*) from core.outbox_messages where {audited}") != "0", "the stored trail and the audit records differ in number")
+    check(sql("select count(distinct scope_key) >= 3 from audit.chain_heads") == "t", "expected the platform's chain and one per organization that changed something")
+    broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
+    check(broken == "", f"a chain does not hold: {broken}")
+
 
 def browser_scenario(base):
     probe = Browser(base)
