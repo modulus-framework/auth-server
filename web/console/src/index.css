@@ -112,3 +112,36 @@ button:disabled {
   justify-content: flex-end;
   gap: 0.75rem;
 }
+
+.settings {
+  max-inline-size: 40rem;
+}
+.settings fieldset {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0 1rem;
+  margin-block-end: 1rem;
+}
+.settings legend {
+  font-weight: 600;
+  padding-inline: 0.25rem;
+}
+.settings p {
+  margin-block: 0.75rem;
+}
+.settings .help {
+  display: block;
+  font-size: 0.875rem;
+  color: #475569;
+}
+.settings .toggle input {
+  margin-inline-end: 0.5rem;
+}
+.settings input[type="number"] {
+  display: block;
+  inline-size: 6rem;
+  margin-block: 0.25rem;
+}
+.settings [aria-invalid="true"] {
+  border-color: #b91c1c;
+}

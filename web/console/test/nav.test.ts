@@ -17,7 +17,7 @@ describe("visibleRoutes [FR=FR-CON-002]", () => {
   it("lists no screen that does not exist yet, whatever the caller may do", () => {
     const everything = consoleRoutes.map((r) => r.capability);
 
-    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "users"]);
+    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "users", "settings"]);
   });
 
   it("returns no routes for an empty capability set", () => {
@@ -26,9 +26,9 @@ describe("visibleRoutes [FR=FR-CON-002]", () => {
 
   // AS-CON-10: listing organizations and platform statistics are the platform's. A tenant owner holds organization.read for their own organization only.
   it("offers a tenant administrator no screen that only the platform may use [AS=AS-CON-10]", () => {
-    const tenantOwner = ["organization.read", "organization.settings.update", "platform.stats.read", "user.read"];
+    const tenantOwner = ["organization.read", "organization.settings.read", "organization.settings.update", "platform.stats.read", "user.read"];
 
-    expect(visibleRoutes(tenantOwner, []).map((r) => r.id)).toEqual(["users"]);
+    expect(visibleRoutes(tenantOwner, []).map((r) => r.id)).toEqual(["users", "settings"]);
   });
 
   it("every declared route requires a capability", () => {

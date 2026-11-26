@@ -1,0 +1,290 @@
+// Organization settings (FR-CON-004, AS-CON-11). Only settings the product enforces are offered. The API replaces the whole document, so the document that was read is
+// sent back with just the changed values, under the ETag that came with it. A concurrent edit opens a dialog: merge or discard (FR-CON-005, AS-CON-06).
+import * as Dialog from "@radix-ui/react-dialog";
+import type { CsrfProvider } from "@synvro/shared/api";
+import { parseProblem, type Problem } from "@synvro/shared/problem-details";
+import { retryOnceOnCsrfInvalid } from "@synvro/shared/step-up";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
+
+/** The parts of the settings document this screen reads. Everything else is carried through untouched. */
+interface SettingsDocument {
+  mfa: Record<string, unknown>;
+  registration: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface Loaded {
+  document: SettingsDocument;
+  etag: string;
+}
+
+interface Values {
+  mfaRequired: boolean;
+  selfRegistration: boolean;
+  invitationDays: string;
+}
+
+/** The server's default when no lifetime was ever stored. */
+const DEFAULT_INVITATION_DAYS = 7;
+
+function valuesOf(document: SettingsDocument): Values {
+  return {
+    mfaRequired: document.mfa["required"] === true,
+    selfRegistration: document.registration["selfRegistration"] === true,
+    invitationDays: String(document.registration["invitationLifetimeDays"] ?? DEFAULT_INVITATION_DAYS),
+  };
+}
+
+function changedFields(before: Values, after: Values): Partial<Values> {
+  return Object.fromEntries(Object.entries(after).filter(([key, value]) => before[key as keyof Values] !== value)) as Partial<Values>;
+}
+
+function withChanges(document: SettingsDocument, changes: Partial<Values>): SettingsDocument {
+  return {
+    ...document,
+    mfa: { ...document.mfa, ...(changes.mfaRequired !== undefined ? { required: changes.mfaRequired } : {}) },
+    registration: {
+      ...document.registration,
+      ...(changes.selfRegistration !== undefined ? { selfRegistration: changes.selfRegistration } : {}),
+      ...(changes.invitationDays !== undefined ? { invitationLifetimeDays: Number(changes.invitationDays) } : {}),
+    },
+  };
+}
+
+function problemOf(error: unknown, response: Response): Problem {
+  return parseProblem(error ?? null, response.status, response.headers.get("retry-after") ?? undefined);
+}
+
+function isStale(problem: Problem): boolean {
+  return problem.originalCode === "settings.stale_version" || problem.code === "concurrency.stale";
+}
+
+export interface SettingsScreenProps {
+  organizationId: string;
+  /** Whether the caller holds organization.settings.update; the server remains the authority. */
+  canUpdate: boolean;
+  /** The Platform Organization never allows self-registration. */
+  isPlatform: boolean;
+  getCsrfToken: CsrfProvider;
+  /** Re-fetch the session (new CSRF token) after csrf.invalid. */
+  refreshSession?: () => Promise<void>;
+}
+
+export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfToken, refreshSession = async () => undefined }: SettingsScreenProps): ReactNode {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [values, setValues] = useState<Values | null>(null);
+  const [loadProblem, setLoadProblem] = useState<Problem | null>(null);
+  const [saveProblem, setSaveProblem] = useState<Problem | null>(null);
+  const [conflict, setConflict] = useState<Problem | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // The session hands out a new token function on every render; the client must not change with it, or the form would be loaded again.
+  const csrf = useRef(getCsrfToken);
+  csrf.current = getCsrfToken;
+  const [client] = useState(() => createProxiedAdminOrganizationsClient({ getCsrfToken: () => csrf.current() }));
+
+  const read = useCallback(async (): Promise<Loaded | null> => {
+    const res = await client.GET("/admin/v1/organizations/{organizationId}/settings", { params: { path: { organizationId } } });
+    if (res.error !== undefined) {
+      setLoadProblem(problemOf(res.error, res.response));
+      return null;
+    }
+    return { document: res.data as unknown as SettingsDocument, etag: res.response.headers.get("etag") ?? "" };
+  }, [client, organizationId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void read().then((result) => {
+      if (cancelled || result === null) return;
+      setLoaded(result);
+      setValues(valuesOf(result.document));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [read]);
+
+  // As ConfirmDialog does: the page behind the open dialog leaves the focus order too.
+  useEffect(() => {
+    const page = conflict !== null ? document.getElementById("root") : null;
+    page?.setAttribute("inert", "");
+    return () => page?.removeAttribute("inert");
+  }, [conflict]);
+
+  if (loadProblem !== null) {
+    return <ProblemAlert problem={loadProblem} />;
+  }
+
+  if (loaded === null || values === null) {
+    return <p aria-busy="true">Loading…</p>;
+  }
+
+  const changes = changedFields(valuesOf(loaded.document), values);
+  const daysValid = /^[1-7]$/.test(values.invitationDays);
+  const edit = (change: Partial<Values>) => {
+    setSaved(false);
+    setValues({ ...values, ...change });
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || !daysValid || Object.keys(changes).length === 0) return;
+    setBusy(true);
+    setSaved(false);
+    setSaveProblem(null);
+    try {
+      const result = await retryOnceOnCsrfInvalid<Loaded>(async () => {
+        const res = await client.PUT("/admin/v1/organizations/{organizationId}/settings", {
+          params: { path: { organizationId }, header: { "If-Match": loaded.etag } },
+          body: withChanges(loaded.document, changes),
+        } as unknown as Parameters<typeof client.PUT>[1]);
+        return res.error === undefined
+          ? { ok: true, value: { document: res.data as unknown as SettingsDocument, etag: res.response.headers.get("etag") ?? "" } }
+          : { ok: false, response: res.response, error: res.error };
+      }, refreshSession);
+      if (result.ok) {
+        setLoaded(result.value);
+        setValues(valuesOf(result.value.document));
+        setSaved(true);
+        return;
+      }
+      const problem = problemOf(result.error, result.response);
+      if (isStale(problem)) {
+        setConflict(problem);
+      } else {
+        setSaveProblem(problem);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Either way the newer settings are loaded; merging puts this person's own changes back on top, to be reviewed and saved.
+  const resolveConflict = async (keepMine: boolean) => {
+    const latest = await read();
+    setConflict(null);
+    if (latest === null) return;
+    setLoaded(latest);
+    setValues({ ...valuesOf(latest.document), ...(keepMine ? changes : {}) });
+  };
+
+  return (
+    <section aria-labelledby="settings-heading" className="settings">
+      <h2 id="settings-heading">Organization settings</h2>
+      {!canUpdate && <p>You can view these settings but not change them.</p>}
+      <form onSubmit={(e) => void save(e)} noValidate>
+        <fieldset disabled={!canUpdate}>
+          <legend>Sign-in</legend>
+          <Toggle
+            id="mfa-required"
+            label="Require two-step verification for everyone"
+            help="People without it set it up the next time they sign in. Administrators always need it, whatever is chosen here."
+            checked={values.mfaRequired}
+            disabled={!canUpdate}
+            onChange={(mfaRequired) => edit({ mfaRequired })}
+          />
+        </fieldset>
+        <fieldset disabled={!canUpdate}>
+          <legend>New accounts</legend>
+          {!isPlatform && (
+            <Toggle
+              id="self-registration"
+              label="Let visitors create their own account"
+              help="Anyone who can reach the sign-in page can register. The account works only after the email address is verified."
+              checked={values.selfRegistration}
+              disabled={!canUpdate}
+              onChange={(selfRegistration) => edit({ selfRegistration })}
+            />
+          )}
+          <p>
+            <label htmlFor="invitation-days">Days an invitation stays valid</label>
+            <input
+              id="invitation-days"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={7}
+              step={1}
+              value={values.invitationDays}
+              disabled={!canUpdate}
+              aria-invalid={!daysValid}
+              aria-describedby="invitation-days-help"
+              onChange={(e) => edit({ invitationDays: e.target.value })}
+            />
+            <span id="invitation-days-help" className="help">
+              {daysValid ? "From 1 to 7. Invitations already sent keep their date." : "Enter a whole number from 1 to 7."}
+            </span>
+          </p>
+        </fieldset>
+        {saveProblem !== null && <ProblemAlert problem={saveProblem} />}
+        {canUpdate && (
+          <p>
+            <button type="submit" disabled={busy || !daysValid || Object.keys(changes).length === 0}>
+              Save changes
+            </button>
+          </p>
+        )}
+        {saved && <p role="status">Settings saved.</p>}
+      </form>
+      <Dialog.Root open={conflict !== null}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="confirm-dialog-overlay" />
+          {/* A choice is needed: closing the dialog would leave a form that can no longer be saved. */}
+          <Dialog.Content className="confirm-dialog" role="alertdialog" onEscapeKeyDown={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
+            <Dialog.Title>The settings were changed by someone else</Dialog.Title>
+            <Dialog.Description>Nothing was saved. Keep your changes to apply them to the newer settings and review them before saving, or discard them.</Dialog.Description>
+            {conflict?.correlationId !== undefined && (
+              <p>
+                Error reference: <code>{conflict.correlationId}</code>
+              </p>
+            )}
+            <div>
+              <button type="button" onClick={() => void resolveConflict(false)}>
+                Discard my changes
+              </button>
+              <button type="button" onClick={() => void resolveConflict(true)}>
+                Keep my changes
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </section>
+  );
+}
+
+function Toggle({ id, label, help, checked, disabled, onChange }: { id: string; label: string; help: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }): ReactNode {
+  return (
+    <p className="toggle">
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} aria-describedby={`${id}-help`} onChange={(e) => onChange(e.target.checked)} />
+      <label htmlFor={id}>{label}</label>
+      <span id={`${id}-help`} className="help">
+        {help}
+      </span>
+    </p>
+  );
+}
+
+function ProblemAlert({ problem }: { problem: Problem }): ReactNode {
+  return (
+    <div role="alert">
+      <p>{problem.title}</p>
+      {problem.errors.length > 0 && (
+        <ul>
+          {problem.errors.map((e) => (
+            <li key={`${e.field}:${e.code}`}>
+              {e.field}: {e.message !== "" ? e.message : e.code}
+            </li>
+          ))}
+        </ul>
+      )}
+      {problem.correlationId !== undefined && (
+        <p>
+          Error reference: <code>{problem.correlationId}</code>
+        </p>
+      )}
+    </div>
+  );
+}

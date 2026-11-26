@@ -4,9 +4,10 @@ import { createTranslator, getCatalog } from "@synvro/shared/i18n";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { visibleRoutes } from "./nav.js";
 import { OrganizationBanner } from "./OrganizationBanner.js";
-import { redirectToLogin, useSession } from "./session.js";
+import { redirectToLogin, useSession, type BffUser, type Session } from "./session.js";
 import { DashboardScreen } from "./screens/DashboardScreen.js";
 import { OrganizationsScreen } from "./screens/OrganizationsScreen.js";
+import { SettingsScreen } from "./screens/SettingsScreen.js";
 import { UsersScreen } from "./screens/UsersScreen.js";
 
 export function App() {
@@ -66,16 +67,26 @@ export function App() {
           ))}
         </ul>
       </nav>
-      <main id="main">{routeId === undefined ? <p>This account has no administrative access.</p> : renderScreen(routeId, user, session.getCsrfToken)}</main>
+      <main id="main">{routeId === undefined ? <p>This account has no administrative access.</p> : renderScreen(routeId, user, session)}</main>
     </ErrorBoundary>
   );
 }
 
 /** R1 screens; the rest arrive with backend milestones M2+. */
-function renderScreen(routeId: string, user: { displayName: string; organization: { id: string; name: string } }, getCsrfToken: () => string | null) {
+function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSession }: Session) {
   switch (routeId) {
     case "organizations":
-      return <OrganizationsScreen getCsrfToken={getCsrfToken} />;
+      return <OrganizationsScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} />;
+    case "settings":
+      return (
+        <SettingsScreen
+          getCsrfToken={getCsrfToken}
+          refreshSession={refreshSession}
+          organizationId={user.organization.id}
+          canUpdate={user.capabilities.includes("organization.settings.update")}
+          isPlatform={user.platformCapabilities.length > 0}
+        />
+      );
     case "users":
       return <UsersScreen getCsrfToken={getCsrfToken} organizationId={user.organization.id} />;
     default:
