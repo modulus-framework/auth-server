@@ -35,7 +35,7 @@ public class NotificationsAdminApiTests(PostgresFixture pg)
 
     private sealed class Admin : ICurrentActor
     {
-        public EventActor Actor { get; } = new("organization_admin", Guid.NewGuid());
+        public EventActor Actor { get; } = new("user", Guid.NewGuid());
     }
 
     private sealed class Clock2 : IClock

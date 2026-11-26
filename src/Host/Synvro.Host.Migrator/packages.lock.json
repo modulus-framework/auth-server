@@ -680,6 +680,12 @@
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )"
         }
       },
+      "synvro.modules.audit.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )"
+        }
+      },
       "synvro.modules.authorization.application": {
         "type": "Project",
         "dependencies": {

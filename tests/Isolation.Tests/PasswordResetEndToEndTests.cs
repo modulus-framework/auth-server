@@ -203,11 +203,11 @@ public partial class PasswordResetEndToEndTests(PostgresFixture pg)
         var baseUri = new Uri("https://t.auth.localhost/");
 
         // Not invitable: an unknown user, and (below) an Active one.
-        Assert.True((await invitations.SendAsync(org, baseUri, Guid.CreateVersion7(), "organization_admin", admin, default)).IsFailure);
+        Assert.True((await invitations.SendAsync(org, baseUri, Guid.CreateVersion7(), "user", admin, default)).IsFailure);
 
         // Send, then resend: only the newest link works.
-        Assert.True((await invitations.SendAsync(org, baseUri, user, "organization_admin", admin, default)).IsSuccess);
-        Assert.True((await invitations.SendAsync(org, baseUri, user, "organization_admin", admin, default)).IsSuccess);
+        Assert.True((await invitations.SendAsync(org, baseUri, user, "user", admin, default)).IsSuccess);
+        Assert.True((await invitations.SendAsync(org, baseUri, user, "user", admin, default)).IsSuccess);
         Assert.Equal(2, (await Processor(channel).RunOrganizationAsync(org, 10, default)).Sent);
         var first = TokenInLink().Match(channel.Sent[0].BodyHtml).Groups[1].Value;
         var token = TokenInLink().Match(channel.Sent[1].BodyHtml).Groups[1].Value;
@@ -224,7 +224,7 @@ public partial class PasswordResetEndToEndTests(PostgresFixture pg)
         Assert.Contains("Account ready", await PostAsync(client, "/auth/accept-invitation", cookie, Form(token, NewPassword)), StringComparison.Ordinal);
         Assert.Equal(user, (await auth.AuthenticateAsync(org, email, NewPassword, default)).Value.UserId);
         Assert.Contains("invalid or has expired", await PostAsync(client, "/auth/accept-invitation", cookie, Form(token, "another-password-1234")), StringComparison.Ordinal);
-        Assert.True((await invitations.SendAsync(org, baseUri, user, "organization_admin", admin, default)).IsFailure);
+        Assert.True((await invitations.SendAsync(org, baseUri, user, "user", admin, default)).IsFailure);
 
         // Audit: send, send, accept, with no token or password anywhere in the outbox.
         Assert.Equal(3, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND payload->>'action' LIKE 'user.invitation.%'", org));
@@ -248,15 +248,15 @@ public partial class PasswordResetEndToEndTests(PostgresFixture pg)
         var invitations = host.Services.CreateScope().ServiceProvider.GetRequiredService<IInvitationPort>();
         var baseUri = new Uri("https://t.auth.localhost/");
 
-        Assert.True((await invitations.SendAsync(org, baseUri, user, "organization_admin", Guid.CreateVersion7(), default)).IsSuccess);
+        Assert.True((await invitations.SendAsync(org, baseUri, user, "user", Guid.CreateVersion7(), default)).IsSuccess);
         await Processor(channel).RunOrganizationAsync(org, 10, default);
         var token = TokenInLink().Match(Assert.Single(channel.Sent).BodyHtml).Groups[1].Value;
 
         // The same token presented in another organization is just invalid.
         Assert.True((await otherHost.Services.CreateScope().ServiceProvider.GetRequiredService<IInvitationPort>().RedeemAsync(other, token, NewPassword, default)).IsFailure);
 
-        Assert.True((await invitations.RevokeAsync(org, user, "organization_admin", Guid.CreateVersion7(), default)).IsSuccess);
-        Assert.Equal("revoked", (await invitations.RevokeAsync(org, user, "organization_admin", Guid.CreateVersion7(), default)).Value.Status); // revoking again is the same answer
+        Assert.True((await invitations.RevokeAsync(org, user, "user", Guid.CreateVersion7(), default)).IsSuccess);
+        Assert.Equal("revoked", (await invitations.RevokeAsync(org, user, "user", Guid.CreateVersion7(), default)).Value.Status); // revoking again is the same answer
         Assert.True((await invitations.RedeemAsync(org, token, NewPassword, default)).IsFailure);
         Assert.Equal("Pending", await ScalarStringAsync("SELECT status FROM users.users WHERE id = @id", user));
     }

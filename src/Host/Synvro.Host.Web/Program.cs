@@ -67,6 +67,7 @@ static Dictionary<string, string?> Versions(IConfiguration configuration, string
 builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
     builder.Configuration["Applications:SecretPepper"], builder.Configuration["Applications:SecretPepperId"], Versions(builder.Configuration, "Applications:RetiredSecretPeppers")));
 builder.Services.AddSessionsModule();
+Synvro.Modules.Audit.Infrastructure.AuditExtensions.AddAuditModule(builder.Services);
 // Queued notifications: payloads are sealed (Notifications:PayloadKey) and recipients fingerprinted (Notifications:RecipientSalt); missing or malformed secrets stop startup (fail closed).
 builder.Services.AddNotificationsModule(builder.Configuration);
 // Seals TOTP secrets (AES-256-GCM).

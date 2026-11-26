@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\Modules\Authorization\Synvro.Modules.Authorization.Api\Synvro.Modules.Authorization.Api.csproj" />
     <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Api\Synvro.Modules.MfaTotp.Api.csproj" />
     <ProjectReference Include="..\..\Modules\Notifications\Synvro.Modules.Notifications.Infrastructure\Synvro.Modules.Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Audit\Synvro.Modules.Audit.Infrastructure\Synvro.Modules.Audit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Infrastructure\Synvro.Modules.MfaTotp.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\AuthFlows\Synvro.Modules.AuthFlows.Api\Synvro.Modules.AuthFlows.Api.csproj" />

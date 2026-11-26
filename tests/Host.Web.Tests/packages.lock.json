@@ -512,6 +512,7 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Applications.Api": "[1.0.0, )",
           "Synvro.Modules.Applications.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Audit.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.AuthFlows.Api": "[1.0.0, )",
           "Synvro.Modules.Authorization.Api": "[1.0.0, )",
           "Synvro.Modules.Authorization.Infrastructure": "[1.0.0, )",
@@ -593,6 +594,12 @@
           "Synvro.Modules.Applications.Domain": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.audit.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )"
         }
       },
       "synvro.modules.authflows.api": {

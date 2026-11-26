@@ -37,7 +37,7 @@ public class ApiIsolationTests(PostgresFixture pg)
 
     private sealed class TenantAdmin : ICurrentActor
     {
-        public EventActor Actor { get; } = new("organization_admin", Guid.NewGuid());
+        public EventActor Actor { get; } = new("user", Guid.NewGuid());
     }
 
     private sealed class SystemClock2 : IClock

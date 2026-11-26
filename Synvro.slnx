@@ -25,6 +25,9 @@
     <Project Path="src/Modules/Applications/Synvro.Modules.Applications.Domain/Synvro.Modules.Applications.Domain.csproj" />
     <Project Path="src/Modules/Applications/Synvro.Modules.Applications.Infrastructure/Synvro.Modules.Applications.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Audit/">
+    <Project Path="src/Modules/Audit/Synvro.Modules.Audit.Infrastructure/Synvro.Modules.Audit.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/AuthFlows/">
     <Project Path="src/Modules/Applications/Synvro.Modules.Applications.Api/Synvro.Modules.Applications.Api.csproj" />
     <Project Path="src/Modules/Notifications/Synvro.Modules.Notifications.Api/Synvro.Modules.Notifications.Api.csproj" />
