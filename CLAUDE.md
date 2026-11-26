@@ -20,7 +20,7 @@ Implementation of R1 is under way (M0 complete; ADR-002, ADR-003, ADR-006 and AD
 | HTTP contracts (OpenAPI 3.1) and permission catalogue | `specs/NNN-slug/contracts/openapi.yaml`, `docs/architecture/api/openapi-common.yaml`, `specs/013-authorization/contracts/permission-catalogue.md` |
 | Threats and abuse cases (AB-nn) | `docs/architecture/threat-model.md` |
 | Per-module spec, plan, tasks | `specs/NNN-slug/` |
-| Other coding agents, split of work | `AGENTS.md`; web agent brief in `web/README.md` |
+| Other coding agents, split of work | `AGENTS.md`; web brief and commands in `web/README.md` |
 | Traceability | `docs/requirements/traceability.csv` |
 | What is built, test counts, open decisions, next steps | `docs/requirements/implementation-status.md` (update every session) |
 | Open security and integration gaps, prioritized | `docs/requirements/security-integration-gaps.md` |
@@ -63,7 +63,8 @@ dotnet test Synvro.slnx             # all tests
 dotnet test tests/Architecture.Tests   # module boundary rules (FR-FND-001)
 dotnet test --filter "FR=FR-FND-003"   # tests of one requirement (tests carry FR and AS traits)
 scripts/compose-smoke.sh               # dev stack end to end (docker compose; COMPOSE="podman compose" for Podman), see deploy/compose/README.md
-scripts/compose-tenant-check.sh        # also compose-mail-check.sh, compose-invitation-check.sh and compose-mfa-check.py: real workflows through the stack
+scripts/compose-tenant-check.sh        # also compose-mail-check.sh, compose-invitation-check.sh, compose-mfa-check.py, compose-registration-check.py and compose-console-check.py (--browser): real workflows through the stack
+(cd web && npm run test -w console)    # web tests; also -w shared and -w account, and `npm run typecheck`
 dotnet run --project tools/Synvro.Gates -- license    # licence gate
 ```
 SDK pinned in `global.json` (10.0.403). Package versions are central in `Directory.Packages.props`; add a package only after its inventory entry and licence check.

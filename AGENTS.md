@@ -32,7 +32,7 @@ Work is split by directory so that agents do not overwrite each other. **Stay in
 
 | Area | Owner | Notes |
 |---|---|---|
-| `web/` (Console, Account Portal, shared client) | **Web agent** (for example Codex) | Specs 017 and 018. Start with `web/README.md` |
+| `web/` (Console, Account Portal, shared client) | **Web agent**, if one is working; since 2026-11-25 the backend agent also works here at the owner's request | Specs 017 and 018. Start with `web/README.md` |
 | `src/`, `tests/`, `tools/`, `deploy/`, `.github/` | **Backend agent** (Claude Code) | .NET solution, hosts, CI |
 | `specs/`, `docs/` | Shared, **by request only** | Contract changes are described in a message or a change request and applied by the backend agent, so each side sees them in review |
 | `specs/*/contracts/openapi.yaml` | Backend agent | The web agent proposes changes; it never edits them silently |
@@ -47,7 +47,7 @@ dotnet run --project tools/Synvro.Gates -- license              # licence gate
 dotnet run --project tools/Synvro.Gates -- openapi-diff-dir <baseSpecs> specs   # breaking-change check
 ```
 Current state and what may be worked on: `docs/requirements/implementation-status.md` and `security-integration-gaps.md`. **No new major feature starts before the listed gaps are handled (owner, 2026-11-25).** Accepted contract changes, including follow-ups for the web agent, are in `docs/architecture/api/contract-changes.md`.
-Web commands are defined by the web agent in `web/README.md` and must be added to this file when they exist.
+Web commands are in `web/README.md` ("Commands").
 
 ## Definition of done (every task)
 Failing test first and now passing; no new analyzer or lint warnings; no secrets in logs or storage; dependency rule respected; contracts unchanged or changed through the owner; the task ticked in the module's `tasks.md`; anything the spec was silent about listed, not assumed.

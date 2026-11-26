@@ -36,7 +36,7 @@ Then open <https://platform.auth.localhost:18443/console/>, accept the self-sign
 ## First-run setup and the first sign-in
 The setup token (valid 30 minutes) is never logged. The web host leaves it in a file on its in-memory `/tmp`; read it once with `docker compose exec web dotnet Synvro.Host.Web.dll setup-token`, which prints it and removes the file. Restarting the `web` service while setup is open issues a new one.
 
-Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin application returns to (https, or http on loopback). `POST /setup/owner` on the Platform Organization's host answers 503 `setup.admin_sign_in_unconfigured` without it. Setup creates the public client `synvro-admin-console` with that address; no administrator operation can change it. The owner signs in through it with authorization code and PKCE (scope `openid admin`) and must set up an authenticator. `scripts/compose_owner.py` does exactly this for the checks. There is no bootstrap client or secret.
+Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin application returns to (https, or http on loopback). `POST /setup/owner` on the Platform Organization's host answers 503 `setup.admin_sign_in_unconfigured` without it. Setup creates the client `synvro-admin-console` with that address (public here; confidential, with its secret in OpenBao, when the Console is enabled); no administrator operation can change it. Without the Console the owner signs in through it with authorization code and PKCE (scope `openid admin`) and must set up an authenticator. `scripts/compose_owner.py` does exactly this for the checks. There is no bootstrap client or secret.
 
 ## Other end-to-end checks
 | Script (in `scripts/`) | What it drives |
@@ -47,7 +47,7 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 | `compose-registration-check.py` | a visitor registers at a tenant, confirms by real mail and signs in (writes one setting with SQL, because this stack has no Console) |
 | `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
-All five checks (these four and `compose-smoke.sh`) passed on 2026-11-25 on Docker Desktop (Windows) and on rootless Podman (Linux); CI runs them on Docker Engine. The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
+These checks, `compose-smoke.sh` and the two Console checks above passed on 2026-11-26 on rootless Podman (Linux); five of them passed earlier on Docker Desktop (Windows). CI is set up to run `compose-smoke.sh`, tenant, invitation, mail and MFA on Docker Engine, not the others. Each check removes the stack and its volumes when it ends (`KEEP=1` keeps them). The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
 
 ## Known development-only differences from production
 - Plain HTTP (`Protocol:RequireHttps=false`) and the OpenBao root token are used for development only.

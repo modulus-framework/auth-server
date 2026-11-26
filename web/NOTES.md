@@ -40,3 +40,8 @@ Findings from the web agent. Do not resolve by editing specs here; the backend a
 - CSP: inline styles are blocked except `<style>` elements carrying the page nonce (`__webpack_nonce__` set in `main.tsx` for Radix).
 - Real browser check: `web/e2e/console.e2e.mjs`, run through `scripts/compose-console-check.py --browser`.
 - Open: the Account Portal has no backend (`/account/v1` is not built), so it was not changed.
+
+## 2026-11-26: copying a Request (replaces the 2026-11-21 pitfall note)
+- The earlier advice to pass `body: input.body` with `duplex: "half"` is **wrong**: a browser without `Request.body` (as Firefox) sends no body, and Chromium refuses a streamed upload over HTTP/1.1. Use `rebuildRequest` (`@synvro/shared/api`), which names the method and passes the body as bytes. Test: `shared/test/request-body.test.ts` (a simulation; no real Firefox run).
+- A screen that holds form state must not recreate its client when the session re-renders (`getCsrfToken` is a new function each time): see `SettingsScreen`.
+- The settings screen offers only settings the server enforces (spec 017, FR-CON-004). Add a field only together with its enforcement.

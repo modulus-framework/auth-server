@@ -2,10 +2,10 @@
 
 Open-source, self-hosted, multi-organization Identity and Access Management platform built on ASP.NET Core and OpenIddict.
 
-**Current phase:** implementation of release R1, spec-driven. The backend is partly built and **not production-ready**. What works, what is missing and what comes next: [`docs/requirements/implementation-status.md`](docs/requirements/implementation-status.md) and the [security and integration gaps](docs/requirements/security-integration-gaps.md).
+**Current phase:** implementation of release R1, spec-driven. The backend and a first Identity Console are partly built and **not production-ready**. How to run it, what works, what is missing and where to continue ("Start here"): [`docs/requirements/implementation-status.md`](docs/requirements/implementation-status.md) and the [security and integration gaps](docs/requirements/security-integration-gaps.md).
 
 ## Build and run
-Needs the .NET SDK pinned in `global.json`; the integration tests and the Compose stack need a container engine.
+Needs the .NET SDK pinned in `global.json`; the integration tests and the Compose stack need a container engine; the web apps need Node (`cd web && npm ci`).
 ```
 dotnet build Synvro.slnx        # warnings are errors
 dotnet test Synvro.slnx

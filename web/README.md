@@ -2,6 +2,13 @@
 
 For the **web agent** (for example Codex). Read `AGENTS.md` first. Scope is specs **017 (Identity Console)** and **018 (Account Portal)** only. Everything here is derived from those specs, ADR-007, the OpenAPI contracts and the security baseline; where this brief is silent, ask before inventing.
 
+## Where it stands (2026-11-26)
+- **Console:** dashboard (statistics not built), organizations (list, suspend), users (list) and organization settings. It runs against the real BFF, on the Platform Organization's host and on each tenant's host.
+- **Account Portal:** a shell only; `/account/v1` and its BFF are not built.
+- **Shared:** the client is generated from the contracts; regenerate after any contract change (nothing checks this automatically yet, and CI runs no web step).
+- Code that copies a `Request` must use `rebuildRequest` from `@synvro/shared/api` (see `NOTES.md`, 2026-11-26).
+- The text below is the original brief. Its rules still apply; where it describes the backend as unbuilt, it is out of date.
+
 ## What you are building
 Two static single-page apps, plus a shared package:
 
@@ -34,7 +41,7 @@ Not yours: the **server-rendered login, consent, recovery and enrollment pages**
 - Operations declare `x-required-permission` and `x-step-up` (`max_age_seconds`): use them to drive UI behaviour, but **the server stays the sole authority** (FR-CON-002).
 
 ## BFF endpoints (both apps)
-`GET /bff/login?returnTo=` · `GET /bff/callback` · `GET /bff/logout` · `GET /bff/user` (`{authenticated, displayName, organization, csrfToken, capabilities}`) · `/bff/api/*` proxies to `/admin/v1/*` (Console) or `/account/v1/*` (Account Portal). The SPA only ever talks to `/bff/*` on its own origin. Contract: `specs/017-identity-console/contracts/openapi.yaml`, `specs/018-account-portal/contracts/openapi.yaml`.
+`GET /bff/login?returnTo=` · `GET /bff/callback` · `GET /bff/logout` · `GET /bff/user` (`{authenticated, displayName, organization, csrfToken}`; `organization` is the id, and permissions come from `/bff/api/me/capabilities`) · `/bff/api/*` proxies to `/admin/v1/*` (Console) or `/account/v1/*` (Account Portal). The SPA only ever talks to `/bff/*` on its own origin. Contract: `specs/017-identity-console/contracts/openapi.yaml`, `specs/018-account-portal/contracts/openapi.yaml`.
 
 ## Console (017)
 - **Routes and menus come from `GET /admin/v1/me/capabilities`** (spec 013 contract). A route the caller cannot use does not exist in the UI.
