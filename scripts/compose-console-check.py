@@ -420,6 +420,9 @@ def scenario(base):
     check(sql("select count(distinct scope_key) >= 3 from audit.chain_heads") == "t", "expected the platform's chain and one per organization that changed something")
     for action, outcome in (("user.sign_in", "success"), ("session.end", "success")):  # AS-AUD-02, as the real hosts write them
         check(sql(f"select count(*) > 0 from audit.audit_events where action = '{action}' and outcome = '{outcome}'") == "t", f"no {action} record in the stored trail")
+    # Changes name what they were about (FR-AUD-001). Without a target: a platform-scope entry, and a sign-in or second step that matched no account.
+    untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and action <> 'platform.scope.enter' and not (action = 'user.sign_in' and outcome = 'failure')")
+    check(untargeted == "", f"records without a target: {untargeted}")
     broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
     check(broken == "", f"a chain does not hold: {broken}")
 
