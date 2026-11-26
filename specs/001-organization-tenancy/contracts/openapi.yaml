@@ -884,6 +884,7 @@ components:
         password:
           type: object
           additionalProperties: true
+          description: '`minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform''s higher minimum) to 128.'
         mfa:
           type: object
           additionalProperties: true

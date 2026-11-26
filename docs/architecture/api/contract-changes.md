@@ -73,3 +73,8 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - 017: description only: the Console and its BFF are also served, over https, on each tenant's hostname.
 - 008: `PUT .../applications/{id}/mfa-policy` with `required: false` on an admin sign-in client answers 409 `application.system_managed`.
 - `GET /admin/v1/platform/admins` and `GET /admin/v1/reserved-slugs` now answer 403 `authz.denied` to anyone who is not a platform caller, whatever roles they hold. Both were meant for the platform only.
+
+## 2026-11-26: minimum password length is enforced (modules 001, 004; description and behaviour)
+- 001: description only: `OrganizationSettings.password.minLength` is documented as 12 to 128.
+- `PUT .../settings` and configuration import with `password.minLength` 10 or 11 now answer 422 `settings.below_platform_ceiling` (they were accepted and had no effect).
+- Operations that set a password answer 422 `user.password_too_short` below the organization's minimum, not only below 12.
