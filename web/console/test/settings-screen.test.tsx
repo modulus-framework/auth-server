@@ -61,6 +61,7 @@ function show(props: Partial<SettingsScreenProps> = {}) {
 const mfa = () => screen.getByRole("checkbox", { name: /two-step verification/i }) as HTMLInputElement;
 const selfRegistration = () => screen.getByRole("checkbox", { name: /create their own account/i }) as HTMLInputElement;
 const days = () => screen.getByRole("spinbutton", { name: /invitation/i }) as HTMLInputElement;
+const passwordLength = () => screen.getByRole("spinbutton", { name: "Minimum password length" }) as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
 const loaded = () => screen.findByRole("heading", { name: "Organization settings" });
 
@@ -72,8 +73,10 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(mfa().checked).toBe(false);
     expect(selfRegistration().checked).toBe(false);
     expect(days().value).toBe("5");
+    expect(passwordLength().value).toBe("14");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
-    expect(screen.queryByText(/password length|session lifetime|origin/i)).toBeNull();
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(2);
+    expect(screen.queryByText(/session lifetime|origin/i)).toBeNull();
     expect(save().disabled).toBe(true);
   });
 
@@ -121,6 +124,33 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(days().getAttribute("aria-invalid")).toBe("true");
   });
 
+  it("saves a longer minimum password length as a number [AS=AS-USR-23]", async () => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.clear(passwordLength());
+    await user.type(passwordLength(), "20");
+    await user.click(save());
+
+    expect(await screen.findByText("Settings saved.")).toBeDefined();
+    expect(puts[0]!.body).toEqual({ ...document(), password: { minLength: 20 } });
+  });
+
+  // 10 and 11 could be stored before the minimum was enforced; the server now refuses them, so the screen says what to do.
+  it.each(["11", "129", "12.5", ""])("does not save a minimum password length of '%s'", async (value) => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.clear(passwordLength());
+    if (value !== "") await user.type(passwordLength(), value);
+
+    expect(save().disabled).toBe(true);
+    expect(screen.getByText("Enter a whole number from 12 to 128.")).toBeDefined();
+    expect(passwordLength().getAttribute("aria-invalid")).toBe("true");
+  });
+
   it("is read-only without the update permission", async () => {
     show({ canUpdate: false });
     await loaded();
@@ -128,6 +158,7 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(mfa().disabled).toBe(true);
     expect(selfRegistration().disabled).toBe(true);
     expect(days().disabled).toBe(true);
+    expect(passwordLength().disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.getByText("You can view these settings but not change them.")).toBeDefined();
   });

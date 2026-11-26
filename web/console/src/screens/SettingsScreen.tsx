@@ -9,6 +9,7 @@ import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
 
 /** The parts of the settings document this screen reads. Everything else is carried through untouched. */
 interface SettingsDocument {
+  password: Record<string, unknown>;
   mfa: Record<string, unknown>;
   registration: Record<string, unknown>;
   [key: string]: unknown;
@@ -20,6 +21,7 @@ interface Loaded {
 }
 
 interface Values {
+  passwordMinLength: string;
   mfaRequired: boolean;
   selfRegistration: boolean;
   invitationDays: string;
@@ -28,8 +30,13 @@ interface Values {
 /** The server's default when no lifetime was ever stored. */
 const DEFAULT_INVITATION_DAYS = 7;
 
+/** The security baseline's floor, and the longest minimum the API accepts. The platform may require more; the server says so when saving. */
+const PASSWORD_MIN = 12;
+const PASSWORD_MAX = 128;
+
 function valuesOf(document: SettingsDocument): Values {
   return {
+    passwordMinLength: String(document.password["minLength"] ?? PASSWORD_MIN),
     mfaRequired: document.mfa["required"] === true,
     selfRegistration: document.registration["selfRegistration"] === true,
     invitationDays: String(document.registration["invitationLifetimeDays"] ?? DEFAULT_INVITATION_DAYS),
@@ -43,6 +50,7 @@ function changedFields(before: Values, after: Values): Partial<Values> {
 function withChanges(document: SettingsDocument, changes: Partial<Values>): SettingsDocument {
   return {
     ...document,
+    password: { ...document.password, ...(changes.passwordMinLength !== undefined ? { minLength: Number(changes.passwordMinLength) } : {}) },
     mfa: { ...document.mfa, ...(changes.mfaRequired !== undefined ? { required: changes.mfaRequired } : {}) },
     registration: {
       ...document.registration,
@@ -123,6 +131,8 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
 
   const changes = changedFields(valuesOf(loaded.document), values);
   const daysValid = /^[1-7]$/.test(values.invitationDays);
+  const passwordValid = /^\d{1,3}$/.test(values.passwordMinLength) && Number(values.passwordMinLength) >= PASSWORD_MIN && Number(values.passwordMinLength) <= PASSWORD_MAX;
+  const valid = daysValid && passwordValid;
   const edit = (change: Partial<Values>) => {
     setSaved(false);
     setValues({ ...values, ...change });
@@ -130,7 +140,7 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !daysValid || Object.keys(changes).length === 0) return;
+    if (busy || !valid || Object.keys(changes).length === 0) return;
     setBusy(true);
     setSaved(false);
     setSaveProblem(null);
@@ -185,6 +195,17 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
             disabled={!canUpdate}
             onChange={(mfaRequired) => edit({ mfaRequired })}
           />
+          <NumberField
+            id="password-length"
+            label="Minimum password length"
+            min={PASSWORD_MIN}
+            max={PASSWORD_MAX}
+            value={values.passwordMinLength}
+            valid={passwordValid}
+            help={passwordValid ? "From 12 to 128. Applies when a password is set or changed; existing passwords keep working." : "Enter a whole number from 12 to 128."}
+            disabled={!canUpdate}
+            onChange={(passwordMinLength) => edit({ passwordMinLength })}
+          />
         </fieldset>
         <fieldset disabled={!canUpdate}>
           <legend>New accounts</legend>
@@ -198,30 +219,22 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
               onChange={(selfRegistration) => edit({ selfRegistration })}
             />
           )}
-          <p>
-            <label htmlFor="invitation-days">Days an invitation stays valid</label>
-            <input
-              id="invitation-days"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={7}
-              step={1}
-              value={values.invitationDays}
-              disabled={!canUpdate}
-              aria-invalid={!daysValid}
-              aria-describedby="invitation-days-help"
-              onChange={(e) => edit({ invitationDays: e.target.value })}
-            />
-            <span id="invitation-days-help" className="help">
-              {daysValid ? "From 1 to 7. Invitations already sent keep their date." : "Enter a whole number from 1 to 7."}
-            </span>
-          </p>
+          <NumberField
+            id="invitation-days"
+            label="Days an invitation stays valid"
+            min={1}
+            max={7}
+            value={values.invitationDays}
+            valid={daysValid}
+            help={daysValid ? "From 1 to 7. Invitations already sent keep their date." : "Enter a whole number from 1 to 7."}
+            disabled={!canUpdate}
+            onChange={(invitationDays) => edit({ invitationDays })}
+          />
         </fieldset>
         {saveProblem !== null && <ProblemAlert problem={saveProblem} />}
         {canUpdate && (
           <p>
-            <button type="submit" disabled={busy || !daysValid || Object.keys(changes).length === 0}>
+            <button type="submit" disabled={busy || !valid || Object.keys(changes).length === 0}>
               Save changes
             </button>
           </p>
@@ -260,6 +273,18 @@ function Toggle({ id, label, help, checked, disabled, onChange }: { id: string; 
     <p className="toggle">
       <input id={id} type="checkbox" checked={checked} disabled={disabled} aria-describedby={`${id}-help`} onChange={(e) => onChange(e.target.checked)} />
       <label htmlFor={id}>{label}</label>
+      <span id={`${id}-help`} className="help">
+        {help}
+      </span>
+    </p>
+  );
+}
+
+function NumberField({ id, label, min, max, value, valid, help, disabled, onChange }: { id: string; label: string; min: number; max: number; value: string; valid: boolean; help: string; disabled: boolean; onChange: (value: string) => void }): ReactNode {
+  return (
+    <p>
+      <label htmlFor={id}>{label}</label>
+      <input id={id} type="number" inputMode="numeric" min={min} max={max} step={1} value={value} disabled={disabled} aria-invalid={!valid} aria-describedby={`${id}-help`} onChange={(e) => onChange(e.target.value)} />
       <span id={`${id}-help`} className="help">
         {help}
       </span>
