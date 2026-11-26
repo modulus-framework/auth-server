@@ -35,3 +35,5 @@
 - [ ] T020 Extend redaction canary corpus; verify audit and metrics for every privileged command
 - [ ] T021 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T022 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+**Slice (2026-11-26): targets (part of FR-AUD-001, AS-AUD-01).** Every audited command declares what it acted on (`IAuditedCommand<TResponse>`; without a declaration it does not compile), with the id taken from the response for creations; the records for registration, password reset and the two system-created sign-in clients name theirs too. No migration (the store already kept a target). Tests: `AuditTargetTests` (a case per command; a new one fails until it has a case), `AuditStoreTests`, `RegistrationTests`, `PasswordResetTests`, `compose-console-check.py`. **Open:** IP and user-agent hash (owner question, spec section 9), before and after values or changed field names.
