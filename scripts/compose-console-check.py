@@ -6,7 +6,7 @@ authenticator that a platform administrator needs), reads and writes through /bf
 need the antiforgery token; requests from elsewhere are refused; step-up asks for a new authentication. This script reads PostgreSQL and never writes to it.
 
 Tenant administration (AS-CON-09, AS-APP-15, AS-APP-16, gap G-23): the owner creates a tenant; its owner accepts the invitation from the real mail, signs in on the tenant's own host (where
-an authenticator is forced) and switches self-registration on through the API. Sessions of one host do not work on the other. Then the tenant owner takes every built-in organization role
+an authenticator is forced) and switches self-registration on through the API, then raises the password minimum, which a registering visitor and a new user must then meet (AS-USR-23). Sessions of one host do not work on the other. Then the tenant owner takes every built-in organization role
 and tries what belongs to the platform or to another organization: all of it is refused (AS-PLT-07).
 
 With --browser the same stack is driven by a real Chromium instead (web/e2e/console.e2e.mjs; needs `npm ci` in web/; CHROMIUM_PATH selects a browser, SCREENSHOTS a directory).
@@ -192,6 +192,34 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         status, _, body = call(f"organizations/{tenant}/settings", body=settings, method="PUT", headers={"If-Match": headers.get("ETag")})
         check(status == 200, f"changing the settings answered {status}: {body}")
         wait("registration to open", lambda: owner.request("/auth/register")[0] == 200)
+
+        # The password minimum the tenant chooses is enforced (AS-USR-23): below the baseline it cannot be stored; a longer one applies to the next password anyone chooses.
+        status, headers, body = call(f"organizations/{tenant}/settings")
+        settings = json.loads(body)
+        etag = headers.get("ETag")
+        settings["password"] = {**settings["password"], "minLength": 11}
+        status, _, body = call(f"organizations/{tenant}/settings", body=settings, method="PUT", headers={"If-Match": etag})
+        check(status == 422 and "settings.below_platform_ceiling" in body, f"a minimum below the baseline answered {status}: {body}")
+        settings["password"] = {**settings["password"], "minLength": 40}
+        status, _, body = call(f"organizations/{tenant}/settings", body=settings, method="PUT", headers={"If-Match": etag})
+        check(status == 200, f"raising the password minimum answered {status}: {body}")
+        too_short, long_enough = "marigold-teapot-staircase-81", "marigold-teapot-staircase-81-orbit-walnut"
+        status, _, body = call(f"organizations/{tenant}/users", body={"username": "short-password", "initialPassword": too_short}, method="POST", headers={"Idempotency-Key": "short-" + slug})
+        check(status == 422 and code_of(body) == "user.password_too_short", f"an administrator's short initial password answered {status}: {body}")
+
+        visitor, visitor_email = Browser(base), f"visitor-{slug}@mail.example"
+        _, _, page = visitor.request("/auth/register")
+        status, _, answer = visitor.request("/auth/register", {"csrf": field(page, "csrf"), "email": visitor_email, "display_name": "Visitor"})
+        check(status == 200 and "Check your email" in answer, f"registering answered {status}: {answer[-400:]}")
+        verification = wait("the verification mail", lambda: mails_to(visitor_email))[0]
+        verify = re.search(rf"https://{re.escape(host)}(?::\d+)?/auth/verify-email\?token=([A-Za-z0-9_-]+)", (verification.get("Text") or "") + (verification.get("HTML") or ""))
+        check(verify, "no verification link on the tenant's host")
+        _, _, page = visitor.request("/auth/verify-email?token=" + verify.group(1))
+        check("at least 40 characters" in page and 'minlength="40"' in page, "the page must state the organization's minimum")
+        _, _, page = visitor.request("/auth/verify-email", {"csrf": field(page, "csrf"), "token": verify.group(1), "password": too_short, "confirm": too_short})
+        check("must have at least 40 characters" in page, f"a short password answered: {page[-400:]}")
+        status, _, answer = visitor.request("/auth/verify-email", {"csrf": field(page, "csrf"), "token": verify.group(1), "password": long_enough, "confirm": long_enough})
+        check("Account ready" in answer, f"the same link with a long enough password answered {status}: {answer[-400:]}")
 
         # Whatever organization roles its administrator takes, nothing of the platform or of another organization opens (AS-PLT-07).
         status, _, body = call(f"organizations/{tenant}/users?limit=25")
