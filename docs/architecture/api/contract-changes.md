@@ -2,6 +2,11 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-26: module 001, what the session lifetime does
+- **Accepted by:** owner, 2026-11-26 (both rules of AS-SES-18 and AS-SES-19).
+- **Contract version:** `1.0.0-draft.4` to `1.0.0-draft.5`. Description only: the schema is unchanged.
+- **Behaviour without a schema change (modules 011 and 007):** `settings.session.absoluteLifetimeMinutes` is now enforced, including for values stored earlier. The token endpoint answers `invalid_grant` for a code or refresh token whose sign-in session is past its lifetime, `offline_access` included. Before, a refresh token worked for 30 days.
+
 ## 2026-11-25: module 002, the setup token lasts 30 minutes
 - **Accepted by:** owner, 2026-11-25 (FR-PLT-001, AS-PLT-03).
 - **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`. Description only: the schema is unchanged.

@@ -314,6 +314,7 @@ export interface components {
             mfa: {
                 [key: string]: unknown;
             };
+            /** @description `absoluteLifetimeMinutes` (required positive integer, 720 when never chosen): how long after sign-in a session may live, never above the platform's maximum (default 43200). It also ends code and refresh token exchanges of that sign-in. A shorter value applies to sessions already open; a longer one only to new sign-ins. Idle timeout and concurrent-session limit are not settings yet. */
             session: {
                 [key: string]: unknown;
             };

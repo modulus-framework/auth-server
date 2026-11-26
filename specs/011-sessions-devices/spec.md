@@ -68,6 +68,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-SES-14 [FR-SES-009] Given `approval_mode=enrollment-code`, when a code is used twice, after expiry, or by another user, then it is refused; the code is stored hashed and shown once.
 - AS-SES-15 [FR-SES-010] Given a user with `max_devices_per_user` approved devices, when another enrollment is requested, then it is refused; a user can revoke their own device; an administrator without `device.approve` gets 403 and the denial is audited; revoking the last `Approved` device under `enforce` warns first.
 - AS-SES-16 [FR-SES-011] Given `monitor`, when a user signs in from an unknown device, then access is allowed, `device.access_denied` is recorded with `enforced=false`, and the report lists the user; when an organization owner switches `enforce` to `monitor` (step-up), then new sign-ins succeed immediately.
+- AS-SES-18 [FR-SES-002] Given an organization's `session.absoluteLifetimeMinutes` (720 when never chosen, never above the platform ceiling), when a user signs in, then the session ends that long after sign-in regardless of activity; when an administrator shortens the setting, then a session already open that is older than the new limit is refused on its next use; when the setting is lengthened, then no session already open lasts longer than it was given at sign-in; when the setting cannot be read, then no session is created or accepted. *(Owner decision 2026-11-26)*
+- AS-SES-19 [FR-SES-002] Given a sign-in session past its absolute lifetime, when a code or refresh token issued under it (also with `offline_access`) is exchanged, then `invalid_grant` and no token is issued; a session that is only idle, or that a new sign-in in the same browser replaced, does not by this rule end its refresh tokens before its absolute lifetime. *(Owner decision 2026-11-26)*
 - AS-SES-17 [FR-SES-012] Given any device lifecycle transition or policy change, when it completes, then an audit event exists, no key material or enrollment code appears in logs or events, and deleting the user removes the device registrations.
 
 ## 5. Non-functional requirements
@@ -92,6 +94,8 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- **Owner decisions, 2026-11-26** (FR-SES-002, absolute lifetime): a shortened lifetime applies at once to sessions already open (AS-SES-18); reaching it also ends code and refresh token exchanges, `offline_access` included (AS-SES-19).
+- **Open (found 2026-11-26):** the smallest lifetime the API accepts is 1 minute, so an administrator can make signing in almost useless, their own included; should there be a floor? The security baseline requires admin sessions of at most 8 hours, while the default is 720 minutes and the ceiling 43200: how is the admin limit applied to a session that also serves ordinary applications? Should reaching the lifetime send back-channel logout?
 - GeoIP: optional and operator-supplied. Synvro reads a configured MMDB-format file (a permissively licensed reader library is verified at version lock); no database is bundled or redistributed. DB-IP Lite (attribution licence) or MaxMind GeoLite2 (the operator accepts its terms) are examples *(decided by owner delegation 2026-11-20)*.
 ## 10. BRS coverage
 | FR | BRS reference |
