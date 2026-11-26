@@ -40,6 +40,46 @@ export interface paths {
         patch: operations["updateOrganization"];
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/owner-invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Invite a different address as the first owner
+         * @description Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop working when the request succeeds. The answer says nothing about the organization's users.
+         */
+        put: operations["replaceOwnerInvitation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organizationId}/owner-invitation:resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the owner invitation again
+         * @description Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop working when the request succeeds. The answer says nothing about the organization's users.
+         */
+        post: operations["resendOwnerInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}:suspend": {
         parameters: {
             query?: never;
@@ -201,7 +241,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List reserved slugs */
+        /**
+         * List reserved slugs
+         * @description Platform callers only; holding the permission in another organization is not enough.
+         */
         get: operations["listReservedSlugs"];
         /** Replace reserved slugs (platform owner only) */
         put: operations["putReservedSlugs"];
@@ -236,10 +279,26 @@ export interface components {
         OrganizationCreate: {
             name: string;
             slug: string;
-            hostname: string;
+            primaryHostname: string;
+            /** @description Not supported yet. Sending it returns 422 organization.field_not_supported. */
             template?: string;
+            /**
+             * Format: email
+             * @description The future organization-owner. That person is invited into the new organization once it is Active and holds the role only after accepting. Never returned, logged or put in an event.
+             */
+            ownerEmail: string;
+        };
+        OwnerInvitationReplace: {
             /** Format: email */
-            ownerEmail?: string;
+            ownerEmail: string;
+        };
+        OwnerInvitation: {
+            /** Format: uuid */
+            organizationId: string;
+            /** @enum {string} */
+            status: "pending";
+            /** Format: date-time */
+            requestedAt: string;
         };
         OrganizationPatch: {
             name?: string;
@@ -248,6 +307,7 @@ export interface components {
             reason: string;
         };
         OrganizationSettings: {
+            /** @description `minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform's higher minimum) to 128. */
             password: {
                 [key: string]: unknown;
             };
@@ -257,6 +317,7 @@ export interface components {
             session: {
                 [key: string]: unknown;
             };
+            /** @description Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. */
             registration: {
                 [key: string]: unknown;
             };
@@ -303,6 +364,11 @@ export interface components {
         ImportRequest: {
             document: components["schemas"]["ConfigDocument"];
             dryRun: boolean;
+            /**
+             * Format: email
+             * @description Required when dryRun is false, because a real import creates an organization (as in OrganizationCreate).
+             */
+            ownerEmail?: string;
         };
         ImportResult: {
             dryRun: boolean;
@@ -600,6 +666,78 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    replaceOwnerInvitation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerInvitationReplace"];
+            };
+        };
+        responses: {
+            /** @description Accepted; the mail is sent asynchronously */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    resendOwnerInvitation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the mail is sent asynchronously */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];

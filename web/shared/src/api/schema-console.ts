@@ -159,6 +159,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Semantically invalid (`validation.failed`, `idempotency.key_reuse`). */
+        UnprocessableEntity: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Missing or invalid credentials (code `auth.unauthenticated`), or step-up required (`auth.step_up_required`). */
         Unauthorized: {
             headers: {
@@ -213,15 +222,6 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Semantically invalid (`validation.failed`, `idempotency.key_reuse`). */
-        UnprocessableEntity: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
     };
     parameters: {
         /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
@@ -241,7 +241,10 @@ export interface operations {
     bffLogin: {
         parameters: {
             query?: {
+                /** @description A path under /console/; anything else returns to /console/. */
                 returnTo?: string;
+                /** @description Step-up. The person must authenticate again even with a live sign-in session (prompt=login). */
+                reauthenticate?: boolean;
             };
             header?: {
                 /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
@@ -289,6 +292,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
         };
     };

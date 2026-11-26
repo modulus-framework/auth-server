@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Create the single platform owner; disables setup mode permanently
-         * @description Requires the one-time setup token (hash stored, 15 min expiry). 409 once setup is completed (AS-PLT-02).
+         * @description Requires the one-time setup token (hash stored, 30 min expiry). 409 once setup is completed (AS-PLT-02). 503 `setup.admin_sign_in_unconfigured`, with nothing created, while the installation has no valid admin sign-in redirect address (AS-PLT-18).
          */
         post: operations["setupOwner"];
         delete?: never;
@@ -501,6 +501,13 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
+            /** @description Setup cannot complete; nothing was created and the token still works */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getPlatformSettings: {

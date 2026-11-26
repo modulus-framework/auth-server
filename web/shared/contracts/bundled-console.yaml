@@ -3,7 +3,7 @@ info:
   title: 'Synvro Identity Console: static SPA and BFF'
   version: 1.0.0-draft
   description: |-
-    The Console is a static React SPA served under /console/ on the Platform Organization host. The BFF performs the OIDC code flow as a confidential client, keeps tokens server-side, sets a __Host- session cookie and proxies /bff/api/* to /admin/v1/*. No token is ever reachable from JavaScript.
+    The Console is a static React SPA served under /console/ on the Platform Organization host and, over https, on the registered hostname of every other Active organization. The BFF performs the OIDC code flow as a confidential client, keeps tokens server-side, sets a __Host- session cookie and proxies /bff/api/* to /admin/v1/*. No token is ever reachable from JavaScript.
 
     Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match, camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.
   license:
@@ -29,6 +29,13 @@ paths:
           required: false
           schema:
             type: string
+          description: A path under /console/; anything else returns to /console/.
+        - name: reauthenticate
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Step-up. The person must authenticate again even with a live sign-in session (prompt=login).
         - $ref: '#/components/parameters/CorrelationId'
       security: []
       responses:
@@ -68,6 +75,8 @@ paths:
                 type: string
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /bff/logout:
@@ -435,6 +444,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: Semantically invalid (`validation.failed`, `idempotency.key_reuse`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Unauthorized:
       description: Missing or invalid credentials (code `auth.unauthenticated`), or step-up required (`auth.step_up_required`).
       content:
@@ -467,12 +482,6 @@ components:
             $ref: '#/components/schemas/Problem'
     PreconditionFailed:
       description: If-Match does not match the current version (`concurrency.stale`).
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-    UnprocessableEntity:
-      description: Semantically invalid (`validation.failed`, `idempotency.key_reuse`).
       content:
         application/problem+json:
           schema:

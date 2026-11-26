@@ -92,6 +92,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/users/{userId}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status of the newest invitation
+         * @description Lifecycle status only (`pending`, `expired`, `accepted`, `revoked`); an invitation whose address is no longer the user address shows as `revoked`. Delivery of the email is a separate notification delivery (module 003) and is not part of this resource.
+         */
+        get: operations["userInvitationGet"];
+        put?: never;
+        /**
+         * Invite a Pending user, or send the invitation again
+         * @description Issues a single-use invitation bound to the user email and queues the email. Sending again ends the earlier invitation and issues a new one; an expired one can be sent again. The link is built on the organization canonical host. The expiry is fixed when the invitation is issued from the organization setting `registration.invitationLifetimeDays` (1 to 7, default 7). `notificationQueued` says the email was handed to the queue, never that it was delivered; if queueing failed the invitation still exists (`notificationQueued: false`) and sending again retries. 409 `invitation.not_invitable` unless the user is Pending and has an email.
+         */
+        post: operations["userInvitationSend"];
+        /**
+         * Revoke the open invitation
+         * @description Idempotent: revoking again, or after expiry, returns the invitation as it is. 404 only when the user was never invited.
+         */
+        delete: operations["userInvitationRevoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/users/{userId}:unlock": {
         parameters: {
             query?: never;
@@ -338,6 +366,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Invitation: {
+            /** @enum {string} */
+            status: "pending" | "expired" | "accepted" | "revoked";
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            acceptedAt?: string | null;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            /** @description Only in the answer to a send. True means queued for delivery, not delivered. */
+            notificationQueued?: boolean | null;
+        };
         User: {
             /** Format: uuid */
             id: string;
@@ -369,6 +411,7 @@ export interface components {
                 [key: string]: unknown;
             };
             initialPassword?: string;
+            /** @description Creates the user and then issues an invitation as a separate step (needs `user.invite` and an email; the user is Pending only without `initialPassword`). The user is kept whatever happens to the invitation; the response has an `invitation` object (an Invitation, or `{error}`). */
             sendInvitation?: boolean;
         };
         UserPatch: {
@@ -422,7 +465,7 @@ export interface components {
             newPassword: string;
         };
         Register: {
-            username: string;
+            username?: string;
             /** Format: email */
             email: string;
             password: string;
@@ -877,6 +920,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    userInvitationGet: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation. Never contains the token or the address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    userInvitationSend: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Makes a creating POST safe to retry (24 h). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation. Never contains the token or the address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    userInvitationRevoke: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation. Never contains the token or the address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
                 };
             };
             400: components["responses"]["BadRequest"];

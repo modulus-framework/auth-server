@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.4
   description: |-
     Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import, reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -186,6 +186,88 @@ paths:
           $ref: '#/components/responses/Conflict'
         '412':
           $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/owner-invitation:
+    put:
+      tags:
+        - Organizations
+      operationId: replaceOwnerInvitation
+      summary: Invite a different address as the first owner
+      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop working when the request succeeds. The answer says nothing about the organization's users.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.create
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.replace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerInvitationReplace'
+      responses:
+        '202':
+          description: Accepted; the mail is sent asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerInvitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/owner-invitation:resend:
+    post:
+      tags:
+        - Organizations
+      operationId: resendOwnerInvitation
+      summary: Send the owner invitation again
+      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop working when the request succeeds. The answer says nothing about the organization's users.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.create
+      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.resend
+      responses:
+        '202':
+          description: Accepted; the mail is sent asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerInvitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':
@@ -617,6 +699,7 @@ paths:
         - Organizations
       operationId: listReservedSlugs
       summary: List reserved slugs
+      description: Platform callers only; holding the permission in another organization is not enough.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -736,17 +819,47 @@ components:
           type: string
         slug:
           type: string
-        hostname:
+        primaryHostname:
           type: string
         template:
           type: string
+          description: Not supported yet. Sending it returns 422 organization.field_not_supported.
         ownerEmail:
           type: string
           format: email
+          maxLength: 254
+          description: The future organization-owner. That person is invited into the new organization once it is Active and holds the role only after accepting. Never returned, logged or put in an event.
       required:
         - name
         - slug
-        - hostname
+        - primaryHostname
+        - ownerEmail
+    OwnerInvitationReplace:
+      type: object
+      properties:
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+      required:
+        - ownerEmail
+    OwnerInvitation:
+      type: object
+      properties:
+        organizationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - pending
+        requestedAt:
+          type: string
+          format: date-time
+      required:
+        - organizationId
+        - status
+        - requestedAt
     OrganizationPatch:
       type: object
       properties:
@@ -765,6 +878,7 @@ components:
         password:
           type: object
           additionalProperties: true
+          description: '`minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform''s higher minimum) to 128.'
         mfa:
           type: object
           additionalProperties: true
@@ -774,6 +888,7 @@ components:
         registration:
           type: object
           additionalProperties: true
+          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization.'
         recovery:
           type: object
           additionalProperties: true
@@ -865,6 +980,11 @@ components:
           $ref: '#/components/schemas/ConfigDocument'
         dryRun:
           type: boolean
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: Required when dryRun is false, because a real import creates an organization (as in OrganizationCreate).
       required:
         - document
         - dryRun
