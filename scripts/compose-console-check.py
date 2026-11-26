@@ -263,6 +263,15 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
             result = run(CLI, "logs", container(name))
             check(client_secret not in result.stdout + result.stderr, f"the tenant's client secret is in the {name} log")
 
+        # The tenant's session lifetime is in force, for the session already open too (AS-SES-18).
+        check(owner.request("/auth/account/security")[0] == 200, "the tenant's sign-in session must be open")
+        status, headers, body = call(f"organizations/{tenant}/settings")
+        settings = json.loads(body)
+        settings["session"] = {**settings["session"], "absoluteLifetimeMinutes": 1}
+        status, _, body = call(f"organizations/{tenant}/settings", body=settings, method="PUT", headers={"If-Match": headers.get("ETag")})
+        check(status == 200, f"shortening the session lifetime answered {status}: {body}")
+        wait("the sign-in session to reach its one-minute lifetime", lambda: owner.request("/auth/account/security")[0] == 401)
+
         location, _ = go(owner, "/bff/logout", headers={"Sec-Fetch-Site": "same-origin"})
         check(location.startswith(browser_origin + "/connect/logout?"), "sign-out must end the tenant's sign-in session")
         go(owner, local(location), expect=(200,))
