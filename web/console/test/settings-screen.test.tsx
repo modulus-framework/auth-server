@@ -62,6 +62,7 @@ const mfa = () => screen.getByRole("checkbox", { name: /two-step verification/i 
 const selfRegistration = () => screen.getByRole("checkbox", { name: /create their own account/i }) as HTMLInputElement;
 const days = () => screen.getByRole("spinbutton", { name: /invitation/i }) as HTMLInputElement;
 const passwordLength = () => screen.getByRole("spinbutton", { name: "Minimum password length" }) as HTMLInputElement;
+const lifetime = () => screen.getByRole("spinbutton", { name: "Sign-in session lifetime (minutes)" }) as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
 const loaded = () => screen.findByRole("heading", { name: "Organization settings" });
 
@@ -75,8 +76,9 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(days().value).toBe("5");
     expect(passwordLength().value).toBe("14");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(2);
-    expect(screen.queryByText(/session lifetime|origin/i)).toBeNull();
+    expect(lifetime().value).toBe("600");
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(3);
+    expect(screen.queryByText(/origin|recovery|issuer/i)).toBeNull();
     expect(save().disabled).toBe(true);
   });
 
@@ -89,6 +91,43 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(selfRegistration().checked).toBe(false);
     expect(days().value).toBe("7");
     expect(save().disabled).toBe(true);
+  });
+
+  it("shows 720 minutes when no session lifetime was ever stored [AS=AS-SES-18]", async () => {
+    stored = { ...document(), session: {} as ReturnType<typeof document>["session"] };
+
+    show();
+    await loaded();
+
+    expect(lifetime().value).toBe("720");
+    expect(save().disabled).toBe(true);
+  });
+
+  it("saves a session lifetime as a number and says that open sessions are affected [AS=AS-SES-18]", async () => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    expect(screen.getByText(/a shorter time also ends sessions already open, yours included/i)).toBeDefined();
+    await user.clear(lifetime());
+    await user.type(lifetime(), "480");
+    await user.click(save());
+
+    expect(await screen.findByText("Settings saved.")).toBeDefined();
+    expect(puts[0]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 480 } });
+  });
+
+  it.each(["0", "43201", "1.5", ""])("does not save a session lifetime of '%s' minutes [AS=AS-SES-18]", async (value) => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.clear(lifetime());
+    if (value !== "") await user.type(lifetime(), value);
+
+    expect(save().disabled).toBe(true);
+    expect(screen.getByText("Enter a whole number from 1 to 43200.")).toBeDefined();
+    expect(lifetime().getAttribute("aria-invalid")).toBe("true");
   });
 
   it("saves with the ETag it read and leaves every other value as it was", async () => {
@@ -159,6 +198,7 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(selfRegistration().disabled).toBe(true);
     expect(days().disabled).toBe(true);
     expect(passwordLength().disabled).toBe(true);
+    expect(lifetime().disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.getByText("You can view these settings but not change them.")).toBeDefined();
   });

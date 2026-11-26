@@ -11,6 +11,7 @@ import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
 interface SettingsDocument {
   password: Record<string, unknown>;
   mfa: Record<string, unknown>;
+  session: Record<string, unknown>;
   registration: Record<string, unknown>;
   [key: string]: unknown;
 }
@@ -23,6 +24,7 @@ interface Loaded {
 interface Values {
   passwordMinLength: string;
   mfaRequired: boolean;
+  sessionMinutes: string;
   selfRegistration: boolean;
   invitationDays: string;
 }
@@ -34,10 +36,15 @@ const DEFAULT_INVITATION_DAYS = 7;
 const PASSWORD_MIN = 12;
 const PASSWORD_MAX = 128;
 
+/** The server's default when no session lifetime was ever stored, and the platform's default ceiling (30 days). A lower ceiling is reported by the server when saving. */
+const DEFAULT_SESSION_MINUTES = 720;
+const SESSION_MAX_MINUTES = 43200;
+
 function valuesOf(document: SettingsDocument): Values {
   return {
     passwordMinLength: String(document.password["minLength"] ?? PASSWORD_MIN),
     mfaRequired: document.mfa["required"] === true,
+    sessionMinutes: String(document.session["absoluteLifetimeMinutes"] ?? DEFAULT_SESSION_MINUTES),
     selfRegistration: document.registration["selfRegistration"] === true,
     invitationDays: String(document.registration["invitationLifetimeDays"] ?? DEFAULT_INVITATION_DAYS),
   };
@@ -52,6 +59,7 @@ function withChanges(document: SettingsDocument, changes: Partial<Values>): Sett
     ...document,
     password: { ...document.password, ...(changes.passwordMinLength !== undefined ? { minLength: Number(changes.passwordMinLength) } : {}) },
     mfa: { ...document.mfa, ...(changes.mfaRequired !== undefined ? { required: changes.mfaRequired } : {}) },
+    session: { ...document.session, ...(changes.sessionMinutes !== undefined ? { absoluteLifetimeMinutes: Number(changes.sessionMinutes) } : {}) },
     registration: {
       ...document.registration,
       ...(changes.selfRegistration !== undefined ? { selfRegistration: changes.selfRegistration } : {}),
@@ -132,7 +140,8 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
   const changes = changedFields(valuesOf(loaded.document), values);
   const daysValid = /^[1-7]$/.test(values.invitationDays);
   const passwordValid = /^\d{1,3}$/.test(values.passwordMinLength) && Number(values.passwordMinLength) >= PASSWORD_MIN && Number(values.passwordMinLength) <= PASSWORD_MAX;
-  const valid = daysValid && passwordValid;
+  const sessionValid = /^\d{1,5}$/.test(values.sessionMinutes) && Number(values.sessionMinutes) >= 1 && Number(values.sessionMinutes) <= SESSION_MAX_MINUTES;
+  const valid = daysValid && passwordValid && sessionValid;
   const edit = (change: Partial<Values>) => {
     setSaved(false);
     setValues({ ...values, ...change });
@@ -205,6 +214,21 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
             help={passwordValid ? "From 12 to 128. Applies when a password is set or changed; existing passwords keep working." : "Enter a whole number from 12 to 128."}
             disabled={!canUpdate}
             onChange={(passwordMinLength) => edit({ passwordMinLength })}
+          />
+          <NumberField
+            id="session-lifetime"
+            label="Sign-in session lifetime (minutes)"
+            min={1}
+            max={SESSION_MAX_MINUTES}
+            value={values.sessionMinutes}
+            valid={sessionValid}
+            help={
+              sessionValid
+                ? "Counted from sign-in, however active the person is; applications' refresh tokens end then too. A shorter time also ends sessions already open, yours included. A longer one applies from the next sign-in."
+                : `Enter a whole number from 1 to ${SESSION_MAX_MINUTES}.`
+            }
+            disabled={!canUpdate}
+            onChange={(sessionMinutes) => edit({ sessionMinutes })}
           />
         </fieldset>
         <fieldset disabled={!canUpdate}>
