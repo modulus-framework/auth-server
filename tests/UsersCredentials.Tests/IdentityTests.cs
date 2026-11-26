@@ -2,6 +2,7 @@ using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
@@ -48,11 +49,19 @@ public class IdentityTests
 
     private sealed class Corr : ICorrelationContext { public string Id => "corr-u"; }
 
-    private static (PlatformIdentityService Sut, Store Store, Outbox Outbox) Make()
+    private sealed class Passwords(int platformMinimum) : IOrganizationPasswordPolicy
+    {
+        public int PlatformMinimumLength => platformMinimum;
+
+        // Setup runs before the Platform Organization can be read by another connection, so its settings must not be asked for.
+        public Task<int> MinimumLengthAsync(Guid organizationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private static (PlatformIdentityService Sut, Store Store, Outbox Outbox) Make(int platformMinimum = 12)
     {
         var store = new Store();
         var outbox = new Outbox();
-        return (new PlatformIdentityService(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)), outbox, new Clock(), new SystemActor(), new Corr()), store, outbox);
+        return (new PlatformIdentityService(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)), new Passwords(platformMinimum), outbox, new Clock(), new SystemActor(), new Corr()), store, outbox);
     }
 
     // FR-USR-003: hashes are self-describing, salted and never the plain password.
@@ -115,7 +124,34 @@ public class IdentityTests
     [InlineData("short", "user.password_too_short")]
     [InlineData("admin-admin@example.com", "user.password_contains_username")]
     public void The_password_policy_rejects_weak_passwords(string password, string code) =>
-        Assert.Equal(code, PasswordPolicy.Check(password, "admin-admin@example.com").Error.Code);
+        Assert.Equal(code, PasswordPolicy.Check(password, "admin-admin@example.com", PasswordPolicy.MinLength).Error.Code);
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-23")]
+    public async Task The_first_owners_password_meets_the_platforms_minimum_length()
+    {
+        var (sut, store, _) = Make(platformMinimum: 30);
+
+        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, default);
+
+        Assert.Equal("user.password_too_short", result.Error.Code);
+        Assert.Empty(store.Added);
+    }
+
+    // A user may have no email address; the username then stands in the "must not contain" rule.
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-06")]
+    [InlineData("a-perfectly-good-password", "ada.lovelace", null)]
+    [InlineData("xx-Ada.Lovelace-xx-2026", "ada.lovelace", "user.password_contains_username")]
+    [InlineData("a-perfectly-good-password", "al", null)]
+    public void The_password_policy_works_for_a_user_without_an_email_address(string password, string username, string? code)
+    {
+        var result = PasswordPolicy.Check(password, username, PasswordPolicy.MinLength);
+
+        Assert.Equal(code, result.IsFailure ? result.Error.Code : null);
+    }
 
     // FR-PLT-002 via the identity port: the owner is Active, has a verified primary email and a hashed password.
     [Fact]

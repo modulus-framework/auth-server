@@ -38,17 +38,22 @@ public sealed record EmailAddress(string Value, string Normalized)
     }
 }
 
-/// <summary>Baseline password policy (F7): length and no username. The full policy (history, breached list, expiry) arrives with FR-USR-003.</summary>
+/// <summary>
+/// Baseline password policy (F7): length and no username. <c>minimumLength</c> is the organization's rule (<c>IOrganizationPasswordPolicy</c>); it can only raise <see cref="MinLength"/>.
+/// The full policy (history, breached list, expiry) arrives with FR-USR-003.
+/// </summary>
 public static class PasswordPolicy
 {
     public const int MinLength = 12;
     public const int MaxLength = 128;
 
-    public static Result Check(string? password, string normalizedEmail)
+    /// <param name="identifier">The normalised email address, or the username of a user without one.</param>
+    public static Result Check(string? password, string identifier, int minimumLength)
     {
-        if (password is null || password.Length < MinLength)
+        var required = Math.Max(MinLength, minimumLength);
+        if (password is null || password.Length < required)
         {
-            return Result.Failure(Error.Validation("user.password_too_short", $"The password must have at least {MinLength} characters."));
+            return Result.Failure(Error.Validation("user.password_too_short", $"The password must have at least {required} characters."));
         }
 
         if (password.Length > MaxLength)
@@ -56,9 +61,10 @@ public static class PasswordPolicy
             return Result.Failure(Error.Validation("user.password_too_long", $"The password may have at most {MaxLength} characters."));
         }
 
-        var local = normalizedEmail[..normalizedEmail.IndexOf('@', StringComparison.Ordinal)];
+        var local = identifier.Split('@')[0];
         // A very short local part ("o", "jo") would reject far too many passwords, so it is only checked from 4 characters.
-        return password.Contains(normalizedEmail, StringComparison.OrdinalIgnoreCase) || (local.Length >= 4 && password.Contains(local, StringComparison.OrdinalIgnoreCase))
+        // A short identifier that is the whole username is skipped like a short local part.
+        return (identifier.Contains('@', StringComparison.Ordinal) && password.Contains(identifier, StringComparison.OrdinalIgnoreCase)) || (local.Length >= 4 && password.Contains(local, StringComparison.OrdinalIgnoreCase))
             ? Result.Failure(Error.Validation("user.password_contains_username", "The password must not contain your username or email."))
             : Result.Success();
     }

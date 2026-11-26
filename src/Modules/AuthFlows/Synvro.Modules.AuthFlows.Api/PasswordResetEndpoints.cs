@@ -72,10 +72,10 @@ public static class PasswordResetEndpoints
         return AuthFlowsEndpoints.Page(http, "Check your email", $"<p>{WebUtility.HtmlEncode(Accepted)}</p>");
     }
 
-    private static IResult ShowReset(HttpContext http, IOrganizationContextAccessor organization, string? token) =>
+    private static async Task<IResult> ShowReset(HttpContext http, IOrganizationContextAccessor organization, string? token) =>
         organization.Current is null ? Results.StatusCode(StatusCodes.Status421MisdirectedRequest)
         : string.IsNullOrEmpty(token) || token.Length > MaxTokenLength ? Results.BadRequest()
-        : ResetPage(http, token, null);
+        : await ResetPage(http, token, null);
 
     private static async Task<IResult> SubmitReset(HttpContext http, IOrganizationContextAccessor organization, IPasswordResetPort reset)
     {
@@ -99,7 +99,7 @@ public static class PasswordResetEndpoints
 
         if (!string.Equals(password, form["confirm"].ToString(), StringComparison.Ordinal))
         {
-            return ResetPage(http, token, "The two passwords do not match.");
+            return await ResetPage(http, token, "The two passwords do not match.");
         }
 
         var result = await reset.CompleteAsync(current.OrganizationId.Value, token, password, http.RequestAborted);
@@ -110,7 +110,7 @@ public static class PasswordResetEndpoints
 
         // Only the policy messages are safe and useful to show; every token problem is the same answer.
         return result.Error.Code.StartsWith("user.password_", StringComparison.Ordinal)
-            ? ResetPage(http, token, result.Error.Message)
+            ? await ResetPage(http, token, result.Error.Message)
             : AuthFlowsEndpoints.Page(http, "Link not valid", "<p class=\"error\" role=\"alert\">The reset link is invalid or has expired. Request a new one.</p><p><a href=\"/auth/forgot-password\">Request a new link</a></p>");
     }
 
@@ -128,16 +128,17 @@ public static class PasswordResetEndpoints
             """);
     }
 
-    private static IResult ResetPage(HttpContext http, string token, string? error)
+    private static async Task<IResult> ResetPage(HttpContext http, string token, string? error)
     {
+        var minimum = await AuthFlowsEndpoints.PasswordMinimumAsync(http, http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current!.OrganizationId.Value);
         var csrf = AuthFlowsEndpoints.NewCsrf(http);
         return AuthFlowsEndpoints.Page(http, "Choose a new password", $"""
             {(error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{WebUtility.HtmlEncode(error)}</p>")}
             <form method="post" action="/auth/reset-password">
             <input type="hidden" name="csrf" value="{csrf}">
             <input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">
-            <label for="password">New password (at least 12 characters)</label>
-            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="12" required autofocus>
+            <label for="password">New password (at least {minimum} characters)</label>
+            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="{minimum}" required autofocus>
             <label for="confirm">Repeat the new password</label>
             <input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" required>
             <button type="submit">Change password</button>

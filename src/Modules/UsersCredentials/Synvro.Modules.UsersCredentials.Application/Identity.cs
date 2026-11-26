@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.Protocol.Contracts;
 using Synvro.Modules.Sessions.Contracts;
@@ -55,6 +56,7 @@ public interface IUserStore
 public sealed class PlatformIdentityService(
     IUserStore store,
     IPasswordHasher hasher,
+    IOrganizationPasswordPolicy passwords,
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
@@ -68,7 +70,8 @@ public sealed class PlatformIdentityService(
             return Result.Failure<Guid>(parsed.Error);
         }
 
-        var policy = PasswordPolicy.Check(password, parsed.Value.Normalized);
+        // The platform minimum: during setup the Platform Organization is not committed yet and has no settings of its own.
+        var policy = PasswordPolicy.Check(password, parsed.Value.Normalized, passwords.PlatformMinimumLength);
         if (policy.IsFailure)
         {
             return Result.Failure<Guid>(policy.Error);
@@ -187,7 +190,8 @@ public sealed class CreateUserHandler(
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
-    ICorrelationContext correlation) : ICommandHandler<CreateUserCommand, UserDto>
+    ICorrelationContext correlation,
+    IOrganizationPasswordPolicy passwords) : ICommandHandler<CreateUserCommand, UserDto>
 {
     public async Task<Result<UserDto>> HandleAsync(CreateUserCommand command, CancellationToken cancellationToken)
     {
@@ -219,7 +223,7 @@ public sealed class CreateUserHandler(
             return Result.Failure<UserDto>(user.Error);
         }
 
-        if (hasPassword && PasswordPolicy.Check(command.InitialPassword, email?.Value.Normalized ?? user.Value.Username) is { IsFailure: true } weak)
+        if (hasPassword && PasswordPolicy.Check(command.InitialPassword, email?.Value.Normalized ?? user.Value.Username, await passwords.MinimumLengthAsync(organization, cancellationToken)) is { IsFailure: true } weak)
         {
             return Result.Failure<UserDto>(weak.Error);
         }

@@ -13,7 +13,7 @@ namespace Synvro.Modules.OrganizationTenancy.Application.Settings;
 /// Platform policy that organization settings may not weaken (FR-RLM-005). The values are the <b>proposed</b> defaults listed in open-questions.md (spec is silent on the numbers):
 /// they are configuration, not constants, and the owner can change them without code changes.
 /// </summary>
-public sealed record PlatformCeilings(int MinPasswordLength = 10, bool MfaRequired = false, int MaxSessionLifetimeMinutes = 43200);
+public sealed record PlatformCeilings(int MinPasswordLength = 12, bool MfaRequired = false, int MaxSessionLifetimeMinutes = 43200);
 
 public sealed record SettingsResult(OrganizationSettingsDto Settings, int RowVersion);
 
@@ -112,7 +112,7 @@ public static partial class SettingsValidator
         {
             errors.Add(new("password.minLength", "settings.invalid_value"));
         }
-        else if (minLength < ceilings.MinPasswordLength)
+        else if (minLength < Math.Max(IOrganizationPasswordPolicy.Floor, ceilings.MinPasswordLength))
         {
             errors.Add(new("password.minLength", "settings.below_platform_ceiling"));
         }

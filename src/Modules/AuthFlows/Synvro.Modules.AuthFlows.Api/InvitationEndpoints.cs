@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.UsersCredentials.Contracts;
 
@@ -21,10 +22,10 @@ public static class InvitationEndpoints
         return endpoints;
     }
 
-    private static IResult Show(HttpContext http, IOrganizationContextAccessor organization, string? token) =>
+    private static async Task<IResult> Show(HttpContext http, IOrganizationContextAccessor organization, string? token) =>
         organization.Current is null ? Results.StatusCode(StatusCodes.Status421MisdirectedRequest)
         : string.IsNullOrEmpty(token) || token.Length > PasswordResetEndpoints.MaxTokenLength ? Results.BadRequest()
-        : FormPage(http, token, null);
+        : await FormPage(http, token, null);
 
     private static async Task<IResult> Submit(HttpContext http, IOrganizationContextAccessor organization, IInvitationPort invitations)
     {
@@ -48,7 +49,7 @@ public static class InvitationEndpoints
 
         if (!string.Equals(password, form["confirm"].ToString(), StringComparison.Ordinal))
         {
-            return FormPage(http, token, "The two passwords do not match.");
+            return await FormPage(http, token, "The two passwords do not match.");
         }
 
         var result = await invitations.RedeemAsync(current.OrganizationId.Value, token, password, http.RequestAborted);
@@ -58,20 +59,21 @@ public static class InvitationEndpoints
         }
 
         return result.Error.Code.StartsWith("user.password_", StringComparison.Ordinal)
-            ? FormPage(http, token, result.Error.Message)
+            ? await FormPage(http, token, result.Error.Message)
             : AuthFlowsEndpoints.Page(http, "Invitation not valid", "<p class=\"error\" role=\"alert\">The invitation is invalid or has expired. Ask your administrator to send a new one.</p>");
     }
 
-    private static IResult FormPage(HttpContext http, string token, string? error)
+    private static async Task<IResult> FormPage(HttpContext http, string token, string? error)
     {
+        var minimum = await AuthFlowsEndpoints.PasswordMinimumAsync(http, http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current!.OrganizationId.Value);
         var csrf = AuthFlowsEndpoints.NewCsrf(http);
         return AuthFlowsEndpoints.Page(http, "Set your password", $"""
             {(error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{WebUtility.HtmlEncode(error)}</p>")}
             <form method="post" action="/auth/accept-invitation">
             <input type="hidden" name="csrf" value="{csrf}">
             <input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">
-            <label for="password">Password (at least 12 characters)</label>
-            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="12" required autofocus>
+            <label for="password">Password (at least {minimum} characters)</label>
+            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="{minimum}" required autofocus>
             <label for="confirm">Repeat the password</label>
             <input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" required>
             <button type="submit">Create my account</button>

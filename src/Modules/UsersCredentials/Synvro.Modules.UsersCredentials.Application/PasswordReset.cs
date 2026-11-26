@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.Notifications.Contracts;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.Protocol.Contracts;
 using Synvro.Modules.Sessions.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
@@ -53,6 +54,7 @@ public sealed record PasswordResetOptions
 public sealed class PasswordResetService(
     IPasswordResetStore store,
     IPasswordHasher hasher,
+    IOrganizationPasswordPolicy passwords,
     INotificationSender notifications,
     TimeProvider time,
     ICorrelationContext correlation,
@@ -108,7 +110,7 @@ public sealed class PasswordResetService(
         }
 
         // The policy is checked before the token is used, so a weak password does not burn the link.
-        var policy = PasswordPolicy.Check(newPassword, target.EmailNormalized);
+        var policy = PasswordPolicy.Check(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken));
         if (policy.IsFailure)
         {
             return policy;

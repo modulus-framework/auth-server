@@ -92,6 +92,7 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
     private static partial Regex TokenInLink();
 
     private readonly Permissions _permissions = new();
+    private readonly TestPasswordPolicy _passwords = new();
     private readonly Capture _channel = new();
     private Flaky _sender = null!;
     private IHost _host = null!;
@@ -121,6 +122,7 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
                 s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
                 s.AddSingleton<INotificationSender>(_sender);
                 s.AddSingleton<IOrganizationInvitationPolicy>(new PostgresOrganizationInvitationPolicy(pg.App));
+                s.AddSingleton<IOrganizationPasswordPolicy>(_passwords);
             })
             .Configure(app =>
             {
@@ -204,6 +206,27 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
         var request = new HttpRequestMessage(HttpMethod.Post, "/auth/accept-invitation") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["csrf"] = csrf, ["token"] = token, ["password"] = password, ["confirm"] = password }) };
         request.Headers.Add("Cookie", page.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
         return await (await client.SendAsync(request)).Content.ReadAsStringAsync();
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-23")]
+    public async Task Accepting_an_invitation_applies_the_organizations_minimum_length_without_spending_the_link()
+    {
+        var a = Client("ia");
+        var (user, email) = await SeedPendingAsync(OrgA);
+        Assert.Equal(HttpStatusCode.OK, (await a.PostAsync(Url(OrgA, user), null)).StatusCode);
+        var token = await LatestTokenAsync(OrgA, email);
+        _passwords.Minimum = 30;
+
+        var form = await (await a.GetAsync(new Uri("/auth/accept-invitation?token=" + token, UriKind.Relative))).Content.ReadAsStringAsync();
+        var refused = await AcceptAsync(a, token, "another-password-1234");
+        var accepted = await AcceptAsync(a, token, "another-password-1234-and-longer");
+
+        Assert.Contains("at least 30 characters", form, StringComparison.Ordinal);
+        Assert.Contains("minlength=\"30\"", form, StringComparison.Ordinal);
+        Assert.Contains("must have at least 30 characters", refused, StringComparison.Ordinal);
+        Assert.Contains("Account ready", accepted, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -158,6 +158,23 @@ public class SettingsTests
         Assert.DoesNotContain("16", System.Text.Json.JsonSerializer.Serialize(payload.ChangedFields));
     }
 
+    // The security baseline's 12 is a floor: no platform configuration lets an organization store less, because less would never apply.
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-23")]
+    [InlineData(10)]
+    [InlineData(12)]
+    public async Task A_password_minimum_below_the_baseline_is_refused_whatever_the_platform_configures(int configured)
+    {
+        var h = new Harness(new PlatformCeilings(MinPasswordLength: configured));
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Password["minLength"] = 11), 1));
+
+        Assert.Contains(result.Error.Details, d => d is { Field: "password.minLength", Code: "settings.below_platform_ceiling" });
+        Assert.Empty(h.Repository.Settings);
+    }
+
     // AS-RLM-10: weaker than the platform ceiling → 422; stale row version → 409.
     [Fact]
     [Trait("FR", "FR-RLM-005")]

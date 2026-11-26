@@ -32,6 +32,7 @@ public sealed class RegistrationService(
     IRegistrationStore store,
     IOrganizationRegistrationPolicy policy,
     IPasswordHasher hasher,
+    IOrganizationPasswordPolicy passwords,
     INotificationSender notifications,
     TimeProvider time,
     ICorrelationContext correlation) : IRegistrationPort
@@ -91,7 +92,7 @@ public sealed class RegistrationService(
         }
 
         // Checked before the token is used, so a weak password does not spend the link.
-        var check = PasswordPolicy.Check(password, address);
+        var check = PasswordPolicy.Check(password, address, await passwords.MinimumLengthAsync(organizationId, cancellationToken));
         if (check.IsFailure)
         {
             return check;

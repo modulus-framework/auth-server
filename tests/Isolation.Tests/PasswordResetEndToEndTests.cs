@@ -77,6 +77,7 @@ public partial class PasswordResetEndToEndTests(PostgresFixture pg)
                 s.AddSingleton<IPasswordHasher>(Hasher);
                 s.AddSingleton(TimeProvider.System);
                 s.AddScoped<IPasswordResetPort, PasswordResetService>();
+                s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(new TestPasswordPolicy());
                 s.AddSingleton<IInvitationStore>(new PostgresInvitationStore(pg.App));
                 s.AddScoped<IInvitationPort, InvitationService>();
             })

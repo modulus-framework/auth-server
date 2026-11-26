@@ -75,13 +75,13 @@ public class PasswordResetTests(PostgresFixture pg)
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build()
+    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build(int minimumPasswordLength = 12)
     {
         var notifier = new Notifier();
         var sessions = new Sessions();
         var tokens = new Tokens();
         var clock = new Clock();
-        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
+        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, new TestPasswordPolicy { Minimum = minimumPasswordLength }, notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
     }
 
     private async Task<(Guid Id, string Email)> SeedAsync(Guid org, string username, string status = "Active")
@@ -119,6 +119,25 @@ public class PasswordResetTests(PostgresFixture pg)
     }
 
     private static string TokenOf(NotificationRequest request) => request.Variables["link"][(request.Variables["link"].IndexOf("token=", StringComparison.Ordinal) + 6)..];
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-23")]
+    public async Task A_reset_applies_the_organizations_minimum_length_without_spending_the_link()
+    {
+        var (service, notifier, _, _, _) = Build(minimumPasswordLength: 30);
+        var org = Guid.CreateVersion7();
+        var (_, email) = await SeedAsync(org, "ada");
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(Assert.Single(notifier.Sent));
+
+        var refused = await service.CompleteAsync(org, token, NewPassword, default); // 23 characters
+        var accepted = await service.CompleteAsync(org, token, NewPassword + "-and-longer", default);
+
+        Assert.Equal("user.password_too_short", refused.Error.Code);
+        Assert.Contains("30", refused.Error.Message, StringComparison.Ordinal);
+        Assert.True(accepted.IsSuccess);
+    }
 
     [Fact]
     [Trait("FR", "FR-USR-003")]

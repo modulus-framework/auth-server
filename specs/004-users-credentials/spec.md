@@ -46,6 +46,12 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-USR-009** Account deletion: self-request → grace 14 d **(proposed)** → anonymize (PII removed, tombstone retained) → emit `user.deleted`. Data-subject export of personal data. ⇢ USR-013, §8.3, F-10
 - **FR-USR-010** Account activity history (own and admin view). ⇢ USR-015
 
+**Minimum password length (architect decision, 2026-11-26, delegated by the owner; part of FR-USR-003).**
+- The minimum in force is the highest of: 12 (security baseline), the platform's configured minimum, and the organization's `settings.password.minLength`. An organization can make the rule stricter, never weaker. The maximum stays 128.
+- It applies whenever a password is chosen: user creation with an initial password, invitation acceptance, password reset and self-registration. First-run setup applies the platform minimum, because the Platform Organization has no settings yet. Passwords already set keep working and are not re-checked at sign-in.
+- A refused password does not spend an invitation, reset or verification link, and the page that asks for a password states the minimum in force.
+- An organization whose setting cannot be read refuses the change (fails closed).
+
 **Self-registration (architect decision, 2026-11-25; part of FR-USR-002).**
 - *Policy:* `settings.registration.selfRegistration` (boolean, default `false`). It is never in effect for the Platform Organization, where the administrators live. When it is off, the registration pages do not exist (404) and a link already sent no longer works.
 - *Form* (`/auth/register`, module 009): email address and an optional display name. **No password is asked**: someone who types another person's address could otherwise choose the password that person's account gets when they confirm it.
@@ -77,6 +83,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-USR-09 [FR-USR-004] Given 5 failures in 15 min, when the 6th login is attempted, then the account is Locked for 15 min (doubling to 24 h) and the correct password is also refused while locked; an admin unlock restores access.
 - AS-USR-21 [FR-USR-002] Given registration off (the default) or the Platform Organization, when the registration pages are asked for, then 404; given it is switched off after a link was sent, then the link is refused and nothing changes.
 - AS-USR-22 [FR-USR-002] Given an address that is verified, belongs to an administrator-created user, or already has an unfinished registration, when it registers, then the answer is the same as for a new address; only the unfinished registration gets a new link, the earlier link is dead, and a fourth request within an hour sends nothing.
+- AS-USR-23 [FR-USR-003] Given an organization whose minimum password length is 16, when a shorter password is chosen at user creation, invitation acceptance, password reset or self-registration, then it is refused with `user.password_too_short`, the link is not spent and the page states 16; one of 16 characters is accepted. Given a stored value below 12 or no value, then 12 applies.
 - AS-USR-20 [FR-USR-004] Given an account locked by wrong passwords, when its holder completes a password reset, then the new password signs in at once and the authenticator is still required; a refused reset (weak password, bad or used token) leaves the lock in place.
 - AS-USR-10 [FR-USR-005] Given an admin-only attribute, when the user edits their profile, then the attribute cannot be changed; given a custom attribute not mapped to a claim, then it never appears in tokens.
 - AS-USR-11 [FR-USR-006] Given an email change, when requested, then the old address stays valid and is notified until the new one is verified.

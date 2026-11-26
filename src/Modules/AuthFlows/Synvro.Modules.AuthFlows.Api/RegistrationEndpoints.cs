@@ -85,7 +85,7 @@ public static class RegistrationEndpoints
     private static async Task<IResult> ShowVerify(HttpContext http, IOrganizationContextAccessor organization, IRegistrationPort registration, string? token) =>
         !await OpenAsync(http, organization, registration) ? Results.NotFound()
         : string.IsNullOrEmpty(token) || token.Length > PasswordResetEndpoints.MaxTokenLength ? Results.BadRequest()
-        : VerifyPage(http, token, null);
+        : await VerifyPage(http, token, null);
 
     private static async Task<IResult> SubmitVerify(HttpContext http, IOrganizationContextAccessor organization, IRegistrationPort registration)
     {
@@ -109,7 +109,7 @@ public static class RegistrationEndpoints
 
         if (!string.Equals(password, form["confirm"].ToString(), StringComparison.Ordinal))
         {
-            return VerifyPage(http, token, "The two passwords do not match.");
+            return await VerifyPage(http, token, "The two passwords do not match.");
         }
 
         var result = await registration.CompleteAsync(organization.Current!.OrganizationId.Value, token, password, http.RequestAborted);
@@ -119,7 +119,7 @@ public static class RegistrationEndpoints
         }
 
         return result.Error.Code.StartsWith("user.password_", StringComparison.Ordinal)
-            ? VerifyPage(http, token, result.Error.Message)
+            ? await VerifyPage(http, token, result.Error.Message)
             : AuthFlowsEndpoints.Page(http, "Link not valid", $"<p class=\"error\" role=\"alert\">{WebUtility.HtmlEncode(InvalidLink)}</p><p><a href=\"/auth/register\">Register</a></p>");
     }
 
@@ -140,16 +140,17 @@ public static class RegistrationEndpoints
             """);
     }
 
-    private static IResult VerifyPage(HttpContext http, string token, string? error)
+    private static async Task<IResult> VerifyPage(HttpContext http, string token, string? error)
     {
+        var minimum = await AuthFlowsEndpoints.PasswordMinimumAsync(http, http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current!.OrganizationId.Value);
         var csrf = AuthFlowsEndpoints.NewCsrf(http);
         return AuthFlowsEndpoints.Page(http, "Confirm your address", $"""
             {(error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{WebUtility.HtmlEncode(error)}</p>")}
             <form method="post" action="/auth/verify-email">
             <input type="hidden" name="csrf" value="{csrf}">
             <input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">
-            <label for="password">Choose a password (at least 12 characters)</label>
-            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="12" required autofocus>
+            <label for="password">Choose a password (at least {minimum} characters)</label>
+            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="{minimum}" required autofocus>
             <label for="confirm">Repeat the password</label>
             <input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" required>
             <button type="submit">Create my account</button>

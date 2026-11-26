@@ -73,8 +73,10 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
     /// <summary>One organization's pages, with its own policy, clock and mailbox.</summary>
-    private sealed class Site(IHost host, PostgresFixture pg, Guid organization, Policy policy, Clock clock, Capture mail) : IDisposable
+    private sealed class Site(IHost host, PostgresFixture pg, Guid organization, Policy policy, TestPasswordPolicy passwords, Clock clock, Capture mail) : IDisposable
     {
+        public TestPasswordPolicy Passwords => passwords;
+
         public Guid Organization => organization;
 
         public Policy Policy => policy;
@@ -157,7 +159,7 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     private async Task<Site> StartAsync()
     {
         var organization = Guid.CreateVersion7();
-        var (policy, clock, mail) = (new Policy(), new Clock(), new Capture());
+        var (policy, passwords, clock, mail) = (new Policy(), new TestPasswordPolicy(), new Clock(), new Capture());
         var host = await new HostBuilder().ConfigureWebHost(web => web
             .UseTestServer()
             .ConfigureServices(s =>
@@ -171,6 +173,7 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
                 s.AddSingleton<INotificationSender>(new NotificationSender(new PostgresDeliveryStore(pg.App), new AesGcmPayloadSealer(Ring), new byte[16], TimeProvider.System));
                 s.AddSingleton<IRegistrationStore>(new PostgresRegistrationStore(pg.App));
                 s.AddSingleton<IOrganizationRegistrationPolicy>(policy);
+                s.AddSingleton<IOrganizationPasswordPolicy>(passwords);
                 s.AddSingleton<IPasswordHasher>(Hasher);
                 s.AddSingleton<TimeProvider>(clock);
                 s.AddScoped<IRegistrationPort, RegistrationService>();
@@ -187,10 +190,35 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
                 app.UseRateLimiter();
                 app.UseEndpoints(e => e.MapRegistrationEndpoints());
             })).StartAsync();
-        return new Site(host, pg, organization, policy, clock, mail);
+        return new Site(host, pg, organization, policy, passwords, clock, mail);
     }
 
     private static string NewEmail() => $"Visitor-{Guid.NewGuid():N}@Mail.Example";
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("FR", "FR-USR-002")]
+    [Trait("AS", "AS-USR-23")]
+    public async Task Confirming_a_registration_applies_and_states_the_organizations_minimum_length()
+    {
+        using var site = await StartAsync();
+        site.Passwords.Minimum = 30;
+        var email = NewEmail();
+        await site.RegisterAsync(email);
+        var token = site.LinkToken(0);
+
+        var form = await site.GetAsync("/auth/verify-email?token=" + token);
+        var refused = await site.ConfirmAsync(token, Password); // 26 characters
+        var stillPending = await site.UsersAsync(email);
+        await site.ConfirmAsync(token, Password + "-and-longer");
+
+        Assert.Contains("at least 30 characters", form.Body, StringComparison.Ordinal);
+        Assert.Contains("minlength=\"30\"", form.Body, StringComparison.Ordinal);
+        Assert.Contains("must have at least 30 characters", refused.Body, StringComparison.Ordinal);
+        Assert.Contains("minlength=\"30\"", refused.Body, StringComparison.Ordinal);
+        Assert.StartsWith("Pending", stillPending, StringComparison.Ordinal);
+        Assert.StartsWith("Active", await site.UsersAsync(email), StringComparison.Ordinal);
+    }
 
     [Fact]
     [Trait("FR", "FR-USR-002")]

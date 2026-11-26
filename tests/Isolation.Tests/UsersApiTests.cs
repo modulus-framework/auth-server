@@ -27,6 +27,8 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
     private static readonly Guid OrgA = Guid.CreateVersion7();
     private static readonly Guid OrgB = Guid.CreateVersion7();
 
+    private readonly TestPasswordPolicy _passwords = new();
+
     private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
     {
         public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(true);
@@ -65,6 +67,7 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddUsersModule(new Pbkdf2Options(1000));
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(_passwords);
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     var allow = new Allow();
@@ -170,6 +173,23 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal("Suspended", (await JsonAsync(await a.GetAsync(Url(OrgA, $"/{user}")))).GetProperty("status").GetString());
         Assert.Equal(System.Net.HttpStatusCode.Conflict, (await a.PostAsJsonAsync(Url(OrgA, $"/{user}:suspend"), new { reason = "test" })).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.OK, (await a.PostAsJsonAsync(Url(OrgA, $"/{user}:activate"), new { reason = "test" })).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-23")]
+    public async Task An_initial_password_must_meet_the_organizations_minimum_length()
+    {
+        var a = Client("a");
+        var name = $"min-{Guid.NewGuid():N}";
+        _passwords.Minimum = 30;
+
+        var refused = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "correct horse battery 9" });
+        var accepted = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "correct horse battery staple, nine" });
+
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("user.password_too_short", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(System.Net.HttpStatusCode.Created, accepted.StatusCode);
     }
 
     [Fact]

@@ -145,6 +145,12 @@ public static class AuthFlowsEndpoints
             && (await directory.FindAsync(organizationId, clientId, http.RequestAborted))?.MfaRequired == true;
     }
 
+    /// <summary>The minimum length the organization asks of a new password, for the pages that ask for one. Module 004 enforces it; this is what the page says.</summary>
+    internal static async Task<int> PasswordMinimumAsync(HttpContext http, Guid organizationId) =>
+        http.RequestServices.GetService(typeof(IOrganizationPasswordPolicy)) is IOrganizationPasswordPolicy policy
+            ? await policy.MinimumLengthAsync(organizationId, http.RequestAborted)
+            : IOrganizationPasswordPolicy.Floor;
+
     private static void SetChallengeCookie(HttpContext http, string challenge) =>
         http.Response.Cookies.Append(MfaCookie, challenge, new CookieOptions
         {
