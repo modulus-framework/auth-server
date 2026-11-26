@@ -35,7 +35,7 @@ Audit trail. Monthly partitions by `occurred_at`.
 | `prev_hash` | bytea | NOT NULL | OPS |
 | `hash` | bytea | NOT NULL (SHA-256 of `prev_hash` and canonical JSON) | OPS |
 
-**As built (migration 0001, 2026-11-26):** also `hash_version`; `actor_type` also allows `anonymous` (first-run setup and other requests without a caller), and a service client is stored as `application`; `data_jsonb` keeps only `roles`, and the `reason` of a platform-scope entry; `ip` is not captured yet. Monthly partitions for 2026 to 2035 and a default partition. A unique index must contain the partition key, so `(scope_key, seq)` is a plain index and the chain-head lock prevents a fork. The application role has `SELECT` only.
+**As built (migration 0001, 2026-11-26):** also `hash_version`; `actor_type` also allows `anonymous` (first-run setup and other requests without a caller), and a service client is stored as `application`; `data_jsonb` keeps only `roles`, the `methods` of a sign-in, the fixed code of why one `failure` happened, and the `reason` of a platform-scope entry; `ip` is not captured yet. Monthly partitions for 2026 to 2035 and a default partition. A unique index must contain the partition key, so `(scope_key, seq)` is a plain index and the chain-head lock prevents a fork. The application role has `SELECT` only.
 
 **Indexes and constraints:** unique `(scope_key, seq)`; `(organization_id, occurred_at DESC)`; `(organization_id, actor_id, occurred_at DESC)`; `(organization_id, action, occurred_at DESC)`.
 

@@ -32,6 +32,8 @@
 - [ ] T020 [P] Test: AS-MFA-09 `[FR-MFA-008]`. *Done-check:* tests exist, tagged `FR=FR-MFA-008`, and fail for the right reason
 - [ ] T021 Implement `FR-MFA-008`: `IAuthenticator` contract, capability descriptor, registry; deliver TOTP and recovery codes through it. *Done-check:* `dotnet test --filter "FR=FR-MFA-008"` green
 
+**Slice (2026-11-26):** every refused second-step code, counted or refused while locked, is audited (spec 015, AS-AUD-02). The MFA audit history (AS-MFA-10) is still open.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T022 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T023 Add every new organization-scoped endpoint to `Isolation.Tests`

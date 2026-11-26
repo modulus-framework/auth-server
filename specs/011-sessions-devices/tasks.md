@@ -44,6 +44,8 @@ Open: per-organization policies (FR-SES-002), concurrent-session limit with `blo
 
 **Slice (2026-11-26): absolute lifetime per organization (AS-SES-18, AS-SES-19; part of FR-SES-002, T008 and T009).** `IOrganizationSessionPolicy` (module 001 Contracts) reads `settings.session.absoluteLifetimeMinutes`, 720 when never chosen, within the platform ceiling, and fails closed. A session ends at the earlier of the end fixed at sign-in and sign-in plus the current setting; the token endpoint refuses code and refresh exchanges of a sign-in past that. Tests: `SessionTests`, `SessionsIntegrationTests`, `SessionLifetimePolicyTests`, `AuthorizationCodeTests`, `LoginFlowEndToEndTests`, `compose-console-check.py`. **Open:** idle timeout per organization (fixed 1 hour, so AS-SES-02 is only partly met), concurrent limit (AS-SES-03), remember-me, the session-policy API of the contract; the open questions in spec section 9.
 
+**Slice (2026-11-26):** creating, ending and revoking a session write their audit record in the same transaction (spec 015, AS-AUD-02). The session store and service are scoped, for the request's correlation id.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T030 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T031 Add every new organization-scoped endpoint to `Isolation.Tests`

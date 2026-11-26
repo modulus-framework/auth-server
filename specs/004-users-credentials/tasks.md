@@ -37,6 +37,8 @@
 Done: projects (Contracts, Domain, Application, Infrastructure; no Api yet), `users` schema (users, user_emails, password_credentials) with RLS, `IPasswordHasher` with an interim PBKDF2-HMAC-SHA256 implementation (BCL, 600 000 iterations, `NeedsRehash`; Argon2id replaces it once a library is verified in the dependency inventory), email normalisation, baseline password policy, `PlatformIdentityService` implementing `IPlatformIdentityPort` (first owner Active with verified email and hashed password; invited administrator Pending without credential; `user.created` event), wired into the web host and migrator. Tested: unit (22) and real PostgreSQL (setup end to end, RLS, per-organization username uniqueness).
 Open: everything else in T006–T030 (CRUD and search, registration, full password policy, reset, lockout, attributes, email change, import, bulk, deletion, activity), the other tables (`user_phones`, `password_history`, `verification_tokens`, ...), the Api project and OpenAPI, invitation delivery (needs module 003), Argon2id.
 
+**Slice (2026-11-26):** every refused password sign-in is audited (spec 015, AS-AUD-02).
+
 ## Final phase — Hardening and checkpoint
 - [ ] T026 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T027 Add every new organization-scoped endpoint to `Isolation.Tests`
