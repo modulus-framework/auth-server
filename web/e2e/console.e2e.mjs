@@ -126,6 +126,16 @@ try {
   await page.getByRole("cell", { name: OWNER }).first().waitFor();
   await snapshot("6-users");
 
+  step = "the platform's own settings never offer self-registration"; // the first owner is also organization-owner there, so may edit
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("heading", { name: "Organization settings" }).waitFor();
+  assert.ok(await page.getByRole("checkbox", { name: /two-step verification/ }).isEnabled());
+  assert.equal(await page.getByRole("checkbox", { name: /create their own account/ }).count(), 0, "the Platform Organization never allows self-registration");
+  assert.ok(await page.getByRole("button", { name: "Save changes" }).isDisabled(), "nothing to save yet");
+  await snapshot("6b-platform-settings");
+  await page.getByRole("link", { name: "Users" }).click();
+  await page.getByRole("cell", { name: OWNER }).first().waitFor();
+
   step = "reload keeps the session";
   await page.reload();
   await page.getByRole("cell", { name: OWNER }).first().waitFor();
@@ -177,22 +187,62 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.equal(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").count(), 1, "users only");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Settings"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
   await snapshot("9-tenant-users");
+
+  // AS-CON-11: the screen's own save, through the BFF, changes what visitors can do.
+  step = "the tenant owner turns self-registration on";
+  const registerPage = () => page.evaluate(async () => (await fetch("/auth/register")).status);
+  assert.equal(await registerPage(), 404, "closed by default");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("heading", { name: "Organization settings" }).waitFor();
+  await page.getByRole("checkbox", { name: /create their own account/ }).check();
+  await snapshot("10-tenant-settings");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByText("Settings saved.").waitFor();
+  assert.equal(await registerPage(), 200, "visitors may now register");
+
+  // AS-CON-06: another administrator saves in between.
+  step = "a concurrent change opens the conflict dialog and merging keeps both";
+  await page.getByRole("spinbutton", { name: /invitation/ }).fill("3");
+  const other = await page.evaluate(async () => {
+    const user = await (await fetch("/bff/user")).json();
+    const url = `/bff/api/organizations/${user.organization}/settings`;
+    const read = await fetch(url);
+    const settings = await read.json();
+    settings.mfa = { ...settings.mfa, required: true };
+    return (await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json", "X-CSRF-Token": user.csrfToken, "If-Match": read.headers.get("ETag") }, body: JSON.stringify(settings) })).status;
+  });
+  assert.equal(other, 200);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("alertdialog").getByText("Error reference:").waitFor();
+  await snapshot("11-conflict");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("alertdialog").count(), 1, "a choice is needed");
+  await page.getByRole("button", { name: "Keep my changes" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByText("Settings saved.").waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: "Organization settings" }).waitFor();
+  assert.equal(await page.getByRole("spinbutton", { name: /invitation/ }).inputValue(), "3", "my change");
+  assert.ok(await page.getByRole("checkbox", { name: /two-step verification/ }).isChecked(), "the other administrator's change");
+  assert.ok(await page.getByRole("checkbox", { name: /create their own account/ }).isChecked());
+
   await page.getByRole("link", { name: "Sign out" }).click();
   await page.getByText("You have been signed out.").waitFor();
 
   // Platform statistics (module 002) are not built; the dashboard says so. No other request may be missing.
-  assert.deepEqual([...new Set(notFound)], ["/bff/api/platform/stats"], "only the known missing endpoint");
+  assert.deepEqual([...new Set(notFound)], ["/bff/api/platform/stats", "/auth/register"], "only the known missing endpoint and the registration page while it was closed");
   // The browser logs every failed request: the missing statistics (404) and the one refused suspension this script asked for (409).
-  assert.equal(problems.filter((p) => p.includes("status of 409")).length, 1, "only the deliberate refusal");
+  assert.equal(problems.filter((p) => p.includes("status of 409")).length, 2, "only the deliberate refusal and the deliberate conflict");
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
   assert.deepEqual(unexpected, [], "no page error and no policy violation");
   assert.deepEqual(accessibility, [], "no WCAG violation in a real browser");
-  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users screen; no CSP violation, page error or axe violation");
+  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users and settings screens, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
 } catch (failure) {
   if (shots) await page.screenshot({ path: `${shots}/failure.png`, fullPage: true }).catch(() => {});
   console.log(`FAIL at step "${step}" (${page.url().split("?")[0]}): ${failure.message.split("\n").slice(0, 12).join("\n")}`);
