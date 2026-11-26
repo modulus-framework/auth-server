@@ -2,29 +2,15 @@
 // proxies /bff/api/* to /admin/v1/*. The generated admin clients (from the module
 // contracts) use /admin/v1/... paths, so we rewrite the prefix at fetch time.
 // FR-CON-006: types are generated; no hand-written request/response types.
-import { createAdminPlatformClient, createAdminOrganizationsClient, type BffClientOptions } from "@synvro/shared/api";
+import { createAdminPlatformClient, createAdminOrganizationsClient, rebuildRequest, type BffClientOptions } from "@synvro/shared/api";
 
 export function rewriteToBff(fetchImpl: typeof fetch): typeof fetch {
-  return (input, init) => {
+  return async (input, init) => {
     const url = input instanceof Request ? input.url : new URL(String(input), window.location.origin).toString();
     if (url.includes("/admin/v1")) {
       const target = url.replace("/admin/v1", "/bff/api");
       if (input instanceof Request) {
-        // jsdom's Request does not copy the method when used as init — rebuild explicitly.
-        return fetchImpl(
-          new Request(target, {
-            method: input.method,
-            headers: input.headers,
-            body: input.body,
-            credentials: input.credentials,
-            mode: input.mode,
-            cache: input.cache,
-            redirect: input.redirect,
-            referrerPolicy: input.referrerPolicy,
-            integrity: input.integrity,
-            ...(input.body !== null ? { duplex: "half" } : {}),
-          } as RequestInit),
-        );
+        return fetchImpl(await rebuildRequest(input, target));
       }
       return fetchImpl(target, init);
     }

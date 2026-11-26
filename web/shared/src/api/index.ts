@@ -48,6 +48,26 @@ function isStateChanging(method: string | undefined): boolean {
   return m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE";
 }
 
+/**
+ * A copy of a request with another address, headers or credentials mode. The body is passed on as bytes: Firefox has no `Request.body`, so passing that on loses the
+ * body, and Chromium sends a stream only over HTTP/2. Everything is named because jsdom does not copy the method from a Request used as init.
+ */
+export async function rebuildRequest(source: Request, url: string, headers: Headers = source.headers, credentials: RequestCredentials = source.credentials): Promise<Request> {
+  const bytes = await source.clone().arrayBuffer();
+  return new Request(url, {
+    method: source.method,
+    headers,
+    body: bytes.byteLength > 0 ? bytes : null,
+    credentials,
+    mode: source.mode,
+    cache: source.cache,
+    redirect: source.redirect,
+    referrerPolicy: source.referrerPolicy,
+    integrity: source.integrity,
+    signal: source.signal,
+  });
+}
+
 export function createBffClient<Paths extends {}>(options: BffClientOptions) {
   const newIdempotencyKey = options.newIdempotencyKey ?? (() => crypto.randomUUID());
   const wrappedFetch: typeof fetch = async (input, init) => {
@@ -68,21 +88,7 @@ export function createBffClient<Paths extends {}>(options: BffClientOptions) {
       }
     }
     if (input instanceof Request) {
-      // jsdom's Request does not copy the method when used as init — rebuild explicitly.
-      return (options.fetch ?? fetch)(
-        new Request(input.url, {
-          method: input.method,
-          headers,
-          body: input.body,
-          credentials: "same-origin",
-          mode: input.mode,
-          cache: input.cache,
-          redirect: input.redirect,
-          referrerPolicy: input.referrerPolicy,
-          integrity: input.integrity,
-          ...(input.body !== null ? { duplex: "half" } : {}),
-        } as RequestInit),
-      );
+      return (options.fetch ?? fetch)(await rebuildRequest(input, input.url, headers, "same-origin"));
     }
     return (options.fetch ?? fetch)(input, { ...requestInit, headers, credentials: "same-origin" });
   };
