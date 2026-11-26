@@ -31,7 +31,7 @@ public class SessionTests
             return Task.CompletedTask;
         }
 
-        public Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken ct)
+        public Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, SessionEnd how, DateTimeOffset now, CancellationToken ct)
         {
             if (!Rows.TryGetValue((organizationId, sessionId), out var row) || row.RevokedAt is not null) { return Task.FromResult(false); }
             Rows[(organizationId, sessionId)] = row with { RevokedAt = now };

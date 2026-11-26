@@ -51,6 +51,8 @@ public sealed class TotpTests
 
         public Task<TotpFactor?> FindAsync(Guid organizationId, Guid userId, CancellationToken ct) => Task.FromResult(Factor);
 
+        public Task RecordRejectedAsync(Guid organizationId, Guid userId, CancellationToken ct) => Task.CompletedTask;
+
         public Task<bool> UpsertPendingAsync(Guid organizationId, Guid userId, byte[] secretCipher, CancellationToken ct)
         {
             if (Factor is { Active: true })

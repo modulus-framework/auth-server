@@ -27,6 +27,13 @@ public class LoginTests
         public string? LastIdentifier { get; private set; }
         public List<(int Attempts, DateTimeOffset? LockedUntil)> Failures { get; } = [];
         public int Successes { get; private set; }
+        public List<(Guid? User, string Reason)> Rejected { get; } = [];
+
+        public Task RecordRejectedAsync(Guid organizationId, Guid? userId, string reason, CancellationToken ct)
+        {
+            Rejected.Add((userId, reason));
+            return Task.CompletedTask;
+        }
         public string? RehashedTo { get; private set; }
 
         public Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken ct)

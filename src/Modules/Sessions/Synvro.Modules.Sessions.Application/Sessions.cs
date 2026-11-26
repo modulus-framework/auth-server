@@ -27,6 +27,13 @@ public sealed record SessionRecord(
     IReadOnlyList<string> Amr,
     DateTimeOffset? RevokedAt);
 
+/// <summary>Who ends a session: whoever presented its token (logout, replacement at a new sign-in), or the system on another's behalf.</summary>
+public enum SessionEnd
+{
+    ByHolder,
+    BySystem,
+}
+
 /// <summary>Persistence port. Every call is scoped to one organization (row-level security in the implementation).</summary>
 public interface ISessionStore
 {
@@ -38,7 +45,7 @@ public interface ISessionStore
 
     Task TouchAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
 
-    Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, SessionEnd how, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken);
 }
@@ -92,11 +99,11 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         }
 
         var record = await store.FindByHashAsync(organizationId, Hash(token), cancellationToken);
-        return record is not null && await store.RevokeAsync(organizationId, record.Id, time.GetUtcNow(), cancellationToken);
+        return record is not null && await store.RevokeAsync(organizationId, record.Id, SessionEnd.ByHolder, time.GetUtcNow(), cancellationToken);
     }
 
     public Task<bool> RevokeByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) =>
-        store.RevokeAsync(organizationId, sessionId, time.GetUtcNow(), cancellationToken);
+        store.RevokeAsync(organizationId, sessionId, SessionEnd.BySystem, time.GetUtcNow(), cancellationToken);
 
     public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
         store.RevokeAllForUserAsync(organizationId, userId, time.GetUtcNow(), cancellationToken);

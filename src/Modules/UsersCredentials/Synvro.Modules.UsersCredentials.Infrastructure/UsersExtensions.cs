@@ -16,10 +16,10 @@ public static class UsersExtensions
         services.AddSingleton(UsersMigrations.Source);
         services.AddSingleton<IPasswordHasher>(new Pbkdf2PasswordHasher(hashing ?? new Pbkdf2Options()));
         services.AddScoped<IUserStore, PostgresUserStore>();
-        services.AddSingleton<ILoginStore, PostgresLoginStore>();
+        services.AddScoped<ILoginStore, PostgresLoginStore>(); // scoped: each audit record carries the request's correlation id
         services.AddSingleton<IUserProfileReader, PostgresUserProfileReader>();
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<IPasswordAuthenticator, PasswordAuthenticator>();
+        services.AddScoped<IPasswordAuthenticator, PasswordAuthenticator>();
         services.AddSingleton<IPasswordResetStore, PostgresPasswordResetStore>();
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IPasswordResetPort>(sp => sp.GetRequiredService<PasswordResetService>());

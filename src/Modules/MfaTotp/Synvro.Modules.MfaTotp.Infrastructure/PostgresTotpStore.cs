@@ -3,6 +3,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.MfaTotp.Application;
 using Synvro.Modules.MfaTotp.Contracts;
 
@@ -70,12 +71,35 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
     public async Task<int> RecordFailureAsync(Guid organizationId, Guid factorId, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(organizationId, cancellationToken);
-        await using var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET failures = failures + 1 WHERE id = @id RETURNING failures", connection.Connection, connection.Transaction);
-        cmd.Parameters.AddWithValue("id", factorId);
-        var failures = (int)(await cmd.ExecuteScalarAsync(cancellationToken) ?? 0);
+        int failures;
+        Guid user;
+        await using (var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET failures = failures + 1 WHERE id = @id RETURNING failures, user_id", connection.Connection, connection.Transaction))
+        {
+            cmd.Parameters.AddWithValue("id", factorId);
+            await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+            if (!await r.ReadAsync(cancellationToken))
+            {
+                return 0;
+            }
+
+            (failures, user) = (r.GetInt32(0), r.GetGuid(1));
+        }
+
+        await AuditFailureAsync(connection, organizationId, user, cancellationToken);
         await connection.Transaction.CommitAsync(cancellationToken);
         return failures;
     }
+
+    public async Task RecordRejectedAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(organizationId, cancellationToken);
+        await AuditFailureAsync(connection, organizationId, userId, cancellationToken);
+        await connection.Transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>A refused second-step code (AS-AUD-02): the account is the target; the code is never recorded.</summary>
+    private Task AuditFailureAsync(Scope connection, Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
+        OutboxAudit.AppendAsync(connection.Connection, connection.Transaction, organizationId, new AuditEntry("user.mfa.verify", "anonymous", null, "user", userId) { Outcome = AuditEntry.Failed }, correlation?.Id, DateTimeOffset.UtcNow, cancellationToken);
 
     public async Task LockAsync(Guid organizationId, Guid factorId, DateTimeOffset until, CancellationToken cancellationToken)
     {

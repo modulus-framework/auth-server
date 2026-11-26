@@ -113,6 +113,9 @@ public sealed record LoginRecord(Guid UserId, string Username, string? DisplayNa
 /// <summary>Persistence port of the login. Lookup is by normalised username or verified email within the organization; counters are updated atomically with the row locked.</summary>
 public interface ILoginStore
 {
+    /// <summary>Audits a sign-in refused without counting a failed password: no such account, or one that may not sign in now. <paramref name="reason"/> is a constant, never input.</summary>
+    Task RecordRejectedAsync(Guid organizationId, Guid? userId, string reason, CancellationToken cancellationToken);
+
     Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken cancellationToken);
 
     Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken);
@@ -133,6 +136,7 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
     {
         if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(password) || password.Length > PasswordPolicy.MaxLength || identifier.Length > EmailAddress.MaxLength)
         {
+            await store.RecordRejectedAsync(organizationId, null, "invalid_input", cancellationToken);
             return Result.Failure<AuthenticatedUser>(Invalid);
         }
 
@@ -141,12 +145,14 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
         var verified = hasher.Verify(record?.PasswordHash ?? _dummyHash.Value, password);
         if (record?.PasswordHash is null)
         {
+            await store.RecordRejectedAsync(organizationId, record?.UserId, record is null ? "unknown_user" : "no_password", cancellationToken);
             return Result.Failure<AuthenticatedUser>(Invalid);
         }
 
         var now = time.GetUtcNow();
         if (record.Status != UserStatus.Active || record.LockedUntil > now)
         {
+            await store.RecordRejectedAsync(organizationId, record.UserId, record.Status != UserStatus.Active ? "not_active" : "locked", cancellationToken);
             return Result.Failure<AuthenticatedUser>(Invalid);
         }
 

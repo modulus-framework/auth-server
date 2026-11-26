@@ -1,31 +1,37 @@
 using Npgsql;
 using NpgsqlTypes;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.Sessions.Application;
 
 namespace Synvro.Modules.Sessions.Infrastructure;
 
 /// <summary>Sessions are used by the login pages and endpoints, outside any command's unit of work, so each call runs its own transaction as <c>synvro_app</c> with <c>app.organization_id</c> set (RLS).</summary>
-public sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessionStore
+public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelationContext? correlation = null) : ISessionStore
 {
-    public Task AddAsync(Guid organizationId, SessionRecord record, CancellationToken cancellationToken)
+    /// <summary>A new session is a successful sign-in, whichever way the person authenticated: it is audited in the same transaction (FR-AUD-001, AS-AUD-02).</summary>
+    public async Task AddAsync(Guid organizationId, SessionRecord record, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(record);
-        return ExecuteAsync(
-            organizationId,
-            "INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr) VALUES (@id, @org, @user, @hash, @created, @auth, @seen, @abs, @amr)",
-            c =>
-            {
-                c.Parameters.AddWithValue("id", record.Id);
-                c.Parameters.AddWithValue("org", organizationId);
-                c.Parameters.AddWithValue("user", record.UserId);
-                c.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = record.TokenHash });
-                c.Parameters.AddWithValue("created", record.CreatedAt);
-                c.Parameters.AddWithValue("auth", record.AuthTime);
-                c.Parameters.AddWithValue("seen", record.LastSeenAt);
-                c.Parameters.AddWithValue("abs", record.AbsoluteExpiresAt);
-                c.Parameters.Add(new NpgsqlParameter("amr", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = record.Amr.ToArray() });
-            },
-            cancellationToken);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetOrganizationAsync(connection, transaction, organizationId, readOnly: false, cancellationToken);
+        await using (var c = new NpgsqlCommand("INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr) VALUES (@id, @org, @user, @hash, @created, @auth, @seen, @abs, @amr)", connection, transaction))
+        {
+            c.Parameters.AddWithValue("id", record.Id);
+            c.Parameters.AddWithValue("org", organizationId);
+            c.Parameters.AddWithValue("user", record.UserId);
+            c.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = record.TokenHash });
+            c.Parameters.AddWithValue("created", record.CreatedAt);
+            c.Parameters.AddWithValue("auth", record.AuthTime);
+            c.Parameters.AddWithValue("seen", record.LastSeenAt);
+            c.Parameters.AddWithValue("abs", record.AbsoluteExpiresAt);
+            c.Parameters.Add(new NpgsqlParameter("amr", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = record.Amr.ToArray() });
+            await c.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await OutboxAudit.AppendAsync(connection, transaction, organizationId, new AuditEntry("user.sign_in", "user", record.UserId, "session", record.Id) { Methods = record.Amr }, correlation?.Id, record.CreatedAt, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public Task<SessionRecord?> FindByHashAsync(Guid organizationId, byte[] tokenHash, CancellationToken cancellationToken) =>
@@ -74,27 +80,45 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISession
             },
             cancellationToken);
 
-    public async Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await ExecuteAsync(
-            organizationId,
-            "UPDATE sessions.sessions SET revoked_at = @now WHERE id = @id AND revoked_at IS NULL",
-            c =>
-            {
-                c.Parameters.AddWithValue("now", now);
-                c.Parameters.AddWithValue("id", sessionId);
-            },
-            cancellationToken) == 1;
+    public async Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, SessionEnd how, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await EndAsync(organizationId, "id = @key", sessionId, how, now, cancellationToken) == 1;
 
     public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        ExecuteAsync(
-            organizationId,
-            "UPDATE sessions.sessions SET revoked_at = @now WHERE user_id = @user AND revoked_at IS NULL",
-            c =>
+        EndAsync(organizationId, "user_id = @key", userId, SessionEnd.BySystem, now, cancellationToken);
+
+    /// <summary>
+    /// Ends the sessions and audits each one in the same transaction. Whoever presented the session's token ended it (logout, or a new sign-in replacing it), so the actor is its user.
+    /// Otherwise the actor is the system: the command that caused it (suspension, password reset, token reuse) is audited with its own actor under the same correlation id.
+    /// <paramref name="condition"/> is one of the two constants above, never input.
+    /// </summary>
+    private async Task<int> EndAsync(Guid organizationId, string condition, Guid key, SessionEnd how, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetOrganizationAsync(connection, transaction, organizationId, readOnly: false, cancellationToken);
+        var ended = new List<(Guid Session, Guid User)>();
+        await using (var update = new NpgsqlCommand($"UPDATE sessions.sessions SET revoked_at = @now WHERE {condition} AND revoked_at IS NULL RETURNING id, user_id", connection, transaction))
+        {
+            update.Parameters.AddWithValue("now", now);
+            update.Parameters.AddWithValue("key", key);
+            await using var r = await update.ExecuteReaderAsync(cancellationToken);
+            while (await r.ReadAsync(cancellationToken))
             {
-                c.Parameters.AddWithValue("now", now);
-                c.Parameters.AddWithValue("user", userId);
-            },
-            cancellationToken);
+                ended.Add((r.GetGuid(0), r.GetGuid(1)));
+            }
+        }
+
+        foreach (var (session, user) in ended)
+        {
+            var entry = how == SessionEnd.ByHolder
+                ? new AuditEntry("session.end", "user", user, "session", session)
+                : new AuditEntry("session.revoke", "system", null, "session", session);
+            await OutboxAudit.AppendAsync(connection, transaction, organizationId, entry, correlation?.Id, now, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return ended.Count;
+    }
 
     private async Task<int> ExecuteAsync(Guid organizationId, string sql, Action<NpgsqlCommand> bind, CancellationToken cancellationToken)
     {

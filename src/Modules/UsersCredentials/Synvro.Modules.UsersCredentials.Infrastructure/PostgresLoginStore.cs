@@ -1,5 +1,7 @@
 using Npgsql;
 using NpgsqlTypes;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Domain;
 
@@ -9,8 +11,26 @@ namespace Synvro.Modules.UsersCredentials.Infrastructure;
 /// Login persistence. The login runs before any unit of work, so each call uses its own transaction as <c>synvro_app</c> with <c>app.organization_id</c> set: RLS limits every row to
 /// the organization. The failure counter is incremented atomically in SQL, so parallel guesses cannot undercount.
 /// </summary>
-public sealed class PostgresLoginStore(NpgsqlDataSource dataSource) : ILoginStore
+public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelationContext? correlation = null) : ILoginStore
 {
+    public async Task RecordRejectedAsync(Guid organizationId, Guid? userId, string reason, CancellationToken cancellationToken)
+    {
+        await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
+        await AuditFailureAsync(scope, organizationId, userId, reason, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>A failed sign-in (AS-AUD-02). Nobody authenticated, so the actor is anonymous; the account, when the identifier matched one, is the target. What was typed is never recorded.</summary>
+    private Task AuditFailureAsync(Scope scope, Guid organizationId, Guid? userId, string reason, CancellationToken cancellationToken) =>
+        OutboxAudit.AppendAsync(
+            scope.Connection,
+            scope.Transaction,
+            organizationId,
+            new AuditEntry("user.sign_in", "anonymous", null, userId is null ? null : "user", userId) { Outcome = AuditEntry.Failed, Failure = reason },
+            correlation?.Id,
+            DateTimeOffset.UtcNow,
+            cancellationToken);
+
     public async Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken cancellationToken)
     {
         await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: true, cancellationToken);
@@ -67,6 +87,7 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource) : ILoginStor
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        await AuditFailureAsync(scope, organizationId, userId, "wrong_password", cancellationToken);
         await scope.CommitAsync(cancellationToken);
     }
 
@@ -121,6 +142,8 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource) : ILoginStor
         }
 
         public NpgsqlCommand Command(string sql) => new(sql, _connection, _transaction);
+
+        public NpgsqlConnection Connection => _connection;
 
         /// <summary>For another module's contract that has to take part in this transaction (owner invitation acceptance).</summary>
         public NpgsqlTransaction Transaction => _transaction;

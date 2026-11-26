@@ -55,6 +55,9 @@ public interface ITotpStore
     /// <summary>Counts one more consecutive failure and returns the new count (atomic).</summary>
     Task<int> RecordFailureAsync(Guid organizationId, Guid factorId, CancellationToken cancellationToken);
 
+    /// <summary>Audits a code refused without being counted, because the authenticator is locked.</summary>
+    Task RecordRejectedAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Locks until <paramref name="until"/>, never shortening a longer lock that a concurrent attempt set.</summary>
     Task LockAsync(Guid organizationId, Guid factorId, DateTimeOffset until, CancellationToken cancellationToken);
 
@@ -218,6 +221,7 @@ public sealed class MfaService(ITotpStore store, ISecretProtector protector, Tim
         var now = time.GetUtcNow();
         if (factor.LockedUntil > now)
         {
+            await store.RecordRejectedAsync(organizationId, userId, cancellationToken);
             return MfaOutcome.Locked;
         }
 
@@ -245,6 +249,7 @@ public sealed class MfaService(ITotpStore store, ISecretProtector protector, Tim
         var now = time.GetUtcNow();
         if (factor.LockedUntil > now)
         {
+            await store.RecordRejectedAsync(organizationId, userId, cancellationToken);
             return MfaOutcome.Locked;
         }
 
