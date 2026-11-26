@@ -423,6 +423,13 @@ def scenario(base):
     # Changes name what they were about (FR-AUD-001). Without a target: a platform-scope entry, and a sign-in or second step that matched no account.
     untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and action <> 'platform.scope.enter' and not (action = 'user.sign_in' and outcome = 'failure')")
     check(untargeted == "", f"records without a target: {untargeted}")
+    # Whatever a person did, or someone who tried to sign in, carries the client's address, and the outbox keeps none of it (FR-AUD-001).
+    # One exception: as the web host starts, before any request, it opens platform scope to issue the setup token; that first platform record has no client.
+    startup = "(e.scope_key = 'platform' and e.seq = 1 and e.actor_type = 'anonymous' and e.action = 'platform.scope.enter' and e.data_jsonb ->> 'reason' = 'platform.setup.lock')"
+    unaddressed = sql(f"select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events e where actor_type in ('user', 'anonymous') and not {startup} and not exists (select 1 from audit.event_addresses a where a.event_id = e.id)")
+    check(unaddressed == "", f"records of a person without a client address: {unaddressed}")
+    check(sql("select count(*) from audit.event_addresses") != "0", "no client address was stored")
+    check(sql("select count(*) from core.outbox_messages o join audit.event_addresses a on a.event_id = o.id where position(host(a.ip) in o.payload::text) > 0") == "0", "a client address is in the outbox")
     broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
     check(broken == "", f"a chain does not hold: {broken}")
 

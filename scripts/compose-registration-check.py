@@ -117,6 +117,10 @@ def scenario(base, port):
     status, _, answer = visitor.request("/auth/login", {"username": email, "password": PASSWORD, "return_url": field(page, "return_url"), "csrf": field(page, "csrf")})
     check(status in (302, 303) and "__Host-synvro_session" in visitor.cookies, f"signing in answered {status}: {answer[-400:]}")
 
+    # Both registration records carry the client's address, also the one written after the page had already answered (FR-AUD-001).
+    addressed = f"select string_agg(e.action || ' ' || (a.ip is not null), ', ' order by e.seq) from audit.audit_events e left join audit.event_addresses a on a.event_id = e.id where e.organization_id = '{tenant}' and e.action like 'user.register%'"
+    check(sql(addressed) == "user.register true, user.register.verify true", f"registration records without the client's address: {sql(addressed)}")
+
     # 5. The Platform Organization never offers registration, whatever its settings say; no token or password is in a log or event.
     compose_owner.HOST = "platform.auth.localhost"
     sql(switch_on + "slug = 'platform'")
