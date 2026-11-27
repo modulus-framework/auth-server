@@ -69,7 +69,8 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None open. In-memory signing keys remain possible in Development only, behind `Keys:AllowInMemorySigningKeys` *(architect decision, 2026-11-25, delegated by the owner)*.
+- **Decided 2026-11-27 (owner), database roles that already exist** (gap G-31): on every run the migrator tries to sign in as `synvro_app` and `synvro_retention` with the published password `change-me`, and stops, changing nothing, if one accepts it. If signing in cannot show it (the server's access rules refuse the attempt, or accept any password) it **stops too**; `Database:AcceptUncheckedRolePasswords=true` lets an operator who has checked go on, with a warning, and never covers a role seen to accept `change-me`.
+- Otherwise none open. In-memory signing keys remain possible in Development only, behind `Keys:AllowInMemorySigningKeys` *(architect decision, 2026-11-25, delegated by the owner)*.
 
 ## 10. BRS coverage
 | FR | BRS reference |
