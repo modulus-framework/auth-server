@@ -49,8 +49,11 @@
 | AuditCheckStale / AuditCheckMissing | no completed audit check for 2 h, or none reported | critical |
 | AuditAnchorsUnavailable / AuditAnchorExportStale / AuditAnchorExportMissing | audit chains checked without anchors, or anchors not written | high |
 | AuditAddressRetentionStale / AuditAddressRetentionMissing | client addresses past their period not deleted for a day, or no deletion reported | high |
+| RateLimitCountersUnavailable | a web instance counted rate limits by itself in the last 5 min | high |
+| RateLimitMetricsMissing | no rate limit counter reported for 15 min | high |
+| ClientAuthenticationRefusals | > 100 requests refused in 10 min for failed client authentication *(proposed threshold)* | medium |
 
-As built: only the audit rules exist (`deploy/prometheus/audit-alerts.yml`); the other alerts of this table do not yet.
+As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) and the three rate limit rules (`rate-limit-alerts.yml`) exist; the other alerts of this table do not yet. Both files have `promtool` tests, run by hand.
 
 ## 5. Dashboards
 Provided as JSON for optional Grafana (separate service): platform overview, per-organization activity, auth funnel, token and key health, delivery health, database and cache saturation.

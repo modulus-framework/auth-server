@@ -1,6 +1,6 @@
 # Runbook: Valkey outage
 
-- **Trigger:** Readiness shows valkey failing; cache miss ratio 0; rate-limit errors.
+- **Trigger:** Alert `RateLimitCountersUnavailable`; readiness shows valkey failing; cache miss ratio 0; rate-limit errors.
 - **Roles:** Operator.
 - **Last reviewed:** 2026-11-19 (draft; validate in a game day before R1)
 
@@ -12,7 +12,7 @@
 4. Verify organization-status and policy caches repopulate; pub/sub invalidation works (suspend/activate a test organization).
 
 ## Verification
-readiness green; per-instance limiter alerts cleared; test organization suspend propagates ≤ 5 s.
+readiness green; `RateLimitCountersUnavailable` cleared (it clears 5 minutes after the last request counted by one instance); test organization suspend propagates ≤ 5 s.
 
 ## Escalation
 If the procedure does not restore service within the RTO, escalate to the platform owner and open a full-platform recovery (see `../backup-recovery-dr.md`).

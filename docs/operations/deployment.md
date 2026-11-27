@@ -116,7 +116,7 @@ Password hashing (Argon2id, tuned for ≈ 100 ms) is CPU- and memory-heavy: pass
 One client address may, in one organization, submit the sign-in pages (sign-in, second step, enrolment, forgot and reset password, invitation, registration; one shared allowance) **10 times a minute and 30 times in 10 minutes**, and start or finish a Console sign-in 60 times in 10 minutes. Over a limit: 429 with `Retry-After`. Settings: `AuthFlows:PageRateLimit:BurstPermitLimit` (10), `:BurstWindowSeconds` (60), `:PermitLimit` (30), `:WindowSeconds` (600); the Console's is fixed. **People behind one address (an office, a VPN, a proxy not listed in `Network:TrustedProxies`) share one allowance:** a sign-in with a second step is two submissions, so about five people a minute.
 
 - The counters are in Valkey (`Valkey:Host`, `:Port`, `:Password`), shared by all web instances, under keys `r:{organization}:rl:…` that hold client addresses until their window ends (10 minutes at most by default). **The connection is not encrypted** (no TLS setting): keep it on a private network. One Valkey or one primary; Valkey Cluster is not supported.
-- **When Valkey cannot be used** each instance counts by itself and allows **half** of each limit, so the total is stricter than normal with one instance, about normal with two and looser with more. Logins keep working; each request may wait up to about half a second for a Valkey that does not answer. Log event 80 (error) says so once, 81 that Valkey is used again; metric `synvro_rate_limit_fallback_total`. **No alert rule is shipped for it: add one.** There is no strict mode that refuses logins instead.
+- **When Valkey cannot be used** each instance counts by itself and allows **half** of each limit, so the total is stricter than normal with one instance, about normal with two and looser with more. Logins keep working; each request may wait up to about half a second for a Valkey that does not answer. Log event 80 (error) says so once, 81 that Valkey is used again; metric `synvro_rate_limit_fallback_total`. There is no strict mode that refuses logins instead. Alerts: see "Rate limit alerts".
 
 ### Failed client authentication (web host)
 At `/connect/token`, `/connect/introspect` and `/connect/revoke` together, in one organization: **one client id from one address** may fail **10 times a minute and 30 times in 10 minutes**, and **one address**, whatever client ids it names, **30 and 90**. Only failures count. Over a limit, every request it covers, the right secret included, gets 429 with `Retry-After` and the OAuth error `temporarily_unavailable`. The numbers are fixed. Counters, fallback to half and the warnings are those of the sign-in limits above.
@@ -124,8 +124,22 @@ At `/connect/token`, `/connect/introspect` and `/connect/revoke` together, in on
 - **An application with a wrong or expired secret is refused after 10 attempts**, and again after each window, until it stops retrying or is fixed. Others behind the same address keep working until the address limit is used up.
 - **At once:** at most 50 requests of one client from one address, and 150 of one address, may be in progress; more are refused even when all would succeed. A very busy client behind one address should reuse its tokens until they expire.
 - Behind a proxy, `Network:TrustedProxies` must list it, or every application shares the proxy's allowance.
-- Each checked failure is audited (`client.authentication`). Refused requests are only counted, in `synvro_client_authentication_refused_total`. **No alert rule is shipped for it.**
+- Each checked failure is audited (`client.authentication`). Refused requests are only counted, in `synvro_client_authentication_refused_total`. Alerts: see "Rate limit alerts".
 - There is no limit on a client id across addresses (spec 007 section 9).
+
+### Rate limit alerts (web host)
+Load `deploy/prometheus/rate-limit-alerts.yml` and route the alerts with Alertmanager. Scrape **every web instance** on its internal metrics port 9464, from the internal network only: the web host must also listen there (add `http://+:9464` to its `ASPNETCORE_URLS`; the port is never published by the public proxy).
+
+| Alert | Fires when |
+|---|---|
+| `RateLimitCountersUnavailable` (high) | any request was counted by one instance alone in the last 5 minutes |
+| `RateLimitMetricsMissing` (high) | no web instance has reported the counters for 15 minutes |
+| `ClientAuthenticationRefusals` (medium) | more than 100 requests in 10 minutes, all instances together and all organizations, were refused for failed client authentication |
+
+- **The numbers are starting points, not measured.** One application that keeps retrying with a wrong secret once a second passes 100 by itself.
+- An outage with **no traffic** raises nothing, as the counter only rises with requests.
+- **One unscraped instance among several is not seen** by `RateLimitMetricsMissing`: alert on `up` for each instance too.
+- The alerts do not say which organization, application or address: use the audit trail (`client.authentication`) and the logs.
 
 ### Password hashing settings (web host)
 | Setting | Default | Allowed |
