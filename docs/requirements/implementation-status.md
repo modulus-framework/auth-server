@@ -32,10 +32,10 @@ After changing a contract: `npm run generate:api -w shared` in `web/`, and `dotn
 CI was skipped on the owner's instruction (2026-11-25). When it resumes, start with G-03 and G-04: push, read the results, and add the web tests and the two newer Compose checks, which CI does not run.
 
 **Waiting for the owner:**
-- Whether to push.
-- Decisions made on the owner's behalf that can be reversed: the table near the end, rows 1 to 20. Row 2 (no existing installation has to be kept) is an assumption to confirm.
+- A push, when wanted (row 22 below: held back until asked for).
+- Decisions made on the owner's behalf that can be reversed: the table near the end, rows 1 to 22. Row 2 (no existing installation has to be kept) is an assumption to confirm.
 - Spec 004 section 9: how approval of self-registrations works. Spec 008 section 9: tenants created before tenant administration, and installations without the Console.
-- Spec 015 section 9: how long client addresses in the audit trail are kept (storing them was decided 2026-11-26), and a privacy review of what remains after erasure.
+- Spec 015 section 9: a privacy review of the 90 days for client addresses (row 21) and of what remains after erasure.
 - Spec 011 section 9: a floor for the session lifetime, how the 8 hour admin session limit applies, and back-channel logout when a session reaches its lifetime (G-27).
 - Releases R4 and R5 (enterprise gaps).
 
@@ -161,5 +161,7 @@ The owner asked the architect to decide ("decide for me"). Any of these can be r
 | 18 | How does a tenant administer itself (G-23)? | Its own admin sign-in client, Console on its own host. Anyone signing in through such a client must use MFA, with or without an admin role (stricter than "MFA for all admin roles") | Built 2026-11-25 |
 | 19 | Which settings does the Console offer? | Only the enforced ones | Built 2026-11-26 |
 | 20 | The platform's minimum password length? | 12, the security baseline; was a proposed 10 | Built 2026-11-26 |
+| 21 | How long are client addresses in the audit trail kept? (2026-11-27) | 90 days, one platform-wide setting within 30 to 365 days (spec 015 section 9). Needs a privacy review | **Not built:** addresses are still never deleted |
+| 22 | Push the local commits? (2026-11-27) | Not yet. A push to the shared remote is hard to take back, the last secret scan (G-05, 2026-11-25) predates most of the history, and CI was skipped on the owner's instruction. Before pushing: run gitleaks over the history; push only when the owner asks | Nothing pushed |
 
 Not decided: adding releases R4 and R5 (enterprise gaps) stays an owner decision, because it changes the product scope.
