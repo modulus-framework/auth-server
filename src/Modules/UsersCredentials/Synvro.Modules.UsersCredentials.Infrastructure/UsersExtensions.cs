@@ -23,6 +23,7 @@ public static class UsersExtensions
         services.AddSingleton<IUserProfileReader, PostgresUserProfileReader>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPasswordAuthenticator, PasswordAuthenticator>();
+        services.AddSingleton<IKnownBrowsers, PostgresKnownBrowsers>();
         services.AddSingleton<IPasswordResetStore, PostgresPasswordResetStore>();
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IPasswordResetPort>(sp => sp.GetRequiredService<PasswordResetService>());

@@ -35,7 +35,7 @@ public sealed partial class LoginPageTests : IAsyncLifetime
     {
         public List<string?> Identifiers { get; } = [];
 
-        public Task<Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, CancellationToken ct)
+        public Task<Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, string? browser, CancellationToken ct)
         {
             Identifiers.Add(identifier);
             return Task.FromResult(organizationId == Org && identifier == "ada@example.com" && password == "correct-horse-battery"

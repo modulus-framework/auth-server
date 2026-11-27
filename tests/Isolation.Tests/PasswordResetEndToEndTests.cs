@@ -172,8 +172,8 @@ public partial class PasswordResetEndToEndTests(PostgresFixture pg)
         Assert.Contains("Password changed", await PostAsync(client, "/auth/reset-password", cookie, Form(NewPassword)), StringComparison.Ordinal);
 
         // 4. Login: the old password is gone, the new one works, and the link cannot be used again.
-        Assert.True((await auth.AuthenticateAsync(org, email, OldPassword, default)).IsFailure);
-        Assert.Equal(user, (await auth.AuthenticateAsync(org, email, NewPassword, default)).Value.UserId);
+        Assert.True((await auth.AuthenticateAsync(org, email, OldPassword, null, default)).IsFailure);
+        Assert.Equal(user, (await auth.AuthenticateAsync(org, email, NewPassword, null, default)).Value.UserId);
         Assert.Contains("invalid or has expired", await PostAsync(client, "/auth/reset-password", cookie, Form("another-password-1234")), StringComparison.Ordinal);
 
         // 5. The security notice is queued and delivered too, and no token or password is in the audit trail.
@@ -217,12 +217,12 @@ public partial class PasswordResetEndToEndTests(PostgresFixture pg)
         var (csrf, cookie) = await GetFormAsync(client, "/auth/accept-invitation?token=" + token);
         Dictionary<string, string> Form(string t, string password) => new() { ["csrf"] = csrf, ["token"] = t, ["password"] = password, ["confirm"] = password };
         Assert.Contains("invalid or has expired", await PostAsync(client, "/auth/accept-invitation", cookie, Form(first, NewPassword)), StringComparison.Ordinal);
-        Assert.True((await auth.AuthenticateAsync(org, email, NewPassword, default)).IsFailure);
+        Assert.True((await auth.AuthenticateAsync(org, email, NewPassword, null, default)).IsFailure);
 
         // A weak password does not burn the link; a good one activates the account and verifies the address.
         Assert.Contains("class=\"error\"", await PostAsync(client, "/auth/accept-invitation", cookie, Form(token, "short")), StringComparison.Ordinal);
         Assert.Contains("Account ready", await PostAsync(client, "/auth/accept-invitation", cookie, Form(token, NewPassword)), StringComparison.Ordinal);
-        Assert.Equal(user, (await auth.AuthenticateAsync(org, email, NewPassword, default)).Value.UserId);
+        Assert.Equal(user, (await auth.AuthenticateAsync(org, email, NewPassword, null, default)).Value.UserId);
         Assert.Contains("invalid or has expired", await PostAsync(client, "/auth/accept-invitation", cookie, Form(token, "another-password-1234")), StringComparison.Ordinal);
         Assert.True((await invitations.SendAsync(org, baseUri, user, "user", admin, default)).IsFailure);
 

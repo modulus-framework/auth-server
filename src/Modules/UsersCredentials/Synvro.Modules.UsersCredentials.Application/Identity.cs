@@ -112,7 +112,30 @@ public sealed class PlatformIdentityService(
 }
 
 /// <summary>What the login needs to know about a user. <c>PasswordHash</c> is null when the user has no password credential.</summary>
-public sealed record LoginRecord(Guid UserId, string Username, string? DisplayName, UserStatus Status, string? PasswordHash, int FailedAttempts, DateTimeOffset? LockedUntil);
+public sealed record LoginRecord(Guid UserId, string Username, string? DisplayName, UserStatus Status, string? PasswordHash, int FailedAttempts, DateTimeOffset? LockedUntil, KnownBrowser? Browser = null);
+
+/// <summary>The cookie of a known browser: one random value for each account it is known for, newest first, separated by dots. Only hashes of the values are stored.</summary>
+public static class KnownBrowserCookie
+{
+    public const int MaxAccounts = 5;
+    public const int MaxBrowsersPerAccount = 20;
+
+    /// <summary>32 random bytes in base64url.</summary>
+    private const int ValueLength = 43;
+
+    public static string NewValue() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    /// <summary>The values of a cookie as the browser sent it. Anything that is not one is left out: the cookie is input like any other.</summary>
+    public static IReadOnlyList<string> Values(string? cookie) =>
+        string.IsNullOrEmpty(cookie) || cookie.Length > MaxAccounts * (ValueLength + 1)
+            ? []
+            : [.. cookie.Split('.').Where(v => v.Length == ValueLength).Take(MaxAccounts)];
+
+    public static byte[] Hash(string value) => System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
+}
+
+/// <summary>The signing-in browser, when it is known for this account (AS-USR-24): its own failure count and lock, which take the place of the account's.</summary>
+public sealed record KnownBrowser(byte[] TokenHash, int FailedAttempts, DateTimeOffset? LockedUntil);
 
 /// <summary>Persistence port of the login. Lookup is by normalised username or verified email within the organization; counters are updated atomically with the row locked.</summary>
 public interface ILoginStore
@@ -120,12 +143,14 @@ public interface ILoginStore
     /// <summary>Audits a sign-in refused without counting a failed password: no such account, or one that may not sign in now. <paramref name="reason"/> is a constant, never input.</summary>
     Task RecordRejectedAsync(Guid organizationId, Guid? userId, string reason, CancellationToken cancellationToken);
 
-    Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken cancellationToken);
+    /// <summary><c>Browser</c> is filled when one of <paramref name="browsers"/> (hashes) is known for the user and has not lapsed at <paramref name="now"/>.</summary>
+    Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, IReadOnlyList<byte[]> browsers, DateTimeOffset now, CancellationToken cancellationToken);
 
-    Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken);
+    /// <summary>Counts a wrong password against the known browser <paramref name="browser"/> when given, and otherwise against the account.</summary>
+    Task RecordFailureAsync(Guid organizationId, Guid userId, byte[]? browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken);
 
-    /// <summary>Resets the counters, stamps the last login and, when given, stores the rehashed password, but only in place of the hash it was made from.</summary>
-    Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken);
+    /// <summary>Resets the counters, of the known browser too when given, but leaves an account lock that is in force and its count as they are; stamps the last login and, when given, stores the rehashed password, but only in place of the hash it was made from.</summary>
+    Task RecordSuccessAsync(Guid organizationId, Guid userId, byte[]? browser, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>The same password hashed anew. <c>PreviousHash</c> is what the login verified: if the stored hash is no longer that one, the password was changed meanwhile and nothing replaces it.</summary>
@@ -136,7 +161,7 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
 {
     private static readonly Error Invalid = Error.Unauthorized("authn.invalid_credentials", "The username or password is incorrect.");
 
-    public async Task<Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, CancellationToken cancellationToken)
+    public async Task<Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, string? browser, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(password) || password.Length > PasswordPolicy.MaxLength || identifier.Length > EmailAddress.MaxLength)
         {
@@ -145,7 +170,7 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
         }
 
         var normalized = identifier.Trim().Normalize(System.Text.NormalizationForm.FormKC).ToLowerInvariant();
-        var record = await store.FindAsync(organizationId, normalized, cancellationToken);
+        var record = await store.FindAsync(organizationId, normalized, [.. KnownBrowserCookie.Values(browser).Select(KnownBrowserCookie.Hash)], time.GetUtcNow(), cancellationToken);
         // An unknown user costs one verification and nothing else, as a known one does (AS-AUT-01).
         var verified = await hasher.VerifyAsync(record?.PasswordHash ?? hasher.UnmatchableHash, password, cancellationToken);
         if (record?.PasswordHash is null)
@@ -155,7 +180,10 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
         }
 
         var now = time.GetUtcNow();
-        if (record.Status != UserStatus.Active || record.LockedUntil > now)
+        // A known browser is held by its own count and lock instead of the account's, never by neither, and gets no second try through the other (AS-USR-24, AS-USR-25).
+        var known = record.Browser;
+        var lockedUntil = known is null ? record.LockedUntil : known.LockedUntil;
+        if (record.Status != UserStatus.Active || lockedUntil > now)
         {
             await store.RecordRejectedAsync(organizationId, record.UserId, record.Status != UserStatus.Active ? "not_active" : "locked", cancellationToken);
             return Result.Failure<AuthenticatedUser>(Invalid);
@@ -163,13 +191,13 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
 
         if (!verified)
         {
-            var attempts = record.FailedAttempts + 1;
-            await store.RecordFailureAsync(organizationId, record.UserId, attempts, LockoutPolicy.LockedUntil(attempts, now), cancellationToken);
+            var attempts = (known?.FailedAttempts ?? record.FailedAttempts) + 1;
+            await store.RecordFailureAsync(organizationId, record.UserId, known?.TokenHash, attempts, LockoutPolicy.LockedUntil(attempts, now), cancellationToken);
             return Result.Failure<AuthenticatedUser>(Invalid);
         }
 
         var rehash = hasher.NeedsRehash(record.PasswordHash) ? new PasswordRehash(record.PasswordHash, await hasher.HashAsync(password, cancellationToken), hasher.Algorithm) : null;
-        await store.RecordSuccessAsync(organizationId, record.UserId, rehash, now, cancellationToken);
+        await store.RecordSuccessAsync(organizationId, record.UserId, known?.TokenHash, rehash, now, cancellationToken);
         return Result.Success(new AuthenticatedUser(record.UserId, record.Username, record.DisplayName));
     }
 }

@@ -24,6 +24,9 @@ public static class AuthFlowsEndpoints
 
     /// <summary>Holds the login challenge of module 010 between the password and the second step; short-lived, HttpOnly, never sent cross-site.</summary>
     public const string MfaCookie = "__Host-synvro_mfa";
+
+    /// <summary>Says that this browser has completed a sign-in before (AS-USR-24). It signs nobody in: it only gives the browser its own count of wrong passwords.</summary>
+    public const string BrowserCookie = "__Host-synvro_browser";
     public const int MaxCodeLength = 32;
     public const string MfaFailure = "The code is incorrect or has expired.";
     public const int MaxIdentifierLength = 254;
@@ -89,7 +92,7 @@ public static class AuthFlowsEndpoints
             return Results.BadRequest();
         }
 
-        var result = await authenticator.AuthenticateAsync(current.OrganizationId.Value, username, password, http.RequestAborted);
+        var result = await authenticator.AuthenticateAsync(current.OrganizationId.Value, username, password, http.Request.Cookies[BrowserCookie], http.RequestAborted);
         if (result.IsFailure)
         {
             // One message for every failure: unknown user, wrong password, inactive and locked accounts look the same (AS-AUT-01).
@@ -299,6 +302,20 @@ public static class AuthFlowsEndpoints
             Path = "/",
             IsEssential = true,
         });
+        // Every step has succeeded, so from now on this browser has its own count of wrong passwords for this account (AS-USR-24). Never on the password alone.
+        if (http.RequestServices.GetService(typeof(IKnownBrowsers)) is IKnownBrowsers browsers)
+        {
+            http.Response.Cookies.Append(BrowserCookie, await browsers.RememberAsync(organizationId, userId, http.Request.Cookies[BrowserCookie], http.RequestAborted), new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+                MaxAge = IKnownBrowsers.Lifetime,
+                IsEssential = true,
+            });
+        }
+
         http.Response.Cookies.Delete(CsrfCookie, new CookieOptions { Secure = true, Path = "/" });
     }
 

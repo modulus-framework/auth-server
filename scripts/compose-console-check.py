@@ -315,6 +315,8 @@ def scenario(base):
     key = key.group(1).replace(" ", "")
     status, _, answer = browser.request("/auth/login/enroll", {"code": totp(key), "return_url": return_url, "csrf": field(page, "csrf")})
     check(status == 200 and SSO in browser.cookies, f"enrolment answered {status}: {answer[-500:]}")
+    # With every step passed, and not before, the browser is known: wrong passwords from elsewhere cannot lock it out (AS-USR-24). The real web host stores a hash only.
+    check("__Host-synvro_browser" in browser.cookies and sql("select count(*) || ' ' || min(octet_length(token_hash)) from users.known_browsers") == "1 32", "the completed sign-in must make this browser known")
     check(finish(browser, return_url) == "/console/users", "sign-in must return to the page asked for")
     me = user_of(browser)
     check(me["authenticated"] and me["organization"] == organization and me["displayName"] == "Owner", f"unexpected user: {me}")
@@ -466,6 +468,7 @@ def scenario(base):
     check("signed out" in page.lower(), f"unexpected sign-out page: {page}")
     check(SESSION not in browser.cookies and SSO not in browser.cookies, "both cookies must be gone")
     check(sql("select count(*) from bff.sessions") == "0", "the Console session must be removed")
+    check("__Host-synvro_browser" in browser.cookies, "signing out must not make the browser a stranger")
     page = login_page(browser)  # a password is asked for again
     browser.request("/auth/login", {"username": "nobody-" + secrets.token_hex(4), "password": "wrong-" + secrets.token_hex(8), "return_url": field(page, "return_url"), "csrf": field(page, "csrf")})
     check(sql("select count(*) from audit.audit_events where action = 'user.sign_in' and outcome = 'failure' and data_jsonb ->> 'failure' = 'unknown_user'") == "1", "a failed sign-in is not in the stored trail")

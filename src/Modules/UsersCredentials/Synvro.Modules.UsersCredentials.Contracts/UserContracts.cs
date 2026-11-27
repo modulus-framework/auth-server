@@ -26,7 +26,23 @@ public sealed record AuthenticatedUser(Guid UserId, string Username, string? Dis
 /// </summary>
 public interface IPasswordAuthenticator
 {
-    Task<Synvro.BuildingBlocks.Domain.Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, CancellationToken cancellationToken);
+    /// <param name="browser">The cookie of <see cref="IKnownBrowsers"/> as the browser sent it, if it sent one.</param>
+    Task<Synvro.BuildingBlocks.Domain.Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, string? browser, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Browsers that completed a sign-in to an account (FR-USR-004, AS-USR-24): such a browser has its own failure count, and wrong passwords from other browsers cannot lock it out.
+/// </summary>
+public interface IKnownBrowsers
+{
+    /// <summary>How long a browser stays known after its last completed sign-in to the account.</summary>
+    static readonly TimeSpan Lifetime = TimeSpan.FromDays(90);
+
+    /// <summary>
+    /// Call once every step of a sign-in has succeeded. Returns the cookie value the browser is to keep: a new value for this account, in place of any it had, beside those of other
+    /// accounts. The value is a secret: set it HttpOnly and Secure, and never log it.
+    /// </summary>
+    Task<string> RememberAsync(Guid organizationId, Guid userId, string? browser, CancellationToken cancellationToken);
 }
 
 /// <summary>The attributes a token or userinfo response may carry, by scope (FR-OID-004). The email is the primary one and only counts as verified when it is.</summary>

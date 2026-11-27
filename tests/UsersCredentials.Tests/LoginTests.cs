@@ -38,20 +38,20 @@ public class LoginTests
         }
         public string? RehashedTo { get; private set; }
 
-        public Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken ct)
+        public Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, IReadOnlyList<byte[]> browsers, DateTimeOffset now, CancellationToken ct)
         {
             LastIdentifier = identifier;
             return Task.FromResult(Record);
         }
 
-        public Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken ct)
+        public Task RecordFailureAsync(Guid organizationId, Guid userId, byte[]? browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken ct)
         {
             Failures.Add((attempts, lockedUntil));
             Record = Record! with { FailedAttempts = attempts, LockedUntil = lockedUntil };
             return Task.CompletedTask;
         }
 
-        public Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken ct)
+        public Task RecordSuccessAsync(Guid organizationId, Guid userId, byte[]? browser, PasswordRehash? rehash, DateTimeOffset now, CancellationToken ct)
         {
             Successes++;
             RehashedTo = rehash?.Hash;
@@ -82,7 +82,7 @@ public class LoginTests
     public async Task The_right_password_authenticates_an_active_user()
     {
         var (sut, store, _, _) = Make();
-        var result = await sut.AuthenticateAsync(Org, "Ada@Example.com", Password, default);
+        var result = await sut.AuthenticateAsync(Org, "Ada@Example.com", Password, null, default);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(store.Record!.UserId, result.Value.UserId);
@@ -97,11 +97,11 @@ public class LoginTests
     public async Task An_unknown_user_and_a_wrong_password_fail_identically_with_the_same_hashing_work()
     {
         var (known, _, knownHasher, _) = Make();
-        var wrong = await known.AuthenticateAsync(Org, "ada@example.com", "wrong-password-123", default);
+        var wrong = await known.AuthenticateAsync(Org, "ada@example.com", "wrong-password-123", null, default);
 
         var (unknown, store, unknownHasher, _) = Make();
         store.Record = null;
-        var missing = await unknown.AuthenticateAsync(Org, "nobody@example.com", "wrong-password-123", default);
+        var missing = await unknown.AuthenticateAsync(Org, "nobody@example.com", "wrong-password-123", null, default);
 
         Assert.Equal(wrong.Error.Code, missing.Error.Code);
         Assert.Equal(wrong.Error.Message, missing.Error.Message);
@@ -122,7 +122,7 @@ public class LoginTests
     public async Task Only_active_users_can_log_in_and_the_failure_looks_the_same(UserStatus status)
     {
         var (sut, _, hasher, _) = Make(status);
-        var result = await sut.AuthenticateAsync(Org, "ada@example.com", Password, default);
+        var result = await sut.AuthenticateAsync(Org, "ada@example.com", Password, null, default);
 
         Assert.Equal("authn.invalid_credentials", result.Error.Code);
         Assert.Equal(1, hasher.Verifies);
@@ -136,7 +136,7 @@ public class LoginTests
     [InlineData("ada@example.com", "")]
     public async Task Blank_input_is_an_invalid_credential_not_an_error(string? id, string? password)
     {
-        var result = await Make().Sut.AuthenticateAsync(Org, id, password, default);
+        var result = await Make().Sut.AuthenticateAsync(Org, id, password, null, default);
         Assert.Equal("authn.invalid_credentials", result.Error.Code);
     }
 
@@ -145,7 +145,7 @@ public class LoginTests
     public async Task An_oversized_password_is_refused_without_hashing_it()
     {
         var (sut, _, hasher, _) = Make();
-        var result = await sut.AuthenticateAsync(Org, "ada@example.com", new string('a', 10_000), default);
+        var result = await sut.AuthenticateAsync(Org, "ada@example.com", new string('a', 10_000), null, default);
 
         Assert.Equal("authn.invalid_credentials", result.Error.Code);
         Assert.Equal(0, hasher.Verifies);
@@ -160,17 +160,17 @@ public class LoginTests
         var (sut, store, _, clock) = Make();
         for (var i = 0; i < 5; i++)
         {
-            await sut.AuthenticateAsync(Org, "ada@example.com", "wrong-password-123", default);
+            await sut.AuthenticateAsync(Org, "ada@example.com", "wrong-password-123", null, default);
         }
 
         Assert.Equal((5, clock.Now.AddMinutes(15)), store.Failures[^1]);
         Assert.All(store.Failures.Take(4), f => Assert.Null(f.LockedUntil));
 
-        var locked = await sut.AuthenticateAsync(Org, "ada@example.com", Password, default);
+        var locked = await sut.AuthenticateAsync(Org, "ada@example.com", Password, null, default);
         Assert.Equal("authn.invalid_credentials", locked.Error.Code);
 
         clock.Now = clock.Now.AddMinutes(16);
-        Assert.True((await sut.AuthenticateAsync(Org, "ada@example.com", Password, default)).IsSuccess);
+        Assert.True((await sut.AuthenticateAsync(Org, "ada@example.com", Password, null, default)).IsSuccess);
         Assert.Equal(0, store.Record!.FailedAttempts);
     }
 
@@ -195,7 +195,7 @@ public class LoginTests
     public async Task A_hash_below_the_current_cost_is_replaced_at_login()
     {
         var (sut, store, _, _) = Make(iterations: 2000);
-        await sut.AuthenticateAsync(Org, "ada@example.com", Password, default);
+        await sut.AuthenticateAsync(Org, "ada@example.com", Password, null, default);
 
         Assert.StartsWith("$pbkdf2-sha256$i=2000$", store.RehashedTo, StringComparison.Ordinal);
     }
@@ -205,7 +205,7 @@ public class LoginTests
     public async Task A_current_hash_is_not_rewritten()
     {
         var (sut, store, _, _) = Make();
-        await sut.AuthenticateAsync(Org, "ada@example.com", Password, default);
+        await sut.AuthenticateAsync(Org, "ada@example.com", Password, null, default);
         Assert.Null(store.RehashedTo);
     }
 }

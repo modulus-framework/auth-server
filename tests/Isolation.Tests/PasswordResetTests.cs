@@ -279,19 +279,57 @@ public class PasswordResetTests(PostgresFixture pg)
         var authenticator = new PasswordAuthenticator(new PostgresLoginStore(pg.App), Hasher, TimeProvider.System);
         for (var i = 0; i < Synvro.Modules.UsersCredentials.Domain.LockoutPolicy.Threshold; i++)
         {
-            Assert.True((await authenticator.AuthenticateAsync(org, email, "wrong-password-000000", default)).IsFailure);
+            Assert.True((await authenticator.AuthenticateAsync(org, email, "wrong-password-000000", null, default)).IsFailure);
         }
 
-        Assert.True((await authenticator.AuthenticateAsync(org, email, OldPassword, default)).IsFailure); // locked, even with the right password
+        Assert.True((await authenticator.AuthenticateAsync(org, email, OldPassword, null, default)).IsFailure); // locked, even with the right password
         await service.RequestAsync(org, Base, email, default);
         var token = TokenOf(notifier.Sent[0]);
 
         Assert.True((await service.CompleteAsync(org, token, "short", default)).IsFailure);
         Assert.True((await service.CompleteAsync(org, "not-the-token", NewPassword, default)).IsFailure);
-        Assert.True((await authenticator.AuthenticateAsync(org, email, OldPassword, default)).IsFailure);
+        Assert.True((await authenticator.AuthenticateAsync(org, email, OldPassword, null, default)).IsFailure);
 
         Assert.True((await service.CompleteAsync(org, token, NewPassword, default)).IsSuccess);
-        Assert.Equal(user, (await authenticator.AuthenticateAsync(org, email, NewPassword, default)).Value.UserId);
+        Assert.Equal(user, (await authenticator.AuthenticateAsync(org, email, NewPassword, null, default)).Value.UserId);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-004")]
+    [Trait("AS", "AS-USR-26")]
+    public async Task A_password_reset_makes_every_browser_of_the_account_a_stranger_again()
+    {
+        var (service, notifier, _, _, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "known");
+        var (other, _) = await SeedAsync(org, "bystander");
+        var browsers = new PostgresKnownBrowsers(pg.App, TimeProvider.System);
+        var mine = await browsers.RememberAsync(org, user, null, default);
+        await browsers.RememberAsync(org, user, null, default);
+        await browsers.RememberAsync(org, other, null, default);
+        async Task<long> CountAsync(Guid id)
+        {
+            await using var command = pg.Migrator.CreateCommand("SELECT count(*) FROM users.known_browsers WHERE user_id = @id");
+            command.Parameters.AddWithValue("id", id);
+            return (long)(await command.ExecuteScalarAsync())!;
+        }
+
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(notifier.Sent[0]);
+        Assert.True((await service.CompleteAsync(org, token, "short", default)).IsFailure);
+        Assert.Equal(2, await CountAsync(user));
+
+        Assert.True((await service.CompleteAsync(org, token, NewPassword, default)).IsSuccess);
+
+        Assert.Equal(0, await CountAsync(user));
+        Assert.Equal(1, await CountAsync(other));
+        var authenticator = new PasswordAuthenticator(new PostgresLoginStore(pg.App), Hasher, TimeProvider.System);
+        for (var i = 0; i < Synvro.Modules.UsersCredentials.Domain.LockoutPolicy.Threshold; i++)
+        {
+            Assert.True((await authenticator.AuthenticateAsync(org, email, "wrong-password-000000", null, default)).IsFailure);
+        }
+
+        Assert.True((await authenticator.AuthenticateAsync(org, email, NewPassword, mine, default)).IsFailure);
     }
 
     [Fact]

@@ -27,13 +27,21 @@ public sealed class PostgresUserStore(IDbSession session, PlatformScope platform
 
     public async Task<bool> UnlockAsync(Guid userId, string reason, CancellationToken cancellationToken)
     {
+        int browsers;
+        await using (var cmd = Command("UPDATE users.known_browsers SET failed_attempts = 0, locked_until = NULL WHERE user_id = @id AND locked_until > now()"))
+        {
+            cmd.Parameters.AddWithValue("id", userId);
+            browsers = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using (var cmd = Command("UPDATE users.users SET locked_until = NULL, status_reason = @reason, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND locked_until > now()"))
         {
             cmd.Parameters.AddWithValue("id", userId);
             cmd.Parameters.AddWithValue("reason", reason);
             if (await cmd.ExecuteNonQueryAsync(cancellationToken) == 0)
             {
-                return false;
+                // Only browsers were locked, if anything: the account's own count is left as it is.
+                return browsers > 0;
             }
         }
 

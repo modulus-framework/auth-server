@@ -8,20 +8,20 @@ public partial class LoginIntegrationTests
     /// <summary>Changes the stored password right after the login has read it, as a password reset that commits during that login does.</summary>
     private sealed class ResetDuringLogin(ILoginStore inner, Func<Task> reset) : ILoginStore
     {
-        public async Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken cancellationToken)
+        public async Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, IReadOnlyList<byte[]> browsers, DateTimeOffset now, CancellationToken cancellationToken)
         {
-            var record = await inner.FindAsync(organizationId, identifier, cancellationToken);
+            var record = await inner.FindAsync(organizationId, identifier, browsers, now, cancellationToken);
             await reset();
             return record;
         }
 
         public Task RecordRejectedAsync(Guid organizationId, Guid? userId, string failure, CancellationToken cancellationToken) => inner.RecordRejectedAsync(organizationId, userId, failure, cancellationToken);
 
-        public Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken) =>
-            inner.RecordFailureAsync(organizationId, userId, attempts, lockedUntil, cancellationToken);
+        public Task RecordFailureAsync(Guid organizationId, Guid userId, byte[]? browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken) =>
+            inner.RecordFailureAsync(organizationId, userId, browser, attempts, lockedUntil, cancellationToken);
 
-        public Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken) =>
-            inner.RecordSuccessAsync(organizationId, userId, rehash, now, cancellationToken);
+        public Task RecordSuccessAsync(Guid organizationId, Guid userId, byte[]? browser, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken) =>
+            inner.RecordSuccessAsync(organizationId, userId, browser, rehash, now, cancellationToken);
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public partial class LoginIntegrationTests
         var replaced = new Pbkdf2PasswordHasher(new Pbkdf2Options(2000)).Hash("the-new-password-after-reset");
         var store = new ResetDuringLogin(new PostgresLoginStore(pg.App), () => ExecAsync("UPDATE users.password_credentials SET hash = @h WHERE user_id = @id", ("h", replaced), ("id", id)));
 
-        await new PasswordAuthenticator(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(2000)), TimeProvider.System).AuthenticateAsync(org, username, Password, default);
+        await new PasswordAuthenticator(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(2000)), TimeProvider.System).AuthenticateAsync(org, username, Password, null, default);
 
         Assert.Equal(replaced, await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id)));
         Assert.Equal("pbkdf2-sha256", await ScalarAsync("SELECT algorithm FROM users.password_credentials WHERE user_id = @id", ("id", id)));

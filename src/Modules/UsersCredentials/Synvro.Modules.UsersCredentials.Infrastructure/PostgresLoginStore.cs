@@ -31,18 +31,23 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
             DateTimeOffset.UtcNow,
             cancellationToken);
 
-    public async Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, CancellationToken cancellationToken)
+    public async Task<LoginRecord?> FindAsync(Guid organizationId, string identifier, IReadOnlyList<byte[]> browsers, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: true, cancellationToken);
         await using var cmd = scope.Command(
             """
-            SELECT u.id, u.username, u.display_name, u.status, c.hash, COALESCE(c.failed_attempts, 0), u.locked_until
+            SELECT u.id, u.username, u.display_name, u.status, c.hash, COALESCE(c.failed_attempts, 0), u.locked_until, b.token_hash, b.failed_attempts, b.locked_until
             FROM users.users u LEFT JOIN users.password_credentials c ON c.user_id = u.id
+            LEFT JOIN LATERAL (SELECT k.token_hash, k.failed_attempts, k.locked_until FROM users.known_browsers k
+              WHERE k.user_id = u.id AND k.token_hash = ANY(@browsers) AND k.expires_at > @now ORDER BY k.token_hash LIMIT 1) b ON true
             WHERE lower(u.username) = @id
                OR EXISTS (SELECT 1 FROM users.user_emails e WHERE e.user_id = u.id AND e.email_normalized = @id AND e.verified_at IS NOT NULL)
             LIMIT 2
             """);
         cmd.Parameters.AddWithValue("id", identifier);
+        // The same query with or without a cookie, so that its time says nothing about the account.
+        cmd.Parameters.Add(new NpgsqlParameter("browsers", NpgsqlDbType.Array | NpgsqlDbType.Bytea) { Value = browsers.ToArray() });
+        cmd.Parameters.AddWithValue("now", now);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         var rows = new List<LoginRecord>();
         while (await reader.ReadAsync(cancellationToken))
@@ -54,16 +59,25 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
                 Enum.Parse<UserStatus>(reader.GetString(3)),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
                 reader.GetInt32(5),
-                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6)));
+                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6),
+                reader.IsDBNull(7) ? null : new KnownBrowser(reader.GetFieldValue<byte[]>(7), reader.GetInt32(8), reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9))));
         }
 
         // Two different users match (a username equal to another user's verified email): ambiguous, so nobody logs in with it.
         return rows.Count == 1 ? rows[0] : null;
     }
 
-    public async Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken)
+    public async Task RecordFailureAsync(Guid organizationId, Guid userId, byte[]? browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken)
     {
         await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
+        if (browser is not null)
+        {
+            await CountAgainstBrowserAsync(scope, userId, browser, attempts, lockedUntil, cancellationToken);
+            await AuditFailureAsync(scope, organizationId, userId, "wrong_password", cancellationToken);
+            await scope.CommitAsync(cancellationToken);
+            return;
+        }
+
         int stored;
         await using (var cmd = scope.Command(
             "UPDATE users.password_credentials SET failed_attempts = GREATEST(failed_attempts + 1, @attempts), last_failed_at = now() WHERE user_id = @id RETURNING failed_attempts"))
@@ -91,13 +105,39 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
         await scope.CommitAsync(cancellationToken);
     }
 
-    public async Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>As for the account, below, on the browser's own row. A row that has gone meanwhile (a reset, a sign-in that replaced it) leaves nothing to count against.</summary>
+    private static async Task CountAgainstBrowserAsync(Scope scope, Guid userId, byte[] browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken)
+    {
+        int stored;
+        await using (var cmd = scope.Command("UPDATE users.known_browsers SET failed_attempts = GREATEST(failed_attempts + 1, @attempts) WHERE user_id = @id AND token_hash = @browser RETURNING failed_attempts"))
+        {
+            cmd.Parameters.AddWithValue("attempts", attempts);
+            cmd.Parameters.AddWithValue("id", userId);
+            cmd.Parameters.AddWithValue("browser", browser);
+            if (await cmd.ExecuteScalarAsync(cancellationToken) is not int value)
+            {
+                return;
+            }
+
+            stored = value;
+        }
+
+        var until = stored == attempts ? lockedUntil : LockoutPolicy.LockedUntil(stored, DateTimeOffset.UtcNow);
+        await using var set = scope.Command("UPDATE users.known_browsers SET locked_until = @until WHERE user_id = @id AND token_hash = @browser");
+        set.Parameters.Add(new NpgsqlParameter("until", NpgsqlDbType.TimestampTz) { Value = (object?)until ?? DBNull.Value });
+        set.Parameters.AddWithValue("id", userId);
+        set.Parameters.AddWithValue("browser", browser);
+        await set.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task RecordSuccessAsync(Guid organizationId, Guid userId, byte[]? browser, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
         await using (var cmd = scope.Command(
             """
             UPDATE users.password_credentials
-            SET failed_attempts = 0, last_failed_at = NULL,
+            SET failed_attempts = CASE WHEN EXISTS (SELECT 1 FROM users.users u WHERE u.id = @id AND u.locked_until > @now) THEN failed_attempts ELSE 0 END,
+                last_failed_at = CASE WHEN EXISTS (SELECT 1 FROM users.users u WHERE u.id = @id AND u.locked_until > @now) THEN last_failed_at END,
                 hash = CASE WHEN hash = @previous THEN @hash ELSE hash END,
                 algorithm = CASE WHEN hash = @previous THEN @algorithm ELSE algorithm END,
                 needs_rehash = false,
@@ -114,10 +154,19 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        await using (var cmd = scope.Command("UPDATE users.users SET locked_until = NULL, last_login_at = @now, updated_at = now() WHERE id = @id"))
+        // A lock in force stays: a known browser signs in past it, and that must give nobody else their tries back.
+        await using (var cmd = scope.Command("UPDATE users.users SET locked_until = CASE WHEN locked_until > @now THEN locked_until END, last_login_at = @now, updated_at = now() WHERE id = @id"))
         {
             cmd.Parameters.AddWithValue("now", now);
             cmd.Parameters.AddWithValue("id", userId);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        if (browser is not null)
+        {
+            await using var cmd = scope.Command("UPDATE users.known_browsers SET failed_attempts = 0, locked_until = NULL WHERE user_id = @id AND token_hash = @browser");
+            cmd.Parameters.AddWithValue("id", userId);
+            cmd.Parameters.AddWithValue("browser", browser);
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
 

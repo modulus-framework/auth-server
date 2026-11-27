@@ -95,6 +95,13 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
             await unlock.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        // Whoever held the old password may have made a browser known with it: after a reset every browser is a stranger again (AS-USR-26).
+        await using (var forget = scope.Command("DELETE FROM users.known_browsers WHERE user_id = @u"))
+        {
+            forget.Parameters.AddWithValue("u", userId);
+            await forget.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using (var others = scope.Command("UPDATE users.password_reset_tokens SET used_at = @now WHERE user_id = @u AND used_at IS NULL"))
         {
             others.Parameters.AddWithValue("now", now);

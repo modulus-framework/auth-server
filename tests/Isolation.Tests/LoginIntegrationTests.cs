@@ -57,8 +57,8 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         var id = await SeedUserAsync(org, "ada-" + Guid.NewGuid().ToString("N")[..6]);
         var username = await ScalarAsync("SELECT username FROM users.users WHERE id = @id", ("id", id));
 
-        Assert.Equal(id, (await Authenticator().AuthenticateAsync(org, username.ToUpperInvariant(), Password, default)).Value.UserId);
-        Assert.Equal(id, (await Authenticator().AuthenticateAsync(org, $"{username}@mail.example", Password, default)).Value.UserId);
+        Assert.Equal(id, (await Authenticator().AuthenticateAsync(org, username.ToUpperInvariant(), Password, null, default)).Value.UserId);
+        Assert.Equal(id, (await Authenticator().AuthenticateAsync(org, $"{username}@mail.example", Password, null, default)).Value.UserId);
         Assert.NotEqual("", await ScalarAsync("SELECT coalesce(last_login_at::text, '') FROM users.users WHERE id = @id", ("id", id)));
     }
 
@@ -71,7 +71,7 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         var username = "pat-" + Guid.NewGuid().ToString("N")[..6];
         await SeedUserAsync(orgA, username);
 
-        var result = await Authenticator().AuthenticateAsync(orgB, username, Password, default);
+        var result = await Authenticator().AuthenticateAsync(orgB, username, Password, null, default);
 
         Assert.Equal("authn.invalid_credentials", result.Error.Code);
     }
@@ -84,8 +84,8 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         var username = "kim-" + Guid.NewGuid().ToString("N")[..6];
         await SeedUserAsync(org, username, emailVerified: false);
 
-        Assert.True((await Authenticator().AuthenticateAsync(org, $"{username}@mail.example", Password, default)).IsFailure);
-        Assert.True((await Authenticator().AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.True((await Authenticator().AuthenticateAsync(org, $"{username}@mail.example", Password, null, default)).IsFailure);
+        Assert.True((await Authenticator().AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
     }
 
     [Theory]
@@ -99,7 +99,7 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         var username = "lee-" + Guid.NewGuid().ToString("N")[..6];
         await SeedUserAsync(org, username, status);
 
-        Assert.True((await Authenticator().AuthenticateAsync(org, username, Password, default)).IsFailure);
+        Assert.True((await Authenticator().AuthenticateAsync(org, username, Password, null, default)).IsFailure);
     }
 
     // AS-USR-09: five failures lock the account in the database; the right password is then refused.
@@ -115,15 +115,15 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
 
         for (var i = 0; i < 5; i++)
         {
-            Assert.True((await sut.AuthenticateAsync(org, username, "wrong-password-123", default)).IsFailure);
+            Assert.True((await sut.AuthenticateAsync(org, username, "wrong-password-123", null, default)).IsFailure);
         }
 
         Assert.Equal("5", await ScalarAsync("SELECT failed_attempts FROM users.password_credentials WHERE user_id = @id", ("id", id)));
         Assert.Equal("true", await ScalarAsync("SELECT (locked_until > now() + interval '14 minutes')::text FROM users.users WHERE id = @id", ("id", id)));
-        Assert.True((await sut.AuthenticateAsync(org, username, Password, default)).IsFailure);
+        Assert.True((await sut.AuthenticateAsync(org, username, Password, null, default)).IsFailure);
 
         await ExecAsync("UPDATE users.users SET locked_until = now() - interval '1 minute' WHERE id = @id", ("id", id));
-        Assert.True((await sut.AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.True((await sut.AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
         Assert.Equal("0", await ScalarAsync("SELECT failed_attempts FROM users.password_credentials WHERE user_id = @id", ("id", id)));
         Assert.Equal("", await ScalarAsync("SELECT coalesce(locked_until::text, '') FROM users.users WHERE id = @id", ("id", id)));
     }
@@ -138,7 +138,7 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         var id = await SeedUserAsync(org, username);
         var sut = Authenticator();
 
-        await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => sut.AuthenticateAsync(org, username, "wrong-password-123", default)));
+        await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => sut.AuthenticateAsync(org, username, "wrong-password-123", null, default)));
 
         Assert.True(int.Parse(await ScalarAsync("SELECT failed_attempts FROM users.password_credentials WHERE user_id = @id", ("id", id)), System.Globalization.CultureInfo.InvariantCulture) >= 12);
     }
@@ -151,10 +151,10 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         var username = "ivy-" + Guid.NewGuid().ToString("N")[..6];
         var id = await SeedUserAsync(org, username, hash: new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)).Hash(Password));
 
-        Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
 
         Assert.StartsWith("$pbkdf2-sha256$i=2000$", await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id)), StringComparison.Ordinal);
-        Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
     }
 
     // FR-USR-003, ADR-004: a PBKDF2 password stored before Argon2id still signs in, and that sign-in replaces it.
@@ -168,12 +168,12 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         using var hasher = new Argon2idPasswordHasher(new Argon2Options { MemoryKiB = Argon2Options.MinMemoryKiB, Iterations = Argon2Options.MinIterations });
         var sut = new PasswordAuthenticator(new PostgresLoginStore(pg.App), hasher, TimeProvider.System);
 
-        Assert.True((await sut.AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.True((await sut.AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
 
         var stored = await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id));
         Assert.StartsWith("$argon2id$v=19$m=19456,t=2,p=1$", stored, StringComparison.Ordinal);
         Assert.Equal("argon2id", await ScalarAsync("SELECT algorithm FROM users.password_credentials WHERE user_id = @id", ("id", id)));
-        Assert.True((await sut.AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.True((await sut.AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
         Assert.Equal(stored, await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id)));
     }
 }

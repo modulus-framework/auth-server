@@ -138,7 +138,7 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
         }
 
         public Task<Synvro.BuildingBlocks.Domain.Result<AuthenticatedUser>> SignInAsync(string email, string password) =>
-            new PasswordAuthenticator(new PostgresLoginStore(pg.App), Hasher, TimeProvider.System).AuthenticateAsync(organization, email, password, default);
+            new PasswordAuthenticator(new PostgresLoginStore(pg.App), Hasher, TimeProvider.System).AuthenticateAsync(organization, email, password, null, default);
 
         public Task<string> UsersAsync(string email) =>
             ScalarAsync(pg, "SELECT coalesce(string_agg(u.status || ':' || coalesce(u.display_name, '') || ':' || (e.verified_at IS NOT NULL)::text, ',' ORDER BY u.id), '') FROM users.users u JOIN users.user_emails e ON e.user_id = u.id WHERE u.organization_id = @o AND e.email_normalized = @m", ("o", organization), ("m", email.ToLowerInvariant()));
