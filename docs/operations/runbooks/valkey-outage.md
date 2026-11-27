@@ -5,7 +5,7 @@
 - **Last reviewed:** 2026-11-19 (draft; validate in a game day before R1)
 
 ## Procedure
-1. Confirm platform is in degraded mode per ADR-009: caches fail open to PostgreSQL; security counters fall back to the conservative per-instance limiter; strict-mode organizations may refuse logins.
+1. Confirm platform is in degraded mode per ADR-009: caches fail open to PostgreSQL; the sign-in rate limits fall back to each instance counting by itself at half of each limit (web log event 80, metric `synvro_rate_limit_fallback_total`; event 81 on recovery). Strict mode, in which an organization would refuse logins, is not built. A wrong `Valkey:Password` has the same effect as an outage.
    Revocation is not weakened: session, token-family, `kid` and device state are read from PostgreSQL (authoritative, ADR-005/009 updates), so authorize, token, userinfo, introspection and the device gate stay correct, only slower. If PostgreSQL is also down they deny.
 2. Restart or fail over Valkey; check memory/eviction and persistence.
 3. After recovery, counters restart from zero: temporarily raise monitoring on lockout and OTP failures.

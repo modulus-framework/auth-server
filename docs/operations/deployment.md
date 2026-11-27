@@ -112,6 +112,12 @@ The **worker** deletes every client address older than `Audit:ClientAddresses:Re
 
 Password hashing (Argon2id, tuned for ≈ 100 ms) is CPU- and memory-heavy: password-login capacity is roughly `cores ÷ hash time` (12 cores ÷ 0.1 s ≈ 120/s theoretical, 4 cores ≈ 40/s), so plan for at most about 50 % of that (≈ 60/s on 3 × 4 vCPU, ≈ 20/s on 2 × 2 vCPU) and keep the limit on hashes computed at once. SSO authorize and token requests do not hash passwords. Guidance only; validated by load tests (NFR-PERF-001, NFR-PERF-006).
 
+### Sign-in rate limits (web host)
+One client address may, in one organization, submit the sign-in pages (sign-in, second step, enrolment, forgot and reset password, invitation, registration; one shared allowance) **10 times a minute and 30 times in 10 minutes**, and start or finish a Console sign-in 60 times in 10 minutes. Over a limit: 429 with `Retry-After`. Settings: `AuthFlows:PageRateLimit:BurstPermitLimit` (10), `:BurstWindowSeconds` (60), `:PermitLimit` (30), `:WindowSeconds` (600); the Console's is fixed. **People behind one address (an office, a VPN, a proxy not listed in `Network:TrustedProxies`) share one allowance:** a sign-in with a second step is two submissions, so about five people a minute.
+
+- The counters are in Valkey (`Valkey:Host`, `:Port`, `:Password`), shared by all web instances, under keys `r:{organization}:rl:…` that hold client addresses until their window ends (10 minutes at most by default). **The connection is not encrypted** (no TLS setting): keep it on a private network. One Valkey or one primary; Valkey Cluster is not supported.
+- **When Valkey cannot be used** each instance counts by itself and allows **half** of each limit, so the total is stricter than normal with one instance, about normal with two and looser with more. Logins keep working; each request may wait up to about half a second for a Valkey that does not answer. Log event 80 (error) says so once, 81 that Valkey is used again; metric `synvro_rate_limit_fallback_total`. **No alert rule is shipped for it: add one.** There is no strict mode that refuses logins instead.
+
 ### Password hashing settings (web host)
 | Setting | Default | Allowed |
 |---|---|---|
