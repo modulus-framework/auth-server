@@ -59,12 +59,15 @@ public static class MetricsExtensions
         });
     }
 
-    /// <summary>Maps <c>/metrics</c> (Prometheus text format), reachable only on the internal listener port.</summary>
+    /// <summary>
+    /// Maps <c>/metrics</c> (Prometheus text format), reachable only on the internal listener port. Only the port the connection arrived on decides: the <c>Host</c> header is the caller's
+    /// to choose.
+    /// </summary>
     public static IEndpointRouteBuilder MapSynvroMetrics(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         endpoints.MapGet("/metrics", (HttpContext context, PrometheusRegistry registry, Microsoft.Extensions.Options.IOptions<MetricsOptions> options) =>
-            context.Connection.LocalPort == options.Value.InternalPort || context.Request.Host.Port == options.Value.InternalPort
+            context.Connection.LocalPort == options.Value.InternalPort
                 ? Results.Text(registry.Render(), "text/plain; version=0.0.4; charset=utf-8")
                 : Results.NotFound());
         return endpoints;

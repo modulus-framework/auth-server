@@ -66,6 +66,11 @@ public class RedactionCanaryTests
                 })
                 .Configure(app =>
                 {
+                    app.Use((context, next) =>
+                    {
+                        context.Connection.LocalPort = context.Request.Host.Port ?? 80; // the in-memory server has no ports of its own
+                        return next(context);
+                    });
                     app.UseSynvroHttp();
                     app.UseSynvroMetrics();
                     app.UseRouting();

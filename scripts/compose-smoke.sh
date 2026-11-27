@@ -22,6 +22,8 @@ for i in $(seq 1 90); do
     done
     # /metrics is served only on the internal listener (9464, published on loopback only): 404 publicly, 200 on the loopback listener.
     [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/metrics")" = "404" ] || { echo "/metrics must not be public"; exit 1; }
+    # The Host header is the caller's to choose: naming the internal port there must open nothing.
+    [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: platform.auth.localhost:9464' "http://127.0.0.1:$PORT/metrics")" = "404" ] || { echo "/metrics must not be public under a forged Host header"; exit 1; }
     curl -s -m 3 "http://127.0.0.1:${METRICS_PORT:-19464}/metrics" | grep -q 'synvro_http_requests_total' || { echo "/metrics missing on internal listener"; exit 1; }
     # Organization resolution (FR-RLM-004): an unknown Host is refused with 421 and never served by a default organization; health stays host-agnostic.
     [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nobody.example' "http://127.0.0.1:$PORT/anything")" = "421" ] || { echo "unknown host must get 421"; exit 1; }
