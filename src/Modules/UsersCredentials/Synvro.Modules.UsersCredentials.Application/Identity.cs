@@ -120,9 +120,12 @@ public interface ILoginStore
 
     Task RecordFailureAsync(Guid organizationId, Guid userId, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken);
 
-    /// <summary>Resets the counters, stamps the last login and, when given, stores the rehashed password.</summary>
-    Task RecordSuccessAsync(Guid organizationId, Guid userId, string? newHash, string? newAlgorithm, DateTimeOffset now, CancellationToken cancellationToken);
+    /// <summary>Resets the counters, stamps the last login and, when given, stores the rehashed password, but only in place of the hash it was made from.</summary>
+    Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken);
 }
+
+/// <summary>The same password hashed anew. <c>PreviousHash</c> is what the login verified: if the stored hash is no longer that one, the password was changed meanwhile and nothing replaces it.</summary>
+public sealed record PasswordRehash(string PreviousHash, string Hash, string Algorithm);
 
 /// <inheritdoc cref="IPasswordAuthenticator"/>
 public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher hasher, TimeProvider time) : IPasswordAuthenticator
@@ -163,8 +166,8 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
             return Result.Failure<AuthenticatedUser>(Invalid);
         }
 
-        var upgraded = hasher.NeedsRehash(record.PasswordHash) ? hasher.Hash(password) : null;
-        await store.RecordSuccessAsync(organizationId, record.UserId, upgraded, upgraded is null ? null : hasher.Algorithm, now, cancellationToken);
+        var rehash = hasher.NeedsRehash(record.PasswordHash) ? new PasswordRehash(record.PasswordHash, hasher.Hash(password), hasher.Algorithm) : null;
+        await store.RecordSuccessAsync(organizationId, record.UserId, rehash, now, cancellationToken);
         return Result.Success(new AuthenticatedUser(record.UserId, record.Username, record.DisplayName));
     }
 }

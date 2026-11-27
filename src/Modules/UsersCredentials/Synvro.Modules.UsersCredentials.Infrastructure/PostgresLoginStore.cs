@@ -91,20 +91,24 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
         await scope.CommitAsync(cancellationToken);
     }
 
-    public async Task RecordSuccessAsync(Guid organizationId, Guid userId, string? newHash, string? newAlgorithm, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
         await using (var cmd = scope.Command(
             """
             UPDATE users.password_credentials
             SET failed_attempts = 0, last_failed_at = NULL,
-                hash = COALESCE(@hash, hash), algorithm = COALESCE(@algorithm, algorithm), needs_rehash = false,
-                changed_at = CASE WHEN @hash IS NULL THEN changed_at ELSE @now END
+                hash = CASE WHEN hash = @previous THEN @hash ELSE hash END,
+                algorithm = CASE WHEN hash = @previous THEN @algorithm ELSE algorithm END,
+                needs_rehash = false,
+                changed_at = CASE WHEN hash = @previous THEN @now ELSE changed_at END
             WHERE user_id = @id
             """))
         {
-            cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Text) { Value = (object?)newHash ?? DBNull.Value });
-            cmd.Parameters.Add(new NpgsqlParameter("algorithm", NpgsqlDbType.Text) { Value = (object?)newAlgorithm ?? DBNull.Value });
+            // Without a rehash @previous is null, which equals nothing.
+            cmd.Parameters.Add(new NpgsqlParameter("previous", NpgsqlDbType.Text) { Value = (object?)rehash?.PreviousHash ?? DBNull.Value });
+            cmd.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Text) { Value = (object?)rehash?.Hash ?? DBNull.Value });
+            cmd.Parameters.Add(new NpgsqlParameter("algorithm", NpgsqlDbType.Text) { Value = (object?)rehash?.Algorithm ?? DBNull.Value });
             cmd.Parameters.AddWithValue("now", now);
             cmd.Parameters.AddWithValue("id", userId);
             await cmd.ExecuteNonQueryAsync(cancellationToken);

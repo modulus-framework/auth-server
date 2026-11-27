@@ -49,10 +49,10 @@ public class LoginTests
             return Task.CompletedTask;
         }
 
-        public Task RecordSuccessAsync(Guid organizationId, Guid userId, string? newHash, string? newAlgorithm, DateTimeOffset now, CancellationToken ct)
+        public Task RecordSuccessAsync(Guid organizationId, Guid userId, PasswordRehash? rehash, DateTimeOffset now, CancellationToken ct)
         {
             Successes++;
-            RehashedTo = newHash;
+            RehashedTo = rehash?.Hash;
             Record = Record! with { FailedAttempts = 0, LockedUntil = null };
             return Task.CompletedTask;
         }

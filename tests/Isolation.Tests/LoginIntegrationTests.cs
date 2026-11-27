@@ -6,7 +6,7 @@ namespace Synvro.Isolation.Tests;
 
 /// <summary>Password login on a real database: organization isolation, atomic lockout counters, rehash (FR-AUT-001, FR-USR-004, FR-USR-003, Constitution I).</summary>
 [Collection("postgres")]
-public class LoginIntegrationTests(PostgresFixture pg)
+public partial class LoginIntegrationTests(PostgresFixture pg)
 {
     private const string Password = "correct-horse-battery";
     private static readonly Pbkdf2PasswordHasher Hasher = new(new Pbkdf2Options(1000));
