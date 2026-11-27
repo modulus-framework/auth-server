@@ -66,6 +66,9 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - **Decided 2026-11-26 (owner), IP address:** found the same day: FR-AUD-001 asks for the address, which is personal data, while ADR-018 removes or pseudonymises personal data on erasure and the hash chain forbids changing a record. The address is stored **apart from the chain**; the chain covers a digest of the address and a random value of that record; deleting the two erases the address and the chain still verifies. A kept address that does not match is a verification failure; a missing one is not.
 - **[NEEDS CLARIFICATION: how long client addresses are kept]** Nothing deletes them until this is set. Also open: whether what remains after erasure (the record with its digest) is acceptable is for whoever handles privacy to confirm.
 - **(found 2026-11-26)** Audit records written before the store existed stay in the outbox only. Is that acceptable for every installation that exists? (Assumed yes, with decision 2 of 2026-11-25: no installation has to be kept.)
+- **Decided 2026-11-27 (owner), where the daily anchors go:** into a folder the operator configures and mounts from other storage that blocks changes and deletion. The Worker writes it; the web host reads it back. The software cannot tell whether that storage really is elsewhere or protected: that is the operator's duty (`docs/operations/deployment.md`).
+- **Decided 2026-11-27 (owner), which chain `audit:verify` checks:** the chain of the organization of the request. A platform caller may choose the platform chain instead (`chain=platform`).
+- FR-AUD-002 writes the path `/audit/v1/verify`; the contract, which is what is built, says `/admin/v1/audit:verify`.
 
 ## 10. BRS coverage
 | FR | BRS reference |

@@ -2,6 +2,12 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-27: module 015, which chain `audit:verify` checks (additive)
+- **Accepted by:** owner, 2026-11-27 (their own organization's chain; platform callers may choose the platform chain).
+- **Contract version:** `1.0.0-draft` to `1.0.0-draft.1`.
+- **Added:** optional query parameter `chain` (`organization`, the default, or `platform`) on `POST /admin/v1/audit:verify`.
+- **Described, without a schema change:** how the range is checked, and what `verified`, `anchorMatch` and an absent `firstBrokenEventId` mean.
+
 ## 2026-11-26: module 001, what the session lifetime does
 - **Accepted by:** owner, 2026-11-26 (both rules of AS-SES-18 and AS-SES-19).
 - **Contract version:** `1.0.0-draft.4` to `1.0.0-draft.5`. Description only: the schema is unchanged.

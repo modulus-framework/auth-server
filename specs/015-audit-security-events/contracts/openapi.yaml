@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Audit and security events API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.1
   description: 'Append-only hash-chained audit trail (ids only, never secrets), search, export, integrity verification,
     security events and retention. There is no write endpoint: audit rows are written in the same transaction as
     the change.
@@ -137,7 +137,19 @@ paths:
       - Audit
       operationId: verifyAuditChain
       summary: Verify the hash chain and the off-host anchor for a range
+      description: 'Checks one chain: that of the organization of the request, or with chain=platform the chain of records without an organization (platform callers only,
+        otherwise 403). The records of the range are checked together with the record on each side of it, and onwards to the first anchor at or after them. Without
+        from the check starts at the first record; without to it ends at the newest.'
       parameters:
+      - name: chain
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - organization
+          - platform
+          default: organization
       - name: from
         in: query
         required: false
@@ -396,6 +408,7 @@ components:
       properties:
         verified:
           type: boolean
+          description: False when a checked record does not hold or an anchor contradicts the chain. True does not by itself mean an anchor confirmed it; see anchorMatch.
         from:
           type: string
           format: date-time
@@ -407,8 +420,11 @@ components:
         firstBrokenEventId:
           type: string
           format: uuid
+          description: Absent when nothing is broken, when the broken record is gone, or when only an anchor contradicts the chain.
         anchorMatch:
           type: boolean
+          description: True only when at least one anchor was compared and none contradicts the chain. False also when no anchor covers the range or the anchors cannot be read.
+            Records newer than the last compared anchor are not covered by it.
       required:
       - verified
       - from
