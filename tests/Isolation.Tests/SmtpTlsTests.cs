@@ -44,8 +44,9 @@ public sealed class SmtpTlsTests : IAsyncLifetime
                     return;
                 }
             }
-            catch (HttpRequestException)
+            catch (Exception e) when (e is HttpRequestException or System.Net.Sockets.SocketException)
             {
+                // Not listening yet. A connection dropped while it opens can surface as a bare socket error.
             }
 
             await Task.Delay(100);
