@@ -22,7 +22,7 @@ namespace Synvro.Isolation.Tests.Protocol;
 
 /// <summary>Authorization code + PKCE (FR-OID-002, AS-OID-02) through the real OpenIddict pipeline, with the session of module 011 and the applications of module 008 faked.</summary>
 [Collection("postgres")]
-public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
+public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
 {
     private static readonly Guid OrgA = Guid.CreateVersion7();
     private static readonly Guid OrgB = Guid.CreateVersion7();
@@ -83,8 +83,12 @@ public sealed class AuthorizationCodeTests(PostgresFixture pg) : IAsyncLifetime
                 "ops-bot" => new ProtocolApplication("ops-bot", true, true, [], scopes, new HashSet<string> { "client_credentials" }),
                 _ => null,
             };
-            return Task.FromResult(app);
+            return Task.FromResult(app is null ? null : app with { ApplicationId = ApplicationIdOf(clientId) });
         }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> ApplicationIds = new() { ["ops-bot"] = BotApplication };
+
+        public static Guid ApplicationIdOf(string clientId) => ApplicationIds.GetOrAdd(clientId, _ => Guid.CreateVersion7());
     }
 
     private sealed class Sessions : ISessionService

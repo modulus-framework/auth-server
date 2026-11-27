@@ -97,6 +97,9 @@ public static class ProtocolExtensions
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientPolicy>());
             server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
             server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
+            // A client's revocation is saved together with its audit record: our step replaces the one that would save the revocation by itself.
+            server.RemoveEventHandler(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor);
+            server.AddEventHandler<HandleRevocationRequestContext>(b => b.UseScopedHandler<RevokeTokenWithAudit>().SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<ValidateTokenRequest>());
             server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<HandleTokenRequest>());
             server.AddEventHandler<ValidateTokenContext>(b => b.UseScopedHandler<EndSessionOnRefreshReuse>().SetOrder(EndSessionOnRefreshReuse.Order));

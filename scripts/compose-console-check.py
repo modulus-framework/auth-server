@@ -324,6 +324,7 @@ def scenario(base):
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     query = urllib.parse.urlencode({"response_type": "code", "client_id": "synvro-admin-console", "redirect_uri": browser_origin + "/bff/callback", "scope": "openid admin", "state": "own", "code_challenge": challenge, "code_challenge_method": "S256"})
     location, _ = go(browser, "/connect/authorize?" + query)
+    asked = dict(urllib.parse.parse_qsl(query))
     code = urllib.parse.parse_qs(urllib.parse.urlparse(location).query).get("code", [""])[0]
     check(code, f"authorize must give a code to the signed-in browser, got {location.split('?')[0]}")
     form = {"grant_type": "authorization_code", "client_id": "synvro-admin-console", "code": code, "code_verifier": verifier, "redirect_uri": browser_origin + "/bff/callback"}
@@ -398,6 +399,27 @@ def scenario(base):
     for name in ("web", "worker"):
         result = run(CLI, "logs", container(name))
         check(client_secret not in result.stdout + result.stderr, f"the client secret is in the {name} log")
+
+    # A token its client revokes is gone, and the real hosts record who revoked what, without the token (FR-AUD-001, AS-AUD-02).
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    location, _ = go(browser, "/connect/authorize?" + urllib.parse.urlencode({**asked, "code_challenge": challenge}))
+    code = urllib.parse.parse_qs(urllib.parse.urlparse(location).query).get("code", [""])[0]
+    credentials = {"client_id": "synvro-admin-console", "client_secret": client_secret}
+    status, _, body = Browser(base).request("/connect/token", {**form, **credentials, "code": code, "code_verifier": verifier})
+    check(status == 200, f"the client with its secret must get a token, got {status}")
+    issued = json.loads(body)["access_token"]
+    records = "select count(*) from audit.audit_events where action = 'token.access.revoke'"
+    check(sql(records) == "0", "no token was revoked yet")
+    for _ in range(2):  # the second time there is nothing left to revoke
+        status, _, body = Browser(base).request("/connect/revoke", {**credentials, "token": issued})
+        check(status == 200, f"revocation answered {status}: {body}")
+    check(sql(records + " and actor_type = 'application' and target_type = 'user' and outcome = 'success'"
+              " and actor_id = (select id from apps.applications where client_id = 'synvro-admin-console' and organization_id = audit_events.organization_id)") == "1", "expected one record naming the client and the user")
+    check(sql(f"select count(*) from core.outbox_messages where position('{issued[-40:]}' in payload::text) > 0") == "0", "the revoked token is in an event")
+    for name in ("web", "worker"):
+        result = run(CLI, "logs", container(name))
+        check(issued[-40:] not in result.stdout + result.stderr, f"the revoked token is in the {name} log")
 
     # Tenant administration, while the platform owner's step-up is fresh.
     tenant_scenario(base, browser, user_of(browser)["csrfToken"], organization)

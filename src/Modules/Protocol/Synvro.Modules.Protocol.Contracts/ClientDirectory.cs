@@ -17,7 +17,8 @@ public sealed record ProtocolApplication(
     IReadOnlyList<string>? PostLogoutUris = null,
     string? BackchannelLogoutUri = null,
     bool MfaRequired = false,
-    bool MayActAsAdministrator = false);
+    bool MayActAsAdministrator = false,
+    Guid? ApplicationId = null);
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,
