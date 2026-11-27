@@ -1,0 +1,31 @@
+# Alerts on the rate limits (docs/operations/observability.md section 4). The metrics come from every web instance's internal /metrics listener (port 9464).
+# Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# The thresholds are starting points, not measured on a real installation.
+# Test: promtool test rules rate-limit-alerts.test.yml
+groups:
+  - name: synvro-rate-limits
+    rules:
+      # The counter rises only while requests arrive that the shared counters could not take.
+      - alert: RateLimitCountersUnavailable
+        expr: sum(increase(synvro_rate_limit_fallback_total[5m])) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: Rate limits are counted by single instances, not shared
+          description: A web instance could not use Valkey, so it counts by itself and allows half of each limit; with several instances an address gets more attempts than intended. See web log event 80 and the Valkey outage runbook.
+      # Every web instance reports the counter from its start, so no series means no instance is scraped. One instance missing among several is not seen here.
+      - alert: RateLimitMetricsMissing
+        expr: absent(synvro_rate_limit_fallback_total)
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: No rate limit counters are reported
+          description: No web instance is up and scraped on its internal metrics port, so the rate limit alerts cannot fire.
+      - alert: ClientAuthenticationRefusals
+        expr: sum(increase(synvro_client_authentication_refused_total[10m])) > 100
+        labels:
+          severity: medium
+        annotations:
+          summary: Many requests are refused for failed client authentication
+          description: More than 100 requests in ten minutes were turned away at the token, introspection or revocation endpoint. An application with a wrong or expired secret keeps retrying, or someone is guessing. The audit trail records the failures that were checked (client.authentication), with the application when known and with the client address.

@@ -45,6 +45,7 @@ public static class ProtocolExtensions
         services.AddScoped<ApplicationMirror>();
         services.AddSharedRateLimiting(); // the host registers the counter store
         services.AddScoped<ClientAuthenticationAttempt>();
+        services.AddZeroAtStart(LimitClientAuthentication.PublishZero);
         services.AddScoped<ISessionTokenRevoker, SessionTokenRevoker>();
         services.AddScoped<IUserTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
         services.AddScoped<IClientTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());

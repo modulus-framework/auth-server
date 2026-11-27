@@ -106,6 +106,7 @@ def code_of(body):
 
 browser_origin = ""
 worker_metrics_port = ""
+web_metrics_port = ""
 tls_port = "18443"
 
 
@@ -507,6 +508,14 @@ def scenario(base):
         result = run(CLI, "logs", container("web"))
         return result.stdout + result.stderr
 
+    def web_counter(name):
+        with urllib.request.urlopen(f"http://127.0.0.1:{web_metrics_port}/metrics", timeout=5) as answer:
+            lines = [line for line in answer.read().decode().splitlines() if line.startswith(name + " ")]
+        check(len(lines) == 1, f"the web host must report {name}, where deploy/prometheus/rate-limit-alerts.yml looks: {lines}")
+        return float(lines[0].split()[1])
+
+    check(web_counter("synvro_rate_limit_fallback_total") == 0, "the fallback counter must be reported, as zero, while Valkey works")
+    check(web_counter("synvro_client_authentication_refused_total") == 0, "the refusal counter must be reported, as zero, before anything was refused")
     keys = run(CLI, "exec", container("valkey"), "valkey-cli", "--scan", "--pattern", "r:*:rl:auth-pages:*").stdout.split()
     check(keys, "the web host's counters must be in Valkey")
     check("shared rate limit counters cannot be used" not in web_log(), "the web host must not have counted by itself while Valkey ran")
@@ -516,6 +525,7 @@ def scenario(base):
         statuses = [Browser(base).request("/auth/forgot-password", {"email": "nobody@mail.example"})[0] for _ in range(7)]
         check(429 not in statuses[:5] and statuses[5:] == [429, 429], f"without Valkey the sixth submission of a minute must be refused: {statuses}")
         check("shared rate limit counters cannot be used" in web_log(), "the web host must say that it counts alone")
+        check(web_counter("synvro_rate_limit_fallback_total") >= 7, "the requests counted alone must show in the counter the alert watches")
     finally:
         run(CLI, "start", valkey)
 
@@ -535,6 +545,7 @@ def scenario(base):
     answers = [authenticate("stack-check-guesser") for _ in range(11)]
     check([a[0] for a in answers] == [401] * 10 + [429], f"the eleventh failure of one client must be refused: {[a[0] for a in answers]}")
     check(int(answers[-1][1].get("Retry-After", "0")) >= 1 and json.loads(answers[-1][2]).get("error") == "temporarily_unavailable", f"unexpected refusal: {answers[-1][1]} {answers[-1][2]}")
+    check(web_counter("synvro_client_authentication_refused_total") == 1, "the refused request must show in the counter the alert watches")
     check(int(sql(counted)) == before + 10, "each failure that was checked, and no refused one, must be in the stored trail")
     check(run(CLI, "exec", valkey, "valkey-cli", "--scan", "--pattern", "r:*:rl:client-auth:*").stdout.split(), "the failures must be counted in Valkey")
     check(sql(f"select count(*) from core.outbox_messages where position('{guess}' in payload::text) > 0") == "0", "the presented secret is in an event")
@@ -553,7 +564,7 @@ def browser_scenario(base):
 
 
 def main():
-    global browser_origin, tls_port, worker_metrics_port
+    global browser_origin, tls_port, worker_metrics_port, web_metrics_port
     subprocess.run([str(Path(__file__).resolve().parent / "dev-cert.sh")], check=True)
     # The certificate is trusted for these requests and the host name verified against it.
     context = ssl.create_default_context(cafile=str(DIRECTORY / "certs" / "dev.crt"))
@@ -564,6 +575,7 @@ def main():
     settings = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#"))
     port = settings.get("SYNVRO_TLS_PORT", "18443")
     worker_metrics_port = settings.get("SYNVRO_WORKER_METRICS_PORT", "19465")
+    web_metrics_port = settings.get("SYNVRO_METRICS_PORT", "19464")
     tls_port = port
     compose_owner.HOST = f"platform.auth.localhost:{port}"
     browser_origin = f"https://platform.auth.localhost:{port}"

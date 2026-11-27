@@ -188,6 +188,8 @@ public sealed partial class SharedRateLimiter(IRateCounterStore shared, TimeProv
     private static readonly Meter Meter = new("Synvro.RateLimit");
     private static readonly Counter<long> Fallbacks = Meter.CreateCounter<long>("synvro.rate_limit.fallback.total", description: "Requests counted by one instance alone because the shared counters could not be used");
 
+    internal static void PublishZero() => Fallbacks.Add(0);
+
     private readonly InMemoryRateCounterStore _own = new(time);
     private int _degraded;
 
@@ -327,7 +329,13 @@ public static class SharedRateLimitingExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<SharedRateLimiter>();
+        // Registered once however often this is called: the first registration of the limiter brings the zero of its counter.
+        if (!services.Any(d => d.ServiceType == typeof(SharedRateLimiter)))
+        {
+            services.AddSingleton<SharedRateLimiter>();
+            services.AddZeroAtStart(SharedRateLimiter.PublishZero);
+        }
+
         return services;
     }
 

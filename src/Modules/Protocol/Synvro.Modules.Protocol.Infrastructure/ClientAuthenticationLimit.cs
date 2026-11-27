@@ -58,6 +58,8 @@ public sealed class LimitClientAuthentication(IOrganizationContextAccessor conte
     private static readonly Meter Meter = new("Synvro.Protocol");
     private static readonly Counter<long> Refused = Meter.CreateCounter<long>("synvro.client_authentication.refused.total", description: "Requests refused because of too many failed client authentications");
 
+    internal static void PublishZero() => Refused.Add(0);
+
     public ValueTask HandleAsync(ValidateTokenRequestContext handlerContext) => BeginAsync(handlerContext, handlerContext!.ClientId);
 
     public ValueTask HandleAsync(ValidateIntrospectionRequestContext handlerContext) => BeginAsync(handlerContext, handlerContext!.ClientId);
