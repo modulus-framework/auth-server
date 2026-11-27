@@ -69,6 +69,28 @@ internal sealed partial class AnchorFolder(AuditAnchorOptions options, ILogger l
         }
     }
 
+    /// <summary>The chains that have a file here: they are checked even when nothing of them is left in the database. Null when the folder cannot be listed.</summary>
+    public IReadOnlyCollection<string>? Scopes()
+    {
+        if (options.Directory is not { } directory)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(directory, "*_*.json")
+                .Select(path => Path.GetFileName(path).Split('_')[0])
+                .Where(scope => scope == AuditChains.Platform || Guid.TryParseExact(scope, "D", out _))
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogUnavailable(logger, ex.GetType().Name);
+            return null;
+        }
+    }
+
     /// <summary>Null unless the file holds the anchor of the chain and day its name says.</summary>
     private static async Task<AuditAnchor?> ParseAsync(string path, string scope, CancellationToken cancellationToken)
     {

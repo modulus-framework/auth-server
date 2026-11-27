@@ -11,6 +11,8 @@ public sealed class PrometheusRegistry : IDisposable
 
     private readonly MeterListener _listener = new();
     private readonly object _gate = new();
+    private readonly object _collecting = new();
+    private readonly SortedDictionary<string, double> _gauges = [];
     private readonly SortedDictionary<string, double> _counters = [];
     private readonly SortedDictionary<string, Histogram> _histograms = [];
     private readonly Dictionary<string, string> _help = [];
@@ -51,7 +53,11 @@ public sealed class PrometheusRegistry : IDisposable
         var labels = FormatLabels(tags);
         lock (_gate)
         {
-            if (instrument is Counter<long> or Counter<double>)
+            if (instrument.IsObservable)
+            {
+                _gauges[name + labels] = value; // read afresh at each scrape: the latest value, never a sum
+            }
+            else if (instrument is Counter<long> or Counter<double>)
             {
                 var key = name + labels;
                 _counters[key] = _counters.GetValueOrDefault(key) + value;
@@ -93,9 +99,35 @@ public sealed class PrometheusRegistry : IDisposable
 
     public string Render()
     {
+        lock (_collecting)
+        {
+            lock (_gate)
+            {
+                _gauges.Clear(); // a gauge that reports nothing now is gone
+            }
+
+            _listener.RecordObservableInstruments(); // outside _gate: it runs the instruments' callbacks
+            return Format();
+        }
+    }
+
+    private string Format()
+    {
         var sb = new StringBuilder();
         lock (_gate)
         {
+            foreach (var (key, value) in _gauges)
+            {
+                var name = key.Split('{')[0];
+                if (!sb.ToString().Contains($"# TYPE {name} ", StringComparison.Ordinal))
+                {
+                    sb.Append("# HELP ").Append(name).Append(' ').AppendLine(_help.GetValueOrDefault(name, name));
+                    sb.Append("# TYPE ").Append(name).AppendLine(" gauge");
+                }
+
+                sb.Append(key).Append(' ').AppendLine(value.ToString(CultureInfo.InvariantCulture));
+            }
+
             foreach (var (key, value) in _counters)
             {
                 var name = key.Split('{')[0];

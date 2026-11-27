@@ -110,7 +110,7 @@ public sealed partial class AuditAnchorExporter(NpgsqlDataSource dataSource, Aud
 }
 
 /// <summary>The Worker job: every hour, until each chain has the day's anchor. A new day, a failure or a new chain is picked up at the next run.</summary>
-internal sealed partial class AuditAnchorService(AuditAnchorExporter exporter, AuditAnchorOptions options, ILogger<AuditAnchorService> logger) : BackgroundService
+internal sealed partial class AuditAnchorService(AuditAnchorExporter exporter, AuditAnchorOptions options, AuditMetrics metrics, ILogger<AuditAnchorService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -125,7 +125,10 @@ internal sealed partial class AuditAnchorService(AuditAnchorExporter exporter, A
         {
             try
             {
-                await exporter.ExportAsync(stoppingToken);
+                if (await exporter.ExportAsync(stoppingToken))
+                {
+                    metrics.AnchorsExported(TimeProvider.System.GetUtcNow());
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

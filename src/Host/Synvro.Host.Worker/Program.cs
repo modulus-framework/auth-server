@@ -1,6 +1,9 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Synvro.BuildingBlocks.Infrastructure;
 using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Health;
+using Synvro.BuildingBlocks.Infrastructure.Metrics;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Host.Worker;
 using Synvro.Modules.Audit.Infrastructure;
@@ -10,18 +13,25 @@ using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Infrastructure.Resolution;
 using Synvro.Modules.Protocol.Infrastructure;
 
-var builder = Host.CreateApplicationBuilder(args);
+// A web application only to serve /metrics on the internal port; the Worker has no other endpoint.
+var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SYNVRO_");
+if (string.IsNullOrEmpty(builder.Configuration[WebHostDefaults.ServerUrlsKey]))
+{
+    builder.WebHost.UseUrls($"http://127.0.0.1:{new MetricsOptions().InternalPort}");
+}
 // First: published development keys, and a plain OpenBao token outside Development, stop the host (FR-FND-005).
 StartupSecurity.Check(builder.Configuration, builder.Environment.IsDevelopment());
 builder.ConfigureSynvroShutdown();
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning); // otherwise every scrape of /metrics writes several lines
+builder.Services.AddSynvroMetrics();
 builder.Services.AddHttpClient();
 builder.Services.AddSynvroPlatformDependencies();
 builder.Services.AddSynvroPersistence(builder.Configuration.GetSection("Database")["ConnectionString"] ?? throw new InvalidOperationException("Setting 'Database:ConnectionString' is required."));
 builder.Services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();
 builder.Services.AddProtocolRetention();
-// The daily copies of every audit chain's head, outside the database (FR-AUD-002). Without the folder none are written and the job says so.
-builder.Services.AddAuditAnchorExport(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
+// The daily copies of every audit chain's head, outside the database, and the hourly check of every chain (FR-AUD-002). Without the folder no copies are written and both jobs say so.
+builder.Services.AddAuditJobs(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
 var openBao = builder.Configuration.GetSection(OpenBaoOptions.Section).Get<OpenBaoOptions>() ?? new OpenBaoOptions();
 if (!string.IsNullOrWhiteSpace(openBao.Address))
 {
@@ -35,5 +45,7 @@ builder.Services.AddSmtpChannel(builder.Configuration);
 builder.Services.AddNotificationDelivery();
 builder.Services.AddHostedService<WorkerHeartbeat>();
 
-var host = builder.Build();
-await host.RunAsync();
+var app = builder.Build();
+_ = app.Services.GetRequiredService<PrometheusRegistry>(); // listens from the start: what is counted before the first scrape is not lost
+app.MapSynvroMetrics();
+await app.RunAsync();

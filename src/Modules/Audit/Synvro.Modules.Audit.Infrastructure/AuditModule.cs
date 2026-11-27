@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Infrastructure.Migrations;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.Audit.Application;
 using Synvro.Modules.Audit.Contracts;
 
@@ -25,14 +27,14 @@ public static class AuditExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(anchors);
         services.AddSingleton(AuditMigrations.Source);
-        services.AddScoped<IAuditChainStore, PostgresAuditChainStore>();
+        services.AddScoped<IAuditChainStore>(sp => new PostgresAuditChainStore(sp.GetRequiredService<IDbSession>(), sp.GetRequiredService<PlatformScope>()));
         services.AddSingleton<IAnchorReader>(sp => new AnchorFolder(anchors, sp.GetRequiredService<ILogger<AuditAnchorExporter>>()));
         services.AddScoped<ICommandHandler<VerifyAuditChainCommand, VerifyResultDto>, VerifyAuditChainHandler>();
         return services;
     }
 
-    /// <summary>The Worker's daily anchor export. Needs <c>AddSynvroPersistence</c>.</summary>
-    public static IServiceCollection AddAuditAnchorExport(this IServiceCollection services, AuditAnchorOptions anchors)
+    /// <summary>The Worker's audit jobs: the daily anchor export and the hourly integrity check, with their metrics. Needs <c>AddSynvroPersistence</c>.</summary>
+    public static IServiceCollection AddAuditJobs(this IServiceCollection services, AuditAnchorOptions anchors)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(anchors);
@@ -40,6 +42,10 @@ public static class AuditExtensions
         services.AddSingleton(sp => new AuditAnchorExporter(
             sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), anchors, TimeProvider.System, sp.GetRequiredService<ILogger<AuditAnchorExporter>>()));
         services.AddHostedService<AuditAnchorService>();
+        services.TryAddSingleton<AuditMetrics>();
+        services.AddSingleton(sp => new AuditIntegrityCheck(
+            sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), anchors, sp.GetRequiredService<AuditMetrics>(), TimeProvider.System, sp.GetRequiredService<ILogger<AuditIntegrityCheck>>()));
+        services.AddHostedService<AuditIntegrityService>();
         return services;
     }
 }

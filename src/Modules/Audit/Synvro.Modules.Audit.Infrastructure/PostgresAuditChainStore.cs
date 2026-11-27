@@ -5,16 +5,23 @@ using Synvro.Modules.Audit.Application;
 
 namespace Synvro.Modules.Audit.Infrastructure;
 
-internal sealed class PostgresAuditChainStore(IDbSession session, PlatformScope platformScope) : IAuditChainStore
+/// <summary><paramref name="platformScope"/> is null for the Worker's job, whose transaction already has the platform role; <paramref name="commandTimeoutSeconds"/> lets it read a long chain.</summary>
+internal sealed class PostgresAuditChainStore(IDbSession session, PlatformScope? platformScope, int? commandTimeoutSeconds = null) : IAuditChainStore
 {
     private NpgsqlCommand Command(string sql, string scope)
     {
         var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
         command.Parameters.AddWithValue("scope", scope);
+        if (commandTimeoutSeconds is { } seconds)
+        {
+            command.CommandTimeout = seconds;
+        }
+
         return command;
     }
 
-    public Task EnterPlatformScopeAsync(CancellationToken cancellationToken) => platformScope.EnterAsync("audit.verify.platform", cancellationToken);
+    public Task EnterPlatformScopeAsync(CancellationToken cancellationToken) =>
+        (platformScope ?? throw new InvalidOperationException("This store has no platform scope to enter.")).EnterAsync("audit.verify.platform", cancellationToken);
 
     public async Task<ChainSpan> SpanAsync(string scope, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
     {
