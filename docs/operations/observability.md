@@ -48,6 +48,7 @@
 | AuditChainBreak | verify job reports break | critical |
 | AuditCheckStale / AuditCheckMissing | no completed audit check for 2 h, or none reported | critical |
 | AuditAnchorsUnavailable / AuditAnchorExportStale / AuditAnchorExportMissing | audit chains checked without anchors, or anchors not written | high |
+| AuditAddressRetentionStale / AuditAddressRetentionMissing | client addresses past their period not deleted for a day, or no deletion reported | high |
 
 As built: only the audit rules exist (`deploy/prometheus/audit-alerts.yml`); the other alerts of this table do not yet.
 

@@ -53,7 +53,7 @@ The client's address of a record, kept where it can be erased (owner decision 20
 | `ip` | inet | NOT NULL | PII |
 | `salt` | bytea | NOT NULL, 32 bytes (244 random bits); erased with the address | PII |
 
-RLS as `audit_events`. The application and platform roles read only. `synvro_retention` may read and delete, nothing else. A record written without a client (Worker, provisioning) has no row.
+RLS as `audit_events`. The application and platform roles read only. `synvro_retention` may read and delete, nothing else; the Worker uses it to delete addresses older than `Audit:ClientAddresses:RetentionDays` (index on `occurred_at`, migration 0005). A record written without a client (Worker, provisioning) has no row.
 
 The address reaches the store as the transaction setting `app.client_ip`, never in the outbox payload. `audit.verify_chain` reports `address` when a kept address and value do not give the record's digest. It cannot tell an erasure from any other removal of an address.
 
