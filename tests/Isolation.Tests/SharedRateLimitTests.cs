@@ -12,7 +12,7 @@ namespace Synvro.Isolation.Tests;
 /// itself and allows half. Against a real Valkey of the test's own.
 /// </summary>
 [Trait("Category", "Isolation")]
-public sealed class SharedRateLimitTests(SharedRateLimitTests.Valkey valkey) : IClassFixture<SharedRateLimitTests.Valkey>
+public sealed partial class SharedRateLimitTests(SharedRateLimitTests.Valkey valkey) : IClassFixture<SharedRateLimitTests.Valkey>
 {
     private const string Password = "valkey-test-pw";
 

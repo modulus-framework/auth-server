@@ -314,6 +314,7 @@ public sealed class TransitProtocolTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddKeyLifecycleModule(new OpenBaoOptions { Address = openBaoAddress, Token = PostgresFixture.OpenBaoToken, EnsureMount = true, TimeoutSeconds = 1 });
                     s.AddTransitSigningKeys();
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     s.AddSingleton<Synvro.Modules.Sessions.Contracts.ISessionService>(new Synvro.Isolation.Tests.Protocol.NoSessions());
                     s.AddSingleton<IProtocolClientDirectory>(new Clients());
                 })

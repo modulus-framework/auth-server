@@ -37,12 +37,69 @@ public sealed class ValkeyRateCounterStore : IRateCounterStore, IDisposable
         return -1
         """;
 
+    // Attempts. Per budget the keys are its pending places (a sorted set, scored by when each lapses) and one counter per rule. ARGV: attempt id, lease in ms, then per budget its
+    // pending places allowed, its number of rules, and per rule permits and window in ms. Answers as Script does; nothing is taken when refused.
+    private const string BeginScript =
+        """
+        local time = redis.call('TIME')
+        local now = time[1] * 1000 + math.floor(time[2] / 1000)
+        local lease = tonumber(ARGV[2])
+        local wait = -1
+        local pending = {}
+        local k, a = 1, 3
+        while a <= #ARGV do
+          local places = KEYS[k]
+          local allowed, rules = tonumber(ARGV[a]), tonumber(ARGV[a + 1])
+          k, a = k + 1, a + 2
+          redis.call('ZREMRANGEBYSCORE', places, '-inf', now)
+          if redis.call('ZCARD', places) >= allowed and wait < 1000 then wait = 1000 end
+          for _ = 1, rules do
+            if tonumber(redis.call('GET', KEYS[k]) or '0') >= tonumber(ARGV[a]) then
+              local left = redis.call('PTTL', KEYS[k])
+              if left < 0 then
+                left = tonumber(ARGV[a + 1])
+                redis.call('PEXPIRE', KEYS[k], left)
+              end
+              if left > wait then wait = left end
+            end
+            k, a = k + 1, a + 2
+          end
+          pending[#pending + 1] = places
+        end
+        if wait >= 0 then return wait end
+        for _, places in ipairs(pending) do
+          redis.call('ZADD', places, now + lease, ARGV[1])
+          redis.call('PEXPIRE', places, lease)
+        end
+        return -1
+        """;
+
+    // Same keys. ARGV: attempt id, 1 when it failed, then per budget as above.
+    private const string EndScript =
+        """
+        local k, a = 1, 3
+        while a <= #ARGV do
+          redis.call('ZREM', KEYS[k], ARGV[1])
+          local rules = tonumber(ARGV[a + 1])
+          k, a = k + 1, a + 2
+          for _ = 1, rules do
+            if ARGV[2] == '1' and redis.call('INCR', KEYS[k]) == 1 then redis.call('PEXPIRE', KEYS[k], ARGV[a + 1]) end
+            k, a = k + 1, a + 2
+          end
+        end
+        return -1
+        """;
+
     private readonly ConfigurationOptions _options;
     private readonly SemaphoreSlim _connecting = new(1, 1);
     private ConnectionMultiplexer? _connection;
 
-    public ValkeyRateCounterStore(ValkeySettings settings)
+    private readonly TimeSpan _pendingLease;
+
+    /// <param name="pendingLease">How long a pending place of an attempt is kept when it is never given back (default 30 seconds).</param>
+    public ValkeyRateCounterStore(ValkeySettings settings, TimeSpan? pendingLease = null)
     {
+        _pendingLease = pendingLease ?? TimeSpan.FromSeconds(30);
         ArgumentNullException.ThrowIfNull(settings);
         _options = new ConfigurationOptions
         {
@@ -61,20 +118,50 @@ public sealed class ValkeyRateCounterStore : IRateCounterStore, IDisposable
     public async Task<RateDecision> TryAcquireAsync(string key, IReadOnlyList<RateRule> rules, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        var keys = new RedisKey[rules.Count];
-        var values = new RedisValue[rules.Count * 2];
-        for (var i = 0; i < rules.Count; i++)
+        var keys = new List<RedisKey>(rules.Count);
+        var values = new List<RedisValue>(rules.Count * 2);
+        Add(keys, values, key, rules);
+        return await RunAsync(Script, keys, values, cancellationToken);
+    }
+
+    public Task<RateDecision> TryBeginAttemptAsync(string attemptId, IReadOnlyList<FailureBudget> budgets, CancellationToken cancellationToken) =>
+        RunAttemptAsync(BeginScript, [attemptId, (long)_pendingLease.TotalMilliseconds], budgets, cancellationToken);
+
+    public Task EndAttemptAsync(string attemptId, IReadOnlyList<FailureBudget> budgets, bool failed, CancellationToken cancellationToken) =>
+        RunAttemptAsync(EndScript, [attemptId, failed ? 1 : 0], budgets, cancellationToken);
+
+    private Task<RateDecision> RunAttemptAsync(string script, List<RedisValue> values, IReadOnlyList<FailureBudget> budgets, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(budgets);
+        var keys = new List<RedisKey>();
+        foreach (var budget in budgets)
         {
-            var window = (long)rules[i].Window.TotalMilliseconds;
-            keys[i] = $"{key}:{window.ToString(CultureInfo.InvariantCulture)}";
-            values[2 * i] = rules[i].Permits;
-            values[(2 * i) + 1] = window;
+            keys.Add($"{budget.Key}:pending");
+            values.Add(budget.MaxPending);
+            values.Add(budget.Failures.Count);
+            Add(keys, values, budget.Key, budget.Failures);
         }
 
+        return RunAsync(script, keys, values, cancellationToken);
+    }
+
+    private static void Add(List<RedisKey> keys, List<RedisValue> values, string key, IReadOnlyList<RateRule> rules)
+    {
+        foreach (var rule in rules)
+        {
+            var window = (long)rule.Window.TotalMilliseconds;
+            keys.Add($"{key}:{window.ToString(CultureInfo.InvariantCulture)}");
+            values.Add(rule.Permits);
+            values.Add(window);
+        }
+    }
+
+    private async Task<RateDecision> RunAsync(string script, List<RedisKey> keys, List<RedisValue> values, CancellationToken cancellationToken)
+    {
         try
         {
             var connection = await ConnectionAsync(cancellationToken);
-            var wait = (long)await connection.GetDatabase().ScriptEvaluateAsync(Script, keys, values).WaitAsync(cancellationToken);
+            var wait = (long)await connection.GetDatabase().ScriptEvaluateAsync(script, [.. keys], [.. values]).WaitAsync(cancellationToken);
             return wait < 0 ? new RateDecision(true, TimeSpan.Zero) : new RateDecision(false, TimeSpan.FromMilliseconds(Math.Max(1, wait)));
         }
         catch (Exception ex) when (ex is RedisException or TimeoutException or ObjectDisposedException)

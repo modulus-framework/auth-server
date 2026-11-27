@@ -68,6 +68,7 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())));
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     var allow = new Allow();
                     s.AddSingleton<IPermissionAuthorizer>(allow);
                     s.AddSingleton<IStepUpVerifier>(allow);

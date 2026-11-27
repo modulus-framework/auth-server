@@ -48,13 +48,16 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     {
         public HashSet<string> Disabled { get; } = [];
 
+        /// <summary>The directory cannot answer, as when the database is down.</summary>
+        public bool Broken { get; set; }
+
         /// <summary><c>web-app</c> stands for the platform's admin sign-in client (FR-APP-008); no other client here may receive <c>admin</c> for a person.</summary>
         public bool WebAppMayActAsAdministrator { get; set; } = true;
 
         private static readonly string[] Code = ["authorization_code", "refresh_token"];
 
         public Task<ProtocolClient?> AuthenticateAsync(Guid organizationId, string clientId, string? clientSecret, CancellationToken ct) =>
-            Task.FromResult<ProtocolClient?>(organizationId != OrgA ? null
+            Broken ? throw new InvalidOperationException("broken by the test") : Task.FromResult<ProtocolClient?>(organizationId != OrgA ? null
                 : clientId == "web-app" && clientSecret == "web-secret" ? new ProtocolClient(clientId, new HashSet<string> { "openid", "profile" })
                 : clientId == "ops-bot" && clientSecret == "bot-secret" ? new ProtocolClient(clientId, new HashSet<string> { "admin", "orders.read" }, BotApplication)
                 : null);
@@ -152,11 +155,17 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<ISessionService>(_sessions);
                     s.AddSingleton<IUserProfileReader>(_profiles);
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     s.AddSingleton<IProtocolClientDirectory>(_apps);
                     s.AddSingleton<NpgsqlDataSource>(pg.App);
                 })
                 .Configure(app =>
                 {
+                    app.Use((http, next) =>
+                    {
+                        http.Connection.RemoteIpAddress = System.Net.IPAddress.TryParse(http.Request.Headers[AddressHeader].ToString(), out var address) ? address : null;
+                        return next(http);
+                    });
                     app.UseRouting();
                     app.UseProtocol();
                     app.UseEndpoints(e =>

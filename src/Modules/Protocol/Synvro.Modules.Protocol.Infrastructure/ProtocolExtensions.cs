@@ -8,6 +8,7 @@ using Synvro.Modules.Protocol.Infrastructure.Stores;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using Synvro.BuildingBlocks.Web.RateLimiting;
 using Synvro.Modules.Protocol.Contracts;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
@@ -42,6 +43,8 @@ public static class ProtocolExtensions
             .UseOpenIddict<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>()
             .AddInterceptors(new OrganizationConnectionInterceptor()));
         services.AddScoped<ApplicationMirror>();
+        services.AddSharedRateLimiting(); // the host registers the counter store
+        services.AddScoped<ClientAuthenticationAttempt>();
         services.AddScoped<ISessionTokenRevoker, SessionTokenRevoker>();
         services.AddScoped<IUserTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
         services.AddScoped<IClientTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
@@ -91,6 +94,13 @@ public static class ProtocolExtensions
                 context.Metadata["backchannel_logout_session_supported"] = true;
                 return default;
             }));
+            // Failed client authentication is limited and audited: asked before any step looks at the client, settled before the answer is written.
+            server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            server.AddEventHandler<ApplyTokenResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            server.AddEventHandler<ApplyIntrospectionResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            server.AddEventHandler<ApplyRevocationResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.AuthorizationOrder));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.TokenOrder));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientAndRedirectUri>().SetOrder(ValidateClientAndRedirectUri.Order));
@@ -172,6 +182,18 @@ public static class ProtocolExtensions
                 }
             });
             // The admin API (FR-API-002) is not an OpenIddict endpoint, so its bearer token is validated by the server stack as if it were presented at userinfo: same keys, same store checks.
+            // A request that ends in a failure of ours gives back its pending place in the client authentication limit here, not whenever its services happen to be disposed.
+            branch.Use(async (http, next) =>
+            {
+                try
+                {
+                    await next(http);
+                }
+                finally
+                {
+                    await http.RequestServices.GetRequiredService<ClientAuthenticationAttempt>().ReleaseAsync();
+                }
+            });
             branch.UseAdminBearerRewrite();
             branch.UseAuthentication();
             branch.UseAdminBearer();

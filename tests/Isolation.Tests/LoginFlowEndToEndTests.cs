@@ -112,6 +112,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddKeyLifecycleModule(new Synvro.Modules.KeyLifecycle.Infrastructure.OpenBaoOptions { Address = pg.OpenBaoAddress, Token = PostgresFixture.OpenBaoToken, EnsureMount = true });
                     s.AddTransitSigningKeys();
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     var allow = new Allow();
                     s.AddSingleton<IPermissionAuthorizer>(allow);
                     s.AddSingleton<IStepUpVerifier>(allow);

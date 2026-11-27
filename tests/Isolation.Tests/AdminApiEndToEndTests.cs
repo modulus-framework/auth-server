@@ -69,6 +69,7 @@ public sealed class AdminApiEndToEndTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddAuthorizationModule();
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 9)).ToArray())));
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     s.AddScoped<RequestActor>();
                     s.AddScoped<ICurrentActor>(sp => sp.GetRequiredService<RequestActor>());
                     s.AddSingleton<ICorrelationContext, Correlation>();

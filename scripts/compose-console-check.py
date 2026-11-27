@@ -519,6 +519,29 @@ def scenario(base):
     finally:
         run(CLI, "start", valkey)
 
+    # 12. Failed client authentication is limited and audited by the real hosts, through the proxy, and counted in Valkey again once it is back.
+    guess = "guessed-" + secrets.token_hex(12)
+
+    def authenticate(client):
+        return Browser(base).request("/connect/token", {"grant_type": "client_credentials", "client_id": client, "client_secret": guess})
+
+    def shared_again():
+        authenticate("probe-" + secrets.token_hex(4))
+        return "shared rate limit counters are in use again" in web_log()
+
+    wait("the web host to use Valkey again", shared_again, 20)
+    counted = "select count(*) from audit.audit_events where action = 'client.authentication' and outcome = 'failure'"
+    before = int(sql(counted))
+    answers = [authenticate("stack-check-guesser") for _ in range(11)]
+    check([a[0] for a in answers] == [401] * 10 + [429], f"the eleventh failure of one client must be refused: {[a[0] for a in answers]}")
+    check(int(answers[-1][1].get("Retry-After", "0")) >= 1 and json.loads(answers[-1][2]).get("error") == "temporarily_unavailable", f"unexpected refusal: {answers[-1][1]} {answers[-1][2]}")
+    check(int(sql(counted)) == before + 10, "each failure that was checked, and no refused one, must be in the stored trail")
+    check(run(CLI, "exec", valkey, "valkey-cli", "--scan", "--pattern", "r:*:rl:client-auth:*").stdout.split(), "the failures must be counted in Valkey")
+    check(sql(f"select count(*) from core.outbox_messages where position('{guess}' in payload::text) > 0") == "0", "the presented secret is in an event")
+    for name in ("web", "worker"):
+        result = run(CLI, "logs", container(name))
+        check(guess not in result.stdout + result.stderr, f"the presented secret is in the {name} log")
+
 
 def browser_scenario(base):
     probe = Browser(base)

@@ -71,6 +71,7 @@ public sealed class ProtocolTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddHttpContextAccessor();
                     s.AddScoped<IOrganizationContextAccessor, HostAccessor>();
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     s.AddSingleton<NpgsqlDataSource>(pg.App);
                     s.AddSingleton<Synvro.Modules.Sessions.Contracts.ISessionService>(new NoSessions());
                     if (clients is not null)
