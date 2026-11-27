@@ -110,7 +110,21 @@ The **worker** deletes every client address older than `Audit:ClientAddresses:Re
 | ≤ 50 auth req/s, ≤ 100 k users | 2 × 2 vCPU/2 GB | 4 vCPU/8 GB, SSD | 1 GB | 1 vCPU/1 GB |
 | ≤ 200 auth req/s, ≤ 1 M users | 3 × 4 vCPU/4 GB | 8 vCPU/32 GB, NVMe, replica | 2 GB replica | raft ×3 |
 
-Password hashing (Argon2id, tuned for ≈ 100 ms) is CPU- and memory-heavy: password-login capacity is roughly `cores ÷ hash time` (12 cores ÷ 0.1 s ≈ 120/s theoretical, 4 cores ≈ 40/s), so plan for at most about 50 % of that (≈ 60/s on 3 × 4 vCPU, ≈ 20/s on 2 × 2 vCPU) and enforce concurrency limits on hashing. SSO authorize and token requests do not hash passwords. Guidance only; validated by load tests (NFR-PERF-001, NFR-PERF-006).
+Password hashing (Argon2id, tuned for ≈ 100 ms) is CPU- and memory-heavy: password-login capacity is roughly `cores ÷ hash time` (12 cores ÷ 0.1 s ≈ 120/s theoretical, 4 cores ≈ 40/s), so plan for at most about 50 % of that (≈ 60/s on 3 × 4 vCPU, ≈ 20/s on 2 × 2 vCPU) and keep the limit on hashes computed at once. SSO authorize and token requests do not hash passwords. Guidance only; validated by load tests (NFR-PERF-001, NFR-PERF-006).
+
+### Password hashing settings (web host)
+| Setting | Default | Allowed |
+|---|---|---|
+| `Passwords:Argon2:MemoryKiB` | 65536 (64 MiB) | 19456 to 262144 |
+| `Passwords:Argon2:Iterations` | 3 | 2 to 10 |
+| `Passwords:Argon2:MaxConcurrent` | the number of processors (at most 256) | 1 to 256 |
+
+- Parallelism is 1. A value outside the range stops the web host.
+- **Memory:** plan for `MaxConcurrent × MemoryKiB` on top of the rest of the instance (8 processors at the default: 512 MiB). The default of `MaxConcurrent` follows the processors, **not the memory limit**: on a container with many processors and little memory, set it. Logins beyond the limit wait.
+- **Tune on your own hardware** to about 100 ms per hash (ADR-004). The default took 48 ms on a Ryzen 5 8600G; server processors are often slower per core. This has not been measured on other hardware or under load.
+- Raising a cost upgrades each stored password at that person's next successful login. Lowering one changes only new hashes. A stored hash with a lower cost still verifies.
+- Passwords stored as PBKDF2 (before 2026-11-27) keep working and are converted at the next successful login. **Releases from before that date cannot verify Argon2id hashes:** after a rollback, people whose password was converted or set since cannot sign in.
+- Native library: libsodium, included in the published output. On Windows it needs the Visual C++ runtime (not tested).
 
 ## 6. Upgrade procedure
 1. Take a verified backup (database + OpenBao snapshot).
