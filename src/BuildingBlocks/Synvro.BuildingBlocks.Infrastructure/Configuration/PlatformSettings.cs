@@ -13,6 +13,9 @@ public sealed class DatabaseSettings
     public string? AppPassword { get; set; }
 
     public string? RetentionPassword { get; set; }
+
+    /// <summary>Worker only: signs in as <c>synvro_retention</c>.</summary>
+    public string? RetentionConnectionString { get; set; }
 }
 
 public sealed class ValkeySettings

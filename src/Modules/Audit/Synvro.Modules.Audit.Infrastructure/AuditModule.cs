@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Migrations;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.Audit.Application;
@@ -33,11 +34,15 @@ public static class AuditExtensions
         return services;
     }
 
-    /// <summary>The Worker's audit jobs: the daily anchor export and the hourly integrity check, with their metrics. Needs <c>AddSynvroPersistence</c>.</summary>
-    public static IServiceCollection AddAuditJobs(this IServiceCollection services, AuditAnchorOptions anchors)
+    /// <summary>
+    /// The Worker's audit jobs: the daily anchor export, the hourly integrity check and the hourly deletion of client addresses past their period, with their metrics. Needs
+    /// <c>AddSynvroPersistence</c>. <paramref name="retentionConnectionString"/> signs in as <c>synvro_retention</c> and is used by the deletion alone.
+    /// </summary>
+    public static IServiceCollection AddAuditJobs(this IServiceCollection services, AuditAnchorOptions anchors, string retentionConnectionString)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(anchors);
+        ArgumentException.ThrowIfNullOrWhiteSpace(retentionConnectionString);
         services.AddSingleton(anchors);
         services.AddSingleton(sp => new AuditAnchorExporter(
             sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), anchors, TimeProvider.System, sp.GetRequiredService<ILogger<AuditAnchorExporter>>()));
@@ -46,6 +51,13 @@ public static class AuditExtensions
         services.AddSingleton(sp => new AuditIntegrityCheck(
             sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), anchors, sp.GetRequiredService<AuditMetrics>(), TimeProvider.System, sp.GetRequiredService<ILogger<AuditIntegrityCheck>>()));
         services.AddHostedService<AuditIntegrityService>();
+        services.AddValidatedOptions<ClientAddressRetentionOptions>(ClientAddressRetentionOptions.Section);
+        // Its own pool, under a key, so that nothing else can be handed the retention connection by asking for a data source.
+        services.AddKeyedSingleton(ClientAddressRetentionOptions.Section, (_, _) => Npgsql.NpgsqlDataSource.Create(retentionConnectionString));
+        services.AddSingleton(sp => new ClientAddressRetention(
+            sp.GetRequiredKeyedService<Npgsql.NpgsqlDataSource>(ClientAddressRetentionOptions.Section), sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ClientAddressRetentionOptions>>().Value,
+            sp.GetRequiredService<AuditMetrics>(), TimeProvider.System, sp.GetRequiredService<ILogger<ClientAddressRetention>>()));
+        services.AddHostedService<ClientAddressRetentionService>();
         return services;
     }
 }

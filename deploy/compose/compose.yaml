@@ -173,6 +173,8 @@ services:
     environment:
       <<: *app-env
       SYNVRO_OpenBao__RoleId: synvro-worker
+      # The worker alone holds it: it deletes client addresses past their period (SYNVRO_Audit__ClientAddresses__RetentionDays, 90 unless set within 30 to 365).
+      SYNVRO_Database__RetentionConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_retention;Password=${RETENTION_DB_PASSWORD}"
       SYNVRO_OpenBao__SecretId: ${OPENBAO_WORKER_SECRET_ID:-dev-only-worker-secret-id}
       SYNVRO_Notifications__Smtp__Host: mailpit # development: the Mailpit catcher; production sets a real relay and its credentials
       SYNVRO_Notifications__Smtp__Port: "1025"

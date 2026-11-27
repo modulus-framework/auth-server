@@ -143,6 +143,24 @@ public sealed class HostStartupKeyTests
         Assert.Contains("Keys:AllowInMemorySigningKeys", output, StringComparison.Ordinal);
     }
 
+    /// <summary>Without its retention connection, or with a period outside 30 to 365 days, the worker would keep client addresses too long or delete them too early without anyone knowing.</summary>
+    [Theory]
+    [Trait("FR", "FR-AUD-001")]
+    [InlineData("Database__RetentionConnectionString", "")]
+    [InlineData("Audit__ClientAddresses__RetentionDays", "29")]
+    [InlineData("Audit__ClientAddresses__RetentionDays", "366")]
+    [InlineData("Audit__ClientAddresses__RetentionDays", "ninety")]
+    public async Task A_worker_that_cannot_delete_client_addresses_as_configured_does_not_start(string setting, string value)
+    {
+        var settings = Valid();
+        settings[setting] = value;
+
+        var (exitCode, output) = await StartAsync(Worker, settings);
+
+        Assert.True(exitCode is not null and not 0, $"the worker must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
+    }
+
     private static string OutputOf(string host) => Path.GetFullPath(typeof(HostStartupKeyTests).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == host).Value!);
 
@@ -167,6 +185,7 @@ public sealed class HostStartupKeyTests
         start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
         // Nothing listens there: a host that gets past its keys must not reach any real service.
         start.Environment["SYNVRO_Database__ConnectionString"] = "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2";
+        start.Environment["SYNVRO_Database__RetentionConnectionString"] = "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2";
         start.Environment["SYNVRO_OpenBao__Address"] = "http://127.0.0.1:1";
         start.Environment["SYNVRO_OpenBao__RoleId"] = "none";
         start.Environment["SYNVRO_OpenBao__SecretId"] = "none";

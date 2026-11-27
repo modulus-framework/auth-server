@@ -51,3 +51,19 @@ groups:
         annotations:
           summary: No audit anchor export is reported
           description: The worker has written no complete set of anchors since it started, is down, or is not scraped.
+      # Addresses are due after whole days, so hours of delay matter little; a day without a complete run does.
+      - alert: AuditAddressRetentionStale
+        expr: time() - max(synvro_audit_address_retention_last_success_timestamp_seconds) > 86400
+        labels:
+          severity: high
+        annotations:
+          summary: Client addresses past their period have not been deleted for a day
+          description: See worker log event 72.
+      - alert: AuditAddressRetentionMissing
+        expr: absent(synvro_audit_address_retention_last_success_timestamp_seconds)
+        for: 2h
+        labels:
+          severity: high
+        annotations:
+          summary: No deletion of client addresses past their period is reported
+          description: The worker is down, is not scraped, or has not completed a deletion run since it started. See worker log event 72.

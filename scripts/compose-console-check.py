@@ -421,7 +421,8 @@ def scenario(base):
     run(CLI, "stop", worker)
     run(CLI, "start", worker)
     healthy = {"synvro_audit_chains_failed": 0, "synvro_audit_chains_unchecked": 0, "synvro_audit_anchors_unavailable": 0}
-    reported = healthy.keys() | {"synvro_audit_check_last_success_timestamp_seconds", "synvro_audit_anchor_export_last_success_timestamp_seconds"}
+    reported = healthy.keys() | {"synvro_audit_check_last_success_timestamp_seconds", "synvro_audit_anchor_export_last_success_timestamp_seconds",
+                              "synvro_audit_address_retention_last_success_timestamp_seconds"}
     metrics = {}
 
     def scraped():
@@ -465,6 +466,19 @@ def scenario(base):
     check(sql("select count(*) from core.outbox_messages o join audit.event_addresses a on a.event_id = o.id where position(host(a.ip) in o.payload::text) > 0") == "0", "a client address is in the outbox")
     broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
     check(broken == "", f"a chain does not hold: {broken}")
+
+    # 10. The worker deletes an address past its period (FR-AUD-001; 90 days unless set) as it starts, under the one role that may; the other addresses and the chains stay.
+    check(run(CLI, "exec", container("web"), "sh", "-c", "env | grep -c synvro_retention || true").stdout.strip() == "0", "the web host must not hold the retention connection")
+    kept = int(sql("select count(*) from audit.event_addresses"))
+    aged = sql("select event_id from audit.event_addresses order by occurred_at limit 1")
+    sql(f"update audit.event_addresses set occurred_at = now() - interval '91 days' where event_id = '{aged}'")
+    run(CLI, "stop", worker)
+    run(CLI, "start", worker)
+    wait("the aged address to be deleted", lambda: sql(f"select count(*) from audit.event_addresses where event_id = '{aged}'") == "0")
+    check(int(sql("select count(*) from audit.event_addresses")) >= kept - 1 > 0, "only the address past its period may be deleted")
+    check(sql(f"select count(*) from audit.audit_events where id = '{aged}' and ip_digest is not null") == "1", "the record itself must stay")
+    broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
+    check(broken == "", f"a chain does not hold after the deletion: {broken}")
 
 
 def browser_scenario(base):

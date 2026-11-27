@@ -9,6 +9,7 @@ namespace Synvro.Modules.Audit.Infrastructure;
 public sealed class AuditMetrics : IDisposable
 {
     private readonly Meter _meter = new("Synvro.Audit");
+    private readonly Counter<long> _addressesDeleted;
     private readonly object _gate = new();
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
     private long? _failedCount;
@@ -16,6 +17,7 @@ public sealed class AuditMetrics : IDisposable
     private long? _anchorsUnavailable;
     private long? _checkedAt;
     private long? _exportedAt;
+    private long? _addressesRunAt;
 
     public AuditMetrics()
     {
@@ -24,6 +26,8 @@ public sealed class AuditMetrics : IDisposable
         Gauge("synvro.audit.anchors.unavailable", "1 when the last run had no anchors to compare with", () => _anchorsUnavailable);
         Gauge("synvro.audit.check.last_success.timestamp.seconds", "When a run last checked every chain, whatever it found", () => _checkedAt);
         Gauge("synvro.audit.anchor_export.last_success.timestamp.seconds", "When every chain last had the anchor of the day", () => _exportedAt);
+        Gauge("synvro.audit.address_retention.last_success.timestamp.seconds", "When a run last deleted every client address past its period", () => _addressesRunAt);
+        _addressesDeleted = _meter.CreateCounter<long>("synvro.audit.addresses.deleted.total", description: "Client addresses deleted because their period ended");
     }
 
     private void Gauge(string name, string description, Func<long?> value) =>
@@ -72,6 +76,16 @@ public sealed class AuditMetrics : IDisposable
         lock (_gate)
         {
             _exportedAt = at.ToUnixTimeSeconds();
+        }
+    }
+
+    public void AddressesDeleted(long count) => _addressesDeleted.Add(count);
+
+    public void AddressRetentionRan(DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            _addressesRunAt = at.ToUnixTimeSeconds();
         }
     }
 

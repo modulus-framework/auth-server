@@ -14,7 +14,11 @@ tests:
         values: 0+3600x4
       - series: synvro_audit_anchor_export_last_success_timestamp_seconds
         values: 0+3600x4
+      - series: synvro_audit_address_retention_last_success_timestamp_seconds
+        values: 0+3600x4
     alert_rule_test:
+      - {eval_time: 3h, alertname: AuditAddressRetentionStale, exp_alerts: []}
+      - {eval_time: 3h, alertname: AuditAddressRetentionMissing, exp_alerts: []}
       - {eval_time: 3h, alertname: AuditChainBreak, exp_alerts: []}
       - {eval_time: 3h, alertname: AuditCheckStale, exp_alerts: []}
       - {eval_time: 3h, alertname: AuditCheckMissing, exp_alerts: []}
@@ -88,3 +92,25 @@ tests:
             exp_annotations:
               summary: No audit anchor export is reported
               description: The worker has written no complete set of anchors since it started, is down, or is not scraped.
+      - eval_time: 121m
+        alertname: AuditAddressRetentionMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: No deletion of client addresses past their period is reported
+              description: The worker is down, is not scraped, or has not completed a deletion run since it started. See worker log event 72.
+
+  # Deletion stops: stale after a day, not before.
+  - interval: 1h
+    input_series:
+      - series: synvro_audit_address_retention_last_success_timestamp_seconds
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 24h, alertname: AuditAddressRetentionStale, exp_alerts: []}
+      - eval_time: 25h
+        alertname: AuditAddressRetentionStale
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: Client addresses past their period have not been deleted for a day
+              description: See worker log event 72.
