@@ -20,7 +20,9 @@ $C up -d --build
 for i in $(seq 1 90); do curl -s -m 3 "http://127.0.0.1:$PORT/health/ready" | grep -q '"status":"up"' && break; sleep 2; [ "$i" = 90 ] && fail "stack not ready"; done
 
 HOST=acme.auth.localhost; MAIL=ada@mail.example
-PG=$($CLI ps --filter name=postgres --format '{{.Names}}' | head -1); [ -n "$PG" ] || fail "postgres container not found"
+# By compose labels, never by part of a name: another project's containers must not be picked.
+service() { $CLI ps --filter label=com.docker.compose.project=synvro --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -1; }
+PG=$(service postgres); [ -n "$PG" ] || fail "postgres container not found"
 # Ids come from PostgreSQL: /proc/sys/kernel/random/uuid does not exist in Git Bash on Windows.
 new_id() { $CLI exec -i "$PG" psql -v ON_ERROR_STOP=1 -U synvro_migrator synvro -tAc 'select gen_random_uuid()' | tr -d '\r'; }
 ORG=$(new_id); USR=$(new_id)

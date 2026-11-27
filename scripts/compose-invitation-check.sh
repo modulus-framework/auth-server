@@ -20,15 +20,17 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 URL="http://127.0.0.1:$PORT"
 HOST=platform.auth.localhost
-PG() { $CLI exec -i "$($CLI ps --filter name=postgres --format '{{.Names}}' | head -1)" psql -U synvro_migrator synvro -tA "$@"; }
-logs() { $CLI logs "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" 2>&1; }
+# By compose labels, never by part of a name: another project's containers must not be picked.
+service() { $CLI ps --filter label=com.docker.compose.project=synvro --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -1; }
+PG() { $CLI exec -i "$(service postgres)" psql -U synvro_migrator synvro -tA "$@"; }
+logs() { $CLI logs "$(service web)" 2>&1; }
 
 $C up -d --build
 for i in $(seq 1 90); do curl -s -m 3 "$URL/health/ready" | grep -q '"status":"up"' && break; sleep 2; [ "$i" = 90 ] && fail "stack not ready"; done
 
 # 1. First-run setup.
 for i in $(seq 1 30); do
-  TOKEN=$($CLI exec "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" dotnet Synvro.Host.Web.dll setup-token 2>/dev/null | tr -d '\r') && [ -n "$TOKEN" ] && break; sleep 2
+  TOKEN=$($CLI exec "$(service web)" dotnet Synvro.Host.Web.dll setup-token 2>/dev/null | tr -d '\r') && [ -n "$TOKEN" ] && break; sleep 2
 done
 [ -n "${TOKEN:-}" ] || fail "no setup token"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"setupToken\":\"$TOKEN\",\"email\":\"owner@example.com\",\"displayName\":\"Owner\",\"password\":\"correct-horse-battery\"}" "$URL/setup/owner")

@@ -22,15 +22,17 @@ fail() { echo "FAIL: $*"; exit 1; }
 URL="http://127.0.0.1:$PORT"
 HOST=platform.auth.localhost
 PASSWORD=correct-horse-battery
-PG() { $CLI exec -i "$($CLI ps --filter name=postgres --format '{{.Names}}' | head -1)" psql -U synvro_migrator synvro -tA "$@"; }
-logs() { $CLI logs "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" 2>&1; }
+# By compose labels, never by part of a name: another project's containers must not be picked.
+service() { $CLI ps --filter label=com.docker.compose.project=synvro --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -1; }
+PG() { $CLI exec -i "$(service postgres)" psql -U synvro_migrator synvro -tA "$@"; }
+logs() { $CLI logs "$(service web)" 2>&1; }
 
 $COMPOSE up -d --build
 for i in $(seq 1 90); do curl -s -m 3 "$URL/health/ready" | grep -q '"status":"up"' && break; sleep 2; [ "$i" = 90 ] && fail "stack not ready"; done
 
 # 1. First-run setup, then the Platform Organization is Active with its admin sign-in client only.
 for i in $(seq 1 30); do
-  TOKEN=$($CLI exec "$($CLI ps --filter name=web --format '{{.Names}}' | head -1)" dotnet Synvro.Host.Web.dll setup-token 2>/dev/null | tr -d '\r') && [ -n "$TOKEN" ] && break; sleep 2
+  TOKEN=$($CLI exec "$(service web)" dotnet Synvro.Host.Web.dll setup-token 2>/dev/null | tr -d '\r') && [ -n "$TOKEN" ] && break; sleep 2
 done
 [ -n "${TOKEN:-}" ] || fail "no setup token"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"setupToken\":\"$TOKEN\",\"email\":\"owner@example.com\",\"displayName\":\"Owner\",\"password\":\"$PASSWORD\"}" "$URL/setup/owner")
@@ -55,19 +57,19 @@ TID=$(PG -c "select id from organizations.organizations where slug='$SLUG'")
 
 # 5. The Account Portal client exists, and its secret is in OpenBao and in no log.
 [ "$(PG -c "select count(*) from apps.applications where organization_id='$TID' and name='Account Portal' and first_party")" = 1 ] || fail "no Account Portal client"
-KV=$($CLI exec "$($CLI ps --filter name=openbao --format '{{.Names}}' | head -1)" wget -qO- --header "X-Vault-Token: $BAO_TOKEN" "http://127.0.0.1:8200/v1/secret/data/organizations/$TID/account-portal-client")
+KV=$($CLI exec "$(service openbao)" wget -qO- --header "X-Vault-Token: $BAO_TOKEN" "http://127.0.0.1:8200/v1/secret/data/organizations/$TID/account-portal-client")
 PSEC=$(echo "$KV" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['data']['client_secret'])") || fail "secret not in OpenBao: $KV"
 [ -n "$PSEC" ] || fail "empty secret in OpenBao"
 logs | grep -qF "$PSEC" && fail "the portal client secret is in the web log"
 
 # Least privilege (gap G-02): neither host holds the root token, and the worker's own role cannot read the portal secret that the web role wrote.
 for service in web worker; do
-  ENVIRONMENT=$($CLI inspect "$($CLI ps --filter "name=$service" --format '{{.Names}}' | head -1)" --format '{{range .Config.Env}}{{println .}}{{end}}')
+  ENVIRONMENT=$($CLI inspect "$(service "$service")" --format '{{range .Config.Env}}{{println .}}{{end}}')
   echo "$ENVIRONMENT" | grep -q "^SYNVRO_OpenBao__RoleId=synvro-$service$" || fail "$service does not sign in with its own role"
   if echo "$ENVIRONMENT" | grep -qF -- "$BAO_TOKEN"; then fail "$service holds the OpenBao root token"; fi
 done
-WORKER_SECRET_ID=$($CLI inspect "$($CLI ps --filter name=worker --format '{{.Names}}' | head -1)" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^SYNVRO_OpenBao__SecretId=//p')
-DENIED=$($CLI exec -e BAO_ADDR=http://127.0.0.1:8200 -e "SECRET_ID=$WORKER_SECRET_ID" -e "TID=$TID" "$($CLI ps --filter name=openbao --format '{{.Names}}' | head -1)" sh -c 'T=$(bao write -field=token auth/approle/login role_id=synvro-worker secret_id="$SECRET_ID") && ! BAO_TOKEN=$T bao read "secret/data/organizations/$TID/account-portal-client" 2>&1') || fail "the worker role could not sign in, or could read the portal secret"
+WORKER_SECRET_ID=$($CLI inspect "$(service worker)" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^SYNVRO_OpenBao__SecretId=//p')
+DENIED=$($CLI exec -e BAO_ADDR=http://127.0.0.1:8200 -e "SECRET_ID=$WORKER_SECRET_ID" -e "TID=$TID" "$(service openbao)" sh -c 'T=$(bao write -field=token auth/approle/login role_id=synvro-worker secret_id="$SECRET_ID") && ! BAO_TOKEN=$T bao read "secret/data/organizations/$TID/account-portal-client" 2>&1') || fail "the worker role could not sign in, or could read the portal secret"
 echo "$DENIED" | grep -q 'permission denied' || fail "expected permission denied for the worker role, got: $DENIED"
 
 # 6. The owner invitation reaches Mailpit with a link to the tenant's own host; nobody holds a role yet.

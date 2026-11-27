@@ -44,7 +44,8 @@ def run(*arguments):
 
 
 def container(name):
-    return run(CLI, "ps", "--filter", "name=" + name, "--format", "{{.Names}}").stdout.split()[0]
+    # By compose labels, never by part of a name: another project's containers must not be picked.
+    return run(CLI, "ps", "--filter", "label=com.docker.compose.project=synvro", "--filter", "label=com.docker.compose.service=" + name, "--format", "{{.Names}}").stdout.split()[0]
 
 
 def sql(query):
