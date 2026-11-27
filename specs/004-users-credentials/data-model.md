@@ -80,6 +80,21 @@ Current password hash.
 
 Lockout counters are also kept in Valkey (ADR-009); PostgreSQL is authoritative for `locked_until`.
 
+### `users.known_browsers`
+Browsers that completed a sign-in to an account (FR-USR-004, AS-USR-24 to 26).
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `user_id` | uuid | PK with `token_hash`; FK, deleted with the user | ID |
+| `token_hash` | bytea | SHA-256 of the browser's random value for this account | SECRET |
+| `organization_id` | uuid | NOT NULL | ID |
+| `failed_attempts` | integer | NOT NULL DEFAULT 0 | OPS |
+| `locked_until` | timestamptz | NULL | OPS |
+| `created_at` | timestamptz | NOT NULL (the sign-in that made this value) | OPS |
+| `expires_at` | timestamptz | NOT NULL (`created_at` + 90 days) | OPS |
+
+At most 20 rows per account. Lapsed rows are removed at the account's next completed sign-in; a password reset removes all of them. Row-level security as the other tables; no platform-scope access.
+
 ### `users.password_history`
 Last N hashes (N = 5 *(proposed)*) to block reuse.
 

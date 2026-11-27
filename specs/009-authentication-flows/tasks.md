@@ -59,3 +59,5 @@ Logout slice (2026-11-22): `POST /auth/logout` also revokes the token families o
 **Slice (2026-11-25): registration and email verification pages** (`/auth/register`, `/auth/verify-email`; 404 unless the organization allows registration; the login page links to them only then). Same shell, CSRF, CSP and page rate limit. **Open:** localisation, theming, axe scan of these pages (AS-AUT-07).
 
 **Slice (2026-11-27): shared sign-in limits (ADR-009; owner decisions, spec section 9).** `SharedRateLimiter` (`BuildingBlocks.Web`) and `ValkeyRateCounterStore` (StackExchange.Redis; a script checks and counts all windows in one step) behind the ASP.NET Core rate limiting middleware; used by the auth pages and Console sign-in. Tests: `SharedRateLimitTests` (a real Valkey), `PasswordResetPagesTests`, `ConsoleBffTests`, `compose-console-check.py`. **Open:** gap G-33.
+
+**Slice (2026-11-27): known-browser cookie (module 004, AS-USR-24).** `StartSessionAsync` sets `__Host-synvro_browser` after every step has succeeded; the password step reads it. It signs nobody in.

@@ -122,6 +122,14 @@ One client address may, in one organization, submit the sign-in pages (sign-in, 
 - The counters are in Valkey (`Valkey:Host`, `:Port`, `:Password`), shared by all web instances, under keys `r:{organization}:rl:…` that hold client addresses until their window ends (10 minutes at most by default). **The connection is not encrypted** (no TLS setting): keep it on a private network. One Valkey or one primary; Valkey Cluster is not supported.
 - **When Valkey cannot be used** each instance counts by itself and allows **half** of each limit, so the total is stricter than normal with one instance, about normal with two and looser with more. Logins keep working; each request may wait up to about half a second for a Valkey that does not answer. Log event 80 (error) says so once, 81 that Valkey is used again; metric `synvro_rate_limit_fallback_total`. There is no strict mode that refuses logins instead. Alerts: see "Rate limit alerts".
 
+### Password lockout and known browsers (web host)
+Five wrong passwords in a row lock an account for 15 minutes, doubling with every five more up to 24 hours. A browser that **completed** a sign-in to the account within **90 days** is not held by that lock: it has a count and a lock of its own with the same numbers (cookie `__Host-synvro_browser`: HttpOnly, Secure, SameSite Strict, 90 days; it signs nobody in). The numbers are fixed.
+
+- **Someone can still lock out a person who uses a new browser**, a private window, or one whose cookies were cleared. A completed password reset ends the lock, but also makes every browser of the account unknown. Keep a second administrator, and working mail, so that nobody depends on one browser.
+- An administrator's unlock ends the account's lock and the locks of all its browsers. Signing out keeps the browser known. **There is no screen to list or forget known browsers**: a password reset forgets them all. Suspending a user keeps them, but a user who is not `Active` cannot sign in.
+- If a computer or its cookies are stolen, the cookie gives 5 more password tries per lock period. Reset the account's password.
+- The cookie is there to protect the sign-in. Have whoever handles privacy include it in your cookie notice.
+
 ### Failed client authentication (web host)
 At `/connect/token`, `/connect/introspect` and `/connect/revoke` together, in one organization: **one client id from one address** may fail **10 times a minute and 30 times in 10 minutes**, and **one address**, whatever client ids it names, **30 and 90**. Only failures count. Over a limit, every request it covers, the right secret included, gets 429 with `Retry-After` and the OAuth error `temporarily_unavailable`. The numbers are fixed. Counters, fallback to half and the warnings are those of the sign-in limits above.
 
