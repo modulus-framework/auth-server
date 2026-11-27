@@ -15,7 +15,7 @@ Or run the end-to-end check (brings the stack up, waits for readiness, asserts P
 | `openbao` | OpenBao 2, **dev mode** (profile `dev`, on by default in `.env.example`) | in-memory, unsealed, fixed dev token: development only |
 | `openbao-init` | one-shot (profile `dev`): `deploy/openbao/setup.sh` | applies one least-privilege policy and AppRole per service; `web` and `worker` never hold the root token. OpenBao dev mode forgets everything on restart, so rerun it then |
 | `otel-collector` | OpenTelemetry collector | prints OTLP data; exporters come with the observability pack (module 021) |
-| `migrate` | one-shot migrator (`Synvro.Host.Migrator`) | creates schemas `core` and `quartz`, the application roles, the outbox; exits 0 |
+| `migrate` | one-shot migrator (`Synvro.Host.Migrator`) | creates schemas `core` and `quartz`, the application roles (their passwords are required while the roles do not exist), the outbox; exits 0 |
 | `web` | `Synvro.Host.Web` | the only published port (`SYNVRO_WEB_PORT`, default 18080); `/health/live`, `/health/ready` |
 | `worker` | `Synvro.Host.Worker` | key maintenance, back-channel logout delivery and mail delivery; the audit anchors, the hourly audit check and the deletion of client addresses past their period |
 
