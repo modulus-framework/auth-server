@@ -19,12 +19,16 @@ public sealed class Pbkdf2PasswordHasher(Pbkdf2Options options) : IPasswordHashe
 
     public string Algorithm => "pbkdf2-sha256";
 
+    public string UnmatchableHash { get; } = Format(options.Iterations, RandomNumberGenerator.GetBytes(SaltBytes), RandomNumberGenerator.GetBytes(HashBytes));
+
+    private static string Format(int iterations, byte[] salt, byte[] hash) => $"{Prefix}{iterations.ToString(CultureInfo.InvariantCulture)}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+
     public string Hash(string password)
     {
         ArgumentNullException.ThrowIfNull(password);
         var salt = RandomNumberGenerator.GetBytes(SaltBytes);
         var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, options.Iterations, HashAlgorithmName.SHA256, HashBytes);
-        return $"{Prefix}{options.Iterations.ToString(CultureInfo.InvariantCulture)}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+        return Format(options.Iterations, salt, hash);
     }
 
     public bool Verify(string hash, string password)

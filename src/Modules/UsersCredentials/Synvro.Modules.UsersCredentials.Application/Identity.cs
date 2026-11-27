@@ -21,6 +21,9 @@ public interface IPasswordHasher
 
     bool Verify(string hash, string password);
 
+    /// <summary>A hash in the current form that no password matches and that costs nothing to make: verifying against it costs what verifying a real one costs.</summary>
+    string UnmatchableHash { get; }
+
     /// <summary>True when the hash uses weaker parameters than the current configuration (rehash on next successful login).</summary>
     bool NeedsRehash(string hash);
 }
@@ -132,9 +135,6 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
 {
     private static readonly Error Invalid = Error.Unauthorized("authn.invalid_credentials", "The username or password is incorrect.");
 
-    // A real hash of an unguessable value, so an unknown user costs one verification just like a known one (AS-AUT-01).
-    private readonly Lazy<string> _dummyHash = new(() => hasher.Hash(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24))));
-
     public async Task<Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(password) || password.Length > PasswordPolicy.MaxLength || identifier.Length > EmailAddress.MaxLength)
@@ -145,7 +145,8 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
 
         var normalized = identifier.Trim().Normalize(System.Text.NormalizationForm.FormKC).ToLowerInvariant();
         var record = await store.FindAsync(organizationId, normalized, cancellationToken);
-        var verified = hasher.Verify(record?.PasswordHash ?? _dummyHash.Value, password);
+        // An unknown user costs one verification and nothing else, as a known one does (AS-AUT-01).
+        var verified = hasher.Verify(record?.PasswordHash ?? hasher.UnmatchableHash, password);
         if (record?.PasswordHash is null)
         {
             await store.RecordRejectedAsync(organizationId, record?.UserId, record is null ? "unknown_user" : "no_password", cancellationToken);

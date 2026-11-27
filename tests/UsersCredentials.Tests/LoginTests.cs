@@ -16,7 +16,9 @@ public class LoginTests
     {
         public int Verifies { get; private set; }
         public string Algorithm => inner.Algorithm;
-        public string Hash(string password) => inner.Hash(password);
+        public int Hashes { get; private set; }
+        public string UnmatchableHash => inner.UnmatchableHash;
+        public string Hash(string password) { Hashes++; return inner.Hash(password); }
         public bool Verify(string hash, string password) { Verifies++; return inner.Verify(hash, password); }
         public bool NeedsRehash(string hash) => inner.NeedsRehash(hash);
     }
@@ -106,6 +108,8 @@ public class LoginTests
         Assert.Equal(ErrorKind.Unauthorized, wrong.Error.Kind);
         Assert.Equal(1, knownHasher.Verifies);
         Assert.Equal(1, unknownHasher.Verifies);
+        // Making a hash costs as much as verifying one: neither case may make any.
+        Assert.Equal((0, 0), (knownHasher.Hashes, unknownHasher.Hashes));
     }
 
     [Theory]
