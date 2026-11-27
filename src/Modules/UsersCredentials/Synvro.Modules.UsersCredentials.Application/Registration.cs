@@ -98,7 +98,7 @@ public sealed class RegistrationService(
             return check;
         }
 
-        return await store.CompleteAsync(organizationId, hash, hasher.Hash(password!), hasher.Algorithm, now, correlation.Id, cancellationToken)
+        return await store.CompleteAsync(organizationId, hash, await hasher.HashAsync(password!, cancellationToken), hasher.Algorithm, now, correlation.Id, cancellationToken)
             ? Result.Success()
             : Result.Failure(InvalidToken);
     }

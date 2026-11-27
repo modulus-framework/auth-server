@@ -156,4 +156,24 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         Assert.StartsWith("$pbkdf2-sha256$i=2000$", await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id)), StringComparison.Ordinal);
         Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, default)).IsSuccess);
     }
+
+    // FR-USR-003, ADR-004: a PBKDF2 password stored before Argon2id still signs in, and that sign-in replaces it.
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    public async Task A_password_stored_before_argon2_is_replaced_by_argon2id_at_login()
+    {
+        var org = Guid.CreateVersion7();
+        var username = "ola-" + Guid.NewGuid().ToString("N")[..6];
+        var id = await SeedUserAsync(org, username);
+        using var hasher = new Argon2idPasswordHasher(new Argon2Options { MemoryKiB = Argon2Options.MinMemoryKiB, Iterations = Argon2Options.MinIterations });
+        var sut = new PasswordAuthenticator(new PostgresLoginStore(pg.App), hasher, TimeProvider.System);
+
+        Assert.True((await sut.AuthenticateAsync(org, username, Password, default)).IsSuccess);
+
+        var stored = await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id));
+        Assert.StartsWith("$argon2id$v=19$m=19456,t=2,p=1$", stored, StringComparison.Ordinal);
+        Assert.Equal("argon2id", await ScalarAsync("SELECT algorithm FROM users.password_credentials WHERE user_id = @id", ("id", id)));
+        Assert.True((await sut.AuthenticateAsync(org, username, Password, default)).IsSuccess);
+        Assert.Equal(stored, await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id)));
+    }
 }

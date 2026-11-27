@@ -168,7 +168,7 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
             return policy;
         }
 
-        return await store.RedeemAsync(organizationId, hash, hasher.Hash(newPassword!), hasher.Algorithm, now, correlation.Id, cancellationToken) ? Result.Success() : Result.Failure(InvalidToken);
+        return await store.RedeemAsync(organizationId, hash, await hasher.HashAsync(newPassword!, cancellationToken), hasher.Algorithm, now, correlation.Id, cancellationToken) ? Result.Success() : Result.Failure(InvalidToken);
     }
 
     private static byte[] Hash(string token) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));

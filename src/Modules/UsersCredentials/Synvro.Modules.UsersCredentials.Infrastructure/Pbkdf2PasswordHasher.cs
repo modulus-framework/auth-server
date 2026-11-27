@@ -23,6 +23,10 @@ public sealed class Pbkdf2PasswordHasher(Pbkdf2Options options) : IPasswordHashe
 
     private static string Format(int iterations, byte[] salt, byte[] hash) => $"{Prefix}{iterations.ToString(CultureInfo.InvariantCulture)}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
 
+    public Task<string> HashAsync(string password, CancellationToken cancellationToken) => Task.FromResult(Hash(password));
+
+    public Task<bool> VerifyAsync(string hash, string password, CancellationToken cancellationToken) => Task.FromResult(Verify(hash, password));
+
     public string Hash(string password)
     {
         ArgumentNullException.ThrowIfNull(password);
@@ -31,6 +35,7 @@ public sealed class Pbkdf2PasswordHasher(Pbkdf2Options options) : IPasswordHashe
         return Format(options.Iterations, salt, hash);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "The synchronous form of VerifyAsync, on the same instance.")]
     public bool Verify(string hash, string password)
     {
         if (!TryParse(hash, out var iterations, out var salt, out var expected) || password is null)

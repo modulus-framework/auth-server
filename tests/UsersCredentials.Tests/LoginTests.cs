@@ -18,8 +18,8 @@ public class LoginTests
         public string Algorithm => inner.Algorithm;
         public int Hashes { get; private set; }
         public string UnmatchableHash => inner.UnmatchableHash;
-        public string Hash(string password) { Hashes++; return inner.Hash(password); }
-        public bool Verify(string hash, string password) { Verifies++; return inner.Verify(hash, password); }
+        public Task<string> HashAsync(string password, CancellationToken ct) { Hashes++; return inner.HashAsync(password, ct); }
+        public Task<bool> VerifyAsync(string hash, string password, CancellationToken ct) { Verifies++; return inner.VerifyAsync(hash, password, ct); }
         public bool NeedsRehash(string hash) => inner.NeedsRehash(hash);
     }
 

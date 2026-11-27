@@ -17,9 +17,10 @@ public interface IPasswordHasher
 {
     string Algorithm { get; }
 
-    string Hash(string password);
+    /// <summary>Hashing is deliberately expensive, so only so many run at once: the call waits its turn.</summary>
+    Task<string> HashAsync(string password, CancellationToken cancellationToken);
 
-    bool Verify(string hash, string password);
+    Task<bool> VerifyAsync(string hash, string password, CancellationToken cancellationToken);
 
     /// <summary>A hash in the current form that no password matches and that costs nothing to make: verifying against it costs what verifying a real one costs.</summary>
     string UnmatchableHash { get; }
@@ -81,7 +82,7 @@ public sealed class PlatformIdentityService(
         }
 
         var user = User.CreateActive(platformOrganizationId, parsed.Value, displayName);
-        return await AddAsync(new NewUser(user, parsed.Value.Value, parsed.Value.Normalized, EmailVerified: true, hasher.Hash(password), hasher.Algorithm), cancellationToken);
+        return await AddAsync(new NewUser(user, parsed.Value.Value, parsed.Value.Normalized, EmailVerified: true, await hasher.HashAsync(password, cancellationToken), hasher.Algorithm), cancellationToken);
     }
 
     public async Task<Result<Guid>> InviteAsync(Guid platformOrganizationId, string email, CancellationToken cancellationToken)
@@ -146,7 +147,7 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
         var normalized = identifier.Trim().Normalize(System.Text.NormalizationForm.FormKC).ToLowerInvariant();
         var record = await store.FindAsync(organizationId, normalized, cancellationToken);
         // An unknown user costs one verification and nothing else, as a known one does (AS-AUT-01).
-        var verified = hasher.Verify(record?.PasswordHash ?? hasher.UnmatchableHash, password);
+        var verified = await hasher.VerifyAsync(record?.PasswordHash ?? hasher.UnmatchableHash, password, cancellationToken);
         if (record?.PasswordHash is null)
         {
             await store.RecordRejectedAsync(organizationId, record?.UserId, record is null ? "unknown_user" : "no_password", cancellationToken);
@@ -167,7 +168,7 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
             return Result.Failure<AuthenticatedUser>(Invalid);
         }
 
-        var rehash = hasher.NeedsRehash(record.PasswordHash) ? new PasswordRehash(record.PasswordHash, hasher.Hash(password), hasher.Algorithm) : null;
+        var rehash = hasher.NeedsRehash(record.PasswordHash) ? new PasswordRehash(record.PasswordHash, await hasher.HashAsync(password, cancellationToken), hasher.Algorithm) : null;
         await store.RecordSuccessAsync(organizationId, record.UserId, rehash, now, cancellationToken);
         return Result.Success(new AuthenticatedUser(record.UserId, record.Username, record.DisplayName));
     }
@@ -240,7 +241,7 @@ public sealed class CreateUserHandler(
             return Result.Failure<UserDto>(weak.Error);
         }
 
-        var added = await store.AddAsync(new NewUser(user.Value, email?.Value.Value, email?.Value.Normalized, EmailVerified: false, hasPassword ? hasher.Hash(command.InitialPassword!) : null, hasPassword ? hasher.Algorithm : null, locale.Value, attributes.Value), cancellationToken);
+        var added = await store.AddAsync(new NewUser(user.Value, email?.Value.Value, email?.Value.Normalized, EmailVerified: false, hasPassword ? await hasher.HashAsync(command.InitialPassword!, cancellationToken) : null, hasPassword ? hasher.Algorithm : null, locale.Value, attributes.Value), cancellationToken);
         if (!added)
         {
             return Result.Failure<UserDto>(Error.Conflict("user.already_exists", "A user with this username or email already exists."));

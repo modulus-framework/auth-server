@@ -54,7 +54,8 @@ public class UsersIntegrationTests(PostgresFixture pg)
         s.AddAuthorizationModule(); // setup needs it for the first owner's organization role
         s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost", AdminSignInRedirectUris: ["http://127.0.0.1:8765/callback"]));
         s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32])));
-        s.AddUsersModule(new Pbkdf2Options(1000));
+        s.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()); // the host always has one
+        s.AddUsersModule();
         var allow = new Allow();
         s.AddSingleton<IPermissionAuthorizer>(allow);
         s.AddSingleton<IStepUpVerifier>(allow);
@@ -127,9 +128,9 @@ public class UsersIntegrationTests(PostgresFixture pg)
         Assert.Equal("1", await ScalarAsync("SELECT count(*)::text FROM authz.role_assignments a JOIN users.users u ON u.id = a.subject_id WHERE a.organization_id = @o AND a.subject_type = 'user' AND a.role_ref = 'organization-owner'", ("o", org)));
         Assert.Equal("true", await ScalarAsync("SELECT (verified_at IS NOT NULL)::text FROM users.user_emails WHERE organization_id = @o AND is_primary", ("o", org)));
         var hash = await ScalarAsync("SELECT hash FROM users.password_credentials WHERE organization_id = @o", ("o", org));
-        Assert.StartsWith("$pbkdf2-sha256$i=1000$", hash, StringComparison.Ordinal);
+        Assert.StartsWith("$argon2id$v=19$m=65536,t=3,p=1$", hash, StringComparison.Ordinal);
         Assert.DoesNotContain(Password, hash, StringComparison.Ordinal);
-        Assert.True(new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)).Verify(hash, Password));
+        Assert.True(await new Argon2idPasswordHasher(new Argon2Options()).VerifyAsync(hash, Password, default));
         Assert.Equal(await ScalarAsync("SELECT id FROM users.users WHERE organization_id = @o", ("o", org)), await ScalarAsync("SELECT user_ref FROM platform.platform_admins WHERE role = 'platform-owner'"));
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'user.created'", ("o", org)));
     }
@@ -227,7 +228,8 @@ public class UsersIntegrationTests(PostgresFixture pg)
         services.AddSynvroCommands();
         services.AddSynvroPersistence(pg.AppConnectionString);
         services.AddOrganizationTenancy();
-        services.AddUsersModule(new Pbkdf2Options(1000));
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()); // the host always has one
+        services.AddUsersModule();
         services.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
         var allow = new Allow();
         services.AddSingleton<IPermissionAuthorizer>(allow);

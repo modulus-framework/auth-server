@@ -98,7 +98,7 @@ public sealed partial class OwnerInvitationEndToEndTests(PostgresFixture pg) : I
                 s.AddSynvroPersistence(pg.AppConnectionString);
                 s.AddOrganizationTenancy();
                 s.AddAuthorizationModule();
-                s.AddUsersModule(new Pbkdf2Options(1000));
+                s.AddUsersModule();
                 var allow = new AllowAll();
                 s.AddSingleton<IPermissionAuthorizer>(allow);
                 s.AddSingleton<IStepUpVerifier>(allow);

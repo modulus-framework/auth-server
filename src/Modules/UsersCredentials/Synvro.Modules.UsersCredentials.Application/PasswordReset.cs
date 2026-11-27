@@ -116,7 +116,7 @@ public sealed class PasswordResetService(
             return policy;
         }
 
-        if (!await store.CompleteAsync(organizationId, hash, hasher.Hash(newPassword!), hasher.Algorithm, now, correlation.Id, cancellationToken))
+        if (!await store.CompleteAsync(organizationId, hash, await hasher.HashAsync(newPassword!, cancellationToken), hasher.Algorithm, now, correlation.Id, cancellationToken))
         {
             return Result.Failure(InvalidToken);
         }

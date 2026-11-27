@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.UsersCredentials.Application;
@@ -10,11 +11,13 @@ namespace Synvro.Modules.UsersCredentials.Infrastructure;
 public static class UsersExtensions
 {
     /// <summary>Registers module 004 (requires <c>AddSynvroPersistence</c>). Provides <see cref="IPlatformIdentityPort"/>, so first-run setup and administrator invitations work.</summary>
-    public static IServiceCollection AddUsersModule(this IServiceCollection services, Pbkdf2Options? hashing = null)
+    public static IServiceCollection AddUsersModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(UsersMigrations.Source);
-        services.AddSingleton<IPasswordHasher>(new Pbkdf2PasswordHasher(hashing ?? new Pbkdf2Options()));
+        // Argon2id at the configured cost; a cost out of bounds stops the host.
+        services.AddValidatedOptions<Argon2Options>(Argon2Options.Section);
+        services.AddSingleton<IPasswordHasher>(sp => new Argon2idPasswordHasher(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Argon2Options>>().Value));
         services.AddScoped<IUserStore, PostgresUserStore>();
         services.AddScoped<ILoginStore, PostgresLoginStore>(); // scoped: each audit record carries the request's correlation id
         services.AddSingleton<IUserProfileReader, PostgresUserProfileReader>();

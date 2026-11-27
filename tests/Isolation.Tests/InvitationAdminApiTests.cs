@@ -114,7 +114,7 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
                 s.AddSynvroHttp();
                 s.AddSynvroCommands();
                 s.AddSynvroPersistence(pg.AppConnectionString);
-                s.AddUsersModule(new Pbkdf2Options(1000));
+                s.AddUsersModule();
                 s.AddSingleton<IPermissionAuthorizer>(_permissions);
                 s.AddSingleton<IStepUpVerifier>(_permissions);
                 s.AddSingleton<ICurrentActor, Admin>();

@@ -66,7 +66,7 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddRouting();
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
-                    s.AddUsersModule(new Pbkdf2Options(1000));
+                    s.AddUsersModule();
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(_passwords);
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));

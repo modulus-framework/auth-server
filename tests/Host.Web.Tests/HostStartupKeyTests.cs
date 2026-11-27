@@ -161,6 +161,23 @@ public sealed class HostStartupKeyTests
         Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [InlineData("Passwords__Argon2__MemoryKiB", "19455")]
+    [InlineData("Passwords__Argon2__Iterations", "1")]
+    [InlineData("Passwords__Argon2__MaxConcurrent", "0")]
+    public async Task A_web_host_refuses_a_password_hashing_cost_out_of_bounds(string setting, string value)
+    {
+        var settings = Valid();
+        settings[setting] = value;
+        settings["Valkey__Host"] = "127.0.0.1"; // otherwise the host stops for want of this before it looks at the cost
+
+        var (exitCode, output) = await StartAsync(Web, settings);
+
+        Assert.True(exitCode is not null and not 0, $"the host must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
+    }
+
     private static string OutputOf(string host) => Path.GetFullPath(typeof(HostStartupKeyTests).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == host).Value!);
 
