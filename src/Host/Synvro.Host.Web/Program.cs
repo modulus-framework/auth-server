@@ -1,4 +1,6 @@
 using Synvro.Bff;
+using Synvro.Modules.Audit.Api;
+using Synvro.Modules.Audit.Infrastructure;
 using Synvro.Modules.Applications.Api;
 using Synvro.Modules.Applications.Domain;
 using Synvro.Modules.UsersCredentials.Api;
@@ -67,7 +69,8 @@ static Dictionary<string, string?> Versions(IConfiguration configuration, string
 builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
     builder.Configuration["Applications:SecretPepper"], builder.Configuration["Applications:SecretPepperId"], Versions(builder.Configuration, "Applications:RetiredSecretPeppers")));
 builder.Services.AddSessionsModule();
-Synvro.Modules.Audit.Infrastructure.AuditExtensions.AddAuditModule(builder.Services);
+// The audit store and its integrity check. The Worker writes the daily anchors into Audit:Anchors:Directory; this host reads them to compare.
+builder.Services.AddAuditModule(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
 // Queued notifications: payloads are sealed (Notifications:PayloadKey) and recipients fingerprinted (Notifications:RecipientSalt); missing or malformed secrets stop startup (fail closed).
 builder.Services.AddNotificationsModule(builder.Configuration);
 // Seals TOTP secrets (AES-256-GCM).
@@ -149,6 +152,7 @@ if (!string.IsNullOrWhiteSpace(openBao.Address))
 app.MapUsersApi();
 app.MapAuthorizationApi();
 app.MapMfaAdminApi();
+app.MapAuditApi();
 if (consoleEnabled)
 {
     app.MapSynvroBff();

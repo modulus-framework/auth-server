@@ -512,6 +512,7 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Applications.Api": "[1.0.0, )",
           "Synvro.Modules.Applications.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Audit.Api": "[1.0.0, )",
           "Synvro.Modules.Audit.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.AuthFlows.Api": "[1.0.0, )",
           "Synvro.Modules.Authorization.Api": "[1.0.0, )",
@@ -540,6 +541,7 @@
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.BuildingBlocks.Observability": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Audit.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Notifications.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
@@ -596,10 +598,39 @@
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )"
         }
       },
+      "synvro.modules.audit.api": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Web": "[1.0.0, )",
+          "Synvro.Modules.Audit.Application": "[1.0.0, )",
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.audit.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.audit.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )"
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Audit.Application": "[1.0.0, )",
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.authflows.api": {

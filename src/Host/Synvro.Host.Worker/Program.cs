@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Health;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Host.Worker;
+using Synvro.Modules.Audit.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Contracts;
@@ -19,6 +20,8 @@ builder.Services.AddSynvroPlatformDependencies();
 builder.Services.AddSynvroPersistence(builder.Configuration.GetSection("Database")["ConnectionString"] ?? throw new InvalidOperationException("Setting 'Database:ConnectionString' is required."));
 builder.Services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();
 builder.Services.AddProtocolRetention();
+// The daily copies of every audit chain's head, outside the database (FR-AUD-002). Without the folder none are written and the job says so.
+builder.Services.AddAuditAnchorExport(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
 var openBao = builder.Configuration.GetSection(OpenBaoOptions.Section).Get<OpenBaoOptions>() ?? new OpenBaoOptions();
 if (!string.IsNullOrWhiteSpace(openBao.Address))
 {

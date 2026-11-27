@@ -3,6 +3,8 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Application;
 using Synvro.Modules.Applications.Contracts;
+using Synvro.Modules.Audit.Application;
+using Synvro.Modules.Audit.Contracts;
 using Synvro.Modules.Authorization.Application.Roles;
 using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.KeyLifecycle.Application;
@@ -101,6 +103,10 @@ public sealed class AuditTargetTests
         yield return Of(new SetApplicationMfaPolicyCommand(Id, true), new MfaPolicyDto(true), "application", Id);
         yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);
         yield return Of(new SetApplicationStatusCommand(Id, false), App(), "application", Id);
+
+        // Audit: the integrity check is itself audited. The platform chain has no id, and its record has its own action.
+        yield return Of(new VerifyAuditChainCommand(false, null, null), new VerifyResultDto(true, At, At, 0, null, false), "organization", Current);
+        yield return Of(new VerifyAuditChainCommand(true, null, null), new VerifyResultDto(true, At, At, 0, null, false), null, null, variant: "platform");
 
         // Keys and notifications
         yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");

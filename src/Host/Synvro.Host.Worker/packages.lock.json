@@ -782,6 +782,31 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.audit.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.audit.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Audit.Application": "[1.0.0, )",
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )"
+        }
+      },
       "synvro.modules.keylifecycle.application": {
         "type": "Project",
         "dependencies": {

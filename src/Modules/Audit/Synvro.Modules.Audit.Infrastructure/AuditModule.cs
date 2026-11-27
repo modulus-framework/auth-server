@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Infrastructure.Migrations;
+using Synvro.Modules.Audit.Application;
+using Synvro.Modules.Audit.Contracts;
 
 namespace Synvro.Modules.Audit.Infrastructure;
 
@@ -15,11 +19,27 @@ public static class AuditMigrations
 
 public static class AuditExtensions
 {
-    /// <summary>Registers module 015's migrations, so that readiness waits for the audit store.</summary>
-    public static IServiceCollection AddAuditModule(this IServiceCollection services)
+    /// <summary>Registers module 015 in the web host: its migrations, so that readiness waits for the audit store, and the integrity check. Needs <c>AddSynvroPersistence</c> and the command bus.</summary>
+    public static IServiceCollection AddAuditModule(this IServiceCollection services, AuditAnchorOptions anchors)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(anchors);
         services.AddSingleton(AuditMigrations.Source);
+        services.AddScoped<IAuditChainStore, PostgresAuditChainStore>();
+        services.AddSingleton<IAnchorReader>(sp => new AnchorFolder(anchors, sp.GetRequiredService<ILogger<AuditAnchorExporter>>()));
+        services.AddScoped<ICommandHandler<VerifyAuditChainCommand, VerifyResultDto>, VerifyAuditChainHandler>();
+        return services;
+    }
+
+    /// <summary>The Worker's daily anchor export. Needs <c>AddSynvroPersistence</c>.</summary>
+    public static IServiceCollection AddAuditAnchorExport(this IServiceCollection services, AuditAnchorOptions anchors)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(anchors);
+        services.AddSingleton(anchors);
+        services.AddSingleton(sp => new AuditAnchorExporter(
+            sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), anchors, TimeProvider.System, sp.GetRequiredService<ILogger<AuditAnchorExporter>>()));
+        services.AddHostedService<AuditAnchorService>();
         return services;
     }
 }

@@ -1,0 +1,60 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Web;
+using Synvro.Modules.Audit.Application;
+
+namespace Synvro.Modules.Audit.Api;
+
+/// <summary>Admin API of module 015 (<c>contracts/openapi.yaml</c>), so far the integrity check. The organization is the one of the request: the route names none.</summary>
+public static class AuditEndpoints
+{
+    public static IEndpointRouteBuilder MapAuditApi(this IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        // The colon is part of the name, not a route parameter.
+        app.MapPost("/admin/v1/audit:verify", async (string? chain, string? from, string? to, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (chain is not (null or "organization" or "platform"))
+            {
+                return Invalid("audit.chain_invalid", "'chain' is 'organization' or 'platform'.");
+            }
+
+            if (!TryTime(from, out var start) || !TryTime(to, out var end))
+            {
+                return Invalid("audit.range_invalid", "'from' and 'to' are date-times with an offset, such as 2026-01-31T00:00:00Z.");
+            }
+
+            var result = await bus.SendAsync(new VerifyAuditChainCommand(chain == "platform", start, end), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
+        return app;
+    }
+
+    private static IResult Invalid(string code, string message) => ProblemResults.From(Error.Validation(code, message));
+
+    /// <summary>RFC 3339 as the contract says: the offset is required, so that a time never depends on the server's zone.</summary>
+    private static bool TryTime(string? text, out DateTimeOffset? value)
+    {
+        value = null;
+        if (text is null)
+        {
+            return true;
+        }
+
+        string[] formats = ["yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK"];
+        var hasOffset = text.EndsWith('Z') || (text.Length > 6 && text[^6] is '+' or '-');
+        if (!hasOffset || !DateTimeOffset.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed.ToUniversalTime();
+        return true;
+    }
+}

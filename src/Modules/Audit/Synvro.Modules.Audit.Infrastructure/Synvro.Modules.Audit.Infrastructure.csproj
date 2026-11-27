@@ -1,8 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="Migrations\Sql\*.sql" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Synvro.Modules.Audit.Application\Synvro.Modules.Audit.Application.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.Audit.Contracts\Synvro.Modules.Audit.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

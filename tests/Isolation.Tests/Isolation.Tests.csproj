@@ -45,6 +45,7 @@
     <ProjectReference Include="..\..\src\Modules\Protocol\Synvro.Modules.Protocol.Contracts\Synvro.Modules.Protocol.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Notifications\Synvro.Modules.Notifications.Infrastructure\Synvro.Modules.Notifications.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Notifications\Synvro.Modules.Notifications.Api\Synvro.Modules.Notifications.Api.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Audit\Synvro.Modules.Audit.Api\Synvro.Modules.Audit.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Audit\Synvro.Modules.Audit.Infrastructure\Synvro.Modules.Audit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Sessions\Synvro.Modules.Sessions.Application\Synvro.Modules.Sessions.Application.csproj" />
