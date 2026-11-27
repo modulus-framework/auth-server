@@ -72,6 +72,8 @@ Appends take a row lock on the scope head, so a chain cannot fork.
 ### `audit.anchors`
 Daily off-host anchor hashes (exported by the Worker).
 
+**As built (migration 0004, 2026-11-27):** the copies that are compared are files outside the database (`{scope_key}_{yyyy-MM-dd}.json` in `Audit:Anchors:Directory`, holding version, scope, day, last sequence number, hash in hex and time of writing); this table records which were exported, so that a removed file is noticed. A row is added after its file, and a scope and day that has a row is never exported again. An organization reads its own rows; `synvro_platform` reads and adds; nobody but the owner changes or removes.
+
 | Column | Type | Constraints | Class |
 |---|---|---|---|
 | `day` | date | NOT NULL | OPS |
