@@ -23,7 +23,7 @@ Hardening applied to the .NET containers: non-root user, read-only root filesyst
 
 The stack runs the hosts as Production with the public keys of `.env.example`, so `compose.yaml` sets `Security:AllowPublishedDevelopmentKeys`. Hosts honour it only on a localhost platform host name. Never copy these keys to a real installation.
 
-The worker writes the audit chains' daily anchors into the volume `anchors`, which the web host mounts read-only (`anchors-init` gives it to the hosts' user first). A volume on the same machine is for development only; see "Audit anchors" in `docs/operations/deployment.md`.
+The worker writes the audit chains' daily anchors into the volume `anchors`, which the web host mounts read-only (`anchors-init` gives it to the hosts' user first). A volume on the same machine is for development only; see "Audit anchors" in `docs/operations/deployment.md`. The worker also checks every chain hourly; its metrics are at `http://127.0.0.1:19465/metrics` (`SYNVRO_WORKER_METRICS_PORT`). The stack runs no Prometheus, so nothing alerts.
 
 ## The Identity Console
 ```

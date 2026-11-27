@@ -46,6 +46,10 @@
 | ReadinessFlapping | readiness changes > 3 in 10 min | medium |
 | ErrorBudgetBurn | SLO burn rate 2× over 1 h | high |
 | AuditChainBreak | verify job reports break | critical |
+| AuditCheckStale / AuditCheckMissing | no completed audit check for 2 h, or none reported | critical |
+| AuditAnchorsUnavailable / AuditAnchorExportStale / AuditAnchorExportMissing | audit chains checked without anchors, or anchors not written | high |
+
+As built: only the audit rules exist (`deploy/prometheus/audit-alerts.yml`); the other alerts of this table do not yet.
 
 ## 5. Dashboards
 Provided as JSON for optional Grafana (separate service): platform overview, per-organization activity, auth funnel, token and key health, delivery health, database and cache saturation.

@@ -68,6 +68,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - **(found 2026-11-26)** Audit records written before the store existed stay in the outbox only. Is that acceptable for every installation that exists? (Assumed yes, with decision 2 of 2026-11-25: no installation has to be kept.)
 - **Decided 2026-11-27 (owner), where the daily anchors go:** into a folder the operator configures and mounts from other storage that blocks changes and deletion. The Worker writes it; the web host reads it back. The software cannot tell whether that storage really is elsewhere or protected: that is the operator's duty (`docs/operations/deployment.md`).
 - **Decided 2026-11-27 (owner), which chain `audit:verify` checks:** the chain of the organization of the request. A platform caller may choose the platform chain instead (`chain=platform`).
+- **Decided 2026-11-27 (owner), the automatic check:** the Worker checks every chain **whole**, **every hour**; a failure is reported by a **critical log entry and Worker metrics**, with Prometheus alert rules that also fire when checks stop. Synvro sends no message by itself: delivery is the operator's monitoring. (Not asked: the job writes no audit record, because nobody requested the check and an hourly record would grow the chains it checks. It runs at the Worker's start too.)
 - FR-AUD-002 writes the path `/audit/v1/verify`; the contract, which is what is built, says `/admin/v1/audit:verify`.
 
 ## 10. BRS coverage
