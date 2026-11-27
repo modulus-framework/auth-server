@@ -15,7 +15,7 @@ using Synvro.Modules.PlatformBootstrap.Infrastructure;
 
 // One-shot migrator: waits for PostgreSQL, applies pending migrations as the owner role, exits 0.
 // Settings (environment, prefix SYNVRO_): Database__MigratorConnectionString, Database__AppPassword, Database__RetentionPassword. The two passwords are needed while the roles do not
-// exist yet.
+// exist yet. Every run checks that existing roles refuse the published password; Database__AcceptUncheckedRolePasswords=true goes on when that cannot be checked.
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -34,7 +34,8 @@ if (string.IsNullOrWhiteSpace(settings.MigratorConnectionString))
 var runner = new MigrationRunner(
     settings.MigratorConnectionString,
     [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source],
-    new RolePasswords(settings.AppPassword, settings.RetentionPassword));
+    new RolePasswords(settings.AppPassword, settings.RetentionPassword, settings.AcceptUncheckedRolePasswords),
+    Console.Error.WriteLine);
 
 var deadline = DateTime.UtcNow.AddSeconds(90);
 while (true)

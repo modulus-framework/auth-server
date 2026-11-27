@@ -47,14 +47,20 @@ public static class CoreMigrations
     internal const string RolesMigration = "core:0001_core_foundation.sql";
 }
 
-/// <summary>A login role would have been created without a password of its own. The message names the settings and never a value.</summary>
+/// <summary>
+/// A login role's password is not one the migrator goes on with: it would have been created without one of its own, an existing role accepts the published one, or that could not be
+/// checked. The message names roles and settings and never a value.
+/// </summary>
 public sealed class RolePasswordRequiredException(string message) : InvalidOperationException(message);
 
-/// <summary>Role passwords for the application roles; set as session settings so they never appear in a script.</summary>
-public sealed record RolePasswords(string? App, string? Retention);
+/// <summary>
+/// Role passwords for the application roles; set as session settings so they never appear in a script. <paramref name="AcceptUnchecked"/> is the operator's statement that they have
+/// checked the passwords the migrator cannot check by signing in; it never covers a role seen to accept the published one.
+/// </summary>
+public sealed record RolePasswords(string? App, string? Retention, bool AcceptUnchecked = false);
 
 /// <summary>Applies pending migrations under an advisory lock, each in its own transaction (forward-only, expand/contract).</summary>
-public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrationSource> sources, RolePasswords? passwords = null)
+public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrationSource> sources, RolePasswords? passwords = null, Action<string>? warn = null)
 {
     private const long LockKey = 7_212_000_001;
 
@@ -69,6 +75,7 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
         {
             // Before anything is changed.
             await RequireRolePasswordsAsync(connection, cancellationToken);
+            await RefusePublishedPasswordsAsync(connection, cancellationToken);
             await Exec(connection, "CREATE SCHEMA IF NOT EXISTS core", cancellationToken);
             await Exec(connection, "CREATE TABLE IF NOT EXISTS core.schema_migrations (id text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())", cancellationToken);
             var applied = await LoadAppliedAsync(connection, cancellationToken);
@@ -114,7 +121,7 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
 
     /// <summary>
     /// The migration that creates the login roles gives a role without a password the published one, <c>change-me</c> (it is applied, so it cannot be edited: gap G-31). So while it is
-    /// still to run, every role it would create needs a password of its own. A role that exists is left as it is: this neither reads nor changes its password.
+    /// still to run, every role it would create needs a password of its own. A role that exists is left as it is, here: <see cref="RefusePublishedPasswordsAsync"/> looks at it.
     /// </summary>
     private async Task RequireRolePasswordsAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
@@ -150,6 +157,101 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
         if (unusable.Count > 0)
         {
             throw new RolePasswordRequiredException($"Nothing was changed. A database role would be created without a password of its own: set {string.Join(" and ", unusable)}, not empty and not the published placeholder.");
+        }
+    }
+
+    private enum SignIn
+    {
+        PasswordRefused,
+        PasswordAccepted,
+        Unanswered,
+    }
+
+    /// <summary>
+    /// No run goes on while a role of the application accepts the published password (gap G-31). What a role accepts is only shown by signing in as it, so each one that may sign in is
+    /// tried from here. That says nothing about the access rules the server applies to other machines, and each run leaves a failed sign-in per role in the server's log.
+    /// </summary>
+    private async Task RefusePublishedPasswordsAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        if (!sources.SelectMany(s => s.GetMigrations()).Any(m => m.Id == CoreMigrations.RolesMigration))
+        {
+            return;
+        }
+
+        var roles = new List<string>();
+        await using (var command = new NpgsqlCommand("SELECT rolname FROM pg_roles WHERE rolname IN ('synvro_app', 'synvro_retention') AND rolcanlogin ORDER BY rolname", connection))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                roles.Add(reader.GetString(0));
+            }
+        }
+
+        var published = new List<string>();
+        var unanswered = new List<string>();
+        foreach (var role in roles)
+        {
+            var (answer, state) = await TrySignInAsync(role, PublishedPassword, cancellationToken);
+            if (answer == SignIn.Unanswered)
+            {
+                unanswered.Add($"{role} (signing in from here is refused before the password is judged: {state})");
+            }
+            else if (answer == SignIn.PasswordAccepted)
+            {
+                // A server that asks for no password accepts this one too, and then shows nothing about the role's own.
+                if ((await TrySignInAsync(role, Convert.ToHexString(RandomNumberGenerator.GetBytes(24)), cancellationToken)).Answer == SignIn.PasswordAccepted)
+                {
+                    unanswered.Add($"{role} (the server accepts any password for it from here)");
+                }
+                else
+                {
+                    published.Add(role);
+                }
+            }
+        }
+
+        if (published.Count > 0)
+        {
+            throw new RolePasswordRequiredException($"Nothing was changed. These database roles accept the published placeholder password: {string.Join(" and ", published)}. Give each its own with ALTER ROLE ... PASSWORD, update the connection strings that use it, and run the migrator again.");
+        }
+
+        if (unanswered.Count == 0)
+        {
+            return;
+        }
+
+        var which = string.Join("; ", unanswered);
+        if (passwords?.AcceptUnchecked != true)
+        {
+            throw new RolePasswordRequiredException($"Nothing was changed. It could not be checked that these database roles refuse the published placeholder password: {which}. Let the migrator sign in as each with password authentication, or, after checking the passwords yourself, set 'Database:AcceptUncheckedRolePasswords' to true.");
+        }
+
+        warn?.Invoke($"WARNING: not checked that these database roles refuse the published placeholder password, accepted by 'Database:AcceptUncheckedRolePasswords': {which}.");
+    }
+
+    private async Task<(SignIn Answer, string? State)> TrySignInAsync(string role, string password, CancellationToken cancellationToken)
+    {
+        var target = new NpgsqlConnectionStringBuilder(connectionString) { Username = role, Password = password, Pooling = false };
+        try
+        {
+            await using var attempt = new NpgsqlConnection(target.ConnectionString);
+            await attempt.OpenAsync(cancellationToken);
+            return (SignIn.PasswordAccepted, null);
+        }
+        catch (PostgresException ex)
+        {
+            return ex.SqlState switch
+            {
+                PostgresErrorCodes.InvalidPassword => (SignIn.PasswordRefused, null),
+                // The server asks for the password before it asks whether the role may use this database.
+                PostgresErrorCodes.InsufficientPrivilege => (SignIn.PasswordAccepted, null),
+                _ => (SignIn.Unanswered, "SQLSTATE " + ex.SqlState),
+            };
+        }
+        catch (Exception ex) when (ex is NpgsqlException or System.Net.Sockets.SocketException or IOException or TimeoutException)
+        {
+            return (SignIn.Unanswered, ex.GetType().Name);
         }
     }
 

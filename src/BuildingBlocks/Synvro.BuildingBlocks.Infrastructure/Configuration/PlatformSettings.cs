@@ -14,6 +14,9 @@ public sealed class DatabaseSettings
 
     public string? RetentionPassword { get; set; }
 
+    /// <summary>Migrator only: go on when it cannot be checked that a role refuses the published password. Never lets through a role seen to accept it.</summary>
+    public bool AcceptUncheckedRolePasswords { get; set; }
+
     /// <summary>Worker only: signs in as <c>synvro_retention</c>.</summary>
     public string? RetentionConnectionString { get; set; }
 }

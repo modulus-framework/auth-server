@@ -8,7 +8,7 @@ namespace Synvro.Isolation.Tests;
 /// server of its own, and its steps share it in order.
 /// </summary>
 [Trait("Category", "Isolation")]
-public sealed class RolePasswordTests : IAsyncLifetime
+public sealed partial class RolePasswordTests : IAsyncLifetime
 {
     private const string AppPassword = "own-app-pw-1";
     private const string RetentionPassword = "own-retention-pw-1";
