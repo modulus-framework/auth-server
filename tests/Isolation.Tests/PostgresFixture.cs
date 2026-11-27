@@ -138,6 +138,28 @@ public sealed class PostgresFixture : IAsyncLifetime
         throw new TimeoutException("PostgreSQL did not start in 60 s.");
     }
 
+    /// <summary>A Valkey of the caller's own that asks for <paramref name="password"/>. The caller removes it.</summary>
+    internal static async Task<(int Port, Func<Task> Remove, Func<string, Task> Control)> StartValkeyAsync(string password)
+    {
+        var cli = File.Exists("/usr/bin/podman") ? "podman" : "docker";
+        var name = "synvro-it-" + Guid.NewGuid().ToString("N")[..10];
+        await RunAsync(cli, $"run -d --name {name} -p 127.0.0.1::6379 docker.io/valkey/valkey:8 valkey-server --requirepass {password}");
+        var mapping = (await RunAsync(cli, $"port {name} 6379/tcp")).Trim().Split('\n')[0];
+        var port = int.Parse(mapping[(mapping.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var probe = new Synvro.BuildingBlocks.Infrastructure.Health.ValkeyHealthComponent("127.0.0.1", port, password);
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            if ((await probe.CheckAsync(CancellationToken.None)).State == Synvro.BuildingBlocks.Infrastructure.Health.HealthState.Up)
+            {
+                return (port, () => RunAsync(cli, $"rm -f {name}"), verb => RunAsync(cli, $"{verb} {name}"));
+            }
+
+            await Task.Delay(500);
+        }
+
+        throw new TimeoutException("Valkey did not start in 30 s.");
+    }
+
     private static async Task<string> RunAsync(string file, string args)
     {
         using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })

@@ -135,6 +135,7 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
                 s.AddScoped<IOrganizationContextAccessor>(sp => sp.GetRequiredService<OrganizationContextAccessor>());
                 s.AddScoped<IOrganizationContextSetter>(sp => sp.GetRequiredService<OrganizationContextAccessor>());
                 s.AddSingleton<IBffOrganization, PlatformOnly>();
+                s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                 s.AddSynvroBff(options);
                 s.AddSingleton<IBffClientSecret>(_secrets);
                 s.AddSingleton<IBffSessionStore>(_store);

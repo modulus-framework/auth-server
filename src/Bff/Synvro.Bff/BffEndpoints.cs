@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using System.Threading.RateLimiting;
+using Synvro.BuildingBlocks.Web.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
@@ -59,14 +60,17 @@ public static class BffEndpoints
         services.AddSingleton(options);
         services.AddSingleton(BffMigrations.Source);
         services.AddSingleton<IBffSessionStore, PostgresBffSessionStore>();
-        // Starting and finishing a sign-in costs a redirect chain and a token exchange: limited per client address, apart from the budget of the auth pages. In memory, so per instance
-        // (the shared limit of ADR-009 is not built). The host must call UseRateLimiter.
+        // Starting and finishing a sign-in costs a redirect chain and a token exchange: limited per client address in each organization, apart from the budget of the auth pages. Counted in
+        // the shared store the host registers (ADR-009). The host must call UseRateLimiter.
+        services.AddSharedRateLimiting();
         services.Configure<RateLimiterOptions>(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            limiter.AddPolicy(SignInRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+            limiter.AddPolicy(SignInRateLimit, context => context.RequestServices.SharedPartition(
+                SignInRateLimit,
+                context.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current?.OrganizationId.Value.ToString() ?? "none",
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = SignInPermits, Window = SignInWindow, QueueLimit = 0, AutoReplenishment = true }));
+                new RateRule(SignInPermits, SignInWindow)));
         });
         services.AddHttpClient(BackchannelClient, client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });

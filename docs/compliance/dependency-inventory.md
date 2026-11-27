@@ -14,7 +14,7 @@
 | OpenIddict (`OpenIddict.AspNetCore`, `OpenIddict.EntityFrameworkCore`) | OAuth/OIDC engine | Apache-2.0 | Verified | 7.9.0 | referenced by `Synvro.Modules.Protocol.Infrastructure` since 2026-11-22; locked 2026-11-21 for spike S1 (nuspec SPDX `Apache-2.0`, net10.0 targets); transitives Microsoft.IdentityModel.* 8.23.0 are MIT; Protocol module Infrastructure only |
 | PostgreSQL | Database | PostgreSQL licence | Per BRS | | |
 | Valkey | Cache | BSD-3-Clause | Per BRS | | |
-| StackExchange.Redis (or Valkey-compatible client) | Valkey client | MIT | Claimed | | verify compatibility |
+| StackExchange.Redis | Valkey client (shared rate limit counters, ADR-009), `BuildingBlocks.Infrastructure` only | MIT | Declared | 3.4.35 | locked 2026-11-27 (nuspec SPDX `MIT`; the package carries no licence file); latest stable that day, published 2026-11-12; dependencies `RESPite` 3.4.35, `System.IO.Hashing` 10.0.13 and two `Microsoft.Extensions` abstractions, all nuspec `MIT`; `dotnet list package --vulnerable` reported nothing; works with Valkey 8 in the tests |
 | OpenBao | Secrets/keys | MPL-2.0 | Per BRS | | unmodified |
 | Otp.NET | TOTP | MIT | Per BRS | | |
 | fido2-net-lib | Passkeys and security keys (R2) | MIT | Per BRS | | |

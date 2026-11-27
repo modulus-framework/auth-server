@@ -93,9 +93,13 @@ else if (!builder.Configuration.GetValue("Keys:AllowInMemorySigningKeys", false)
     throw new InvalidOperationException("Setting 'OpenBao:Address' is required. In Development only, 'Keys:AllowInMemorySigningKeys=true' uses signing keys that are generated in memory and lost on restart.");
 }
 
+// The rate limit counters are shared between instances in Valkey (ADR-009).
+builder.Services.AddValkeyRateCounters();
 builder.Services.AddAuthPageRateLimit(
     builder.Configuration.GetValue("AuthFlows:PageRateLimit:PermitLimit", AuthPageRateLimit.DefaultPermits),
-    TimeSpan.FromSeconds(builder.Configuration.GetValue("AuthFlows:PageRateLimit:WindowSeconds", (int)AuthPageRateLimit.DefaultWindow.TotalSeconds)));
+    TimeSpan.FromSeconds(builder.Configuration.GetValue("AuthFlows:PageRateLimit:WindowSeconds", (int)AuthPageRateLimit.DefaultWindow.TotalSeconds)),
+    builder.Configuration.GetValue("AuthFlows:PageRateLimit:BurstPermitLimit", AuthPageRateLimit.DefaultBurstPermits),
+    TimeSpan.FromSeconds(builder.Configuration.GetValue("AuthFlows:PageRateLimit:BurstWindowSeconds", (int)AuthPageRateLimit.DefaultBurstWindow.TotalSeconds)));
 // HTTPS is required outside Development. `Protocol:RequireHttps=false` exists only for the development Compose stack, which has no TLS in front of it; never set it in production.
 builder.Services.AddProtocolModule(new ProtocolOptions(RequireHttps: builder.Configuration.GetValue("Protocol:RequireHttps", !builder.Environment.IsDevelopment())));
 

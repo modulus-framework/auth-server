@@ -39,9 +39,10 @@ public partial class PasswordResetPagesTests
 
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
-    private static async Task<(IHost Host, Port Port)> StartAsync(int? rateLimit = null)
+    private static async Task<(IHost Host, Port Port)> StartAsync(int? rateLimit = null, int? burstPermits = null)
     {
         var port = new Port();
+        var organization = Guid.CreateVersion7();
         var host = await new HostBuilder().ConfigureWebHost(web => web
             .UseTestServer()
             .ConfigureServices(s =>
@@ -54,7 +55,8 @@ public partial class PasswordResetPagesTests
                 s.AddSingleton<IPasswordResetPort>(port);
                 if (rateLimit is { } permits)
                 {
-                    s.AddAuthPageRateLimit(permits, TimeSpan.FromMinutes(10));
+                    s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
+                    s.AddAuthPageRateLimit(permits, TimeSpan.FromMinutes(10), burstPermits ?? 1000);
                 }
             })
             .Configure(app =>
@@ -62,7 +64,7 @@ public partial class PasswordResetPagesTests
                 app.UseSynvroHttp();
                 app.Use(async (context, next) =>
                 {
-                    context.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(Guid.CreateVersion7()), "t", new Uri("https://t.auth.localhost/")));
+                    context.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(context.Request.Headers.TryGetValue("X-Test-Organization", out var other) ? Guid.Parse(other.ToString()) : organization), "t", new Uri("https://t.auth.localhost/")));
                     await next();
                 });
                 app.Use(async (context, next) =>
@@ -170,11 +172,16 @@ public partial class PasswordResetPagesTests
         var client = host.GetTestClient();
         var (csrf, cookie) = await GetFormAsync(client, "/auth/forgot-password");
 
-        async Task<HttpResponseMessage> Post(string ip)
+        async Task<HttpResponseMessage> Post(string ip, Guid? organization = null)
         {
             var request = new HttpRequestMessage(HttpMethod.Post, "/auth/forgot-password") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["csrf"] = csrf, ["email"] = "a@mail.example" }) };
             request.Headers.Add("Cookie", cookie);
             request.Headers.Add("X-Test-Ip", ip);
+            if (organization is { } id)
+            {
+                request.Headers.Add("X-Test-Organization", id.ToString());
+            }
+
             return await client.SendAsync(request);
         }
 
@@ -189,6 +196,32 @@ public partial class PasswordResetPagesTests
         Assert.Contains("rate_limited", await limited.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
         Assert.Equal(HttpStatusCode.OK, (await Post("203.0.113.6")).StatusCode); // another address has its own allowance
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await Post("203.0.113.5", Guid.CreateVersion7())).StatusCode); // and so has the same address in another organization
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(new Uri("/auth/forgot-password", UriKind.Relative))).StatusCode); // viewing the page is not limited
+    }
+
+    // Owner decision 2026-11-27: ten a minute as well as thirty in ten minutes.
+    [Fact]
+    [Trait("AS", "AB-09")]
+    public async Task By_default_the_short_limit_stops_a_burst_and_says_how_long_to_wait()
+    {
+        var (host, _) = await StartAsync(rateLimit: AuthPageRateLimit.DefaultPermits, burstPermits: AuthPageRateLimit.DefaultBurstPermits);
+        using var _ = host;
+        var client = host.GetTestClient();
+        var (csrf, cookie) = await GetFormAsync(client, "/auth/forgot-password");
+        HttpResponseMessage? last = null;
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < AuthPageRateLimit.DefaultBurstPermits + 1; i++)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/auth/forgot-password") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["csrf"] = csrf, ["email"] = "a@mail.example" }) };
+            request.Headers.Add("Cookie", cookie);
+            last = await client.SendAsync(request);
+            statuses.Add(last.StatusCode);
+        }
+
+        Assert.Equal((10, 30), (AuthPageRateLimit.DefaultBurstPermits, AuthPageRateLimit.DefaultPermits));
+        Assert.DoesNotContain(HttpStatusCode.TooManyRequests, statuses.Take(10));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+        Assert.InRange(last!.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
     }
 }

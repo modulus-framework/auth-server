@@ -502,6 +502,23 @@ def scenario(base):
     broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
     check(broken == "", f"a chain does not hold after the deletion: {broken}")
 
+    # 11. The sign-in limits are counted in Valkey, where every instance sees them (ADR-009). Without Valkey the real web host counts alone and allows half: 5 a minute, never more.
+    def web_log():
+        result = run(CLI, "logs", container("web"))
+        return result.stdout + result.stderr
+
+    keys = run(CLI, "exec", container("valkey"), "valkey-cli", "--scan", "--pattern", "r:*:rl:auth-pages:*").stdout.split()
+    check(keys, "the web host's counters must be in Valkey")
+    check("shared rate limit counters cannot be used" not in web_log(), "the web host must not have counted by itself while Valkey ran")
+    valkey = container("valkey")
+    run(CLI, "stop", valkey)
+    try:
+        statuses = [Browser(base).request("/auth/forgot-password", {"email": "nobody@mail.example"})[0] for _ in range(7)]
+        check(429 not in statuses[:5] and statuses[5:] == [429, 429], f"without Valkey the sixth submission of a minute must be refused: {statuses}")
+        check("shared rate limit counters cannot be used" in web_log(), "the web host must say that it counts alone")
+    finally:
+        run(CLI, "start", valkey)
+
 
 def browser_scenario(base):
     probe = Browser(base)

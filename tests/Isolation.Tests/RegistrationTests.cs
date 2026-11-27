@@ -166,7 +166,8 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
             {
                 s.AddRouting();
                 s.AddSynvroHttp();
-                s.AddAuthPageRateLimit(1000);
+                s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
+                s.AddAuthPageRateLimit(1000, burstPermits: 1000);
                 s.AddScoped<OrganizationContextAccessor>();
                 s.AddScoped<IOrganizationContextAccessor>(sp => sp.GetRequiredService<OrganizationContextAccessor>());
                 s.AddScoped<IOrganizationContextSetter>(sp => sp.GetRequiredService<OrganizationContextAccessor>());

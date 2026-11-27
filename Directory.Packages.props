@@ -14,6 +14,7 @@
     <PackageVersion Include="Fluid.Core" Version="3.0.0" />
     <PackageVersion Include="MailKit" Version="4.18.1" />
     <PackageVersion Include="NSec.Cryptography" Version="26.4.0" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.4.35" />
     <!-- MimeKit 4.18.1 asks for 10.0.0, which has advisory GHSA-846f-f764-76mx; pinned to the patched servicing version (same line as EF Core 10.0.15). -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
     <PackageVersion Include="Scriban" Version="7.6.1" />
