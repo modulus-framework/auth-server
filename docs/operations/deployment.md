@@ -118,6 +118,15 @@ One client address may, in one organization, submit the sign-in pages (sign-in, 
 - The counters are in Valkey (`Valkey:Host`, `:Port`, `:Password`), shared by all web instances, under keys `r:{organization}:rl:…` that hold client addresses until their window ends (10 minutes at most by default). **The connection is not encrypted** (no TLS setting): keep it on a private network. One Valkey or one primary; Valkey Cluster is not supported.
 - **When Valkey cannot be used** each instance counts by itself and allows **half** of each limit, so the total is stricter than normal with one instance, about normal with two and looser with more. Logins keep working; each request may wait up to about half a second for a Valkey that does not answer. Log event 80 (error) says so once, 81 that Valkey is used again; metric `synvro_rate_limit_fallback_total`. **No alert rule is shipped for it: add one.** There is no strict mode that refuses logins instead.
 
+### Failed client authentication (web host)
+At `/connect/token`, `/connect/introspect` and `/connect/revoke` together, in one organization: **one client id from one address** may fail **10 times a minute and 30 times in 10 minutes**, and **one address**, whatever client ids it names, **30 and 90**. Only failures count. Over a limit, every request it covers, the right secret included, gets 429 with `Retry-After` and the OAuth error `temporarily_unavailable`. The numbers are fixed. Counters, fallback to half and the warnings are those of the sign-in limits above.
+
+- **An application with a wrong or expired secret is refused after 10 attempts**, and again after each window, until it stops retrying or is fixed. Others behind the same address keep working until the address limit is used up.
+- **At once:** at most 50 requests of one client from one address, and 150 of one address, may be in progress; more are refused even when all would succeed. A very busy client behind one address should reuse its tokens until they expire.
+- Behind a proxy, `Network:TrustedProxies` must list it, or every application shares the proxy's allowance.
+- Each checked failure is audited (`client.authentication`). Refused requests are only counted, in `synvro_client_authentication_refused_total`. **No alert rule is shipped for it.**
+- There is no limit on a client id across addresses (spec 007 section 9).
+
 ### Password hashing settings (web host)
 | Setting | Default | Allowed |
 |---|---|---|

@@ -84,7 +84,13 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None open. Spike S1 passed (2026-11-21): the single-instance design (ADR-003 option a) is confirmed; results and residual verification are in `research.md` and ADR-003.
+- **Decided 2026-11-27 (owner), limit on failed client authentication** (security baseline, "Abuse limits", gave no numbers), at the token, introspection and revocation endpoints, one allowance for the three, per organization:
+  - **One client id from one address:** 10 failures a minute **and** 30 in 10 minutes. **One address, whatever it names:** 30 a minute **and** 90 in 10 minutes.
+  - **No limit on a client id alone**, although the baseline says "per client and per IP": client ids are not secret, so anyone could stop an application by sending wrong secrets. Guesses spread over many addresses are therefore not limited for one client.
+  - Only failures count. A used-up limit answers **429** with `Retry-After` to every request it covers, the right secret included.
+  - Without Valkey each instance allows half, as for the sign-in limits (spec 009 section 9).
+- **Implementation choices, not owner decisions:** a failure is an `invalid_client` answer, so unknown client ids count. Each failure that was checked is audited as `client.authentication` (`failure`), with the application when the id names an active one and never with a presented value; refused requests are counted in a metric and not audited. So that requests arriving together cannot all pass, at most 50 for one client from one address, and 150 for one address, may be waiting for their outcome: a failure limit can be passed by at most that many, less one, and more requests than that at once are refused even when all would succeed.
+- Otherwise none open. Spike S1 passed (2026-11-21): the single-instance design (ADR-003 option a) is confirmed; results and residual verification are in `research.md` and ADR-003.
 ## 10. BRS coverage
 | FR | BRS reference |
 |---|---|
