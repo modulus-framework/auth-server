@@ -16,6 +16,9 @@ x-app-env: &app-env
   SYNVRO_Applications__SecretPepper: ${APPLICATIONS_SECRET_PEPPER} # base64, at least 32 bytes: keys the hash of client secrets (without it no client secret can be issued)
   SYNVRO_Platform__AdminSignInRedirectUris__0: ${ADMIN_SIGN_IN_REDIRECT_URI:-} # exact address (https, or http on loopback) the admin sign-in client returns to; without it first-run setup is refused
   SYNVRO_Mfa__SecretKey: ${MFA_SECRET_KEY} # base64, exactly 32 bytes: seals authenticator secrets (without it nobody can enrol or verify an authenticator)
+  # The daily copies of the audit chains' heads (the worker writes, the web host only reads). A volume on the same machine is for development only: it protects nothing from
+  # whoever controls this host. In production mount storage kept elsewhere that refuses changes and removal (docs/operations/deployment.md).
+  SYNVRO_Audit__Anchors__Directory: /var/lib/synvro/anchors
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
 
 x-hardened: &hardened
@@ -112,6 +115,19 @@ services:
     restart: "no"
     <<: *hardened
 
+  # One-shot, development only: a new volume belongs to root, and the hosts run as the unprivileged user "app" (uid 1654) of the .NET images.
+  anchors-init:
+    image: docker.io/library/postgres:17-alpine
+    entrypoint: ["chown", "1654:1654", "/anchors"]
+    user: root
+    volumes:
+      - anchors:/anchors
+    network_mode: none
+    restart: "no"
+    <<: *hardened
+    cap_add:
+      - CHOWN
+
   web:
     build:
       context: ../..
@@ -125,11 +141,15 @@ services:
       SYNVRO_OpenBao__SecretId: ${OPENBAO_WEB_SECRET_ID:-dev-only-web-secret-id}
       # The setup token is left here for the operator (mode 0600 in a 0700 directory). /tmp is an in-memory file system (see x-hardened): nothing of it is on disk or in a backup.
       SYNVRO_Platform__SetupTokenDirectory: /tmp/synvro-setup
+    volumes:
+      - anchors:/var/lib/synvro/anchors:ro
     ports:
       - "${SYNVRO_WEB_PORT:-18080}:8080"
       # Internal /metrics listener: loopback only, never behind the public proxy.
       - "127.0.0.1:${SYNVRO_METRICS_PORT:-19464}:9464"
     depends_on:
+      anchors-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
       valkey:
@@ -157,7 +177,11 @@ services:
       SYNVRO_Notifications__Smtp__Port: "1025"
       SYNVRO_Notifications__Smtp__Security: None
       SYNVRO_Notifications__Smtp__FromAddress: no-reply@synvro.localhost
+    volumes:
+      - anchors:/var/lib/synvro/anchors
     depends_on:
+      anchors-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
       valkey:
@@ -169,3 +193,4 @@ services:
 volumes:
   pgdata:
   valkeydata:
+  anchors:

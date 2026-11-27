@@ -401,6 +401,20 @@ def scenario(base):
     # Tenant administration, while the platform owner's step-up is fresh.
     tenant_scenario(base, browser, user_of(browser)["csrfToken"], organization)
 
+    # The integrity check through the real hosts (FR-AUD-002): the worker writes the day's anchors, the web host reads them. The worker exports as it starts, so restarting it
+    # anchors the chains that appeared since.
+    worker = container("worker")
+    run(CLI, "stop", worker)
+    run(CLI, "start", worker)  # not "restart": Podman refuses it while the one-shot services the worker depends on have exited
+    wait("today's anchor of every platform organization record", lambda: sql(f"select count(*) from audit.anchors where scope_key in ('platform', '{organization}') and exported_at is not null") == "2")
+    own = {"X-CSRF-Token": user_of(browser)["csrfToken"], "Origin": browser_origin, "Sec-Fetch-Site": "same-origin"}
+    for query in ("", "?chain=platform"):
+        status, _, body = browser.request("/bff/api/audit:verify" + query, headers=own, method="POST")
+        check(status == 200, f"audit:verify{query} answered {status}: {body}")
+        answer = json.loads(body)
+        check(answer["verified"] and answer["anchorMatch"] and answer["eventsChecked"] > 0, f"audit:verify{query} must find a whole chain that matches its anchor: {body}")
+    check(subprocess.run([CLI, "exec", container("web"), "sh", "-c", "touch /var/lib/synvro/anchors/x"], capture_output=True).returncode != 0, "the web host must not be able to write anchors")
+
     # 8. Signing out ends the Console session and the sign-in session.
     status, _, _ = browser.request("/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})
     check(status == 403, f"sign-out from another site answered {status}")
@@ -421,8 +435,8 @@ def scenario(base):
     check(sql("select count(distinct scope_key) >= 3 from audit.chain_heads") == "t", "expected the platform's chain and one per organization that changed something")
     for action, outcome in (("user.sign_in", "success"), ("session.end", "success")):  # AS-AUD-02, as the real hosts write them
         check(sql(f"select count(*) > 0 from audit.audit_events where action = '{action}' and outcome = '{outcome}'") == "t", f"no {action} record in the stored trail")
-    # Changes name what they were about (FR-AUD-001). Without a target: a platform-scope entry, and a sign-in or second step that matched no account.
-    untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and action <> 'platform.scope.enter' and not (action = 'user.sign_in' and outcome = 'failure')")
+    # Changes name what they were about (FR-AUD-001). Without a target: a platform-scope entry, a check of the platform chain, and a sign-in or second step that matched no account.
+    untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and action not in ('platform.scope.enter', 'audit.verify_platform') and not (action = 'user.sign_in' and outcome = 'failure')")
     check(untargeted == "", f"records without a target: {untargeted}")
     # Whatever a person did, or someone who tried to sign in, carries the client's address, and the outbox keeps none of it (FR-AUD-001).
     # One exception: as the web host starts, before any request, it opens platform scope to issue the setup token; that first platform record has no client.
