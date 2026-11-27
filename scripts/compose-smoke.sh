@@ -20,11 +20,21 @@ for i in $(seq 1 90); do
     for c in postgres valkey openbao migrations; do
       echo "$body" | grep -q "\"name\":\"$c\",\"status\":\"up\"" || { echo "component $c is not up"; exit 1; }
     done
+    # The web container must say so itself: a health check that cannot run stays red and hides a real failure.
+    WEB=$(${COMPOSE%% *} ps -q --filter label=com.docker.compose.project=synvro --filter label=com.docker.compose.service=web)
+    for i in $(seq 1 30); do
+      HEALTH=$(${COMPOSE%% *} inspect --format '{{.State.Health.Status}}' "$WEB")
+      [ "$HEALTH" = healthy ] && break
+      sleep 2
+    done
+    [ "$HEALTH" = healthy ] || { echo "the web container must be healthy, it is: $HEALTH"; exit 1; }
     # /metrics is served only on the internal listener (9464, published on loopback only): 404 publicly, 200 on the loopback listener.
     [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/metrics")" = "404" ] || { echo "/metrics must not be public"; exit 1; }
     # The Host header is the caller's to choose: naming the internal port there must open nothing.
     [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: platform.auth.localhost:9464' "http://127.0.0.1:$PORT/metrics")" = "404" ] || { echo "/metrics must not be public under a forged Host header"; exit 1; }
-    curl -s -m 3 "http://127.0.0.1:${METRICS_PORT:-19464}/metrics" | grep -q 'synvro_http_requests_total' || { echo "/metrics missing on internal listener"; exit 1; }
+    # Read whole, then searched: with pipefail, grep -q leaving a pipe early can fail curl and so the pipeline.
+    METRICS=$(curl -s -m 3 -w '\nstatus %{http_code}, %{size_download} bytes' "http://127.0.0.1:${METRICS_PORT:-19464}/metrics" || true)
+    case "$METRICS" in *synvro_http_requests_total*) ;; *) echo "/metrics missing on internal listener: $(printf '%s' "$METRICS" | tail -n1)"; exit 1;; esac
     # Organization resolution (FR-RLM-004): an unknown Host is refused with 421 and never served by a default organization; health stays host-agnostic.
     [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nobody.example' "http://127.0.0.1:$PORT/anything")" = "421" ] || { echo "unknown host must get 421"; exit 1; }
     # First-run setup (FR-PLT-001, AS-PLT-17): the token waits in a 0600 file in a 0700 directory, an operator command prints it once and removes the file, and it is in no log. A wrong
