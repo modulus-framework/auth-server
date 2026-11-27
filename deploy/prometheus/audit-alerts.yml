@@ -1,0 +1,53 @@
+# Alerts on the audit trail (docs/operations/observability.md section 4). The metrics come from the worker's /metrics (port 9464).
+# Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# Test: promtool test rules audit-alerts.test.yml
+groups:
+  - name: synvro-audit
+    rules:
+      - alert: AuditChainBreak
+        expr: max(synvro_audit_chains_failed) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: An audit chain failed its integrity check
+          description: A record was changed or removed, or a chain contradicts its anchors. The worker log names the chain (event 66). Keep the database and the anchor folder as they are.
+      # No run has checked every chain for over two hours: a check keeps failing, or takes too long.
+      - alert: AuditCheckStale
+        expr: time() - max(synvro_audit_check_last_success_timestamp_seconds) > 7200
+        labels:
+          severity: critical
+        annotations:
+          summary: The audit integrity check has not completed for two hours
+          description: See worker log events 67 and 70.
+      # Never completed, or the worker is down or not scraped.
+      - alert: AuditCheckMissing
+        expr: absent(synvro_audit_check_last_success_timestamp_seconds)
+        for: 2h
+        labels:
+          severity: critical
+        annotations:
+          summary: No completed audit integrity check is reported
+          description: The worker is down, is not scraped, or has not completed a check since it started.
+      - alert: AuditAnchorsUnavailable
+        expr: max(synvro_audit_anchors_unavailable) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: The audit chains are checked without anchors
+          description: Audit:Anchors:Directory is not set or cannot be read by the worker. A rewritten chain is not detected.
+      - alert: AuditAnchorExportStale
+        expr: >-
+          time() - max(synvro_audit_anchor_export_last_success_timestamp_seconds) > 7200
+        labels:
+          severity: high
+        annotations:
+          summary: Audit anchors have not been written for two hours
+          description: See worker log events 62 to 65.
+      - alert: AuditAnchorExportMissing
+        expr: absent(synvro_audit_anchor_export_last_success_timestamp_seconds)
+        for: 2h
+        labels:
+          severity: high
+        annotations:
+          summary: No audit anchor export is reported
+          description: The worker has written no complete set of anchors since it started, is down, or is not scraped.

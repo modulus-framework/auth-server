@@ -105,6 +105,7 @@ def code_of(body):
 
 
 browser_origin = ""
+worker_metrics_port = ""
 tls_port = "18443"
 
 
@@ -415,6 +416,23 @@ def scenario(base):
         check(answer["verified"] and answer["anchorMatch"] and answer["eventsChecked"] > 0, f"audit:verify{query} must find a whole chain that matches its anchor: {body}")
     check(subprocess.run([CLI, "exec", container("web"), "sh", "-c", "touch /var/lib/synvro/anchors/x"], capture_output=True).returncode != 0, "the web host must not be able to write anchors")
 
+    # The worker also checks every chain by itself, at start and hourly, and reports it where deploy/prometheus/audit-alerts.yml looks. Restarted once more, so that the run
+    # sees the anchors written above.
+    run(CLI, "stop", worker)
+    run(CLI, "start", worker)
+    healthy = {"synvro_audit_chains_failed": 0, "synvro_audit_chains_unchecked": 0, "synvro_audit_anchors_unavailable": 0}
+    reported = healthy.keys() | {"synvro_audit_check_last_success_timestamp_seconds", "synvro_audit_anchor_export_last_success_timestamp_seconds"}
+    metrics = {}
+
+    def scraped():
+        with urllib.request.urlopen(f"http://127.0.0.1:{worker_metrics_port}/metrics", timeout=5) as answer:
+            metrics.update(line.rsplit(" ", 1) for line in answer.read().decode().splitlines() if line.startswith("synvro_audit_"))
+        return reported <= metrics.keys()
+
+    wait("the worker's audit metrics", scraped)
+    check(all(float(metrics[name]) == value for name, value in healthy.items()), f"the worker's check must pass with anchors: {metrics}")
+    check(all(abs(time.time() - float(metrics[name])) < 300 for name in reported - healthy.keys()), f"the worker's timestamps must be recent: {metrics}")
+
     # 8. Signing out ends the Console session and the sign-in session.
     status, _, _ = browser.request("/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})
     check(status == 403, f"sign-out from another site answered {status}")
@@ -459,7 +477,7 @@ def browser_scenario(base):
 
 
 def main():
-    global browser_origin, tls_port
+    global browser_origin, tls_port, worker_metrics_port
     subprocess.run([str(Path(__file__).resolve().parent / "dev-cert.sh")], check=True)
     # The certificate is trusted for these requests and the host name verified against it.
     context = ssl.create_default_context(cafile=str(DIRECTORY / "certs" / "dev.crt"))
@@ -467,7 +485,9 @@ def main():
     environment = DIRECTORY / ".env"
     if not environment.exists():
         environment.write_text((DIRECTORY / ".env.example").read_text())
-    port = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#")).get("SYNVRO_TLS_PORT", "18443")
+    settings = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#"))
+    port = settings.get("SYNVRO_TLS_PORT", "18443")
+    worker_metrics_port = settings.get("SYNVRO_WORKER_METRICS_PORT", "19465")
     tls_port = port
     compose_owner.HOST = f"platform.auth.localhost:{port}"
     browser_origin = f"https://platform.auth.localhost:{port}"

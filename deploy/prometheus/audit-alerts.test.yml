@@ -1,0 +1,90 @@
+# promtool test rules audit-alerts.test.yml
+rule_files:
+  - audit-alerts.yml
+evaluation_interval: 1m
+tests:
+  # Healthy for four hours: the timestamps follow the clock, nothing fires.
+  - interval: 1h
+    input_series:
+      - series: synvro_audit_chains_failed
+        values: 0x4
+      - series: synvro_audit_anchors_unavailable
+        values: 0x4
+      - series: synvro_audit_check_last_success_timestamp_seconds
+        values: 0+3600x4
+      - series: synvro_audit_anchor_export_last_success_timestamp_seconds
+        values: 0+3600x4
+    alert_rule_test:
+      - {eval_time: 3h, alertname: AuditChainBreak, exp_alerts: []}
+      - {eval_time: 3h, alertname: AuditCheckStale, exp_alerts: []}
+      - {eval_time: 3h, alertname: AuditCheckMissing, exp_alerts: []}
+      - {eval_time: 3h, alertname: AuditAnchorsUnavailable, exp_alerts: []}
+      - {eval_time: 3h, alertname: AuditAnchorExportStale, exp_alerts: []}
+      - {eval_time: 3h, alertname: AuditAnchorExportMissing, exp_alerts: []}
+
+  # A broken chain and no anchors fire at once.
+  - interval: 1m
+    input_series:
+      - series: synvro_audit_chains_failed
+        values: 1x5
+      - series: synvro_audit_anchors_unavailable
+        values: 1x5
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AuditChainBreak
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: An audit chain failed its integrity check
+              description: A record was changed or removed, or a chain contradicts its anchors. The worker log names the chain (event 66). Keep the database and the anchor folder as they are.
+      - eval_time: 1m
+        alertname: AuditAnchorsUnavailable
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: The audit chains are checked without anchors
+              description: Audit:Anchors:Directory is not set or cannot be read by the worker. A rewritten chain is not detected.
+
+  # The timestamps stop moving: stale after two hours, not before.
+  - interval: 1m
+    input_series:
+      - series: synvro_audit_check_last_success_timestamp_seconds
+        values: 0x180
+      - series: synvro_audit_anchor_export_last_success_timestamp_seconds
+        values: 0x180
+    alert_rule_test:
+      - {eval_time: 119m, alertname: AuditCheckStale, exp_alerts: []}
+      - eval_time: 121m
+        alertname: AuditCheckStale
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: The audit integrity check has not completed for two hours
+              description: See worker log events 67 and 70.
+      - eval_time: 121m
+        alertname: AuditAnchorExportStale
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: Audit anchors have not been written for two hours
+              description: See worker log events 62 to 65.
+
+  # Nothing is reported at all: only after two hours.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - {eval_time: 119m, alertname: AuditCheckMissing, exp_alerts: []}
+      - eval_time: 121m
+        alertname: AuditCheckMissing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: No completed audit integrity check is reported
+              description: The worker is down, is not scraped, or has not completed a check since it started.
+      - eval_time: 121m
+        alertname: AuditAnchorExportMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: No audit anchor export is reported
+              description: The worker has written no complete set of anchors since it started, is down, or is not scraped.

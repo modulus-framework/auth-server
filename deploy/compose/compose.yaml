@@ -177,6 +177,10 @@ services:
       SYNVRO_Notifications__Smtp__Port: "1025"
       SYNVRO_Notifications__Smtp__Security: None
       SYNVRO_Notifications__Smtp__FromAddress: no-reply@synvro.localhost
+      ASPNETCORE_URLS: "http://+:9464" # the worker serves /metrics and nothing else
+    ports:
+      # Internal /metrics listener: loopback only. The audit alerts of deploy/prometheus read it.
+      - "127.0.0.1:${SYNVRO_WORKER_METRICS_PORT:-19465}:9464"
     volumes:
       - anchors:/var/lib/synvro/anchors
     depends_on:
