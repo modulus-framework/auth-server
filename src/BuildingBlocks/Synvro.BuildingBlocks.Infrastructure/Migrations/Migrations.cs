@@ -42,7 +42,13 @@ public static class CoreMigrations
 {
     public static IMigrationSource Source { get; } =
         new EmbeddedMigrationSource("core", typeof(CoreMigrations).Assembly, "Synvro.BuildingBlocks.Infrastructure.Migrations.Sql");
+
+    /// <summary>The migration that creates the login roles.</summary>
+    internal const string RolesMigration = "core:0001_core_foundation.sql";
 }
+
+/// <summary>A login role would have been created without a password of its own. The message names the settings and never a value.</summary>
+public sealed class RolePasswordRequiredException(string message) : InvalidOperationException(message);
 
 /// <summary>Role passwords for the application roles; set as session settings so they never appear in a script.</summary>
 public sealed record RolePasswords(string? App, string? Retention);
@@ -52,6 +58,8 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
 {
     private const long LockKey = 7_212_000_001;
 
+    private const string PublishedPassword = "change-me";
+
     public async Task<IReadOnlyList<string>> ApplyAsync(CancellationToken cancellationToken)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -59,6 +67,8 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
         await Exec(connection, $"SELECT pg_advisory_lock({LockKey})", cancellationToken);
         try
         {
+            // Before anything is changed.
+            await RequireRolePasswordsAsync(connection, cancellationToken);
             await Exec(connection, "CREATE SCHEMA IF NOT EXISTS core", cancellationToken);
             await Exec(connection, "CREATE TABLE IF NOT EXISTS core.schema_migrations (id text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())", cancellationToken);
             var applied = await LoadAppliedAsync(connection, cancellationToken);
@@ -99,6 +109,47 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
         finally
         {
             await Exec(connection, $"SELECT pg_advisory_unlock({LockKey})", CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// The migration that creates the login roles gives a role without a password the published one, <c>change-me</c> (it is applied, so it cannot be edited: gap G-31). So while it is
+    /// still to run, every role it would create needs a password of its own. A role that exists is left as it is: this neither reads nor changes its password.
+    /// </summary>
+    private async Task RequireRolePasswordsAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        if (!sources.SelectMany(s => s.GetMigrations()).Any(m => m.Id == CoreMigrations.RolesMigration))
+        {
+            return;
+        }
+
+        await using (var history = new NpgsqlCommand("SELECT to_regclass('core.schema_migrations') IS NOT NULL", connection))
+        {
+            if ((bool)(await history.ExecuteScalarAsync(cancellationToken))! && (await LoadAppliedAsync(connection, cancellationToken)).ContainsKey(CoreMigrations.RolesMigration))
+            {
+                return;
+            }
+        }
+
+        var unusable = new List<string>();
+        foreach (var (role, password, setting) in new[] { ("synvro_app", passwords?.App, "Database:AppPassword"), ("synvro_retention", passwords?.Retention, "Database:RetentionPassword") })
+        {
+            if (!string.IsNullOrWhiteSpace(password) && !password.Trim().Equals(PublishedPassword, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            await using var exists = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @role)", connection);
+            exists.Parameters.AddWithValue("role", role);
+            if (!(bool)(await exists.ExecuteScalarAsync(cancellationToken))!)
+            {
+                unusable.Add($"'{setting}' (for the role {role})");
+            }
+        }
+
+        if (unusable.Count > 0)
+        {
+            throw new RolePasswordRequiredException($"Nothing was changed. A database role would be created without a password of its own: set {string.Join(" and ", unusable)}, not empty and not the published placeholder.");
         }
     }
 

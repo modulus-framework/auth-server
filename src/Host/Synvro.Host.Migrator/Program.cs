@@ -14,7 +14,8 @@ using Synvro.Modules.Protocol.Infrastructure;
 using Synvro.Modules.PlatformBootstrap.Infrastructure;
 
 // One-shot migrator: waits for PostgreSQL, applies pending migrations as the owner role, exits 0.
-// Settings (environment, prefix SYNVRO_): Database__MigratorConnectionString, Database__AppPassword, Database__RetentionPassword.
+// Settings (environment, prefix SYNVRO_): Database__MigratorConnectionString, Database__AppPassword, Database__RetentionPassword. The two passwords are needed while the roles do not
+// exist yet.
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -43,6 +44,11 @@ while (true)
         var applied = await runner.ApplyAsync(cts.Token);
         Console.WriteLine(applied.Count == 0 ? "Migrations: nothing to apply." : $"Migrations applied: {string.Join(", ", applied)}");
         return 0;
+    }
+    catch (RolePasswordRequiredException ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 2;
     }
     catch (Exception ex) when (ex is NpgsqlException or System.Net.Sockets.SocketException or IOException && DateTime.UtcNow < deadline)
     {

@@ -24,7 +24,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public const string RetentionPassword = "ret-test-pw";
 
-    private string? _containerName;
+    private Func<Task>? _removePostgres;
     private string _cli = "docker";
 
     public string AppConnectionString { get; private set; } = null!;
@@ -99,18 +99,26 @@ public sealed class PostgresFixture : IAsyncLifetime
             await RunAsync(_cli, $"rm -f {_baoContainer}");
         }
 
-        if (_containerName is not null)
+        if (_removePostgres is not null)
         {
-            await RunAsync(_cli, $"rm -f {_containerName}");
+            await _removePostgres();
         }
     }
 
     private async Task<string> StartContainerAsync()
     {
-        _cli = File.Exists("/usr/bin/podman") ? "podman" : "docker";
-        _containerName = "synvro-it-" + Guid.NewGuid().ToString("N")[..10];
-        await RunAsync(_cli, $"run -d --name {_containerName} -e POSTGRES_USER=synvro_migrator -e POSTGRES_PASSWORD=migrator-test-pw -e POSTGRES_DB=synvro -p 127.0.0.1::5432 docker.io/library/postgres:17-alpine");
-        var mapping = (await RunAsync(_cli, $"port {_containerName} 5432/tcp")).Trim().Split('\n')[0];
+        var (connection, remove) = await StartPostgresAsync();
+        _removePostgres = remove;
+        return connection;
+    }
+
+    /// <summary>A PostgreSQL server of the caller's own, for what is shared by every database of a server (roles). The caller removes it.</summary>
+    internal static async Task<(string Connection, Func<Task> Remove)> StartPostgresAsync()
+    {
+        var cli = File.Exists("/usr/bin/podman") ? "podman" : "docker";
+        var name = "synvro-it-" + Guid.NewGuid().ToString("N")[..10];
+        await RunAsync(cli, $"run -d --name {name} -e POSTGRES_USER=synvro_migrator -e POSTGRES_PASSWORD=migrator-test-pw -e POSTGRES_DB=synvro -p 127.0.0.1::5432 docker.io/library/postgres:17-alpine");
+        var mapping = (await RunAsync(cli, $"port {name} 5432/tcp")).Trim().Split('\n')[0];
         var port = mapping[(mapping.LastIndexOf(':') + 1)..];
         var connection = $"Host=127.0.0.1;Port={port};Username=synvro_migrator;Password=migrator-test-pw;Database=synvro";
         for (var attempt = 0; attempt < 60; attempt++)
@@ -119,7 +127,7 @@ public sealed class PostgresFixture : IAsyncLifetime
             {
                 await using var probe = new NpgsqlConnection(connection);
                 await probe.OpenAsync();
-                return connection;
+                return (connection, () => RunAsync(cli, $"rm -f {name}"));
             }
             catch (Exception e) when (e is NpgsqlException or System.Net.Sockets.SocketException or EndOfStreamException)
             {
