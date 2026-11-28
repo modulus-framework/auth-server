@@ -104,10 +104,16 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
     public async Task LockAsync(Guid organizationId, Guid factorId, DateTimeOffset until, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(organizationId, cancellationToken);
-        await using var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET locked_until = GREATEST(locked_until, @until) WHERE id = @id", connection.Connection, connection.Transaction);
+        await using var cmd = new NpgsqlCommand("UPDATE mfa.totp_factors SET locked_until = GREATEST(locked_until, @until) WHERE id = @id RETURNING user_id", connection.Connection, connection.Transaction);
         cmd.Parameters.AddWithValue("id", factorId);
         cmd.Parameters.AddWithValue("until", until);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (await cmd.ExecuteScalarAsync(cancellationToken) is Guid user)
+        {
+            // AS-USR-27: published with the lock. A locked code is refused before it is counted, so each event is a lock that starts.
+            await StoreEvents.AppendAsync(
+                connection.Connection, connection.Transaction, MfaEventTypes.Locked, organizationId, new EventActor("anonymous", null), new MfaLocked(user), correlation?.Id, DateTimeOffset.UtcNow, cancellationToken);
+        }
+
         await connection.Transaction.CommitAsync(cancellationToken);
     }
 

@@ -4,10 +4,23 @@ public static class UserEventTypes
 {
     public const string UserCreated = "user.created";
     public const string UserUpdated = "user.updated";
+
+    public const string UserLocked = "user.locked";
 }
 
 /// <summary>Event data carries ids and the status only; never the email, name or any credential (Constitution IV).</summary>
 public sealed record UserCreated(Guid UserId, string Status);
+
+/// <summary>The values of <see cref="UserLocked.Lock"/>.</summary>
+public static class UserLockTypes
+{
+    public const string AccountPassword = "account_password";
+
+    public const string KnownBrowserPassword = "known_browser_password";
+}
+
+/// <summary>A temporary password lock started (FR-USR-004). Ids and the type only.</summary>
+public sealed record UserLocked(Guid UserId, string Lock);
 
 public sealed record UserUpdated(Guid UserId, string Status, IReadOnlyList<string>? Fields = null);
 

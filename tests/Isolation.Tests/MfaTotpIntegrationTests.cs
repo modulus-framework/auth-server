@@ -96,6 +96,41 @@ public sealed class MfaTotpIntegrationTests(PostgresFixture pg)
         Assert.Empty(await UseRecordsAsync(_b));
     }
 
+    [Fact]
+    [Trait("FR", "FR-USR-004")]
+    [Trait("AS", "AS-USR-27")]
+    public async Task Starting_the_second_steps_lock_publishes_one_event_with_ids_only()
+    {
+        var service = Service();
+        await EnrolAsync(service, _a);
+        async Task<List<string>> LockedAsync(Guid org)
+        {
+            await using var connection = await pg.Migrator.OpenConnectionAsync();
+            await using var cmd = new NpgsqlCommand("SELECT payload->'data'->>'UserId' || ' ' || (SELECT count(*) FROM jsonb_object_keys(payload->'data')) FROM core.outbox_messages WHERE organization_id = @o AND type = 'mfa.locked'", connection);
+            cmd.Parameters.AddWithValue("o", org);
+            var rows = new List<string>();
+            await using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                rows.Add(reader.GetString(0));
+            }
+
+            return rows;
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(MfaOutcome.Invalid, await service.VerifyTotpAsync(_a, _user, "000000x", default));
+        }
+
+        Assert.Empty(await LockedAsync(_a));
+        Assert.Equal(MfaOutcome.Locked, await service.VerifyTotpAsync(_a, _user, "000000x", default));
+        Assert.Equal(MfaOutcome.Locked, await service.VerifyTotpAsync(_a, _user, "000000x", default));
+
+        Assert.Equal([$"{_user} 1"], await LockedAsync(_a));
+        Assert.Empty(await LockedAsync(_b));
+    }
+
     private async Task<byte[]> SecretAsync(Guid org, Guid user, string? key = null)
     {
         var factor = (await new PostgresTotpStore(pg.App).FindAsync(org, user, default))!;

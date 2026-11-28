@@ -81,6 +81,8 @@ public static class MfaEventTypes
     public const string Reset = "mfa.reset";
 
     public const string RecoveryCodeUsed = "mfa.recovery_code_used";
+
+    public const string Locked = "mfa.locked";
 }
 
 /// <summary>Ids only. Written in the same transaction that consumes the code (FR-MFA-003, AS-MFA-04).</summary>
@@ -88,5 +90,8 @@ public sealed record MfaRecoveryCodeUsed(Guid UserId);
 
 /// <summary>Ids only; a notification to the user (module 003) is built from this event once it exists.</summary>
 public sealed record MfaReset(Guid UserId);
+
+/// <summary>The second step's temporary lock started (FR-USR-004, AS-USR-27). Ids only.</summary>
+public sealed record MfaLocked(Guid UserId);
 
 public sealed record MfaResetDto(Guid UserId);

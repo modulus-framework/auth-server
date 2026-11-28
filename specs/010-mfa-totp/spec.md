@@ -70,6 +70,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- **Decided 2026-11-27 (owner):** the user is told by email when the second step's lock starts (spec 004, FR-USR-004, AS-USR-27 to 29).
 - None at drafting time.
 
 ## 10. BRS coverage

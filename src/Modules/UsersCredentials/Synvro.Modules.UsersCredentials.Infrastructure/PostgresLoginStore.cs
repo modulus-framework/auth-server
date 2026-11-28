@@ -1,8 +1,10 @@
 using Npgsql;
 using NpgsqlTypes;
 using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
 
 namespace Synvro.Modules.UsersCredentials.Infrastructure;
@@ -72,7 +74,11 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
         await using var scope = await Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
         if (browser is not null)
         {
-            await CountAgainstBrowserAsync(scope, userId, browser, attempts, lockedUntil, cancellationToken);
+            if (await CountAgainstBrowserAsync(scope, userId, browser, attempts, lockedUntil, cancellationToken))
+            {
+                await LockStartedAsync(scope, organizationId, userId, UserLockTypes.KnownBrowserPassword, cancellationToken);
+            }
+
             await AuditFailureAsync(scope, organizationId, userId, "wrong_password", cancellationToken);
             await scope.CommitAsync(cancellationToken);
             return;
@@ -101,12 +107,22 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        if (until is not null)
+        {
+            await LockStartedAsync(scope, organizationId, userId, UserLockTypes.AccountPassword, cancellationToken);
+        }
+
         await AuditFailureAsync(scope, organizationId, userId, "wrong_password", cancellationToken);
         await scope.CommitAsync(cancellationToken);
     }
 
-    /// <summary>As for the account, below, on the browser's own row. A row that has gone meanwhile (a reset, a sign-in that replaced it) leaves nothing to count against.</summary>
-    private static async Task CountAgainstBrowserAsync(Scope scope, Guid userId, byte[] browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken)
+    /// <summary>AS-USR-27: published in the transaction that sets the lock. A locked sign-in is refused before it is counted, so each event is a lock that starts.</summary>
+    private Task LockStartedAsync(Scope scope, Guid organizationId, Guid userId, string lockType, CancellationToken cancellationToken) =>
+        StoreEvents.AppendAsync(
+            scope.Connection, scope.Transaction, UserEventTypes.UserLocked, organizationId, new EventActor("anonymous", null), new UserLocked(userId, lockType), correlation?.Id, DateTimeOffset.UtcNow, cancellationToken);
+
+    /// <summary>As for the account, below, on the browser's own row. True when this failure set a lock. A row that has gone meanwhile (a reset, a sign-in that replaced it) leaves nothing to count against.</summary>
+    private static async Task<bool> CountAgainstBrowserAsync(Scope scope, Guid userId, byte[] browser, int attempts, DateTimeOffset? lockedUntil, CancellationToken cancellationToken)
     {
         int stored;
         await using (var cmd = scope.Command("UPDATE users.known_browsers SET failed_attempts = GREATEST(failed_attempts + 1, @attempts) WHERE user_id = @id AND token_hash = @browser RETURNING failed_attempts"))
@@ -116,7 +132,7 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
             cmd.Parameters.AddWithValue("browser", browser);
             if (await cmd.ExecuteScalarAsync(cancellationToken) is not int value)
             {
-                return;
+                return false;
             }
 
             stored = value;
@@ -128,6 +144,7 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
         set.Parameters.AddWithValue("id", userId);
         set.Parameters.AddWithValue("browser", browser);
         await set.ExecuteNonQueryAsync(cancellationToken);
+        return until is not null;
     }
 
     public async Task RecordSuccessAsync(Guid organizationId, Guid userId, byte[]? browser, PasswordRehash? rehash, DateTimeOffset now, CancellationToken cancellationToken)

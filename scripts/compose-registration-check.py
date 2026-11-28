@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compose registration checkpoint (FR-USR-002, FR-AUT-005, AS-USR-03, AS-USR-21): a visitor registers at a tenant organization through the real stack. The pages, the queue, the worker, the real
-SMTP delivery to Mailpit with the real system template, and the login with the chosen password.
+SMTP delivery to Mailpit with the real system template, and the login with the chosen password. Then
+wrong passwords lock the new account and the lockout email arrives the same way (FR-USR-004).
 
 ONE DIRECT DATABASE WRITE: the check switches `settings.registration.selfRegistration` on with SQL. This stack runs without the Console, so a tenant has no admin sign-in client here. A tenant
 owner switching it on through the API is checked by scripts/compose-console-check.py. Everything else goes through the real endpoints.
@@ -122,6 +123,25 @@ def scenario(base, port):
     addressed = f"select string_agg(e.action || ' ' || (a.ip is not null), ', ' order by e.seq) from audit.audit_events e left join audit.event_addresses a on a.event_id = e.id where e.organization_id = '{tenant}' and e.action like 'user.register%'"
     check(sql(addressed) == "user.register true, user.register.verify true", f"registration records without the client's address: {sql(addressed)}")
 
+    # A stranger's wrong passwords lock the account, and the holder is told by real mail (FR-USR-004, AS-USR-27). Five, the number that locks: the page limit per client address counts them too.
+    stranger = Browser(base)
+    _, _, page = stranger.request(login)
+    for attempt in range(5):
+        # Each page carries a new form token.
+        status, _, page = stranger.request("/auth/login", {"username": email, "password": f"not-the-password-{attempt}", "return_url": field(page, "return_url"), "csrf": field(page, "csrf")})
+        check(status not in (302, 303, 400, 429), f"wrong password {attempt + 1} answered {status}")
+    failures = f"select c.failed_attempts || ' ' || coalesce(u.locked_until > now(), false) from users.users u join users.password_credentials c on c.user_id = u.id where u.organization_id = '{tenant}'"
+    check(sql(failures) == "5 true", f"five wrong passwords must be counted and lock the account: {sql(failures)}")
+    lock_mails = lambda: [m for m in mails_to(email) if m["Subject"].startswith("Security alert")]
+    told = wait("the lockout mail", lock_mails, 90)
+    time.sleep(5)
+    check(len(lock_mails()) == 1, f"one lockout mail expected, got {len(lock_mails())}")
+    text = told[0].get("Text") or ""
+    check("wrong passwords were entered for your account" in text and re.search(r"The lock started at \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z\.", text), f"unexpected lockout mail: {text}")
+    check("://" not in text + (told[0].get("HTML") or ""), "the lockout mail must have no link")
+    check(sql(f"select count(*) from core.outbox_messages where organization_id = '{tenant}' and type = 'user.locked'") == "1", "one lock, one event")
+    check(sql(f"select lock_type from users.lockout_notices where organization_id = '{tenant}'") == "account_password", "the sent notice must be remembered")
+
     # 5. The Platform Organization never offers registration, whatever its settings say; no token or password is in a log or event.
     compose_owner.HOST = "platform.auth.localhost"
     sql(switch_on + "slug = 'platform'")
@@ -147,7 +167,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}", port)
-        print("OK: a visitor registered at a tenant, confirmed by real mail, chose a password and signed in; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
+        print("OK: a visitor registered at a tenant, confirmed by real mail, chose a password and signed in, and was told by mail when wrong passwords locked the account; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
