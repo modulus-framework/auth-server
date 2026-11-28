@@ -263,6 +263,16 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         check(1 <= int(sql(f"select max(n) from (select count(*) n {denied} group by date_trunc('minute', occurred_at)) m")) <= 20, "more refusals were stored than the limit allows")
         check(not any("platform.admin.read" in r for r in refused), f"a refused read was recorded: {refused}")
 
+        # The tenant reads its own trail and no other (FR-AUD-003, AS-AUD-09), through the real BFF.
+        status, _, body = call(f"organizations/{tenant}/audit-events?outcome=denied&actor={user_id}&limit=1")
+        check(status == 200, f"searching the audit trail answered {status}: {body}")
+        found = json.loads(body)
+        record = found["items"][0]
+        check(record["outcome"] == "denied" and record["actorId"] == user_id and record.get("ip") and found["nextCursor"], f"unexpected search result: {body[:600]}")
+        status, _, body = call(f"organizations/{tenant}/audit-events?outcome=denied&actor={user_id}&limit=1&cursor={found['nextCursor']}")
+        check(status == 200 and json.loads(body)["items"][0]["id"] != record["id"], f"the second page answered {status}: {body[:600]}")
+        check(call(f"organizations/{platform_organization}/audit-events")[0] == 404, "another organization's trail must not be found")
+
         # The sign-in client's second factor cannot be turned off (AS-APP-15).
         application = sql(f"select id from apps.applications where organization_id='{tenant}' and system_purpose='admin-sign-in'")
         status, _, body = call(f"organizations/{tenant}/applications/{application}/mfa-policy", body={"required": False}, method="PUT")

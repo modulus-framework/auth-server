@@ -22,7 +22,7 @@ public static class AuditMigrations
 
 public static class AuditExtensions
 {
-    /// <summary>Registers module 015 in the web host: its migrations, so that readiness waits for the audit store, and the integrity check. Needs <c>AddSynvroPersistence</c> and the command bus.</summary>
+    /// <summary>Registers module 015 in the web host: its migrations, so that readiness waits for the audit store, the search and the integrity check. Needs <c>AddSynvroPersistence</c> and the command bus.</summary>
     public static IServiceCollection AddAuditModule(this IServiceCollection services, AuditAnchorOptions anchors)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -31,6 +31,8 @@ public static class AuditExtensions
         services.AddScoped<IAuditChainStore>(sp => new PostgresAuditChainStore(sp.GetRequiredService<IDbSession>(), sp.GetRequiredService<PlatformScope>()));
         services.AddSingleton<IAnchorReader>(sp => new AnchorFolder(anchors, sp.GetRequiredService<ILogger<AuditAnchorExporter>>()));
         services.AddScoped<ICommandHandler<VerifyAuditChainCommand, VerifyResultDto>, VerifyAuditChainHandler>();
+        services.AddScoped<IAuditEventReader>(sp => new PostgresAuditEventReader(sp.GetRequiredService<IDbSession>()));
+        services.AddScoped<AuditEventQueries>();
         return services;
     }
 

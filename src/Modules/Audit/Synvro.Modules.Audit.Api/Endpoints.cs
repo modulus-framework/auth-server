@@ -9,12 +9,31 @@ using Synvro.Modules.Audit.Application;
 
 namespace Synvro.Modules.Audit.Api;
 
-/// <summary>Admin API of module 015 (<c>contracts/openapi.yaml</c>), so far the integrity check. The organization is the one of the request: the route names none.</summary>
+/// <summary>Admin API of module 015 (<c>contracts/openapi.yaml</c>), so far the search and the integrity check. The integrity check names no organization in its route: it is the one of the request. A route
+/// organization other than that one is 404 (AS-AUD-09).</summary>
 public static class AuditEndpoints
 {
     public static IEndpointRouteBuilder MapAuditApi(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/audit-events", async (
+            Guid organizationId, string? from, string? to, string? actor, string? target, string? action, string? outcome, string? correlationId, int? limit, string? cursor,
+            IOrganizationContextAccessor context, AuditEventQueries queries, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            if (!TryTime(from, out var start) || !TryTime(to, out var end))
+            {
+                return Invalid("audit.range_invalid", "'from' and 'to' are date-times with an offset, such as 2026-01-31T00:00:00Z.");
+            }
+
+            var result = await queries.SearchAsync(new AuditSearchRequest(start, end, actor, target, action, outcome, correlationId, limit, cursor), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
 
         // The colon is part of the name, not a route parameter.
         app.MapPost("/admin/v1/audit:verify", async (string? chain, string? from, string? to, ICommandBus bus, CancellationToken ct) =>
