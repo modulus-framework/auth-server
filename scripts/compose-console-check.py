@@ -13,7 +13,7 @@ With --browser the same stack is driven by a real Chromium instead (web/e2e/cons
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import base64, hashlib, json, os, re, secrets, shlex, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import base64, hashlib, json, os, re, secrets, shlex, shutil, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import compose_owner
@@ -568,7 +568,8 @@ def browser_scenario(base):
 
 def main():
     global browser_origin, tls_port, worker_metrics_port, web_metrics_port
-    subprocess.run([str(Path(__file__).resolve().parent / "dev-cert.sh")], check=True)
+    # Through bash, found on PATH: Windows cannot start a script itself, and its own bash.exe is WSL.
+    subprocess.run([shutil.which("bash") or "bash", (Path(__file__).resolve().parent / "dev-cert.sh").as_posix()], check=True)
     # The certificate is trusted for these requests and the host name verified against it.
     context = ssl.create_default_context(cafile=str(DIRECTORY / "certs" / "dev.crt"))
     compose_owner.OPENER = urllib.request.build_opener(compose_owner.NoRedirect, urllib.request.HTTPSHandler(context=context))
