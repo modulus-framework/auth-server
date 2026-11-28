@@ -40,6 +40,14 @@ if (args is [SetupTokenCommand.Name])
     return SetupTokenCommand.Run(new SetupTokenFile(configuration["Platform:SetupTokenDirectory"], development), Console.Out, Console.Error);
 }
 
+// Operator command (FR-USR-003, ADR-004): "dotnet Synvro.Host.Web.dll password-benchmark" times password hashing on this machine with the Passwords:Argon2 settings of the environment.
+// It starts no server and needs no database.
+if (args is [PasswordBenchmarkCommand.Name, .. var benchmarkArguments])
+{
+    var configuration = new ConfigurationBuilder().AddEnvironmentVariables().AddEnvironmentVariables("SYNVRO_").Build();
+    return PasswordBenchmarkCommand.Run(benchmarkArguments, configuration.GetSection(Argon2Options.Section).Get<Argon2Options>() ?? new Argon2Options(), Console.Out, Console.Error);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SYNVRO_");
 // First: published development keys, and a plain OpenBao token outside Development, stop the host (FR-FND-005).
