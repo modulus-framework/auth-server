@@ -59,7 +59,7 @@
 | BreachedPasswordCheckFailing | a new password was refused because the list could not be searched | high |
 | BreachedPasswordMetricsMissing | no breached-password metric reported for 15 min | medium |
 
-As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the three rate limit rules (`rate-limit-alerts.yml`) the three breached-password rules (`password-alerts.yml`) and the three refusal record rules (`refusal-audit-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand.
+As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the three rate limit rules (`rate-limit-alerts.yml`) the three breached-password rules (`password-alerts.yml`) and the three refusal record rules (`refusal-audit-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand. `scripts/compose-alert-check.py` runs them in a real Prometheus and Alertmanager against the development stack and shows two alerts delivered by mail (`RateLimitCountersUnavailable`, `AuditChainBreak`); no other alert has been delivered, and no production monitoring is connected.
 
 ## 5. Dashboards
 Provided as JSON for optional Grafana (separate service): platform overview, per-organization activity, auth funnel, token and key health, delivery health, database and cache saturation.

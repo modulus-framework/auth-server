@@ -23,7 +23,7 @@ Hardening applied to the .NET containers: non-root user, read-only root filesyst
 
 The stack runs the hosts as Production with the public keys of `.env.example`, so `compose.yaml` sets `Security:AllowPublishedDevelopmentKeys`. Hosts honour it only on a localhost platform host name. Never copy these keys to a real installation.
 
-The worker writes the audit chains' daily anchors into the volume `anchors`, which the web host mounts read-only (`anchors-init` gives it to the hosts' user first). A volume on the same machine is for development only; see "Audit anchors" in `docs/operations/deployment.md`. The worker also checks every chain hourly; its metrics are at `http://127.0.0.1:19465/metrics` (`SYNVRO_WORKER_METRICS_PORT`). The stack runs no Prometheus, so nothing alerts.
+The worker writes the audit chains' daily anchors into the volume `anchors`, which the web host mounts read-only (`anchors-init` gives it to the hosts' user first). A volume on the same machine is for development only; see "Audit anchors" in `docs/operations/deployment.md`. The worker also checks every chain hourly; its metrics are at `http://127.0.0.1:19465/metrics` (`SYNVRO_WORKER_METRICS_PORT`). The stack runs no Prometheus, so nothing alerts, except in `compose-alert-check.py` below.
 
 ## The Identity Console
 ```
@@ -47,6 +47,7 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 | `compose-mail-check.sh` | password reset and both mails (the notice must say in words that the password was changed) |
 | `compose-invitation-check.sh` | invitation sent, delivered and accepted |
 | `compose-registration-check.py` | first-run setup refuses a password on a one-entry breached list that the check mounts into the web container; a visitor registers at a tenant, confirms by real mail and signs in; wrong passwords then lock the account and the lockout email arrives (writes one setting with SQL, because this stack has no Console) |
+| `compose-alert-check.py` | with `compose.alerts.yaml`: Prometheus runs the shipped alert rules against both hosts, and Alertmanager mails two alerts after Valkey is stopped and an audit record is changed (passed 2026-11-28 on Docker Desktop; not on Podman or in CI) |
 | `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
 These checks, `compose-smoke.sh` and the two Console checks above passed on 2026-11-26 on rootless Podman (Linux); five of them passed earlier on Docker Desktop (Windows). CI is set up to run `compose-smoke.sh`, tenant, invitation, mail and MFA on Docker Engine, not the others. Each check removes the stack and its volumes when it ends (`KEEP=1` keeps them). The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
