@@ -52,11 +52,14 @@
 | RateLimitCountersUnavailable | a web instance counted rate limits by itself in the last 5 min | high |
 | RateLimitMetricsMissing | no rate limit counter reported for 15 min | high |
 | ClientAuthenticationRefusals | > 100 requests refused in 10 min for failed client authentication *(proposed threshold)* | medium |
+| AuditRefusalRecordsFailed | a refused change could not be stored in the audit trail, in the last 5 min | high |
+| AuditRefusalRecordsLimited | a caller's refused changes passed the storing limit, in the last 10 min | medium |
+| AuditRefusalMetricsMissing | no counter of refused changes reported for 15 min | high |
 | BreachedPasswordListNotLoaded | a web instance has no breached-password list for 15 min | medium |
 | BreachedPasswordCheckFailing | a new password was refused because the list could not be searched | high |
 | BreachedPasswordMetricsMissing | no breached-password metric reported for 15 min | medium |
 
-As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the three rate limit rules (`rate-limit-alerts.yml`) and the three breached-password rules (`password-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand.
+As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the three rate limit rules (`rate-limit-alerts.yml`) the three breached-password rules (`password-alerts.yml`) and the three refusal record rules (`refusal-audit-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand.
 
 ## 5. Dashboards
 Provided as JSON for optional Grafana (separate service): platform overview, per-organization activity, auth funnel, token and key health, delivery health, database and cache saturation.

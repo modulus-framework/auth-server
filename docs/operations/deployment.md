@@ -155,6 +155,18 @@ Load `deploy/prometheus/rate-limit-alerts.yml` and route the alerts with Alertma
 - **One unscraped instance among several is not seen** by `RateLimitMetricsMissing`: alert on `up` for each instance too.
 - The alerts do not say which organization, application or address: use the audit trail (`client.authentication`) and the logs.
 
+### Refused change alerts (web host)
+Attempted changes that are refused for access are stored in the audit trail, at most 10 a minute for one caller in one organization. Load `deploy/prometheus/refusal-audit-alerts.yml`, scraping as above.
+
+| Alert | Fires when |
+|---|---|
+| `AuditRefusalRecordsFailed` (high) | any record could not be stored in the last 5 minutes (log event 96) |
+| `AuditRefusalRecordsLimited` (medium) | any refusal was over its caller's limit in the last 10 minutes, so it is not in the trail (log event 95) |
+| `AuditRefusalMetricsMissing` (high) | no web instance has reported either counter for 15 minutes |
+
+- **Not measured:** a client that keeps retrying something it may not do also raises `AuditRefusalRecordsLimited`.
+- **One unscraped instance among several is not seen**, and the alerts do not name a caller: use the web log.
+
 ### Breached-password list (web host)
 Synvro refuses a **new** password that is on your list: at first-run setup, user creation, invitation acceptance, password reset and self-registration. **No list comes with Synvro and none is configured by default**: until you add one, known breached passwords are accepted.
 
