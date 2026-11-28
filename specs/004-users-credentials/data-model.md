@@ -95,6 +95,21 @@ Browsers that completed a sign-in to an account (FR-USR-004, AS-USR-24 to 26).
 
 At most 20 rows per account. Lapsed rows are removed at the account's next completed sign-in; a password reset removes all of them. Row-level security as the other tables; no platform-scope access.
 
+### `users.lockout_notices`
+The last temporary lock of each type that the user was told about by email (FR-USR-004, AS-USR-27 to 29; migration 0007).
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `user_id` | uuid | PK with `lock_type`; FK, deleted with the user | ID |
+| `lock_type` | text | NOT NULL CHECK in (account_password, known_browser_password, second_step) | OPS |
+| `organization_id` | uuid | NOT NULL | ID |
+| `event_id` | uuid | NOT NULL (the lock event that was told, so its handling can be repeated) | ID |
+| `locked_at` | timestamptz | NOT NULL (start of that lock; no further email of the type for 24 hours from it) | OPS |
+
+At most one row per user and type. Row-level security as the other tables; no platform-scope access.
+
+**Not in the database:** the breached-password list (FR-USR-003) is the operator's file, read by the web host; nothing of it is stored.
+
 ### `users.password_history`
 Last N hashes (N = 5 *(proposed)*) to block reuse.
 

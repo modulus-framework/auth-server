@@ -155,6 +155,21 @@ Load `deploy/prometheus/rate-limit-alerts.yml` and route the alerts with Alertma
 - **One unscraped instance among several is not seen** by `RateLimitMetricsMissing`: alert on `up` for each instance too.
 - The alerts do not say which organization, application or address: use the audit trail (`client.authentication`) and the logs.
 
+### Breached-password list (web host)
+Synvro refuses a **new** password that is on your list: at first-run setup, user creation, invitation acceptance, password reset and self-registration. **No list comes with Synvro and none is configured by default**: until you add one, known breached passwords are accepted.
+
+| Setting | Meaning |
+|---|---|
+| `Passwords:BreachedListPath` | A file in the Pwned Passwords **ordered by hash** text format: per line the SHA-1 of a password as 40 hexadecimal digits, optionally `:` and a number, in ascending order. Empty or missing: no check. In Compose: `PASSWORDS_BREACHED_LIST_PATH`, a path **inside** the web container; mount the file there yourself, readable by uid 1654. |
+
+- **Getting a list:** download the full Pwned Passwords set as one file ordered by hash with its publisher's downloader, and check its licence terms. Update it as often as you decide (quarterly is recommended). A list of your own must be hashed, upper or lower case, and sorted: `LC_ALL=C sort -u` on hashes all in one case.
+- **To change the list,** put the new file in place by renaming it over the old one (or change the mount) and **restart every web instance**. Do not edit or overwrite the file in place: the host keeps it open.
+- **A list that cannot be used stops the web host** (missing, unreadable, empty, not the format, not in order). Up to 64 MiB the whole file is checked at start. Of a larger file only the first, the last and 1,000 lines spread over it are checked. A fault elsewhere is noticed only if a lookup meets it, and **some disorder in a large file, such as whole blocks moved about, may never be noticed: listed passwords would then be accepted.** Verify the file you download.
+- **If the list cannot be searched later** (read error, size changed), new passwords are refused (`user.password_check_unavailable`, 503 in the admin API) until it is repaired and the host restarted. Signing in is not affected. Links are not used up.
+- The list is searched on disk: measured on a desktop computer with the file cached, an 839 MiB generated list opened in 5 ms and a lookup took 0.04 ms; a 62 MiB list checked whole took 0.4 s to open. **Not measured** with the full download, a cold cache or network storage.
+- **Operator warnings are internal only;** `/health/ready` says nothing about the list. Log event 91 at start: no list. 90: loaded. 92: a check failed. Metrics on port 9464: `synvro_passwords_breached_list_loaded` (1 or 0), `synvro_passwords_breached_check_failures_total`. Alerts: `deploy/prometheus/password-alerts.yml` (not delivered through a real Alertmanager, not run in CI); without monitoring you only have the log.
+- Passwords already set are not checked again. Only the exact password is compared: a listed password with a character added is accepted.
+
 ### Password hashing settings (web host)
 | Setting | Default | Allowed |
 |---|---|---|

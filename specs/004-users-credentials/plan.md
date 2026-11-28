@@ -34,6 +34,7 @@ See `data-model.md`. Forward-only expand/contract migrations in the module's own
 State machines: `docs/architecture/state-machines.md`. ADRs that bind this module: 004, 018
 - **User store (ADR-004):** custom user domain; `IPasswordHasher` with Argon2id tuned for about 100 ms (floor `m=19 MiB, t=2, p=1`); imported PBKDF2/bcrypt/Argon2 hashes verified then rehashed on login (`needs_rehash`).
 - **Lockout:** progressive, per account and IP: 5 failures per 15 min then a 15 min lock doubling to 24 h; counters in Valkey with `password_credentials.failed_attempts` as the authoritative fallback; uniform responses and timing (a dummy hash is computed for unknown users).
+- **Breached passwords (FR-USR-003):** `NewPasswordPolicy` applies the basic rules and then searches `IBreachedPasswords`; every path that sets a password uses it. The list is the operator's sorted SHA-1 file, searched in place by bisection; fails closed (spec section 9).
 - **Recovery (FR-USR-003):** tokens are random 256-bit, stored hashed, single use; a successful reset or password change invalidates all outstanding reset tokens and (configurably) all sessions and refresh families through events.
 - **Registration and verification (FR-USR-002):** uniform responses whether or not the email exists; verification token 24 h; verified-email uniqueness enforced by a partial unique index.
 - **Import/export (FR-USR-007):** async jobs on the Worker with per-row error reports; dry-run validates without writing; exports are authorised, audited, single-download.

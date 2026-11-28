@@ -39,7 +39,7 @@
 | SAML library | R3 | **unknown** | **Unverified** | | spike S5 |
 | PDF library | Reports R1.1 | **unknown** | **Unverified** | | exclude non-OSI community licences |
 | Offline GeoIP database | Session location (optional) | **unknown** | **Unverified** | | check redistribution terms |
-| Breached-password list | Password policy | **unknown** | **Unverified** | | check redistribution terms |
+| Breached-password list | Password policy | **unknown** | **Unverified** | | check redistribution terms. Since 2026-11-28 Synvro reads a list the operator supplies and neither bundles nor distributes one: the operator checks the terms (spec 004 section 9) |
 
 ## Frontend
 | Component | Purpose | Licence (claimed) | Status |
