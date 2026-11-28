@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Organizations;
 
 namespace Synvro.BuildingBlocks.Application.Commands;
 
@@ -92,19 +93,19 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
             var authorizer = services.GetRequiredService<IPermissionAuthorizer>();
             if (!await authorizer.IsAllowedAsync(required.Permission, cancellationToken))
             {
-                return Result.Failure<TResponse>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+                return await RefusedAsync(services, typed, organization, Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
             }
         }
 
         if (command is ISystemCommand && services.GetRequiredService<ICurrentActor>().Actor.Type != ISystemCommand.SystemActorType)
         {
-            return Result.Failure<TResponse>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return await RefusedAsync(services, typed, organization, Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
         }
 
         // 3b. Step-up: privileged commands need a recent strong authentication.
         if (command is IRequiresStepUp && !await services.GetRequiredService<IStepUpVerifier>().IsSatisfiedAsync(cancellationToken))
         {
-            return Result.Failure<TResponse>(Error.Forbidden("auth.step_up_required", "A recent strong authentication is required for this action."));
+            return await RefusedAsync(services, typed, organization, Error.Forbidden("auth.step_up_required", "A recent strong authentication is required for this action."));
         }
 
         // 4. Idempotency.
@@ -126,6 +127,7 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         // 5. Unit of work: handler, audit and idempotency record commit or roll back together.
         var uow = services.GetRequiredService<IUnitOfWork>();
         await uow.BeginAsync(cancellationToken);
+        Error refusal;
         try
         {
             var handler = services.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
@@ -133,36 +135,69 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
             if (result.IsFailure)
             {
                 await uow.RollbackAsync(cancellationToken);
+                if (result.Error.Kind != ErrorKind.Forbidden)
+                {
+                    return result;
+                }
+
+                refusal = result.Error;
+            }
+            else
+            {
+                if (command is IAuditedCommand audited)
+                {
+                    var subject = audited.DescribeAudit(result.Value!, organization?.OrganizationId);
+                    var record = new AuditRecord(
+                        audited.AuditAction,
+                        organization?.OrganizationId,
+                        services.GetRequiredService<ICurrentActor>().Actor,
+                        services.GetRequiredService<ICorrelationContext>().Id,
+                        services.GetRequiredService<IClock>().UtcNow,
+                        subject.Target,
+                        subject.Roles);
+                    await services.GetRequiredService<IAuditWriter>().WriteAsync(record, cancellationToken);
+                }
+
+                if (store is not null)
+                {
+                    await store.SaveAsync(key!, new IdempotencyRecord(hash!, result.Value!), cancellationToken);
+                }
+
+                await uow.CommitAsync(cancellationToken);
                 return result;
             }
-
-            if (command is IAuditedCommand audited)
-            {
-                var subject = audited.DescribeAudit(result.Value!, organization?.OrganizationId);
-                var record = new AuditRecord(
-                    audited.AuditAction,
-                    organization?.OrganizationId,
-                    services.GetRequiredService<ICurrentActor>().Actor,
-                    services.GetRequiredService<ICorrelationContext>().Id,
-                    services.GetRequiredService<IClock>().UtcNow,
-                    subject.Target,
-                    subject.Roles);
-                await services.GetRequiredService<IAuditWriter>().WriteAsync(record, cancellationToken);
-            }
-
-            if (store is not null)
-            {
-                await store.SaveAsync(key!, new IdempotencyRecord(hash!, result.Value!), cancellationToken);
-            }
-
-            await uow.CommitAsync(cancellationToken);
-            return result;
         }
         catch
         {
             await uow.RollbackAsync(cancellationToken);
             throw;
         }
+
+        // A rule of the handler refused access. Recorded here, after the rollback, which would otherwise take the record with it.
+        return await RefusedAsync(services, typed, organization, refusal);
+    }
+
+    /// <summary>
+    /// A refused attempt (AS-AUD-10): recorded under the command's audit action, or its permission when it has none. A caller without an id, and a command with neither name, are not
+    /// recorded.
+    /// </summary>
+    private static async Task<Result<TResponse>> RefusedAsync(IServiceProvider services, TCommand command, IOrganizationContext? organization, Error error)
+    {
+        var audited = command as IAuditedCommand;
+        var action = audited?.AuditAction ?? (command as IPermissionGuarded)?.Permission;
+        if (action is not null && services.GetService<IRefusalAuditor>() is { } auditor && services.GetRequiredService<ICurrentActor>().Actor is { Id: not null } actor)
+        {
+            await auditor.RecordAsync(new AuditRecord(
+                action,
+                organization?.OrganizationId,
+                actor,
+                services.GetRequiredService<ICorrelationContext>().Id,
+                services.GetRequiredService<IClock>().UtcNow,
+                audited?.Attempted(organization?.OrganizationId).Target,
+                Refusal: error.Code));
+        }
+
+        return Result.Failure<TResponse>(error);
     }
 
     private static string RequestHash(ICommand<TResponse> command) =>

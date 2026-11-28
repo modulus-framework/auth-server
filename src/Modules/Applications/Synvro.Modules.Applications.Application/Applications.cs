@@ -110,6 +110,8 @@ public sealed record CreateApplicationCommand(string? Name, string? Type, IReadO
     string IAuditedCommand.AuditAction => "application.create";
 
     AuditDetails IAuditedCommand<CreatedApplicationDto>.Audit(CreatedApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", response.Application.Id);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class CreateApplicationHandler(
@@ -174,6 +176,8 @@ public sealed record RotateClientSecretCommand(Guid ApplicationId, int OverlapHo
     string IAuditedCommand.AuditAction => "application.secret.rotate";
 
     AuditDetails IAuditedCommand<RotatedSecretDto>.Audit(RotatedSecretDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class RotateClientSecretHandler(
@@ -222,6 +226,8 @@ public sealed record RevokeCredentialCommand(Guid ApplicationId, Guid Credential
     string IAuditedCommand.AuditAction => "application.secret.revoke";
 
     AuditDetails IAuditedCommand<CredentialInfoDto>.Audit(CredentialInfoDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class RevokeCredentialHandler(
@@ -263,6 +269,8 @@ public sealed record ReplaceApplicationUrisCommand(Guid ApplicationId, bool Post
     string IAuditedCommand.AuditAction => PostLogout ? "application.post_logout_uris.replace" : "application.redirect_uris.replace";
 
     AuditDetails IAuditedCommand<UriListDto>.Audit(UriListDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class ReplaceApplicationUrisHandler(
@@ -317,6 +325,8 @@ public sealed record SetBackchannelLogoutCommand(Guid ApplicationId, string? Uri
     string IAuditedCommand.AuditAction => "application.backchannel_logout.set";
 
     AuditDetails IAuditedCommand<BackchannelLogoutDto>.Audit(BackchannelLogoutDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class SetBackchannelLogoutHandler(
@@ -364,6 +374,8 @@ public sealed record SetApplicationMfaPolicyCommand(Guid ApplicationId, bool Req
     string IAuditedCommand.AuditAction => "application.mfa_policy.set";
 
     AuditDetails IAuditedCommand<MfaPolicyDto>.Audit(MfaPolicyDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class SetApplicationMfaPolicyHandler(
@@ -410,6 +422,8 @@ public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, I
     string IAuditedCommand.AuditAction => "application.update";
 
     AuditDetails IAuditedCommand<ApplicationDto>.Audit(ApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class PatchApplicationHandler(
@@ -473,6 +487,8 @@ public sealed record SetApplicationStatusCommand(Guid ApplicationId, bool Active
     string IAuditedCommand.AuditAction => Active ? "application.activate" : "application.deactivate";
 
     AuditDetails IAuditedCommand<ApplicationDto>.Audit(ApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
 }
 
 public sealed class SetApplicationStatusHandler(

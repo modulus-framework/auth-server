@@ -23,6 +23,8 @@ public sealed record InvitePlatformAdminCommand(string? Email, string? Role, str
     string IAuditedCommand.AuditAction => "platform.admin.invite";
 
     AuditDetails IAuditedCommand<PlatformAdminDto>.Audit(PlatformAdminDto response, OrganizationId? organization) => AuditDetails.On("user", response.UserRef, [response.Role]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class InvitePlatformAdminHandler(
@@ -70,6 +72,8 @@ public sealed record UpdatePlatformAdminCommand(Guid AdminId, string? Role, stri
     string IAuditedCommand.AuditAction => "platform.admin.update";
 
     AuditDetails IAuditedCommand<PlatformAdminDto>.Audit(PlatformAdminDto response, OrganizationId? organization) => AuditDetails.On("user", response.UserRef, [response.Role]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class UpdatePlatformAdminHandler(

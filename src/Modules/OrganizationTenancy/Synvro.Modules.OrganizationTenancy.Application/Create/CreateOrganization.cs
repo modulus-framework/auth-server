@@ -22,6 +22,8 @@ public sealed record CreateOrganizationCommand(string? Name, string? Slug, strin
     string IAuditedCommand.AuditAction => "organization.create";
 
     AuditDetails IAuditedCommand<OrganizationDto>.Audit(OrganizationDto response, OrganizationId? organization) => AuditDetails.On("organization", response.Id);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class CreateOrganizationHandler(

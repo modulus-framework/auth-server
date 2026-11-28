@@ -74,6 +74,8 @@ public sealed record CreateCustomRoleCommand(string? Name, string? ParentId, IRe
     string IAuditedCommand.AuditAction => "role.create";
 
     AuditDetails IAuditedCommand<RoleDto>.Audit(RoleDto response, OrganizationId? organization) => AuditDetails.OnRole(response.Id);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class CreateCustomRoleHandler(
@@ -142,6 +144,8 @@ public sealed record AssignRoleCommand(Guid SubjectId, string? RoleRef, string? 
     string IAuditedCommand.AuditAction => "role.assign";
 
     AuditDetails IAuditedCommand<RoleAssignmentDto>.Audit(RoleAssignmentDto response, OrganizationId? organization) => AuditDetails.On(SubjectType, SubjectId, [response.RoleRef]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => SubjectType is "user" or "client" ? AuditDetails.On(SubjectType, SubjectId) : AuditDetails.NoTarget;
 }
 
 public sealed class AssignRoleHandler(
@@ -223,6 +227,8 @@ public sealed record UnassignRoleCommand(Guid SubjectId, string? RoleRef, string
     string IAuditedCommand.AuditAction => "role.unassign";
 
     AuditDetails IAuditedCommand<RoleAssignmentDto>.Audit(RoleAssignmentDto response, OrganizationId? organization) => AuditDetails.On(SubjectType, SubjectId, [response.RoleRef]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => SubjectType is "user" or "client" ? AuditDetails.On(SubjectType, SubjectId) : AuditDetails.NoTarget;
 }
 
 public sealed class UnassignRoleHandler(
@@ -270,6 +276,8 @@ public sealed record UpdateCustomRoleCommand(string RoleId, string? Name, IReadO
     string IAuditedCommand.AuditAction => "role.update";
 
     AuditDetails IAuditedCommand<RoleRefDto>.Audit(RoleRefDto response, OrganizationId? organization) => AuditDetails.OnRole(response.RoleId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => Guid.TryParse(RoleId, out var id) ? AuditDetails.On("role", id) : AuditDetails.NoTarget;
 }
 
 public sealed class UpdateCustomRoleHandler(
@@ -378,6 +386,8 @@ public sealed record DeleteCustomRoleCommand(string RoleId)
     string IAuditedCommand.AuditAction => "role.delete";
 
     AuditDetails IAuditedCommand<RoleRefDto>.Audit(RoleRefDto response, OrganizationId? organization) => AuditDetails.OnRole(response.RoleId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => Guid.TryParse(RoleId, out var id) ? AuditDetails.On("role", id) : AuditDetails.NoTarget;
 }
 
 public sealed class DeleteCustomRoleHandler(
@@ -427,6 +437,8 @@ public sealed record ReplaceRoleAssignmentsCommand(string SubjectType, Guid Subj
     string IAuditedCommand.AuditAction => "role.assignments.replace";
 
     AuditDetails IAuditedCommand<IReadOnlyList<RoleAssignmentDto>>.Audit(IReadOnlyList<RoleAssignmentDto> response, OrganizationId? organization) => AuditDetails.On(SubjectType, SubjectId, [.. response.Select(a => a.RoleRef)]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => SubjectType is "user" or "client" ? AuditDetails.On(SubjectType, SubjectId) : AuditDetails.NoTarget;
 }
 
 public sealed class ReplaceRoleAssignmentsHandler(

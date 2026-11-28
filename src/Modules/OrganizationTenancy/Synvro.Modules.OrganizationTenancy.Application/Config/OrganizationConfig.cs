@@ -38,6 +38,8 @@ public sealed record ExportOrganizationConfigCommand : ICommand<ConfigDocumentDt
     string IAuditedCommand.AuditAction => "organization.config.export";
 
     AuditDetails IAuditedCommand<ConfigDocumentDto>.Audit(ConfigDocumentDto response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class ExportOrganizationConfigHandler(
@@ -91,6 +93,8 @@ public sealed record ImportOrganizationConfigCommand(ConfigDocumentDto? Document
     string IAuditedCommand.AuditAction => DryRun ? "organization.config.import_dry_run" : "organization.config.import";
 
     AuditDetails IAuditedCommand<ImportResult>.Audit(ImportResult response, OrganizationId? organization) => response.CreatedOrganizationId is { } created ? AuditDetails.On("organization", created) : AuditDetails.NoTarget;
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class ImportOrganizationConfigHandler(

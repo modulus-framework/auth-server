@@ -29,6 +29,8 @@ public sealed record CompleteSetupCommand(string? SetupToken, string? Email, str
     string IAuditedCommand.AuditAction => "platform.setup.complete";
 
     AuditDetails IAuditedCommand<SetupResult>.Audit(SetupResult response, OrganizationId? organization) => AuditDetails.On("organization", response.PlatformOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class CompleteSetupHandler(

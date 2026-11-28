@@ -143,6 +143,8 @@ public sealed record RenameOrganizationCommand(string? Name, int? IfMatch)
     string IAuditedCommand.AuditAction => "organization.update";
 
     AuditDetails IAuditedCommand<OrganizationResource>.Audit(OrganizationResource response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class RenameOrganizationHandler(IOrganizationRepository repository, IOrganizationContextAccessor context, IClock clock)

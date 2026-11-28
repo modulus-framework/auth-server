@@ -256,6 +256,13 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
             check(status == 403 and code_of(body) == "authz.denied", f"GET {path} answered {status}: {body}")
         check(sql(f"select status from organizations.organizations where slug='{slug}'") == "Active" and sql("select count(*) from organizations.organizations where slug='intruder-org'") == "0", "a refused call changed something")
 
+        # The refused changes are in the tenant's stored trail, with the reason, at most ten a minute for this caller (AS-AUD-10). Refused reads are not.
+        denied = f"from audit.audit_events where scope_key = '{tenant}' and actor_id = '{user_id}' and outcome = 'denied'"
+        refused = sql(f"select action || ' ' || (data_jsonb ->> 'failure') {denied} order by seq").splitlines()
+        check("platform.admin.invite authz.denied" in refused and "organization.create authz.denied" in refused, f"the refused changes are not in the stored trail: {refused}")
+        check(1 <= int(sql(f"select max(n) from (select count(*) n {denied} group by date_trunc('minute', occurred_at)) m")) <= 20, "more refusals were stored than the limit allows")
+        check(not any("platform.admin.read" in r for r in refused), f"a refused read was recorded: {refused}")
+
         # The sign-in client's second factor cannot be turned off (AS-APP-15).
         application = sql(f"select id from apps.applications where organization_id='{tenant}' and system_purpose='admin-sign-in'")
         status, _, body = call(f"organizations/{tenant}/applications/{application}/mfa-policy", body={"required": False}, method="PUT")
@@ -481,7 +488,7 @@ def scenario(base):
     for action, outcome in (("user.sign_in", "success"), ("session.end", "success")):  # AS-AUD-02, as the real hosts write them
         check(sql(f"select count(*) > 0 from audit.audit_events where action = '{action}' and outcome = '{outcome}'") == "t", f"no {action} record in the stored trail")
     # Changes name what they were about (FR-AUD-001). Without a target: a platform-scope entry, a check of the platform chain, and a sign-in or second step that matched no account.
-    untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and action not in ('platform.scope.enter', 'audit.verify_platform') and not (action = 'user.sign_in' and outcome = 'failure')")
+    untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and outcome <> 'denied' and action not in ('platform.scope.enter', 'audit.verify_platform') and not (action = 'user.sign_in' and outcome = 'failure')")
     check(untargeted == "", f"records without a target: {untargeted}")
     # Whatever a person did, or someone who tried to sign in, carries the client's address, and the outbox keeps none of it (FR-AUD-001).
     # One exception: as the web host starts, before any request, it opens platform scope to issue the setup token; that first platform record has no client.

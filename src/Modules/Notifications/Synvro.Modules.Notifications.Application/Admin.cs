@@ -100,6 +100,8 @@ public sealed record PutEmailSettingsCommand(EmailSettingsDto Settings, int? IfM
     string IAuditedCommand.AuditAction => "notification.settings.update";
 
     AuditDetails IAuditedCommand<EmailSettingsDto>.Audit(EmailSettingsDto response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class PutEmailSettingsHandler(INotificationAdminStore store, IOrganizationContextAccessor context) : ICommandHandler<PutEmailSettingsCommand, EmailSettingsDto>
@@ -135,6 +137,8 @@ public sealed record PutTemplateCommand(string Key, string Locale, TemplateConte
     string IAuditedCommand.AuditAction => "notification.template.update";
 
     AuditDetails IAuditedCommand<TemplateDto>.Audit(TemplateDto response, OrganizationId? organization) => AuditDetails.On("notification_template", $"{response.Key}/{response.Locale}");
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class PutTemplateHandler(INotificationAdminStore store, ITemplateValidator validator, ICurrentActor actor, IClock clock) : ICommandHandler<PutTemplateCommand, TemplateDto>

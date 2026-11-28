@@ -19,6 +19,8 @@ public sealed record ResetUserMfaCommand(Guid UserId)
     string IAuditedCommand.AuditAction => "user.mfa.reset";
 
     AuditDetails IAuditedCommand<MfaResetDto>.Audit(MfaResetDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed class ResetUserMfaHandler(

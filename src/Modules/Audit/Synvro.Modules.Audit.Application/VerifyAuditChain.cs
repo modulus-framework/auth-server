@@ -19,6 +19,8 @@ public sealed record VerifyAuditChainCommand(bool PlatformChain, DateTimeOffset?
 
     AuditDetails IAuditedCommand<VerifyResultDto>.Audit(VerifyResultDto response, OrganizationId? organization) =>
         PlatformChain ? AuditDetails.NoTarget : AuditDetails.OnOrganization(organization);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => PlatformChain ? AuditDetails.NoTarget : AuditDetails.OnOrganization(organization);
 }
 
 public sealed class VerifyAuditChainHandler(

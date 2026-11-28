@@ -22,6 +22,8 @@ public sealed record ResendOwnerInvitationCommand(Guid TargetOrganizationId) : I
     string IAuditedCommand.AuditAction => "organization.owner_invitation.resend";
 
     AuditDetails IAuditedCommand<OwnerInvitationDto>.Audit(OwnerInvitationDto response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 /// <summary>FR-RLM-001, AS-RLM-16: while nobody has accepted, invite a different address instead. It decides who will own the organization, so it needs a step-up; resending does not.</summary>
@@ -32,6 +34,8 @@ public sealed record ReplaceOwnerInvitationCommand(Guid TargetOrganizationId, st
     string IAuditedCommand.AuditAction => "organization.owner_invitation.replace";
 
     AuditDetails IAuditedCommand<OwnerInvitationDto>.Audit(OwnerInvitationDto response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 /// <summary>The rules shared by resend and replace. The mail itself is sent by module 004, which reacts to the event; the earlier link is already dead when the command commits.</summary>

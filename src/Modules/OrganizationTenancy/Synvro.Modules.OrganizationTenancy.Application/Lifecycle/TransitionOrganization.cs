@@ -34,6 +34,8 @@ public sealed record TransitionOrganizationCommand(Guid TargetOrganizationId, Or
 
     AuditDetails IAuditedCommand<OrganizationDto>.Audit(OrganizationDto response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
     private static string PermissionFor(OrganizationAction action) => action switch
     {
         OrganizationAction.Suspend => "organization.suspend",

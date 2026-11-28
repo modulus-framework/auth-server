@@ -186,6 +186,8 @@ public sealed record UpdateOrganizationSettingsCommand(OrganizationSettingsDto? 
     string IAuditedCommand.AuditAction => "organization.settings.update";
 
     AuditDetails IAuditedCommand<SettingsResult>.Audit(SettingsResult response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.OnOrganization(organization);
 }
 
 public sealed class UpdateOrganizationSettingsHandler(

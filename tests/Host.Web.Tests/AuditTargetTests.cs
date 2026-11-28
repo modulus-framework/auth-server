@@ -132,6 +132,48 @@ public sealed class AuditTargetTests
         Assert.Equal(expected.Roles, details.Roles);
     }
 
+    /// <summary>
+    /// The cases whose refused attempt names no target: the id does not exist yet, comes only with the response, or is text from the request that nothing has checked when access is refused.
+    /// Every other case names the same target as a success does.
+    /// </summary>
+    private static readonly HashSet<string> NamesNothingWhenRefused =
+    [
+        "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
+        "UpdatePlatformAdminCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "VerifyAuditChainCommand platform",
+        "RotateKeysCommand", "RevokeKeyCommand", "PutTemplateCommand",
+    ];
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public void Refused_command_names_only_what_the_request_already_identifies(string name)
+    {
+        var expected = Cases().Single(c => c.Name == name);
+        var named = !NamesNothingWhenRefused.Contains(name);
+
+        var details = expected.Command.Attempted(new OrganizationId(Current));
+
+        Assert.Equal(named ? expected.Type : null, details.Target?.Type);
+        Assert.Equal(named ? expected.TargetId : null, details.Target?.Id);
+        Assert.Null(details.Roles);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-006")]
+    [Trait("AS", "AS-AUD-10")]
+    public void Refused_command_never_records_unchecked_text_from_the_request()
+    {
+        const string typed = "typed by a person";
+        IAuditedCommand[] commands =
+        [
+            new AssignRoleCommand(Id, "organization-admin", null, typed), new UnassignRoleCommand(Id, "organization-admin", typed), new ReplaceRoleAssignmentsCommand(typed, Id, ["a"]),
+            new UpdateCustomRoleCommand(typed, "r", null), new DeleteCustomRoleCommand(typed),
+        ];
+
+        Assert.All(commands, c => Assert.Null(c.Attempted(new OrganizationId(Current)).Target));
+    }
+
     [Fact]
     [Trait("FR", "FR-AUD-001")]
     [Trait("AS", "AS-AUD-01")]

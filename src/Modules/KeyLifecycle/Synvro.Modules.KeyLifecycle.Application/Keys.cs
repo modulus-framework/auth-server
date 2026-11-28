@@ -139,6 +139,8 @@ public sealed record RotateKeysCommand(string? Reason, string? Purpose = null, s
     string IAuditedCommand.AuditAction => "key.rotate";
 
     AuditDetails IAuditedCommand<KeyVersionDto>.Audit(KeyVersionDto response, OrganizationId? organization) => AuditDetails.On("key", response.Kid);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class RotateKeysHandler(
@@ -201,6 +203,8 @@ public sealed record RevokeKeyCommand(string Kid, string? Reason) : ICommand<Key
     string IAuditedCommand.AuditAction => "key.revoke";
 
     AuditDetails IAuditedCommand<KeyVersionDto>.Audit(KeyVersionDto response, OrganizationId? organization) => AuditDetails.On("key", Kid);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class RevokeKeyHandler(

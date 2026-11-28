@@ -55,6 +55,8 @@ builder.Services.AddScoped<Synvro.Host.Web.RequestActor>();
 builder.Services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICurrentActor>(sp => sp.GetRequiredService<Synvro.Host.Web.RequestActor>());
 builder.Services.AddScoped<Synvro.BuildingBlocks.Application.Events.IEventScopeInitializer, Synvro.Host.Web.SystemEventScope>();
 builder.Services.AddSynvroPersistence(builder.Configuration.GetSection("Database")["ConnectionString"] ?? throw new InvalidOperationException("Setting 'Database:ConnectionString' is required."));
+// Attempted changes that are refused go into the audit trail, a limited number per caller (AS-AUD-10); the counts are the shared ones.
+builder.Services.AddRefusalAudit();
 builder.Services.AddOrganizationTenancy();
 // Platform:AdminSignInRedirectUris:0.. are the exact addresses of the admin sign-in client; first-run setup is refused without a valid one.
 builder.Services.AddPlatformBootstrap(new PlatformOptions(

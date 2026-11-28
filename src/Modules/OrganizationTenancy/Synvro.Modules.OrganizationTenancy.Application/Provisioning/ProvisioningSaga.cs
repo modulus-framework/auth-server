@@ -35,6 +35,8 @@ public sealed record CompleteProvisioningStepCommand(Guid TargetOrganizationId, 
     string IAuditedCommand.AuditAction => "organization.provisioning_step";
 
     AuditDetails IAuditedCommand<ProvisioningOutcome>.Audit(ProvisioningOutcome response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 /// <summary>FR-RLM-002: a module reports that its step failed. Retried up to <see cref="ProvisioningPlan.MaxAttempts"/> times, then compensated.</summary>
@@ -43,6 +45,8 @@ public sealed record FailProvisioningStepCommand(Guid TargetOrganizationId, stri
     string IAuditedCommand.AuditAction => "organization.provisioning_failure";
 
     AuditDetails IAuditedCommand<ProvisioningOutcome>.Audit(ProvisioningOutcome response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 public sealed class CompleteProvisioningStepHandler(

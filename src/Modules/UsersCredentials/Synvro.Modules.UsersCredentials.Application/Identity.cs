@@ -223,6 +223,8 @@ public sealed record CreateUserCommand(
     string IAuditedCommand.AuditAction => "user.create";
 
     AuditDetails IAuditedCommand<UserDto>.Audit(UserDto response, OrganizationId? organization) => AuditDetails.On("user", response.Id);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class CreateUserHandler(
@@ -305,6 +307,8 @@ public sealed record PatchUserCommand(
     string IAuditedCommand.AuditAction => "user.update";
 
     AuditDetails IAuditedCommand<UserDto>.Audit(UserDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed class PatchUserHandler(
@@ -432,6 +436,8 @@ public sealed record SuspendUserCommand(Guid UserId, string? Reason) : ICommand<
     string IAuditedCommand.AuditAction => "user.suspend";
 
     AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 /// <summary>Suspended or Inactive → Active. Sessions and tokens ended earlier stay ended.</summary>
@@ -442,6 +448,8 @@ public sealed record ReactivateUserCommand(Guid UserId, string? Reason) : IComma
     string IAuditedCommand.AuditAction => "user.activate";
 
     AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed record DeactivateUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>, IRequiresStepUp
@@ -451,6 +459,8 @@ public sealed record DeactivateUserCommand(Guid UserId, string? Reason) : IComma
     string IAuditedCommand.AuditAction => "user.deactivate";
 
     AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed record ArchiveUserCommand(Guid UserId, string? Reason) : ICommand<UserStatusDto>, IUserLifecycleCommand, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UserStatusDto>, IRequiresStepUp
@@ -460,6 +470,8 @@ public sealed record ArchiveUserCommand(Guid UserId, string? Reason) : ICommand<
     string IAuditedCommand.AuditAction => "user.archive";
 
     AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 /// <summary>Archived → Inactive.</summary>
@@ -470,6 +482,8 @@ public sealed record RestoreUserCommand(Guid UserId, string? Reason) : ICommand<
     string IAuditedCommand.AuditAction => "user.restore";
 
     AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 /// <summary>FR-USR-004 / AS-USR-09: an administrator ends a lockout (the failure counter and the lock time). 409 when the user is not locked. The status is not changed.</summary>
@@ -480,6 +494,8 @@ public sealed record UnlockUserCommand(Guid UserId, string? Reason) : ICommand<U
     string IAuditedCommand.AuditAction => "user.unlock";
 
     AuditDetails IAuditedCommand<UserStatusDto>.Audit(UserStatusDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
 public sealed class UserStatusHandlers(

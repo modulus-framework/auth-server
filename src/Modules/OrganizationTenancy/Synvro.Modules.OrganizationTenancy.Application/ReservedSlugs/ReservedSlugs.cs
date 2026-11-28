@@ -38,6 +38,8 @@ public sealed record ReplaceReservedSlugsCommand(IReadOnlyList<ReservedSlugDto>?
     string IAuditedCommand.AuditAction => "organization.reserved_slugs.replace";
 
     AuditDetails IAuditedCommand<IReadOnlyList<ReservedSlugDto>>.Audit(IReadOnlyList<ReservedSlugDto> response, OrganizationId? organization) => AuditDetails.NoTarget;
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
 public sealed class ReplaceReservedSlugsHandler(IOrganizationRepository repository)

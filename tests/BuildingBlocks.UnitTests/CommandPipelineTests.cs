@@ -25,6 +25,18 @@ public class CommandPipelineTests
         public List<AuditRecord> PersistedAudit { get; } = [];
 
         public List<AuditRecord> PendingAudit { get; } = [];
+
+        public List<AuditRecord> Refusals { get; } = [];
+    }
+
+    private sealed class FakeRefusalAuditor(Recorder r) : IRefusalAuditor
+    {
+        public Task RecordAsync(AuditRecord record)
+        {
+            r.Events.Add("refusal");
+            r.Refusals.Add(record);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeUnitOfWork(Recorder r) : IUnitOfWork
@@ -107,6 +119,30 @@ public class CommandPipelineTests
         public string AuditAction => "thing.created";
 
         public AuditDetails Audit(Guid response, OrganizationId? organization) => AuditDetails.On("thing", response, [Name]);
+
+        public AuditDetails Attempted(OrganizationId? organization) => AuditDetails.On("thing", "named-by-the-request");
+    }
+
+    private sealed record DoPlatformThing : ICommand<string>, ISystemCommand;
+
+    private sealed class DoPlatformThingHandler : ICommandHandler<DoPlatformThing, string>
+    {
+        public Task<Result<string>> HandleAsync(DoPlatformThing command, CancellationToken cancellationToken) => Task.FromResult(Result.Success("done"));
+    }
+
+    private sealed record GuardedOnly : ICommand<string>, IPermissionGuarded, IRequiresStepUp
+    {
+        public string Permission => "thing.invite";
+    }
+
+    private sealed class GuardedOnlyHandler : ICommandHandler<GuardedOnly, string>
+    {
+        public Task<Result<string>> HandleAsync(GuardedOnly command, CancellationToken cancellationToken) => Task.FromResult(Result.Success("done"));
+    }
+
+    private sealed class NobodyActor : ICurrentActor
+    {
+        public EventActor Actor => new("anonymous", null);
     }
 
     private sealed record Idem(string Name, string? IdempotencyKey) : ICommand<string>, IIdempotentCommand;
@@ -145,7 +181,8 @@ public class CommandPipelineTests
         bool allow = true,
         bool withOrganization = true,
         Func<Result<Guid>>? handlerBehaviour = null,
-        bool auditFails = false)
+        bool auditFails = false,
+        bool anonymous = false)
     {
         var rec = new Recorder();
         var services = new ServiceCollection();
@@ -155,7 +192,10 @@ public class CommandPipelineTests
         services.AddSingleton<IAuditWriter>(new FakeAuditWriter(rec, auditFails));
         services.AddSingleton<IOrganizationContextAccessor>(new FakeAccessor(withOrganization ? new FakeOrganization(OrganizationId.New()) : null));
         services.AddSingleton<ICorrelationContext, FixedCorrelation>();
-        services.AddSingleton<ICurrentActor, FixedActor>();
+        services.AddSingleton<ICurrentActor>(anonymous ? new NobodyActor() : new FixedActor());
+        services.AddSingleton<IRefusalAuditor>(new FakeRefusalAuditor(rec));
+        services.AddSingleton<ICommandHandler<DoPlatformThing, string>, DoPlatformThingHandler>();
+        services.AddSingleton<ICommandHandler<GuardedOnly, string>, GuardedOnlyHandler>();
         services.AddSingleton<IClock, FixedClock>();
         services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
         if (allow)
@@ -318,5 +358,96 @@ public class CommandPipelineTests
         await bus.SendAsync(new Idem("a", null));
 
         Assert.Equal(2, rec.HandlerRuns);
+    }
+
+    // ---- AS-AUD-10: refused attempts ----------------------------------------------------------------------------
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public async Task A_command_refused_for_a_missing_permission_is_recorded_once_with_who_what_and_why()
+    {
+        var (bus, rec) = Build(allow: false);
+
+        var result = await bus.SendAsync(new CreateThing("typed by a person"));
+
+        Assert.Equal("authz.denied", result.Error.Code);
+        var record = Assert.Single(rec.Refusals);
+        Assert.Equal("thing.created", record.Action);
+        Assert.Equal("authz.denied", record.Refusal);
+        Assert.Equal("user", record.Actor.Type);
+        Assert.Equal("corr-12345678", record.CorrelationId);
+        Assert.NotNull(record.OrganizationId);
+        Assert.Equal(new AuditTarget("thing", "named-by-the-request"), record.Target);
+        Assert.Null(record.Roles);
+        Assert.Equal(0, rec.Begins);
+        Assert.Empty(rec.PersistedAudit);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public async Task A_command_refused_by_a_rule_in_its_handler_is_recorded_after_the_rollback()
+    {
+        var (bus, rec) = Build(handlerBehaviour: () => Result.Failure<Guid>(Error.Forbidden("authz.grant_ceiling", "no")));
+
+        await bus.SendAsync(new CreateThing("x"));
+
+        Assert.Equal("authz.grant_ceiling", Assert.Single(rec.Refusals).Refusal);
+        Assert.Equal(["validate", "begin", "handler", "rollback", "refusal"], rec.Events);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public async Task A_missing_step_up_is_recorded_under_the_permission_when_the_command_has_no_audit_action()
+    {
+        var (bus, rec) = Build();
+
+        await bus.SendAsync(new GuardedOnly());
+
+        var record = Assert.Single(rec.Refusals);
+        Assert.Equal("thing.invite", record.Action);
+        Assert.Equal("auth.step_up_required", record.Refusal);
+        Assert.Null(record.Target);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public async Task A_refused_command_without_a_permission_or_audit_action_has_no_name_to_record()
+    {
+        var (bus, rec) = Build();
+
+        var result = await bus.SendAsync(new DoPlatformThing());
+
+        Assert.Equal("authz.denied", result.Error.Code);
+        Assert.Empty(rec.Refusals);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public async Task Invalid_input_conflicts_and_successes_are_not_recorded_as_refusals()
+    {
+        var (invalid, first) = Build(allow: false);
+        await invalid.SendAsync(new CreateThing(" "));
+        var (conflict, second) = Build(handlerBehaviour: () => Result.Failure<Guid>(Error.Conflict("thing.taken", "no")));
+        await conflict.SendAsync(new CreateThing("x"));
+        var (fine, third) = Build();
+        await fine.SendAsync(new CreateThing("x"));
+
+        Assert.Empty(first.Refusals.Concat(second.Refusals).Concat(third.Refusals));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-001")]
+    [Trait("AS", "AS-AUD-10")]
+    public async Task A_caller_without_an_id_is_not_recorded()
+    {
+        var (bus, rec) = Build(allow: false, anonymous: true);
+
+        await bus.SendAsync(new CreateThing("x"));
+
+        Assert.Empty(rec.Refusals);
     }
 }

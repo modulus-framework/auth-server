@@ -80,6 +80,12 @@ public interface IAuditedCommand
 
     /// <summary>What the command acted on, given its successful response (FR-AUD-001).</summary>
     AuditDetails DescribeAudit(object response, OrganizationId? organization);
+
+    /// <summary>
+    /// What a refused attempt was aimed at (AS-AUD-10). There is no response, and the caller may be allowed nothing: name only an id the request already carries in a checked form
+    /// (never text a person typed), or nothing. There is no default.
+    /// </summary>
+    AuditDetails Attempted(OrganizationId? organization);
 }
 
 /// <summary>The form commands declare. There is no default target: a command that names none does not compile.</summary>
@@ -148,7 +154,17 @@ public interface IAuditWriter
     Task WriteAsync(AuditRecord record, CancellationToken cancellationToken);
 }
 
-public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null);
+/// <param name="Refusal">Set when the record is of a refused attempt (outcome <c>denied</c>): the error code of the refusal, a constant of the code. Nothing changed.</param>
+public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null, string? Refusal = null);
+
+/// <summary>
+/// Records an attempted change that was refused for access (AS-AUD-10), outside any unit of work of the command. It limits how many it stores for one caller, and it never throws:
+/// the refusal stands whether or not it could be recorded.
+/// </summary>
+public interface IRefusalAuditor
+{
+    Task RecordAsync(AuditRecord record);
+}
 
 public interface ICurrentActor
 {

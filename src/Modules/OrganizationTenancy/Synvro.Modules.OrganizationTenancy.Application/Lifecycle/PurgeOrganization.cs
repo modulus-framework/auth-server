@@ -21,6 +21,8 @@ public sealed record PurgeOrganizationCommand(Guid TargetOrganizationId) : IComm
     string IAuditedCommand.AuditAction => "organization.purge";
 
     AuditDetails IAuditedCommand<PurgeResult>.Audit(PurgeResult response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
 public sealed class PurgeOrganizationHandler(
