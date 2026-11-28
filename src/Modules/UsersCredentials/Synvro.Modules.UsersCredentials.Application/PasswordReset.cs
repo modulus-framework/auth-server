@@ -62,6 +62,11 @@ public sealed class PasswordResetService(
     IUserTokenRevoker? tokens = null,
     PasswordResetOptions? options = null) : Synvro.Modules.UsersCredentials.Contracts.IPasswordResetPort
 {
+    /// <summary>The text of the notice of AS-USR-08. The system template ends it with " at {time}.".</summary>
+    private const string ChangedNotice =
+        "The password of your account was changed using a password reset link sent by email. If you did not do this, someone may be able to read your email: " +
+        "secure your mailbox, reset your password again from the sign-in page and tell your administrator. The password was changed";
+
     public static readonly Error InvalidToken = Error.Validation("password_reset.invalid_token", "The reset link is invalid or has expired.");
 
     /// <summary>Always completes the same way. <paramref name="organizationBaseUri"/> is the organization's own issuer (never taken from a request body).</summary>
@@ -135,7 +140,7 @@ public sealed class PasswordResetService(
         await notifications.EnqueueAsync(
             new NotificationRequest(organizationId, TemplateKeys.SecurityAlert, target.Locale ?? "en", target.Email, "reset-done:" + Convert.ToHexString(hash.AsSpan(0, 8)), new Dictionary<string, string>
             {
-                ["event"] = "password_changed",
+                ["event"] = ChangedNotice,
                 ["time"] = now.ToString("u", System.Globalization.CultureInfo.InvariantCulture),
             }),
             cancellationToken);

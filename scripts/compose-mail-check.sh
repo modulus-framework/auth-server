@@ -56,6 +56,10 @@ R=$(page "auth/reset-password?token=$TOKEN"); T=$(echo "$R" | csrf_of); K=$(echo
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $HOST" -H "Cookie: $K" --data-urlencode "csrf=$T" --data-urlencode "token=$TOKEN" --data-urlencode "password=brand-new-password-9876" --data-urlencode "confirm=brand-new-password-9876" "$URL/auth/reset-password")
 [ "$CODE" = 200 ] || fail "reset POST answered $CODE"
 for i in $(seq 1 60); do [ "$(mails | grep -o '"total":[0-9]*' | cut -d: -f2)" = 2 ] && break; sleep 1; [ "$i" = 60 ] && fail "no security notice reached Mailpit"; done
+NOTICE_ID=$(mails | grep -o '"ID":"[^"]*"' | cut -d'"' -f4 | grep -vx "$ID" | head -1)
+NOTICE=$(curl -s "http://127.0.0.1:$MP/api/v1/message/$NOTICE_ID")
+echo "$NOTICE" | grep -q 'The password was changed at [0-9]' || fail "the security notice must say in words that the password was changed"
+if echo "$NOTICE" | grep -q 'password_changed'; then fail "the security notice shows an internal name"; fi
 
 # The link is single use: posting the same token again is refused with the generic page (the GET page does not look at the token).
 R=$(page "auth/reset-password?token=$TOKEN"); T=$(echo "$R" | csrf_of); K=$(echo "$R" | cookie_of)

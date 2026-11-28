@@ -211,7 +211,15 @@ public class PasswordResetTests(PostgresFixture pg)
         Assert.Equal([user], sessions.Revoked);
         Assert.Equal([user], tokens.Revoked);
         Assert.Equal(TemplateKeys.SecurityAlert, notifier.Sent[^1].TemplateKey);
-        Assert.Equal("password_changed", notifier.Sent[^1].Variables["event"]);
+        // The notice reads as a sentence, which the system template ends with " at {time}.", and says what to do.
+        var notice = Synvro.Modules.Notifications.Infrastructure.TemplateEngine.Render(
+            TemplateKeys.SecurityAlert, Synvro.Modules.Notifications.Infrastructure.SystemTemplates.Find(TemplateKeys.SecurityAlert, "en")!,
+            new Dictionary<string, string>(notifier.Sent[^1].Variables) { ["user.display_name"] = "Grace", ["organization.name"] = "Acme" }).BodyText!;
+        Assert.Matches(@"The password of your account was changed using a password reset link sent by email\. [^_]* The password was changed at \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z\.", notice);
+        Assert.Contains("If you did not do this", notice, StringComparison.Ordinal);
+        Assert.Contains("tell your administrator", notice, StringComparison.Ordinal);
+        Assert.DoesNotContain("://", notice, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, notice, StringComparison.Ordinal);
         Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'user.password.reset'", ("o", org)));
         Assert.Equal($"user:{user}", await ScalarAsync<string>("SELECT concat(target_type, ':', target_id) FROM audit.audit_events WHERE organization_id = @o AND action = 'user.password.reset'", ("o", org))); // FR-AUD-001
 
