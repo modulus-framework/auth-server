@@ -39,6 +39,8 @@ Audit trail. Monthly partitions by `occurred_at`.
 
 **Indexes and constraints:** unique `(scope_key, seq)`; `(organization_id, occurred_at DESC)`; `(organization_id, actor_id, occurred_at DESC)`; `(organization_id, action, occurred_at DESC)`.
 
+**As built (migration 0006, 2026-11-28):** two more indexes, for searching by target and by correlation id. Building them blocks audited changes while it runs.
+
 Organization-scoped rows follow RLS by `organization_id`; platform rows (NULL) are readable only in `PlatformScope`. Written in the same transaction as the change (Constitution V).
 
 ### `audit.event_addresses`

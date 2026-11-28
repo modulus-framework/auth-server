@@ -2,7 +2,7 @@
 
 - **Trigger:** Alert `RateLimitCountersUnavailable`; readiness shows valkey failing; cache miss ratio 0; rate-limit errors.
 - **Roles:** Operator.
-- **Last reviewed:** 2026-11-19 (draft; validate in a game day before R1)
+- **Last reviewed:** 2026-11-19 (draft; validate in a game day before R1). 2026-11-28: the alert was delivered after Valkey was stopped in the development stack (`compose-alert-check.py`); the procedure itself has not been exercised.
 
 ## Procedure
 1. Confirm platform is in degraded mode per ADR-009: caches fail open to PostgreSQL; the sign-in rate limits fall back to each instance counting by itself at half of each limit (web log event 80, metric `synvro_rate_limit_fallback_total`; event 81 on recovery). Strict mode, in which an organization would refuse logins, is not built. A wrong `Valkey:Password` has the same effect as an outage.

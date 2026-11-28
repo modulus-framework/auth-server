@@ -10,6 +10,8 @@
 - GET /admin/v1/organizations/{id}/security-events
 - GET|PUT /admin/v1/organizations/{id}/retention-policy
 
+**Built (2026-11-28):** the audit-events search and `audit:verify`. Export, security events and the retention policy are not built, and neither event below is published yet.
+
 ## Integration events published
 
 - `audit.exported`

@@ -1,5 +1,7 @@
 # Implementation readiness
 
+> **Historical snapshot:** the notes and table below describe the spec pack before and early in implementation, and several statements are no longer true. For what is built now read `implementation-status.md`, and for what is still open `security-integration-gaps.md`.
+>
 > Snapshot of the spec pack on 2026-11-20. "Ready" means the module can start implementation in its milestone (`release-roadmap.md`): the spec has no open `[NEEDS CLARIFICATION]`, the plan is accepted, the data model has column-level definitions, the HTTP contract exists as OpenAPI 3.1, and tasks exist for every requirement. Implementation starts with **M0** (spikes S1–S4 and module 000).
 
 ## What "ready" does not mean
