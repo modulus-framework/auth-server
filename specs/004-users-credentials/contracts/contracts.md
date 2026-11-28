@@ -22,6 +22,6 @@
 - `user.suspended`
 - `user.deleted`
 - `user.password_changed`
-- `user.locked`
+- `user.locked` — `{ userId, lock }`, `lock` is `account_password` or `known_browser_password`; published when a temporary password lock starts
 
 Event envelope (all events): `{ id, type, occurredAt, organizationId, correlationId, actor, data }`; `data` never contains secrets or PII beyond ids (Constitution IV).

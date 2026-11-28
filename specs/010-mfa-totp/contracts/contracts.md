@@ -21,6 +21,7 @@
 
 - `mfa.enrolled|removed|reset`
 - `mfa.challenge_failed`
+- `mfa.locked` — `{ userId }`; published when the second step's temporary lock starts
 - `recovery_code.used`
 - `trusted_browser.issued|revoked`
 
