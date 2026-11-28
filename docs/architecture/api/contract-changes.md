@@ -89,3 +89,9 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - 001: description only: `OrganizationSettings.password.minLength` is documented as 12 to 128.
 - `PUT .../settings` and configuration import with `password.minLength` 10 or 11 now answer 422 `settings.below_platform_ceiling` (they were accepted and had no effect).
 - Operations that set a password answer 422 `user.password_too_short` below the organization's minimum, not only below 12.
+
+## 2026-11-28: module 015, audit search as implemented (additive)
+- **Accepted by:** the owner, 2026-11-28 (separate `actor` and `target` filters, spec 015 section 9).
+- **Added:** optional query parameters `target` and `correlationId` on `GET /admin/v1/organizations/{organizationId}/audit-events` (FR-AUD-003 names the filters; the contract lacked them).
+- **Described:** newest first, whole-value filters, 422 for a filter that cannot be applied, no platform records, `ip` absent when unknown or erased; `format: uuid` on `actor` and lengths on the text filters.
+- **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`.

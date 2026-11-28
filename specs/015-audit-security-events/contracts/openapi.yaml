@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Audit and security events API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: 'Append-only hash-chained audit trail (ids only, never secrets), search, export, integrity verification,
     security events and retention. There is no write endpoint: audit rows are written in the same transaction as
     the change.
@@ -29,6 +29,9 @@ paths:
       - Audit
       operationId: listAuditEvents
       summary: Search audit events (cursor)
+      description: 'The records of the organization, newest first. Every filter given must match, whole values only; one that cannot be applied is refused with 422
+        (audit.filter_invalid, audit.range_invalid, request.invalid_cursor). Records without an organization (the platform chain) are not returned. ip is absent when the
+        record has no client address or it has been erased.'
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - name: from
@@ -46,18 +49,37 @@ paths:
       - name: actor
         in: query
         required: false
+        description: Who did it (actorId).
         schema:
           type: string
+          format: uuid
+      - name: target
+        in: query
+        required: false
+        description: What it was done to (targetId).
+        schema:
+          type: string
+          maxLength: 200
       - name: action
         in: query
         required: false
+        description: The action code.
         schema:
           type: string
+          maxLength: 200
       - name: outcome
         in: query
         required: false
+        description: success, failure or denied.
         schema:
           type: string
+      - name: correlationId
+        in: query
+        required: false
+        description: The correlation id of the request that was recorded.
+        schema:
+          type: string
+          maxLength: 200
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
