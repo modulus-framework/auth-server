@@ -92,7 +92,7 @@ public sealed class BreachedPasswordMetricsTests : IDisposable
 
         // As the module wires the policy, with a list that cannot be searched.
         var policy = ActivatorUtilities.CreateInstance<NewPasswordPolicy>(host.Services, new Broken());
-        var refused = await policy.CheckAsync("a-perfectly-good-password", "ada@example.test", 12, default);
+        var refused = await policy.CheckAsync("a-perfectly-good-password", "ada@example.test", new Synvro.Modules.OrganizationTenancy.Contracts.OrganizationPasswordRules(12, 5, []), default);
 
         Assert.True(refused.IsFailure);
         Assert.Equal(before + 1, Failures(registry));

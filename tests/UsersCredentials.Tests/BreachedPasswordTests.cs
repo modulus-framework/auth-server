@@ -253,7 +253,7 @@ public sealed class BreachedPasswordTests : IDisposable
     }
 
     private static Task<Result> CheckAsync(IBreachedPasswords breached, string? password) =>
-        new NewPasswordPolicy(breached).CheckAsync(password, "ada@example.test", 12, default);
+        new NewPasswordPolicy(breached).CheckAsync(password, "ada@example.test", new Synvro.Modules.OrganizationTenancy.Contracts.OrganizationPasswordRules(12, 5, []), default);
 
     [Fact]
     [Trait("FR", "FR-USR-003")]

@@ -48,7 +48,7 @@ public static class PasswordPolicy
     public const int MaxLength = 128;
 
     /// <param name="identifier">The normalised email address, or the username of a user without one.</param>
-    public static Result Check(string? password, string identifier, int minimumLength)
+    public static Result Check(string? password, string identifier, int minimumLength, IReadOnlyList<string>? organizationNames = null)
     {
         var required = Math.Max(MinLength, minimumLength);
         if (password is null || password.Length < required)
@@ -61,12 +61,24 @@ public static class PasswordPolicy
             return Result.Failure(Error.Validation("user.password_too_long", $"The password may have at most {MaxLength} characters."));
         }
 
+        if (organizationNames?.Any(name => Contains(password, name)) == true)
+        {
+            return Result.Failure(Error.Validation("user.password_contains_organization_name", "The password must not contain the name of your organization."));
+        }
+
         var local = identifier.Split('@')[0];
         // A very short local part ("o", "jo") would reject far too many passwords, so it is only checked from 4 characters.
         // A short identifier that is the whole username is skipped like a short local part.
         return (identifier.Contains('@', StringComparison.Ordinal) && password.Contains(identifier, StringComparison.OrdinalIgnoreCase)) || (local.Length >= 4 && password.Contains(local, StringComparison.OrdinalIgnoreCase))
             ? Result.Failure(Error.Validation("user.password_contains_username", "The password must not contain your username or email."))
             : Result.Success();
+    }
+
+    // The slug or the name as a whole, as written and without its spaces, in any letter case; not its single words (owner decision 2026-11-28). Under 4 characters it would refuse too much.
+    private static bool Contains(string password, string name)
+    {
+        string[] forms = [name.Trim(), string.Concat(name.Where(c => !char.IsWhiteSpace(c)))];
+        return forms.Any(form => form.Length >= 4 && password.Contains(form, StringComparison.OrdinalIgnoreCase));
     }
 }
 

@@ -27,11 +27,15 @@ public interface IPasswordResetStore
     /// <summary>The user of a token that is unused and not expired, when that user is Active; null otherwise. Changes nothing.</summary>
     Task<ResetTarget?> PeekAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken);
 
+    /// <summary>The hashes of the user's latest passwords, at most <paramref name="count"/>: the current one and those before it, newest first.</summary>
+    Task<IReadOnlyList<string>> RecentPasswordHashesAsync(Guid organizationId, Guid userId, int count, CancellationToken cancellationToken);
+
     /// <summary>
-    /// In one transaction: uses the token (atomically, so two requests with one token cannot both win), stores the new password, clears the failure counter and any lockout, ends the user's other
-    /// tokens and writes the audit event. False when the token is no longer valid.
+    /// In one transaction: uses the token (atomically, so two requests with one token cannot both win), keeps the replaced password's hash among the <paramref name="historyCount"/> latest (the
+    /// new one included) and deletes older ones, stores the new password, clears the failure counter and any lockout, ends the user's other tokens and writes the audit event. False when the
+    /// token is no longer valid.
     /// </summary>
-    Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string newPasswordHash, string algorithm, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
+    Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string newPasswordHash, string algorithm, int historyCount, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
 }
 
 public sealed record PasswordResetOptions
@@ -116,13 +120,23 @@ public sealed class PasswordResetService(
         }
 
         // The policy is checked before the token is used, so a weak password does not burn the link.
-        var policy = await newPasswords.CheckAsync(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken), cancellationToken);
+        var rules = await passwords.RulesAsync(organizationId, cancellationToken);
+        var policy = await newPasswords.CheckAsync(newPassword, target.EmailNormalized, rules, cancellationToken);
         if (policy.IsFailure)
         {
             return policy;
         }
 
-        if (!await store.CompleteAsync(organizationId, hash, await hasher.HashAsync(newPassword!, cancellationToken), hasher.Algorithm, now, correlation.Id, cancellationToken))
+        // Last, because it is the slow part: each earlier password costs one hash to compare (AS-USR-33). This is the only path that replaces a password; the others set an account's first.
+        foreach (var earlier in await store.RecentPasswordHashesAsync(organizationId, target.UserId, rules.HistoryCount, cancellationToken))
+        {
+            if (await hasher.VerifyAsync(earlier, newPassword!, cancellationToken))
+            {
+                return Result.Failure(Error.Validation("user.password_reused", $"You have used this password recently. Choose one that is not among your last {rules.HistoryCount} passwords."));
+            }
+        }
+
+        if (!await store.CompleteAsync(organizationId, hash, await hasher.HashAsync(newPassword!, cancellationToken), hasher.Algorithm, rules.HistoryCount, now, correlation.Id, cancellationToken))
         {
             return Result.Failure(InvalidToken);
         }

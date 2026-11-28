@@ -30,7 +30,7 @@ public sealed record PlatformAdminPatch(string? Role, string? Status);
 public interface IPlatformIdentityPort
 {
     /// <summary>Creates the first owner with a password credential. Returns the user id.</summary>
-    Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, CancellationToken cancellationToken);
+    Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, IReadOnlyList<string> organizationNames, CancellationToken cancellationToken);
 
     /// <summary>Creates an invited (not yet active) user and sends the invitation. Returns the user id.</summary>
     Task<Result<Guid>> InviteAsync(Guid platformOrganizationId, string email, CancellationToken cancellationToken);

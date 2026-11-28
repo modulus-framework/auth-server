@@ -179,6 +179,23 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
 
     [Fact]
     [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    public async Task An_initial_password_with_the_organizations_name_creates_no_user()
+    {
+        var a = Client("a");
+        var name = $"org-{Guid.NewGuid():N}";
+        _passwords.Names = ["acme-bank"];
+
+        var refused = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "welcome to acme-bank, nine" });
+        var accepted = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "correct horse battery 9" });
+
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("user.password_contains_organization_name", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(System.Net.HttpStatusCode.Created, accepted.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-23")]
     public async Task An_initial_password_must_meet_the_organizations_minimum_length()
     {

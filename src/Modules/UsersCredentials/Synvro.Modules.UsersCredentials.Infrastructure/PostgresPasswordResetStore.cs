@@ -61,7 +61,28 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
         return await ReadSingleAsync(cmd, cancellationToken);
     }
 
-    public async Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string newPasswordHash, string algorithm, DateTimeOffset now, string correlationId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> RecentPasswordHashesAsync(Guid organizationId, Guid userId, int count, CancellationToken cancellationToken)
+    {
+        await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: true, cancellationToken);
+        // The current one first; of the earlier ones, those replaced latest.
+        await using var cmd = scope.Command("""
+            SELECT hash FROM users.password_credentials WHERE user_id = @u
+            UNION ALL
+            (SELECT hash FROM users.password_history WHERE user_id = @u ORDER BY replaced_at DESC, id DESC LIMIT @earlier)
+            """);
+        cmd.Parameters.AddWithValue("u", userId);
+        cmd.Parameters.AddWithValue("earlier", Math.Max(0, count - 1));
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        var hashes = new List<string>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            hashes.Add(reader.GetString(0));
+        }
+
+        return hashes;
+    }
+
+    public async Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string newPasswordHash, string algorithm, int historyCount, DateTimeOffset now, string correlationId, CancellationToken cancellationToken)
     {
         await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
         Guid userId;
@@ -75,6 +96,22 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
             }
 
             userId = found;
+        }
+
+        // The password being replaced joins the history; what the rule no longer needs is deleted. FOR UPDATE: it must be the one the statement below replaces.
+        await using (var keep = scope.Command("INSERT INTO users.password_history (id, organization_id, user_id, hash, replaced_at) SELECT @id, organization_id, user_id, hash, @now FROM users.password_credentials WHERE user_id = @u FOR UPDATE"))
+        {
+            keep.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            keep.Parameters.AddWithValue("u", userId);
+            keep.Parameters.AddWithValue("now", now);
+            await keep.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var trim = scope.Command("DELETE FROM users.password_history WHERE user_id = @u AND id NOT IN (SELECT id FROM users.password_history WHERE user_id = @u ORDER BY replaced_at DESC, id DESC LIMIT @earlier)"))
+        {
+            trim.Parameters.AddWithValue("u", userId);
+            trim.Parameters.AddWithValue("earlier", Math.Max(0, historyCount - 1));
+            await trim.ExecuteNonQueryAsync(cancellationToken);
         }
 
         await using (var set = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, needs_rehash, changed_at, failed_attempts) VALUES (@u, @o, @hash, @alg, false, @now, 0) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, changed_at = @now, failed_attempts = 0, last_failed_at = NULL"))

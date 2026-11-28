@@ -212,6 +212,24 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
 
     [Fact]
     [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    public async Task Accepting_an_invitation_refuses_the_organizations_name_without_spending_the_link()
+    {
+        var a = Client("ia");
+        var (user, email) = await SeedPendingAsync(OrgA);
+        Assert.Equal(HttpStatusCode.OK, (await a.PostAsync(Url(OrgA, user), null)).StatusCode);
+        var token = await LatestTokenAsync(OrgA, email);
+        _passwords.Names = ["acme-bank"];
+
+        var refused = await AcceptAsync(a, token, "welcome-to-acme-bank-1");
+        var accepted = await AcceptAsync(a, token, "another-password-1234");
+
+        Assert.Contains("name of your organization", refused, StringComparison.Ordinal);
+        Assert.Contains("Account ready", accepted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-23")]
     public async Task Accepting_an_invitation_applies_the_organizations_minimum_length_without_spending_the_link()
     {

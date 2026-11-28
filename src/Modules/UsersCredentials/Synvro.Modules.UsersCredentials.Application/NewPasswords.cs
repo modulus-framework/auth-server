@@ -1,4 +1,5 @@
 using Synvro.BuildingBlocks.Domain;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
 
 namespace Synvro.Modules.UsersCredentials.Application;
@@ -46,9 +47,10 @@ public sealed class NewPasswordPolicy(IBreachedPasswords breached, IBreachedChec
         "user.password_check_unavailable", "Your password could not be checked against the list of breached passwords, so it was not accepted. Try again later, or contact your administrator.");
 
     /// <param name="identifier">The normalised email address, or the username of a user without one.</param>
-    public async Task<Result> CheckAsync(string? password, string identifier, int minimumLength, CancellationToken cancellationToken)
+    public async Task<Result> CheckAsync(string? password, string identifier, OrganizationPasswordRules rules, CancellationToken cancellationToken)
     {
-        var basic = PasswordPolicy.Check(password, identifier, minimumLength);
+        ArgumentNullException.ThrowIfNull(rules);
+        var basic = PasswordPolicy.Check(password, identifier, rules.MinimumLength, rules.Names);
         if (basic.IsFailure)
         {
             return basic;

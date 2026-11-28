@@ -67,7 +67,7 @@ public sealed class PlatformIdentityService(
     ICurrentActor actor,
     ICorrelationContext correlation) : IPlatformIdentityPort
 {
-    public async Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, CancellationToken cancellationToken)
+    public async Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, IReadOnlyList<string> organizationNames, CancellationToken cancellationToken)
     {
         var parsed = EmailAddress.Parse(email);
         if (parsed.IsFailure)
@@ -75,8 +75,9 @@ public sealed class PlatformIdentityService(
             return Result.Failure<Guid>(parsed.Error);
         }
 
-        // The platform minimum: during setup the Platform Organization is not committed yet and has no settings of its own.
-        var policy = await newPasswords.CheckAsync(password, parsed.Value.Normalized, passwords.PlatformMinimumLength, cancellationToken);
+        // The platform minimum and the names setup gives: during setup the Platform Organization is not committed yet, and it has no settings of its own.
+        var rules = new OrganizationPasswordRules(passwords.PlatformMinimumLength, IOrganizationPasswordPolicy.HistoryFloor, organizationNames);
+        var policy = await newPasswords.CheckAsync(password, parsed.Value.Normalized, rules, cancellationToken);
         if (policy.IsFailure)
         {
             return Result.Failure<Guid>(policy.Error);
@@ -268,7 +269,7 @@ public sealed class CreateUserHandler(
             return Result.Failure<UserDto>(user.Error);
         }
 
-        if (hasPassword && await newPasswords.CheckAsync(command.InitialPassword, email?.Value.Normalized ?? user.Value.Username, await passwords.MinimumLengthAsync(organization, cancellationToken), cancellationToken) is { IsFailure: true } weak)
+        if (hasPassword && await newPasswords.CheckAsync(command.InitialPassword, email?.Value.Normalized ?? user.Value.Username, await passwords.RulesAsync(organization, cancellationToken), cancellationToken) is { IsFailure: true } weak)
         {
             return Result.Failure<UserDto>(weak.Error);
         }

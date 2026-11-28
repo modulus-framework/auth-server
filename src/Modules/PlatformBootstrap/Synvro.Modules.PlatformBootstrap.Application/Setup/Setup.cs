@@ -86,7 +86,7 @@ public sealed class CompleteSetupHandler(
             return Result.Failure<SetupResult>(organization.Error);
         }
 
-        var owner = await port.CreateOwnerAsync(organization.Value.Id, command.Email!.Trim(), command.DisplayName!.Trim(), command.Password!, cancellationToken);
+        var owner = await port.CreateOwnerAsync(organization.Value.Id, command.Email!.Trim(), command.DisplayName!.Trim(), command.Password!, [organization.Value.Slug, options.OrganizationName], cancellationToken);
         if (owner.IsFailure)
         {
             return Result.Failure<SetupResult>(owner.Error);

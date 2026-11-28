@@ -79,9 +79,12 @@ internal sealed class FakeIdentity : IPlatformIdentityPort
 {
     public List<(string Email, string Password)> Owners { get; } = [];
 
-    public Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, CancellationToken ct)
+    public IReadOnlyList<string> OrganizationNames { get; private set; } = [];
+
+    public Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, IReadOnlyList<string> organizationNames, CancellationToken ct)
     {
         Owners.Add((email, password));
+        OrganizationNames = organizationNames;
         return Task.FromResult(Result.Success(Guid.NewGuid()));
     }
 

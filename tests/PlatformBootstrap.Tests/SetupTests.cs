@@ -92,6 +92,7 @@ public class SetupTests
         Assert.Equal(h.Creator.LastId, result.Value.PlatformOrganizationId);
         Assert.Equal(h.Creator.LastId, h.Repository.PlatformOrganization);
         Assert.Equal("owner@example.com", Assert.Single(h.Identity.Owners).Email);
+        Assert.Equal(["platform", "Platform"], h.Identity.OrganizationNames); // the owner's password may contain neither (AS-USR-34)
         var admin = Assert.Single(h.Repository.Admins.Values);
         Assert.True(admin.IsActiveOwner);
         Assert.True(h.Repository.State.IsCompleted);

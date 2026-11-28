@@ -204,6 +204,27 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("FR", "FR-USR-002")]
+    [Trait("AS", "AS-USR-34")]
+    public async Task Confirming_a_registration_refuses_the_organizations_name_without_spending_the_link()
+    {
+        using var site = await StartAsync();
+        site.Passwords.Names = ["acme-bank"];
+        var email = NewEmail();
+        await site.RegisterAsync(email);
+        var token = site.LinkToken(0);
+
+        var refused = await site.ConfirmAsync(token, "welcome-to-Acme-Bank-1");
+        var stillPending = await site.UsersAsync(email);
+        await site.ConfirmAsync(token, Password);
+
+        Assert.Contains("name of your organization", refused.Body, StringComparison.Ordinal);
+        Assert.StartsWith("Pending", stillPending, StringComparison.Ordinal);
+        Assert.StartsWith("Active", await site.UsersAsync(email), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("FR", "FR-USR-002")]
     [Trait("AS", "AS-USR-23")]
     public async Task Confirming_a_registration_applies_and_states_the_organizations_minimum_length()
     {

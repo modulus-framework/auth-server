@@ -59,6 +59,45 @@ public sealed class PasswordMinimumLengthTests(PostgresFixture pg)
     [Trait("AS", "AS-USR-23")]
     public async Task An_unknown_organization_fails_closed() =>
         await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).MinimumLengthAsync(Guid.CreateVersion7(), default));
+
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-33")]
+    [InlineData("""{}""", 5)]
+    [InlineData("""{"password":{"historyCount":12}}""", 12)]
+    [InlineData("""{"password":{"historyCount":3}}""", 5)] // stored before it was a setting: never weaker than the baseline
+    [InlineData("""{"password":{"historyCount":100}}""", 24)]
+    public async Task The_history_in_force_is_between_the_baseline_and_the_ceiling(string settings, int expected)
+    {
+        var organization = await SeedAsync(settings);
+
+        Assert.Equal(expected, (await new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).RulesAsync(organization, default)).HistoryCount);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    public async Task The_rules_carry_the_organizations_slug_and_name_and_its_minimum()
+    {
+        var organization = await SeedAsync("""{"password":{"minLength":18}}""");
+
+        var rules = await new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).RulesAsync(organization, default);
+
+        Assert.Equal(18, rules.MinimumLength);
+        Assert.Equal(["pw" + organization.ToString("N")[^12..], "Pw"], rules.Names);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-33")]
+    [InlineData("""{"password":{"historyCount":"ten"}}""")]
+    [InlineData("""{"password":{"historyCount":7.5}}""")]
+    public async Task An_unreadable_history_setting_fails_closed(string settings)
+    {
+        var organization = await SeedAsync(settings);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).RulesAsync(organization, default));
+    }
 }
 
 /// <summary>A minimum a test chooses, for the harnesses whose organizations have no row.</summary>
@@ -68,5 +107,11 @@ internal sealed class TestPasswordPolicy : IOrganizationPasswordPolicy
 
     public int PlatformMinimumLength => IOrganizationPasswordPolicy.Floor;
 
+    public int History { get; set; } = IOrganizationPasswordPolicy.HistoryFloor;
+
+    public string[] Names { get; set; } = [];
+
     public Task<int> MinimumLengthAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Minimum);
+
+    public Task<OrganizationPasswordRules> RulesAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(new OrganizationPasswordRules(Minimum, History, Names));
 }

@@ -162,7 +162,7 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
         }
 
         // Policy before use, as in the reset: a weak password does not burn the invitation.
-        var policy = await newPasswords.CheckAsync(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken), cancellationToken);
+        var policy = await newPasswords.CheckAsync(newPassword, target.EmailNormalized, await passwords.RulesAsync(organizationId, cancellationToken), cancellationToken);
         if (policy.IsFailure)
         {
             return policy;

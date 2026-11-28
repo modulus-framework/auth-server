@@ -175,6 +175,37 @@ public class SettingsTests
         Assert.Empty(h.Repository.Settings);
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-33")]
+    [InlineData("4", "settings.below_platform_ceiling")]
+    [InlineData("0", "settings.below_platform_ceiling")]
+    [InlineData("25", "settings.invalid_value")]
+    [InlineData("\"ten\"", "settings.invalid_value")]
+    [InlineData("null", "settings.invalid_value")]
+    public async Task A_password_history_outside_five_to_twenty_four_is_refused(string json, string code)
+    {
+        var h = new Harness();
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Password["historyCount"] = System.Text.Json.Nodes.JsonNode.Parse(json)), 1));
+
+        Assert.Contains(result.Error.Details, d => d.Field == "password.historyCount" && d.Code == code);
+        Assert.Empty(h.Repository.Settings);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-USR-33")]
+    [InlineData(5)]
+    [InlineData(24)]
+    public async Task A_password_history_from_five_to_twenty_four_is_accepted(int count)
+    {
+        var h = new Harness();
+
+        Assert.True((await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Password["historyCount"] = count), 1))).IsSuccess);
+    }
+
     // AS-RLM-10: weaker than the platform ceiling → 422; stale row version → 409.
     [Fact]
     [Trait("FR", "FR-RLM-005")]

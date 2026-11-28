@@ -118,6 +118,19 @@ public static partial class SettingsValidator
             errors.Add(new("password.minLength", "settings.below_platform_ceiling"));
         }
 
+        // Optional: without it the baseline's number applies.
+        if (s.Password is { } password && password.ContainsKey("historyCount"))
+        {
+            if (!TryInt(password, "historyCount", out var history) || history > IOrganizationPasswordPolicy.HistoryCeiling)
+            {
+                errors.Add(new("password.historyCount", "settings.invalid_value"));
+            }
+            else if (history < IOrganizationPasswordPolicy.HistoryFloor)
+            {
+                errors.Add(new("password.historyCount", "settings.below_platform_ceiling"));
+            }
+        }
+
         if (!TryBool(s.Mfa, "required", out var mfa))
         {
             errors.Add(new("mfa.required", "settings.invalid_value"));

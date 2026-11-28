@@ -26,7 +26,7 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
     {
         public int Owners { get; private set; }
 
-        public Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, CancellationToken ct)
+        public Task<Result<Guid>> CreateOwnerAsync(Guid platformOrganizationId, string email, string displayName, string password, IReadOnlyList<string> organizationNames, CancellationToken ct)
         {
             Owners++;
             return Task.FromResult(Result.Success(Guid.CreateVersion7()));

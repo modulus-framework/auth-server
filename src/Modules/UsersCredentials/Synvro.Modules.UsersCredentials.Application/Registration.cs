@@ -93,7 +93,7 @@ public sealed class RegistrationService(
         }
 
         // Checked before the token is used, so a weak password does not spend the link.
-        var check = await newPasswords.CheckAsync(password, address, await passwords.MinimumLengthAsync(organizationId, cancellationToken), cancellationToken);
+        var check = await newPasswords.CheckAsync(password, address, await passwords.RulesAsync(organizationId, cancellationToken), cancellationToken);
         if (check.IsFailure)
         {
             return check;

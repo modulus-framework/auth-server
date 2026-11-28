@@ -77,13 +77,13 @@ public class PasswordResetTests(PostgresFixture pg)
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build(int minimumPasswordLength = 12, TestBreachedPasswords? breached = null)
+    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build(int minimumPasswordLength = 12, TestBreachedPasswords? breached = null, TestPasswordPolicy? passwords = null)
     {
         var notifier = new Notifier();
         var sessions = new Sessions();
         var tokens = new Tokens();
         var clock = new Clock();
-        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, new TestPasswordPolicy { Minimum = minimumPasswordLength }, new NewPasswordPolicy(breached ?? new TestBreachedPasswords()), notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
+        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, passwords ?? new TestPasswordPolicy { Minimum = minimumPasswordLength }, new NewPasswordPolicy(breached ?? new TestBreachedPasswords()), notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
     }
 
     private async Task<(Guid Id, string Email)> SeedAsync(Guid org, string username, string status = "Active")
@@ -166,6 +166,97 @@ public class PasswordResetTests(PostgresFixture pg)
         Assert.Single(notifier.Sent);
         breached.Unavailable = false;
         Assert.True((await service.CompleteAsync(org, token, NewPassword + "-other", default)).IsSuccess);
+    }
+
+    /// <summary>Asks for a link and takes it, an hour after the last one so that the limit on reset mails never decides.</summary>
+    private static async Task<string> FreshLinkAsync(PasswordResetService service, Notifier notifier, Clock clock, Guid org, string email)
+    {
+        clock.Now += TimeSpan.FromMinutes(61);
+        await service.RequestAsync(org, Base, email, default);
+        return TokenOf(notifier.Sent.Last(n => n.TemplateKey == TemplateKeys.Reset));
+    }
+
+    private static string Numbered(int n) => $"history-password-number-{n}";
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-33")]
+    public async Task A_reset_refuses_each_of_the_last_five_passwords_without_spending_the_link()
+    {
+        var (service, notifier, sessions, _, clock) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "ada");
+        for (var n = 1; n <= 5; n++)
+        {
+            var done = await service.CompleteAsync(org, await FreshLinkAsync(service, notifier, clock, org, email), Numbered(n), default);
+            Assert.True(done.IsSuccess, done.IsFailure ? done.Error.Code : null);
+        }
+
+        var token = await FreshLinkAsync(service, notifier, clock, org, email);
+        var ended = sessions.Revoked.Count;
+        var current = await ScalarAsync<string>("SELECT hash FROM users.password_credentials WHERE user_id = @u", ("u", user));
+
+        // The current one (5) and the four before it (1 to 4).
+        for (var n = 1; n <= 5; n++)
+        {
+            var refused = await service.CompleteAsync(org, token, Numbered(n), default);
+            Assert.Equal("user.password_reused", refused.Error.Code);
+            Assert.Contains("5", refused.Error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(ended, sessions.Revoked.Count);
+        Assert.Equal(current, await ScalarAsync<string>("SELECT hash FROM users.password_credentials WHERE user_id = @u", ("u", user)));
+
+        // The sixth latest, the one the account began with, may be chosen again, with the same link.
+        Assert.True((await service.CompleteAsync(org, token, OldPassword, default)).IsSuccess);
+        // Only what the rule needs is kept: four earlier hashes beside the current one.
+        Assert.Equal(4, await ScalarAsync<long>("SELECT count(*) FROM users.password_history WHERE user_id = @u AND organization_id = @o", ("u", user), ("o", org)));
+        // The web host's database role reads them only within their own organization, and cannot change one.
+        Assert.Equal(4, (await new PostgresPasswordResetStore(pg.App).RecentPasswordHashesAsync(org, user, 24, default)).Count - 1);
+        Assert.Empty(await new PostgresPasswordResetStore(pg.App).RecentPasswordHashesAsync(Guid.CreateVersion7(), user, 24, default));
+        Assert.False(await ScalarAsync<bool>("SELECT has_table_privilege('synvro_app', 'users.password_history', 'UPDATE')"));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-33")]
+    public async Task An_organization_that_asks_for_a_longer_history_gets_it()
+    {
+        var passwords = new TestPasswordPolicy { History = 7 };
+        var (service, notifier, _, _, clock) = Build(passwords: passwords);
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "ada");
+        for (var n = 1; n <= 6; n++)
+        {
+            Assert.True((await service.CompleteAsync(org, await FreshLinkAsync(service, notifier, clock, org, email), Numbered(n), default)).IsSuccess);
+        }
+
+        var token = await FreshLinkAsync(service, notifier, clock, org, email);
+
+        Assert.Equal("user.password_reused", (await service.CompleteAsync(org, token, OldPassword, default)).Error.Code); // the seventh latest
+        Assert.Equal(6, await ScalarAsync<long>("SELECT count(*) FROM users.password_history WHERE user_id = @u", ("u", user)));
+
+        // Back at five, only the last five are refused, and the next change drops what is no longer needed.
+        passwords.History = 5;
+        Assert.True((await service.CompleteAsync(org, token, Numbered(1), default)).IsSuccess);
+        Assert.Equal(4, await ScalarAsync<long>("SELECT count(*) FROM users.password_history WHERE user_id = @u", ("u", user)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    public async Task A_reset_refuses_a_password_with_the_organizations_name_without_spending_the_link()
+    {
+        var (service, notifier, _, _, _) = Build(passwords: new TestPasswordPolicy { Names = ["acme-bank", "Acme Banking"] });
+        var org = Guid.CreateVersion7();
+        var (_, email) = await SeedAsync(org, "ada");
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(Assert.Single(notifier.Sent));
+
+        var refused = await service.CompleteAsync(org, token, "welcome-to-AcmeBanking-1", default);
+
+        Assert.Equal("user.password_contains_organization_name", refused.Error.Code);
+        Assert.True((await service.CompleteAsync(org, token, NewPassword, default)).IsSuccess);
     }
 
     [Fact]

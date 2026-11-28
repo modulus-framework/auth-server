@@ -55,7 +55,11 @@ public class IdentityTests
 
         // Setup runs before the Platform Organization can be read by another connection, so its settings must not be asked for.
         public Task<int> MinimumLengthAsync(Guid organizationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<OrganizationPasswordRules> RulesAsync(Guid organizationId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
+
+    private static readonly string[] PlatformNames = ["platform", "Platform"];
 
     private static (PlatformIdentityService Sut, Store Store, Outbox Outbox) Make(int platformMinimum = 12, IBreachedPasswords? breached = null)
     {
@@ -126,6 +130,37 @@ public class IdentityTests
     public void The_password_policy_rejects_weak_passwords(string password, string code) =>
         Assert.Equal(code, PasswordPolicy.Check(password, "admin-admin@example.com", PasswordPolicy.MinLength).Error.Code);
 
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    [InlineData("welcome-to-acme-bank-1")] // the slug
+    [InlineData("ACMEBANKING-is-great-1")] // the name without its spaces, in another case
+    [InlineData("i love acme banking 99")] // the name as written
+    public void A_password_that_contains_the_organizations_slug_or_name_is_refused(string password) =>
+        Assert.Equal("user.password_contains_organization_name", PasswordPolicy.Check(password, "ada@example.test", 12, ["acme-bank", "Acme Banking"]).Error.Code);
+
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    [InlineData("banking-on-it-1234567", "acme-bank", "Acme Banking")] // one word of the name is not the name
+    [InlineData("an-ibm-sized-password", "x-1", "IBM")] // fewer than 4 characters would refuse far too much
+    [InlineData("abc-is-fine-here-12345", "zz-top-co", "A B C")] // 3 characters once the spaces are gone
+    public void A_single_word_of_the_name_and_very_short_names_are_allowed(string password, string slug, string name) =>
+        Assert.True(PasswordPolicy.Check(password, "ada@example.test", 12, [slug, name]).IsSuccess);
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-34")]
+    public async Task The_first_owners_password_may_not_contain_the_platforms_name()
+    {
+        var (sut, store, _) = Make();
+
+        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", "my-Platform-secret-99", PlatformNames, default);
+
+        Assert.Equal("user.password_contains_organization_name", result.Error.Code);
+        Assert.Empty(store.Added);
+    }
+
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-23")]
@@ -133,7 +168,7 @@ public class IdentityTests
     {
         var (sut, store, _) = Make(platformMinimum: 30);
 
-        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, default);
+        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, PlatformNames, default);
 
         Assert.Equal("user.password_too_short", result.Error.Code);
         Assert.Empty(store.Added);
@@ -146,7 +181,7 @@ public class IdentityTests
     {
         var (sut, store, _) = Make(breached: new BreachedPasswordTests.Fake(GoodPassword));
 
-        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, default);
+        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, PlatformNames, default);
 
         Assert.Equal("user.password_breached", result.Error.Code);
         Assert.Empty(store.Added);
@@ -172,7 +207,7 @@ public class IdentityTests
     public async Task The_first_owner_is_created_active_with_a_hashed_password()
     {
         var (sut, store, outbox) = Make();
-        var result = await sut.CreateOwnerAsync(Org, "Owner@Example.com", "Olive Owner", GoodPassword, default);
+        var result = await sut.CreateOwnerAsync(Org, "Owner@Example.com", "Olive Owner", GoodPassword, PlatformNames, default);
 
         Assert.True(result.IsSuccess);
         var added = Assert.Single(store.Added);
@@ -192,7 +227,7 @@ public class IdentityTests
     public async Task A_weak_owner_password_is_rejected_and_nothing_is_stored()
     {
         var (sut, store, outbox) = Make();
-        var result = await sut.CreateOwnerAsync(Org, "o@example.com", "O", "short", default);
+        var result = await sut.CreateOwnerAsync(Org, "o@example.com", "O", "short", PlatformNames, default);
 
         Assert.Equal("user.password_too_short", result.Error.Code);
         Assert.Empty(store.Added);
@@ -205,7 +240,7 @@ public class IdentityTests
     {
         var (sut, store, _) = Make();
         store.Taken = true;
-        var result = await sut.CreateOwnerAsync(Org, "o@example.com", "O", GoodPassword, default);
+        var result = await sut.CreateOwnerAsync(Org, "o@example.com", "O", GoodPassword, PlatformNames, default);
 
         Assert.Equal("user.email_taken", result.Error.Code);
         Assert.Equal(ErrorKind.Conflict, result.Error.Kind);
