@@ -536,6 +536,9 @@ def scenario(base):
 
     check(web_counter("synvro_rate_limit_fallback_total") == 0, "the fallback counter must be reported, as zero, while Valkey works")
     check(web_counter("synvro_client_authentication_refused_total") == 0, "the refusal counter must be reported, as zero, before anything was refused")
+    # The real web host records refused changes (AS-AUD-10): without that, neither counter of refusal-audit-alerts.yml exists. Nothing has failed to be stored.
+    check(web_counter("synvro_audit_refusals_failed_total") == 0, "a refused change could not be stored in the audit trail")
+    web_counter("synvro_audit_refusals_limited_total")
     keys = run(CLI, "exec", container("valkey"), "valkey-cli", "--scan", "--pattern", "r:*:rl:auth-pages:*").stdout.split()
     check(keys, "the web host's counters must be in Valkey")
     check("shared rate limit counters cannot be used" not in web_log(), "the web host must not have counted by itself while Valkey ran")

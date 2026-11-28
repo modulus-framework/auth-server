@@ -1,0 +1,30 @@
+# Alerts on the audit records of refused changes (AS-AUD-10; docs/operations/observability.md section 4). The metrics come from every web instance's internal /metrics listener (port 9464).
+# Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# Any single occurrence alerts. That is a starting point, not measured on a real installation.
+# Test: promtool test rules refusal-audit-alerts.test.yml
+groups:
+  - name: synvro-refusal-audit
+    rules:
+      - alert: AuditRefusalRecordsFailed
+        expr: sum(increase(synvro_audit_refusals_failed_total[5m])) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: Refused changes are missing from the audit trail
+          description: A web instance refused a change and could not store the record. The caller was still refused. See web log event 96 for the reason, the action and the caller.
+      - alert: AuditRefusalRecordsLimited
+        expr: sum(increase(synvro_audit_refusals_limited_total[10m])) > 0
+        labels:
+          severity: medium
+        annotations:
+          summary: A caller is being refused more often than the audit trail records
+          description: One caller had more changes refused in a minute than are stored (10, or 5 per instance without Valkey), so the trail is incomplete for that time. Someone may be probing for access, or a client keeps retrying. Web log event 95 names the action, the organization and the caller.
+      # Every web instance reports both counters from its start. One instance missing among several is not seen here.
+      - alert: AuditRefusalMetricsMissing
+        expr: absent(synvro_audit_refusals_failed_total) or absent(synvro_audit_refusals_limited_total)
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: No counters of refused changes are reported
+          description: No web instance that records refused changes is up and scraped on its internal metrics port, so the alerts on those records cannot fire.

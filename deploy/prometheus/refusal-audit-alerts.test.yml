@@ -1,0 +1,75 @@
+# promtool test rules refusal-audit-alerts.test.yml
+rule_files:
+  - refusal-audit-alerts.yml
+evaluation_interval: 1m
+tests:
+  # Two web instances and nothing happening: nothing fires.
+  - interval: 1m
+    input_series:
+      - series: synvro_audit_refusals_limited_total{instance="web-1"}
+        values: 0x30
+      - series: synvro_audit_refusals_failed_total{instance="web-1"}
+        values: 0x30
+      - series: synvro_audit_refusals_limited_total{instance="web-2"}
+        values: 0x30
+      - series: synvro_audit_refusals_failed_total{instance="web-2"}
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 20m, alertname: AuditRefusalRecordsFailed, exp_alerts: []}
+      - {eval_time: 20m, alertname: AuditRefusalRecordsLimited, exp_alerts: []}
+      - {eval_time: 20m, alertname: AuditRefusalMetricsMissing, exp_alerts: []}
+
+  # One refusal that one instance could not store is enough. It stops five minutes after the last one. It is not a limited one.
+  - interval: 1m
+    input_series:
+      - series: synvro_audit_refusals_failed_total{instance="web-1"}
+        values: 0x30
+      - series: synvro_audit_refusals_failed_total{instance="web-2"}
+        values: 0x9 1x20
+      - series: synvro_audit_refusals_limited_total{instance="web-1"}
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 9m, alertname: AuditRefusalRecordsFailed, exp_alerts: []}
+      - eval_time: 11m
+        alertname: AuditRefusalRecordsFailed
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: Refused changes are missing from the audit trail
+              description: A web instance refused a change and could not store the record. The caller was still refused. See web log event 96 for the reason, the action and the caller.
+      - {eval_time: 11m, alertname: AuditRefusalRecordsLimited, exp_alerts: []}
+      - {eval_time: 20m, alertname: AuditRefusalRecordsFailed, exp_alerts: []}
+
+  # One refusal over a caller's limit fires; it stops ten minutes after the last one. It is not a failure to store.
+  - interval: 1m
+    input_series:
+      - series: synvro_audit_refusals_limited_total{instance="web-1"}
+        values: 0x9 1x30
+      - series: synvro_audit_refusals_failed_total{instance="web-1"}
+        values: 0x40
+    alert_rule_test:
+      - {eval_time: 9m, alertname: AuditRefusalRecordsLimited, exp_alerts: []}
+      - eval_time: 11m
+        alertname: AuditRefusalRecordsLimited
+        exp_alerts:
+          - exp_labels: {severity: medium}
+            exp_annotations:
+              summary: A caller is being refused more often than the audit trail records
+              description: One caller had more changes refused in a minute than are stored (10, or 5 per instance without Valkey), so the trail is incomplete for that time. Someone may be probing for access, or a client keeps retrying. Web log event 95 names the action, the organization and the caller.
+      - {eval_time: 11m, alertname: AuditRefusalRecordsFailed, exp_alerts: []}
+      - {eval_time: 25m, alertname: AuditRefusalRecordsLimited, exp_alerts: []}
+
+  # Other metrics are scraped but these counters are not reported: the two alerts above could not fire. Not before a quarter of an hour.
+  - interval: 1m
+    input_series:
+      - series: synvro_rate_limit_fallback_total{instance="web-1"}
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 14m, alertname: AuditRefusalMetricsMissing, exp_alerts: []}
+      - eval_time: 16m
+        alertname: AuditRefusalMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: No counters of refused changes are reported
+              description: No web instance that records refused changes is up and scraped on its internal metrics port, so the alerts on those records cannot fire.
