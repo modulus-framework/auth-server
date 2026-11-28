@@ -40,7 +40,7 @@ public sealed record EmailAddress(string Value, string Normalized)
 
 /// <summary>
 /// Baseline password policy (F7): length and no username. <c>minimumLength</c> is the organization's rule (<c>IOrganizationPasswordPolicy</c>); it can only raise <see cref="MinLength"/>.
-/// The full policy (history, breached list, expiry) arrives with FR-USR-003.
+/// A password being chosen is also checked against the breached list (<c>NewPasswordPolicy</c>, which is what callers use). History and expiry arrive with the rest of FR-USR-003.
 /// </summary>
 public static class PasswordPolicy
 {

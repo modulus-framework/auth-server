@@ -59,7 +59,7 @@ public sealed record InvitationOptions
 }
 
 /// <summary>Invitation lifecycle (T-INV): send or resend, revoke, redeem. The invited email is where the link goes and what the redemption verifies.</summary>
-public sealed class InvitationService(IInvitationStore store, IPasswordHasher hasher, IOrganizationPasswordPolicy passwords, INotificationSender notifications, TimeProvider time, ICorrelationContext correlation, InvitationOptions? options = null, IOrganizationInvitationPolicy? policy = null) : IInvitationPort
+public sealed class InvitationService(IInvitationStore store, IPasswordHasher hasher, IOrganizationPasswordPolicy passwords, NewPasswordPolicy newPasswords, INotificationSender notifications, TimeProvider time, ICorrelationContext correlation, InvitationOptions? options = null, IOrganizationInvitationPolicy? policy = null) : IInvitationPort
 {
     public static readonly Error InvalidToken = Error.Validation("invitation.invalid_token", "The invitation is invalid or has expired.");
     public static readonly Error NotInvitable = Error.Conflict("invitation.not_invitable", "Only a Pending user with an email address can be invited.");
@@ -162,7 +162,7 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
         }
 
         // Policy before use, as in the reset: a weak password does not burn the invitation.
-        var policy = PasswordPolicy.Check(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken));
+        var policy = await newPasswords.CheckAsync(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken), cancellationToken);
         if (policy.IsFailure)
         {
             return policy;

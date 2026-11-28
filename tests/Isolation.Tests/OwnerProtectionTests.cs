@@ -51,7 +51,7 @@ public sealed class OwnerProtectionTests(PostgresFixture pg)
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
         s.AddAuthorizationModule();
-        s.AddUsersModule();
+        s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
         var allow = new Allow();
         s.AddSingleton<IPermissionAuthorizer>(allow);
         s.AddSingleton<IStepUpVerifier>(allow);

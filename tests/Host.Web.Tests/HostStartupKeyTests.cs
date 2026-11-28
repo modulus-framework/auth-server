@@ -178,6 +178,37 @@ public sealed class HostStartupKeyTests
         Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-31")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_web_host_whose_breached_password_list_cannot_be_used_does_not_start_and_quotes_nothing_from_it(bool exists)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "synvro-breached-" + Guid.NewGuid().ToString("N"));
+        if (exists)
+        {
+            await File.WriteAllTextAsync(path, "canary-plain-text-password\n");
+        }
+
+        try
+        {
+            var settings = Valid();
+            settings["Passwords__BreachedListPath"] = path;
+            settings["Valkey__Host"] = "127.0.0.1";
+
+            var (exitCode, output) = await StartAsync(Web, settings);
+
+            Assert.True(exitCode is not null and not 0, $"the host must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+            Assert.Contains("Passwords:BreachedListPath", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("canary-plain", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static string OutputOf(string host) => Path.GetFullPath(typeof(HostStartupKeyTests).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == host).Value!);
 

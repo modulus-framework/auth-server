@@ -61,6 +61,7 @@ public sealed class PlatformIdentityService(
     IUserStore store,
     IPasswordHasher hasher,
     IOrganizationPasswordPolicy passwords,
+    NewPasswordPolicy newPasswords,
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
@@ -75,7 +76,7 @@ public sealed class PlatformIdentityService(
         }
 
         // The platform minimum: during setup the Platform Organization is not committed yet and has no settings of its own.
-        var policy = PasswordPolicy.Check(password, parsed.Value.Normalized, passwords.PlatformMinimumLength);
+        var policy = await newPasswords.CheckAsync(password, parsed.Value.Normalized, passwords.PlatformMinimumLength, cancellationToken);
         if (policy.IsFailure)
         {
             return Result.Failure<Guid>(policy.Error);
@@ -232,7 +233,8 @@ public sealed class CreateUserHandler(
     IClock clock,
     ICurrentActor actor,
     ICorrelationContext correlation,
-    IOrganizationPasswordPolicy passwords) : ICommandHandler<CreateUserCommand, UserDto>
+    IOrganizationPasswordPolicy passwords,
+    NewPasswordPolicy newPasswords) : ICommandHandler<CreateUserCommand, UserDto>
 {
     public async Task<Result<UserDto>> HandleAsync(CreateUserCommand command, CancellationToken cancellationToken)
     {
@@ -264,7 +266,7 @@ public sealed class CreateUserHandler(
             return Result.Failure<UserDto>(user.Error);
         }
 
-        if (hasPassword && PasswordPolicy.Check(command.InitialPassword, email?.Value.Normalized ?? user.Value.Username, await passwords.MinimumLengthAsync(organization, cancellationToken)) is { IsFailure: true } weak)
+        if (hasPassword && await newPasswords.CheckAsync(command.InitialPassword, email?.Value.Normalized ?? user.Value.Username, await passwords.MinimumLengthAsync(organization, cancellationToken), cancellationToken) is { IsFailure: true } weak)
         {
             return Result.Failure<UserDto>(weak.Error);
         }

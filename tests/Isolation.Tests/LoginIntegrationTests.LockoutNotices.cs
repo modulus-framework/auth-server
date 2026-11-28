@@ -100,7 +100,7 @@ public partial class LoginIntegrationTests
     [Trait("AS", "AS-USR-27")]
     public void The_users_module_registers_both_lockout_emails()
     {
-        var registered = new ServiceCollection().AddUsersModule().Where(d => d.ServiceType == typeof(IIntegrationEventConsumer)).Select(d => d.ImplementationType).ToList();
+        var registered = new ServiceCollection().AddUsersModule(new BreachedPasswordOptions(null)).Where(d => d.ServiceType == typeof(IIntegrationEventConsumer)).Select(d => d.ImplementationType).ToList();
 
         Assert.Contains(typeof(PasswordLockNoticeConsumer), registered);
         Assert.Contains(typeof(SecondStepLockNoticeConsumer), registered);

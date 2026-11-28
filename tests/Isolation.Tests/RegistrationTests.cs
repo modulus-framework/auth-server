@@ -73,9 +73,11 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
     /// <summary>One organization's pages, with its own policy, clock and mailbox.</summary>
-    private sealed class Site(IHost host, PostgresFixture pg, Guid organization, Policy policy, TestPasswordPolicy passwords, Clock clock, Capture mail) : IDisposable
+    private sealed class Site(IHost host, PostgresFixture pg, Guid organization, Policy policy, TestPasswordPolicy passwords, TestBreachedPasswords breached, Clock clock, Capture mail) : IDisposable
     {
         public TestPasswordPolicy Passwords => passwords;
+
+        public TestBreachedPasswords Breached => breached;
 
         public Guid Organization => organization;
 
@@ -160,6 +162,7 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     {
         var organization = Guid.CreateVersion7();
         var (policy, passwords, clock, mail) = (new Policy(), new TestPasswordPolicy(), new Clock(), new Capture());
+        var breached = new TestBreachedPasswords();
         var host = await new HostBuilder().ConfigureWebHost(web => web
             .UseTestServer()
             .ConfigureServices(s =>
@@ -175,6 +178,8 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
                 s.AddSingleton<IRegistrationStore>(new PostgresRegistrationStore(pg.App));
                 s.AddSingleton<IOrganizationRegistrationPolicy>(policy);
                 s.AddSingleton<IOrganizationPasswordPolicy>(passwords);
+                s.AddSingleton<IBreachedPasswords>(breached);
+                s.AddScoped<NewPasswordPolicy>();
                 s.AddSingleton<IPasswordHasher>(Hasher);
                 s.AddSingleton<TimeProvider>(clock);
                 s.AddScoped<IRegistrationPort, RegistrationService>();
@@ -191,7 +196,7 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
                 app.UseRateLimiter();
                 app.UseEndpoints(e => e.MapRegistrationEndpoints());
             })).StartAsync();
-        return new Site(host, pg, organization, policy, passwords, clock, mail);
+        return new Site(host, pg, organization, policy, passwords, breached, clock, mail);
     }
 
     private static string NewEmail() => $"Visitor-{Guid.NewGuid():N}@Mail.Example";
@@ -217,6 +222,32 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
         Assert.Contains("minlength=\"30\"", form.Body, StringComparison.Ordinal);
         Assert.Contains("must have at least 30 characters", refused.Body, StringComparison.Ordinal);
         Assert.Contains("minlength=\"30\"", refused.Body, StringComparison.Ordinal);
+        Assert.StartsWith("Pending", stillPending, StringComparison.Ordinal);
+        Assert.StartsWith("Active", await site.UsersAsync(email), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("FR", "FR-USR-002")]
+    [Trait("AS", "AS-USR-30")]
+    [Trait("AS", "AS-USR-31")]
+    public async Task Confirming_a_registration_refuses_a_breached_password_and_one_it_cannot_check_without_spending_the_link()
+    {
+        using var site = await StartAsync();
+        var email = NewEmail();
+        await site.RegisterAsync(email);
+        var token = site.LinkToken(0);
+        site.Breached.Listed.Add(Password);
+
+        var listed = await site.ConfirmAsync(token, Password);
+        site.Breached.Unavailable = true;
+        var unchecked_ = await site.ConfirmAsync(token, Password + "-other");
+        var stillPending = await site.UsersAsync(email);
+        site.Breached.Unavailable = false;
+        await site.ConfirmAsync(token, Password + "-other");
+
+        Assert.Contains("data breaches", listed.Body, StringComparison.Ordinal);
+        Assert.Contains("could not be checked", unchecked_.Body, StringComparison.Ordinal);
         Assert.StartsWith("Pending", stillPending, StringComparison.Ordinal);
         Assert.StartsWith("Active", await site.UsersAsync(email), StringComparison.Ordinal);
     }

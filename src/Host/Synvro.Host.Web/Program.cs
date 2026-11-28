@@ -62,7 +62,7 @@ builder.Services.AddPlatformBootstrap(new PlatformOptions(
     AdminSignInRedirectUris: builder.Configuration.GetSection("Platform:AdminSignInRedirectUris").Get<string[]>()?.Where(u => !string.IsNullOrWhiteSpace(u)).ToArray(),
     SetupTokenDirectory: builder.Configuration.GetSection("Platform")["SetupTokenDirectory"]));
 builder.Services.AddAuthorizationModule();
-builder.Services.AddUsersModule();
+builder.Services.AddUsersModule(new BreachedPasswordOptions(builder.Configuration[BreachedPasswordOptions.Setting]));
 // Mandatory keys (FR-FND-005): a missing or unusable one stops the host here, naming the setting. Retired versions keep older records readable. OpenBao-backed once module 006 lands.
 static Dictionary<string, string?> Versions(IConfiguration configuration, string section) => configuration.GetSection(section).GetChildren().ToDictionary(c => c.Key, c => c.Value);
 // The pepper keys the hash of client secrets.

@@ -77,13 +77,13 @@ public class PasswordResetTests(PostgresFixture pg)
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build(int minimumPasswordLength = 12)
+    private (PasswordResetService Service, Notifier Notifier, Sessions Sessions, Tokens Tokens, Clock Clock) Build(int minimumPasswordLength = 12, TestBreachedPasswords? breached = null)
     {
         var notifier = new Notifier();
         var sessions = new Sessions();
         var tokens = new Tokens();
         var clock = new Clock();
-        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, new TestPasswordPolicy { Minimum = minimumPasswordLength }, notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
+        return (new PasswordResetService(new PostgresPasswordResetStore(pg.App), Hasher, new TestPasswordPolicy { Minimum = minimumPasswordLength }, new NewPasswordPolicy(breached ?? new TestBreachedPasswords()), notifier, clock, new Correlation(), sessions, tokens), notifier, sessions, tokens, clock);
     }
 
     private async Task<(Guid Id, string Email)> SeedAsync(Guid org, string username, string status = "Active")
@@ -139,6 +139,33 @@ public class PasswordResetTests(PostgresFixture pg)
         Assert.Equal("user.password_too_short", refused.Error.Code);
         Assert.Contains("30", refused.Error.Message, StringComparison.Ordinal);
         Assert.True(accepted.IsSuccess);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-30")]
+    [Trait("AS", "AS-USR-31")]
+    public async Task A_reset_refuses_a_breached_password_and_one_it_cannot_check_without_spending_the_link()
+    {
+        var breached = new TestBreachedPasswords();
+        var (service, notifier, sessions, _, _) = Build(breached: breached);
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "ada");
+        await service.RequestAsync(org, Base, email, default);
+        var token = TokenOf(Assert.Single(notifier.Sent));
+        breached.Listed.Add(NewPassword);
+
+        var listed = await service.CompleteAsync(org, token, NewPassword, default);
+        breached.Unavailable = true;
+        var unchecked_ = await service.CompleteAsync(org, token, NewPassword + "-other", default);
+
+        Assert.Equal("user.password_breached", listed.Error.Code);
+        Assert.Equal("user.password_check_unavailable", unchecked_.Error.Code);
+        Assert.True(Hasher.Verify(await ScalarAsync<string>("SELECT hash FROM users.password_credentials WHERE user_id = @u", ("u", user)), OldPassword));
+        Assert.Empty(sessions.Revoked);
+        Assert.Single(notifier.Sent);
+        breached.Unavailable = false;
+        Assert.True((await service.CompleteAsync(org, token, NewPassword + "-other", default)).IsSuccess);
     }
 
     [Fact]

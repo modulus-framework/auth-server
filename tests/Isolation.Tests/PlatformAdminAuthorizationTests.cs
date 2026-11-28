@@ -53,7 +53,7 @@ public class PlatformAdminAuthorizationTests(PostgresFixture pg)
         s.AddOrganizationTenancy();
         s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost"));
         s.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()); // the host always has one
-        s.AddUsersModule();
+        s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
         s.AddAuthorizationModule();
         s.AddSingleton<IStepUpVerifier, StepUpOk>();
         s.AddSingleton<ICurrentActor>(new FixedActor(actor));

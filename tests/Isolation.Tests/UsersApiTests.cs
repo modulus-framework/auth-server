@@ -28,6 +28,7 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
     private static readonly Guid OrgB = Guid.CreateVersion7();
 
     private readonly TestPasswordPolicy _passwords = new();
+    private readonly TestBreachedPasswords _breached = new();
 
     private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
     {
@@ -66,8 +67,9 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddRouting();
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
-                    s.AddUsersModule();
+                    s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(_passwords);
+                    s.AddSingleton<Synvro.Modules.UsersCredentials.Application.IBreachedPasswords>(_breached);
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     var allow = new Allow();
@@ -189,6 +191,33 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Equal("user.password_too_short", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(System.Net.HttpStatusCode.Created, accepted.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-30")]
+    [Trait("AS", "AS-USR-31")]
+    public async Task An_initial_password_that_is_breached_or_cannot_be_checked_creates_no_user()
+    {
+        var a = Client("a");
+        var name = $"bre-{Guid.NewGuid():N}";
+        _breached.Listed.Add("correct horse battery 9");
+
+        var listed = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "correct horse battery 9" });
+        _breached.Unavailable = true;
+        var unchecked_ = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "correct horse battery 10" });
+        // Without a password there is nothing to check.
+        var invitedLater = await a.PostAsJsonAsync(Url(OrgA), new { username = name + "-np" });
+        _breached.Unavailable = false;
+        var accepted = await a.PostAsJsonAsync(Url(OrgA), new { username = name, initialPassword = "correct horse battery 10" });
+
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, listed.StatusCode);
+        Assert.Equal("user.password_breached", (await listed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, unchecked_.StatusCode);
+        Assert.Equal("user.password_check_unavailable", (await unchecked_.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(System.Net.HttpStatusCode.Created, invitedLater.StatusCode);
+        // Neither refusal left a user behind: the name is still free.
         Assert.Equal(System.Net.HttpStatusCode.Created, accepted.StatusCode);
     }
 

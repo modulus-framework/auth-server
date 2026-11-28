@@ -55,6 +55,7 @@ public sealed class PasswordResetService(
     IPasswordResetStore store,
     IPasswordHasher hasher,
     IOrganizationPasswordPolicy passwords,
+    NewPasswordPolicy newPasswords,
     INotificationSender notifications,
     TimeProvider time,
     ICorrelationContext correlation,
@@ -115,7 +116,7 @@ public sealed class PasswordResetService(
         }
 
         // The policy is checked before the token is used, so a weak password does not burn the link.
-        var policy = PasswordPolicy.Check(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken));
+        var policy = await newPasswords.CheckAsync(newPassword, target.EmailNormalized, await passwords.MinimumLengthAsync(organizationId, cancellationToken), cancellationToken);
         if (policy.IsFailure)
         {
             return policy;

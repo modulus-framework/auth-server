@@ -141,6 +141,8 @@ services:
       SYNVRO_OpenBao__SecretId: ${OPENBAO_WEB_SECRET_ID:-dev-only-web-secret-id}
       # The setup token is left here for the operator (mode 0600 in a 0700 directory). /tmp is an in-memory file system (see x-hardened): nothing of it is on disk or in a backup.
       SYNVRO_Platform__SetupTokenDirectory: /tmp/synvro-setup
+      # A breached-password list mounted into this container (Pwned Passwords, ordered by hash). Empty: new passwords are not checked against one, and the host warns.
+      SYNVRO_Passwords__BreachedListPath: ${PASSWORDS_BREACHED_LIST_PATH:-}
     volumes:
       - anchors:/var/lib/synvro/anchors:ro
     ports:

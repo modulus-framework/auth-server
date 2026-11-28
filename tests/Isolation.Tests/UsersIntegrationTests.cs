@@ -55,7 +55,7 @@ public class UsersIntegrationTests(PostgresFixture pg)
         s.AddPlatformBootstrap(new PlatformOptions("platform.auth.localhost", AdminSignInRedirectUris: ["http://127.0.0.1:8765/callback"]));
         s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32])));
         s.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()); // the host always has one
-        s.AddUsersModule();
+        s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
         var allow = new Allow();
         s.AddSingleton<IPermissionAuthorizer>(allow);
         s.AddSingleton<IStepUpVerifier>(allow);
@@ -229,7 +229,7 @@ public class UsersIntegrationTests(PostgresFixture pg)
         services.AddSynvroPersistence(pg.AppConnectionString);
         services.AddOrganizationTenancy();
         services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()); // the host always has one
-        services.AddUsersModule();
+        services.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
         services.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
         var allow = new Allow();
         services.AddSingleton<IPermissionAuthorizer>(allow);

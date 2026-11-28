@@ -57,11 +57,11 @@ public class IdentityTests
         public Task<int> MinimumLengthAsync(Guid organizationId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    private static (PlatformIdentityService Sut, Store Store, Outbox Outbox) Make(int platformMinimum = 12)
+    private static (PlatformIdentityService Sut, Store Store, Outbox Outbox) Make(int platformMinimum = 12, IBreachedPasswords? breached = null)
     {
         var store = new Store();
         var outbox = new Outbox();
-        return (new PlatformIdentityService(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)), new Passwords(platformMinimum), outbox, new Clock(), new SystemActor(), new Corr()), store, outbox);
+        return (new PlatformIdentityService(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)), new Passwords(platformMinimum), new NewPasswordPolicy(breached ?? new Synvro.Modules.UsersCredentials.Infrastructure.NoBreachedPasswords()), outbox, new Clock(), new SystemActor(), new Corr()), store, outbox);
     }
 
     // FR-USR-003: hashes are self-describing, salted and never the plain password.
@@ -136,6 +136,19 @@ public class IdentityTests
         var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, default);
 
         Assert.Equal("user.password_too_short", result.Error.Code);
+        Assert.Empty(store.Added);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-30")]
+    public async Task The_first_owners_password_must_not_be_on_the_breached_list()
+    {
+        var (sut, store, _) = Make(breached: new BreachedPasswordTests.Fake(GoodPassword));
+
+        var result = await sut.CreateOwnerAsync(Org, "owner@example.com", "Olive Owner", GoodPassword, default);
+
+        Assert.Equal("user.password_breached", result.Error.Code);
         Assert.Empty(store.Added);
     }
 

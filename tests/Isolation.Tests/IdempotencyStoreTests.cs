@@ -48,7 +48,7 @@ public sealed class IdempotencyStoreTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString); // registers the PostgreSQL idempotency store
         s.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()); // the host always has one
-        s.AddUsersModule();
+        s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
         s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(new TestPasswordPolicy());
         var allow = new AllowAll();
         s.AddSingleton<IPermissionAuthorizer>(allow);

@@ -93,6 +93,7 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
 
     private readonly Permissions _permissions = new();
     private readonly TestPasswordPolicy _passwords = new();
+    private readonly TestBreachedPasswords _breached = new();
     private readonly Capture _channel = new();
     private Flaky _sender = null!;
     private IHost _host = null!;
@@ -114,7 +115,7 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
                 s.AddSynvroHttp();
                 s.AddSynvroCommands();
                 s.AddSynvroPersistence(pg.AppConnectionString);
-                s.AddUsersModule();
+                s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
                 s.AddSingleton<IPermissionAuthorizer>(_permissions);
                 s.AddSingleton<IStepUpVerifier>(_permissions);
                 s.AddSingleton<ICurrentActor, Admin>();
@@ -123,6 +124,7 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
                 s.AddSingleton<INotificationSender>(_sender);
                 s.AddSingleton<IOrganizationInvitationPolicy>(new PostgresOrganizationInvitationPolicy(pg.App));
                 s.AddSingleton<IOrganizationPasswordPolicy>(_passwords);
+                s.AddSingleton<Synvro.Modules.UsersCredentials.Application.IBreachedPasswords>(_breached);
             })
             .Configure(app =>
             {
@@ -226,6 +228,29 @@ public sealed partial class InvitationAdminApiTests(PostgresFixture pg) : IAsync
         Assert.Contains("at least 30 characters", form, StringComparison.Ordinal);
         Assert.Contains("minlength=\"30\"", form, StringComparison.Ordinal);
         Assert.Contains("must have at least 30 characters", refused, StringComparison.Ordinal);
+        Assert.Contains("Account ready", accepted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-30")]
+    [Trait("AS", "AS-USR-31")]
+    public async Task Accepting_an_invitation_refuses_a_breached_password_and_one_it_cannot_check_without_spending_the_link()
+    {
+        var a = Client("ia");
+        var (user, email) = await SeedPendingAsync(OrgA);
+        Assert.Equal(HttpStatusCode.OK, (await a.PostAsync(Url(OrgA, user), null)).StatusCode);
+        var token = await LatestTokenAsync(OrgA, email);
+        _breached.Listed.Add("another-password-1234");
+
+        var listed = await AcceptAsync(a, token, "another-password-1234");
+        _breached.Unavailable = true;
+        var unchecked_ = await AcceptAsync(a, token, "another-password-5678");
+        _breached.Unavailable = false;
+        var accepted = await AcceptAsync(a, token, "another-password-5678");
+
+        Assert.Contains("data breaches", listed, StringComparison.Ordinal);
+        Assert.Contains("could not be checked", unchecked_, StringComparison.Ordinal);
         Assert.Contains("Account ready", accepted, StringComparison.Ordinal);
     }
 

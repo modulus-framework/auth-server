@@ -11,9 +11,16 @@ namespace Synvro.Modules.UsersCredentials.Infrastructure;
 public static class UsersExtensions
 {
     /// <summary>Registers module 004 (requires <c>AddSynvroPersistence</c>). Provides <see cref="IPlatformIdentityPort"/>, so first-run setup and administrator invitations work.</summary>
-    public static IServiceCollection AddUsersModule(this IServiceCollection services)
+    public static IServiceCollection AddUsersModule(this IServiceCollection services, BreachedPasswordOptions breached)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(breached);
+        // Opened here, while the host is being built: a configured list that cannot be used stops it (AS-USR-31). A blank setting means no list.
+        services.AddSingleton<IBreachedPasswords>(string.IsNullOrWhiteSpace(breached.Path) ? new NoBreachedPasswords() : BreachedPasswordList.Open(breached.Path));
+        services.AddSingleton<BreachedPasswordReport>();
+        services.AddSingleton<IBreachedCheckFailures>(sp => sp.GetRequiredService<BreachedPasswordReport>());
+        services.AddHostedService(sp => sp.GetRequiredService<BreachedPasswordReport>());
+        services.AddScoped<NewPasswordPolicy>();
         services.AddSingleton(UsersMigrations.Source);
         // Argon2id at the configured cost; a cost out of bounds stops the host.
         services.AddValidatedOptions<Argon2Options>(Argon2Options.Section);

@@ -44,12 +44,15 @@ Set `ADMIN_SIGN_IN_REDIRECT_URI` in `.env` to the exact address your admin appli
 | Script (in `scripts/`) | What it drives |
 |---|---|
 | `compose-tenant-check.sh` | setup, owner sign-in with MFA enrolment, a new tenant becomes Active with its portal client |
-| `compose-mail-check.sh` | password reset and both mails |
+| `compose-mail-check.sh` | password reset and both mails (the notice must say in words that the password was changed) |
 | `compose-invitation-check.sh` | invitation sent, delivered and accepted |
-| `compose-registration-check.py` | a visitor registers at a tenant, confirms by real mail and signs in (writes one setting with SQL, because this stack has no Console) |
+| `compose-registration-check.py` | first-run setup refuses a password on a one-entry breached list that the check mounts into the web container; a visitor registers at a tenant, confirms by real mail and signs in; wrong passwords then lock the account and the lockout email arrives (writes one setting with SQL, because this stack has no Console) |
 | `compose-mfa-check.py` (Python 3, standard library) | owner administration through the API, refusal of another application with the `admin` scope, both MFA notices |
 
 These checks, `compose-smoke.sh` and the two Console checks above passed on 2026-11-26 on rootless Podman (Linux); five of them passed earlier on Docker Desktop (Windows). CI is set up to run `compose-smoke.sh`, tenant, invitation, mail and MFA on Docker Engine, not the others. Each check removes the stack and its volumes when it ends (`KEEP=1` keeps them). The checks that sign in the owner need Python 3 (`compose_owner.py`). In Git Bash on Windows, make sure `python3` is a real interpreter, not the Microsoft Store shortcut, and set `PYTHONUTF8=1`. The scripts create `.env` only when it is missing: if yours predates a new setting, copy the missing lines from `.env.example`.
+
+## Breached-password list
+The stack has **no list by default**, so new passwords are not checked against one and the web log says so. To try one, mount a file into the `web` service with an override file and set `PASSWORDS_BREACHED_LIST_PATH` to its path inside the container (`docs/operations/deployment.md`, "Breached-password list").
 
 ## Known development-only differences from production
 - Plain HTTP (`Protocol:RequireHttps=false`) and the OpenBao root token are used for development only.

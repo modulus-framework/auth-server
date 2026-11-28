@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Compose registration checkpoint (FR-USR-002, FR-AUT-005, AS-USR-03, AS-USR-21): a visitor registers at a tenant organization through the real stack. The pages, the queue, the worker, the real
 SMTP delivery to Mailpit with the real system template, and the login with the chosen password. Then
-wrong passwords lock the new account and the lockout email arrives the same way (FR-USR-004).
+wrong passwords lock the new account and the lockout email arrives the same way (FR-USR-004). The web host is given a one-entry breached-password list, which first-run setup is refused by
+(FR-USR-003).
 
 ONE DIRECT DATABASE WRITE: the check switches `settings.registration.selfRegistration` on with SQL. This stack runs without the Console, so a tenant has no admin sign-in client here. A tenant
 owner switching it on through the API is checked by scripts/compose-console-check.py. Everything else goes through the real endpoints.
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import json, os, re, secrets, shlex, subprocess, sys, tempfile, time, urllib.request
+import hashlib, json, os, re, secrets, shlex, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 import compose_owner
@@ -19,6 +20,8 @@ COMPOSE = shlex.split(os.environ.get("COMPOSE", "docker compose"))
 CLI = COMPOSE[0]
 MAILPIT_PORT = os.environ.get("MAILPIT_PORT", "18025")
 PASSWORD = "a-visitors-own-password-31"
+BREACHED = "a-password-from-some-breach-77"
+BREACHED_PATH = "/etc/synvro/breached-passwords.txt"
 
 
 def wait(what, probe, seconds=90):
@@ -46,6 +49,9 @@ def sql(query):
     return run(CLI, "exec", "-i", container("postgres"), "psql", "-U", "synvro_migrator", "synvro", "-tA", "-v", "ON_ERROR_STOP=1", "-c", query).stdout.strip()
 
 
+metrics_port = "19464"
+
+
 def mails_to(address):
     with urllib.request.urlopen(f"http://127.0.0.1:{MAILPIT_PORT}/api/v1/messages?limit=100", timeout=10) as response:
         listed = json.load(response)["messages"]
@@ -61,7 +67,18 @@ def scenario(base, port):
     platform = Browser(base)
     wait("the stack", lambda: '"status":"up"' in platform.request("/health/ready")[2], 180)
     setup = wait("the setup token", lambda: run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
-    status, _, body = platform.request("/setup/owner", body={"setupToken": setup, "email": compose_owner.OWNER, "displayName": "Owner", "password": compose_owner.OWNER_PASSWORD})
+    # The mounted breached-password list is searched by the real web host (FR-USR-003, AS-USR-30): a listed password is refused and the setup token is not spent. Only the internal port says that a list is loaded.
+    owner = {"setupToken": setup, "email": compose_owner.OWNER, "displayName": "Owner"}
+    status, _, body = platform.request("/setup/owner", body={**owner, "password": BREACHED})
+    check(status == 422 and "user.password_breached" in body and BREACHED not in body, f"a breached password at setup answered {status}: {body}")
+    with urllib.request.urlopen(f"http://127.0.0.1:{metrics_port}/metrics", timeout=10) as response:
+        reported = response.read().decode()
+    check(re.search(r"(?m)^synvro_passwords_breached_list_loaded 1\r?$", reported), "the internal port must report that a list is loaded")
+    check(re.search(r"(?m)^synvro_passwords_breached_check_failures_total 0\r?$", reported), "no check may have failed")
+    check("breach" not in platform.request("/health/ready")[2].lower(), "the public health endpoint must say nothing about the list")
+    logged = run(CLI, "logs", container("web"))
+    check("A breached-password list is loaded" in logged.stdout + logged.stderr and BREACHED not in logged.stdout + logged.stderr, "the web log must say that the list is loaded, without any password")
+    status, _, body = platform.request("/setup/owner", body={**owner, "password": compose_owner.OWNER_PASSWORD})
     check(status == 201, f"setup answered {status}: {body}")
     wait("an Active platform organization", lambda: sql("select status from organizations.organizations where slug='platform'") == "Active")
     token = sign_in_owner(base)
@@ -159,15 +176,21 @@ def main():
     environment = DIRECTORY / ".env"
     if not environment.exists():
         environment.write_text((DIRECTORY / ".env.example").read_text())
-    port = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#")).get("SYNVRO_WEB_PORT", "18080")
+    global metrics_port
+    settings = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#"))
+    port, metrics_port = settings.get("SYNVRO_WEB_PORT", "18080"), settings.get("SYNVRO_METRICS_PORT", "19464")
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as listed:
+        listed.write(hashlib.sha1(BREACHED.encode()).hexdigest().upper() + ":3\n")
+    os.chmod(listed.name, 0o644)  # the web host runs as its own user
+    os.environ["PASSWORDS_BREACHED_LIST_PATH"] = BREACHED_PATH
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as override:
-        override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{MAILPIT_PORT}:8025"\n')
+        override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{MAILPIT_PORT}:8025"\n  web:\n    volumes:\n      - "{listed.name}:{BREACHED_PATH}:ro"\n')
     compose = [*COMPOSE, "-f", "compose.yaml", "-f", override.name]
     os.environ["ADMIN_SIGN_IN_REDIRECT_URI"] = CALLBACK
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}", port)
-        print("OK: a visitor registered at a tenant, confirmed by real mail, chose a password and signed in, and was told by mail when wrong passwords locked the account; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
+        print("OK: first-run setup refused a password on the mounted breached list; a visitor registered at a tenant, confirmed by real mail, chose a password and signed in, and was told by mail when wrong passwords locked the account; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
@@ -176,6 +199,7 @@ def main():
         if os.environ.get("KEEP") != "1":
             subprocess.run([*compose, "down", "-v"], cwd=DIRECTORY, capture_output=True)
         os.unlink(override.name)
+        os.unlink(listed.name)
 
 
 if __name__ == "__main__":
