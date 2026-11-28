@@ -2,6 +2,11 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-28: module 001, password history setting (description only)
+- **Accepted by:** owner, 2026-11-28 (the setting and its range, spec 004).
+- **Contract version:** `1.0.0-draft.5` to `1.0.0-draft.6`. The schema is unchanged (`password` already takes additional properties).
+- **Behaviour without a schema change (module 004):** `settings.password.historyCount` is validated (5 to 24) and enforced. A password chosen anywhere may no longer contain the organization's slug or name (422 `user.password_contains_organization_name`); a reset refuses a recent password. A value stored earlier below 5 counts as 5; one that is not a whole number makes password changes fail until corrected.
+
 ## 2026-11-27: module 015, which chain `audit:verify` checks (additive)
 - **Accepted by:** owner, 2026-11-27 (their own organization's chain; platform callers may choose the platform chain).
 - **Contract version:** `1.0.0-draft` to `1.0.0-draft.1`.

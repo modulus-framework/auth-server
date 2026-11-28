@@ -307,7 +307,7 @@ export interface components {
             reason: string;
         };
         OrganizationSettings: {
-            /** @description `minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform's higher minimum) to 128. */
+            /** @description `minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform's higher minimum) to 128. Optional `historyCount` (integer 5 to 24, default 5): how many of a user's latest passwords, the current one included, a password reset refuses. */
             password: {
                 [key: string]: unknown;
             };
