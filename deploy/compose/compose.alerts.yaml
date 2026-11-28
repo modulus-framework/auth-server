@@ -1,0 +1,25 @@
+# Adds Prometheus and Alertmanager to the development stack, for the alert delivery check (scripts/compose-alert-check.py). Not a production monitoring set-up:
+# no storage is kept, nothing is authenticated or encrypted, and alerts are mailed to the development mail catcher.
+services:
+  prometheus:
+    image: docker.io/prom/prometheus:v3.16.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/tmp/prometheus"]
+    volumes:
+      - ./alerts/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus:/etc/prometheus/rules:ro # the rule files as shipped
+    ports:
+      - "127.0.0.1:${SYNVRO_PROMETHEUS_PORT:-19090}:9090"
+    tmpfs:
+      - /tmp
+    depends_on:
+      - alertmanager
+
+  alertmanager:
+    image: docker.io/prom/alertmanager:v0.35.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/tmp/alertmanager", "--cluster.listen-address="]
+    volumes:
+      - ./alerts/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    tmpfs:
+      - /tmp
+    depends_on:
+      - mailpit

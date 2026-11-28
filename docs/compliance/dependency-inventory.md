@@ -59,6 +59,7 @@
 | HAProxy | Reverse proxy | GPL-2.0 (community) | Claimed | separate service; BRS lists "open-source editions" |
 | Nginx | Reverse proxy | BSD-2-Clause | Claimed | |
 | Prometheus | Metrics (scrapes the in-process `/metrics` endpoint; no Prometheus client package: the host uses `System.Diagnostics.Metrics` and a small text exporter) | Apache-2.0 | Per BRS | |
+| Alertmanager | Alert delivery; in this repository only the delivery check of the development stack (`prom/alertmanager:v0.35.1`, with `prom/prometheus:v3.16.0`; images unmodified, not shipped) | Apache-2.0 | Verified | added 2026-11-28: `LICENSE` of both upstream repositories read (main branch, not the tagged versions); the images' other contents were not examined |
 | Grafana OSS | Dashboards | AGPL-3.0 | Per BRS | optional, separate, unmodified |
 | Docker Engine / Podman | Containers | Apache-2.0 | Per BRS | |
 | Open Policy Agent | Advanced policy (R2) | Apache-2.0 | Per BRS | optional |
