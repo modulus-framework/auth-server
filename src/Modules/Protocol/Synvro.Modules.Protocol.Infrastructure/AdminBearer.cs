@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Web;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.Protocol.Contracts;
@@ -116,6 +117,16 @@ public static class AdminBearer
             if (caller is null)
             {
                 await ProblemResults.From(Error.NotFound("api.not_found", "Not found.")).ExecuteAsync(http);
+                return;
+            }
+
+            // 600 requests a minute for one principal (AS-API-05), counted once the token is known to be good.
+            var organization = http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current ?? throw new OrganizationContextMissingException();
+            var decision = await http.RequestServices.GetRequiredService<RequestLimits>().AdminAsync(organization.OrganizationId.Value, caller.UserId, http.RequestAborted);
+            if (!decision.Allowed)
+            {
+                http.Response.Headers.RetryAfter = RequestLimits.RetryAfterSeconds(decision.RetryAfter);
+                await ProblemResults.From(Error.RateLimited("rate_limit.exceeded", "Too many requests. Try again later.")).ExecuteAsync(http);
                 return;
             }
 

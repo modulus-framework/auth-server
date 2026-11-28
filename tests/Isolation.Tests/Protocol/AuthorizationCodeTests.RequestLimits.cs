@@ -1,0 +1,155 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using System.Net;
+using System.Net.Http.Headers;
+
+namespace Synvro.Isolation.Tests.Protocol;
+
+/// <summary>
+/// The request limits of the security baseline at the token and authorization endpoints and on the admin API (gap G-33; owner decision 2026-11-28, spec 007 section 9). Token: 60 a minute
+/// for a confidential client, counted once its secret is verified, and for a public client per client and address. Authorization: 120 a minute per address. Admin API: 600 a minute per
+/// principal. All per organization.
+/// </summary>
+public sealed partial class AuthorizationCodeTests
+{
+    private static async Task AssertTooManyAsync(HttpResponseMessage response, string code, string field = "error")
+    {
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.InRange(response.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
+        var body = await JsonAsync(response);
+        Assert.Equal(code, body.GetProperty(field).GetString());
+        Assert.False(body.TryGetProperty("access_token", out _));
+    }
+
+    private static async Task SucceedAsync(Func<Task<HttpResponseMessage>> request, int times)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            var response = await request();
+            Assert.True(response.IsSuccessStatusCode, $"request {i + 1} answered {(int)response.StatusCode}");
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OID-002")]
+    [Trait("AS", "AS-OID-16")]
+    public async Task A_confidential_client_gets_sixty_token_requests_a_minute_wherever_they_come_from()
+    {
+        // Wrong secrets, which anyone who knows the id can send, use up nothing of the client's own allowance.
+        await FailAsync(From("198.51.100.99"), 10);
+
+        await SucceedAsync(() => Right(From(Home)), 30);
+        await SucceedAsync(() => Right(From(Elsewhere)), 30);
+
+        await AssertTooManyAsync(await Right(From(Home)), "temporarily_unavailable");
+        await AssertTooManyAsync(await Right(From("198.51.100.9")), "temporarily_unavailable");
+
+        // Another client, and the other endpoints, still answer.
+        await WebTokensAsync();
+        Assert.True((await Right(From(Home), "/connect/introspect")).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OID-002")]
+    [Trait("AS", "AS-OID-16")]
+    public async Task A_public_client_is_counted_for_each_address_and_a_refused_refresh_does_not_use_up_the_token()
+    {
+        var (verifier, challenge) = Pkce();
+        var code = await CodeAsync(challenge, "spa-app", "openid offline_access");
+        var refresh = (await JsonAsync(await ExchangeAsync(From(Home), code, verifier))).GetProperty("refresh_token").GetString()!;
+
+        async Task<HttpResponseMessage> RefreshAsync(string address)
+        {
+            var response = await From(address).PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token", ["client_id"] = "spa-app", ["refresh_token"] = refresh,
+            }));
+            if (response.IsSuccessStatusCode)
+            {
+                refresh = (await JsonAsync(response)).GetProperty("refresh_token").GetString()!;
+            }
+
+            return response;
+        }
+
+        // The code exchange was the first of the sixty.
+        await SucceedAsync(() => RefreshAsync(Home), 59);
+        await AssertTooManyAsync(await RefreshAsync(Home), "temporarily_unavailable");
+
+        // The same refresh token still works: the refusal came before it was redeemed. Somebody else at another address has an allowance of their own.
+        Assert.True((await RefreshAsync(Elsewhere)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OID-002")]
+    [Trait("AS", "AS-OID-17")]
+    public async Task One_address_gets_a_hundred_and_twenty_authorization_requests_a_minute()
+    {
+        var (_, challenge) = Pkce();
+        var url = AuthorizeUrl(challenge: challenge);
+
+        for (var i = 0; i < 120; i++)
+        {
+            // Valid and invalid requests count alike.
+            var response = await GetAsync(From(Home), i % 2 == 0 ? url : AuthorizeUrl(clientId: "nobody", challenge: challenge), withSession: false);
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+
+        var refused = await GetAsync(From(Home), url, withSession: true);
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        Assert.InRange(refused.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
+        Assert.Null(refused.Headers.Location);
+
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await GetAsync(From(Elsewhere), url, withSession: true)).StatusCode);
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await GetAsync(From(Home, "b"), url, withSession: false)).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-004")]
+    [Trait("AS", "AS-API-05")]
+    public async Task One_principal_gets_six_hundred_admin_requests_a_minute_and_the_refusal_is_counted_for_the_organization()
+    {
+        var refusals = new ConcurrentQueue<string>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, l) =>
+            {
+                if (instrument.Name == "synvro.rate_limit.refused.total")
+                {
+                    l.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            var labels = tags.ToArray().ToDictionary(t => t.Key, t => t.Value?.ToString());
+            for (var i = 0; i < value; i++)
+            {
+                refusals.Enqueue($"{labels["limit"]} {labels["organization"]}");
+            }
+        });
+        listener.Start();
+
+        var bot = await JsonAsync(await From(Home).PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = "ops-bot", ["client_secret"] = "bot-secret", ["scope"] = "admin",
+        })));
+        HttpClient WithToken(string address, string token)
+        {
+            var client = From(address);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return client;
+        }
+
+        var token = bot.GetProperty("access_token").GetString()!;
+        await SucceedAsync(() => WithToken(Home, token).GetAsync("/admin/v1/ping"), 600);
+
+        // The allowance is the principal's, not the address's.
+        await AssertTooManyAsync(await WithToken(Elsewhere, token).GetAsync("/admin/v1/ping"), "rate_limit.exceeded", "code");
+        Assert.Contains($"admin {OrgA}", refusals);
+
+        // Another principal at the same address still has theirs.
+        var person = await AdminTokenAsync();
+        Assert.True((await WithToken(Home, person).GetAsync("/admin/v1/ping")).IsSuccessStatusCode);
+    }
+}

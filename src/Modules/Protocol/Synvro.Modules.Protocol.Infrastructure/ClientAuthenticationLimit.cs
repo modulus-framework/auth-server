@@ -1,5 +1,4 @@
 using System.Diagnostics.Metrics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore;
@@ -70,7 +69,7 @@ public sealed class LimitClientAuthentication(IOrganizationContextAccessor conte
     {
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         var http = handlerContext.Transaction.GetHttpRequest()?.HttpContext ?? throw new InvalidOperationException("No HTTP request to limit.");
-        var address = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var address = RequestLimits.AddressOf(http);
         var key = $"r:{organization}:rl:client-auth:{address}";
         var budgets = new List<FailureBudget> { new(key, PerAddress, PendingPerAddress) };
         if (!string.IsNullOrEmpty(clientId))
@@ -87,15 +86,7 @@ public sealed class LimitClientAuthentication(IOrganizationContextAccessor conte
         }
 
         Refused.Add(1);
-        var seconds = Math.Max(1, (int)Math.Ceiling(attempt.RetryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-        // OpenIddict picks the status from the OAuth error; this answer is a 429 (security baseline), so it is set as the response starts.
-        http.Response.OnStarting(() =>
-        {
-            http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            http.Response.Headers.RetryAfter = seconds;
-            return Task.CompletedTask;
-        });
-        handlerContext.Reject(Errors.TemporarilyUnavailable, "Too many failed client authentications. Try again later.");
+        RequestLimits.Refuse(handlerContext, http, attempt.RetryAfter, "Too many failed client authentications. Try again later.");
     }
 }
 

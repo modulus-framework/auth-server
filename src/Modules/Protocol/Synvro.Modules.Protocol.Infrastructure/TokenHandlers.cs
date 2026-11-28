@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Synvro.Modules.Sessions.Contracts;
 using System.Security.Claims;
@@ -15,7 +16,7 @@ namespace Synvro.Modules.Protocol.Infrastructure;
 /// exist and be allowed the grant; a confidential client must authenticate, a public one must not send a secret (PKCE protects it, validated by OpenIddict before this runs).
 /// Unknown client and wrong secret give the same error.
 /// </summary>
-public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, IProtocolClientDirectory clients) : IOpenIddictServerHandler<ValidateTokenRequestContext>
+public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, IProtocolClientDirectory clients, RequestLimits limits) : IOpenIddictServerHandler<ValidateTokenRequestContext>
 {
     internal const string ClientProperty = "synvro.protocol_client";
 
@@ -37,6 +38,11 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
             if (client is null)
             {
                 handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
+                return;
+            }
+
+            if (!await WithinLimitAsync(handlerContext, organization, client.ClientId, confidential: true))
+            {
                 return;
             }
 
@@ -69,8 +75,28 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
                 return;
             }
 
+            if (!await WithinLimitAsync(handlerContext, organization, application.ClientId, application.IsConfidential))
+            {
+                return;
+            }
+
             handlerContext.Transaction.Properties[UserClientProperty] = application;
         }
+    }
+
+    /// <summary>
+    /// 60 token requests a minute (AS-OID-16), asked once the client is authenticated. A code or refresh token is redeemed only after validation, so a refused request does not use it up.
+    /// </summary>
+    private async ValueTask<bool> WithinLimitAsync(ValidateTokenRequestContext handlerContext, Guid organization, string clientId, bool confidential)
+    {
+        var http = handlerContext.Transaction.GetHttpRequest()?.HttpContext ?? throw new InvalidOperationException("No HTTP request to limit.");
+        var decision = await limits.TokenAsync(organization, clientId, confidential ? null : RequestLimits.AddressOf(http), handlerContext.CancellationToken);
+        if (!decision.Allowed)
+        {
+            RequestLimits.Refuse(handlerContext, http, decision.RetryAfter, "Too many token requests. Try again later.");
+        }
+
+        return decision.Allowed;
     }
 }
 

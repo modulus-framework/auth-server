@@ -45,6 +45,7 @@ public static class ProtocolExtensions
         services.AddScoped<ApplicationMirror>();
         services.AddSharedRateLimiting(); // the host registers the counter store
         services.AddScoped<ClientAuthenticationAttempt>();
+        services.AddScoped<RequestLimits>();
         services.AddZeroAtStart(LimitClientAuthentication.PublishZero);
         services.AddScoped<ISessionTokenRevoker, SessionTokenRevoker>();
         services.AddScoped<IUserTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
@@ -102,6 +103,8 @@ public static class ProtocolExtensions
             server.AddEventHandler<ApplyTokenResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ApplyIntrospectionResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ApplyRevocationResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            // The request limits of the security baseline: authorization requests here, token requests in ValidateTokenRequest, the admin API in UseAdminBearer.
+            server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<LimitAuthorizationRequests>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.AuthorizationOrder));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.TokenOrder));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientAndRedirectUri>().SetOrder(ValidateClientAndRedirectUri.Order));
