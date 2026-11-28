@@ -65,3 +65,5 @@
 **Update (2026-11-25):** the MFA Compose check no longer writes to the database; the owner uses the real API.
 
 **Slice (2026-11-25): versioned sealing key (FR-FND-005).** `AesGcmSecretProtector` requires a valid key at construction. Records sealed with key version 1 keep the earlier form (`1 | nonce | tag | ciphertext`), so existing rows and a rollback keep working; later versions write `2 | version | ...`. After moving to version 2 the previous release cannot read new records. Tests: `SecretKeyVersionTests`.
+
+**Slice (2026-11-28): lock event (spec 004, AS-USR-27).** The TOTP store publishes `mfa.locked` (user id only) in the transaction that sets the second step's lock; module 004 emails the user.
