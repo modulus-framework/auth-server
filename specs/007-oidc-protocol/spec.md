@@ -63,6 +63,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-OID-13 [FR-OID-001] Given the OpenID Foundation conformance suite (Basic OP, Config OP), when run against a test organization, then all required tests pass.
 - AS-OID-14 [FR-OID-002] Given the client credentials grant, when the client is authorised for scope orders.read only, then a token requesting orders.write is refused.
 - AS-OID-15 [FR-OID-007] Given a refresh-token family bound to a device, when the device is suspended or revoked, then the next refresh, introspection and userinfo calls fail (`active=false` / 401) even if Valkey is unavailable.
+- AS-OID-16 [FR-OID-002] Given a confidential client whose secret was verified in 60 token requests within a minute, from any addresses, when it asks again, then 429 with `Retry-After`; requests with a wrong secret use up none of that allowance. A public client has 60 a minute for each address, and a refused request does not use up its code or refresh token.
+- AS-OID-17 [FR-OID-002] Given 120 authorization requests from one address within a minute, valid or not, when another arrives, then 429 with `Retry-After` and no redirect; other addresses and other organizations are unaffected.
 
 **Conformance:** OpenID Foundation conformance suite (Basic OP, Config OP, Dynamic-less), plus a test SPA and a confidential web app in `tests/Conformance.Tests`.
 
@@ -84,6 +86,11 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- **Decided 2026-11-28, request limits** (security baseline, "Rate limits"; gap G-33), per organization, answered 429 with `Retry-After`:
+  - **Token endpoint, 60 a minute (owner decision on how a client is counted):** a **confidential** client has one allowance, counted only after its secret is verified, so that nobody who merely knows the id can use it up; a **public** client has one for each address. The baseline says "per client".
+  - **Authorization endpoint:** 120 a minute for one address (baseline). **Admin API:** 600 a minute for one principal, wherever it calls from (baseline; AS-API-05).
+  - **Implementation choices, not owner decisions:** fixed one-minute windows like the other limits, although the baseline says "token bucket", so up to twice a limit can pass around the edge of a window. A token request is counted once the client is authenticated, so requests refused earlier by the protocol checks (for example an unknown or reused code) are not counted. Without Valkey each instance allows half. A refused request is not audited; it raises `synvro_rate_limit_refused_total` by limit and organization. The numbers are fixed, not configurable.
+  - **Already covered:** password reset, 5 emails an hour per account (module 004). One-time codes: the baseline's "5 per 10 minutes per account" is taken to be met by the stricter second-step lock after 5 failures in a row (module 010); successful codes are not limited. Reverse this if the limit must count every attempt.
 - **Decided 2026-11-27 (owner), limit on failed client authentication** (security baseline, "Abuse limits", gave no numbers), at the token, introspection and revocation endpoints, one allowance for the three, per organization:
   - **One client id from one address:** 10 failures a minute **and** 30 in 10 minutes. **One address, whatever it names:** 30 a minute **and** 90 in 10 minutes.
   - **No limit on a client id alone**, although the baseline says "per client and per IP": client ids are not secret, so anyone could stop an application by sending wrong secrets. Guesses spread over many addresses are therefore not limited for one client.
