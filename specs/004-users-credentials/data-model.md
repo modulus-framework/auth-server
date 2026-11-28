@@ -111,7 +111,7 @@ At most one row per user and type. Row-level security as the other tables; no pl
 **Not in the database:** the breached-password list (FR-USR-003) is the operator's file, read by the web host; nothing of it is stored.
 
 ### `users.password_history`
-Last N hashes (N = 5 *(proposed)*) to block reuse.
+Earlier hashes, to block reuse of the last N passwords, the current one included (N = 5, up to 24 per organization): at most N − 1 rows per user.
 
 | Column | Type | Constraints | Class |
 |---|---|---|---|
@@ -119,9 +119,9 @@ Last N hashes (N = 5 *(proposed)*) to block reuse.
 | `organization_id` | uuid | NOT NULL | ID |
 | `user_id` | uuid | NOT NULL | ID |
 | `hash` | text | NOT NULL | SECRET |
-| `created_at` | timestamptz | NOT NULL | OPS |
+| `replaced_at` | timestamptz | NOT NULL | OPS |
 
-**Indexes and constraints:** `(user_id, created_at DESC)`.
+**Indexes and constraints:** `(user_id, replaced_at DESC)`.
 
 ### `users.verification_tokens`
 Single-use email verification (24 h) and password reset (1 h) tokens.
