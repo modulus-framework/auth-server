@@ -67,9 +67,9 @@
 ## Owner recovery (FR-RLM-009, accepted 2026-11-29)
 Ordered; each starts with its failing tests.
 - [x] R001 Domain state machine and its rules (`Domain/OwnerRecovery.cs`; the parts of AS-RLM-19, 21, 23, 24, 25 and 26 that need no storage; `OwnerRecoveryDomainTests`, 22 cases, 21 of which failed against an empty stub). **Nothing can use it yet:** no storage, command or endpoint
-- [ ] R002 Contract in `openapi.yaml` (own commit), permission catalogue and `PermissionCatalogue.cs`
+- [~] R002 Permission catalogue and `PermissionCatalogue.cs` done (three tests in `RbacDomainTests` failed first). Contract drafted in `contracts/owner-recovery.openapi.patch`, **not applied**: `ApiTests.The_implemented_routes_match_the_openapi_contract_exactly` requires the contract and the served routes to match
 - [ ] R003 Migration `owner_recoveries` with RLS, repository, one open recovery (AS-RLM-22)
-- [ ] R004 Request, approve and cancel commands with step-up and audit in both trails (AS-RLM-19..22, 24, 27, 28; isolation tests)
+- [ ] R004 Request, approve and cancel commands with step-up and audit in both trails (AS-RLM-19..22, 24, 27, 28; isolation tests). With the endpoints: `git apply contracts/owner-recovery.openapi.patch` (own commit), raise the operation count in the route test, `npm run generate:api -w shared`, add `contract-changes.md`. **Cancel and the owner's read must check that the actor is a person holding the `organization-owner` role:** a tenant can put `organization.owner_recovery.cancel` in a custom role, so the permission alone is not enough
 - [ ] R005 Worker: expiry, end on state change; notices to owners at request time (AS-RLM-23, 25; module 003 templates)
 - [ ] R006 Send and accept the invitation (AS-RLM-23, 24, 26, 28). **Blocked by Q9** (spec section 9)
 - [ ] R007 Plan check: a new owner can remove or suspend an earlier owner with the existing operations (Q3)

@@ -1,0 +1,2434 @@
+diff --git a/specs/001-organization-tenancy/contracts/openapi.yaml b/specs/001-organization-tenancy/contracts/openapi.yaml
+index 88817b2..e821b87 100644
+--- a/specs/001-organization-tenancy/contracts/openapi.yaml
++++ b/specs/001-organization-tenancy/contracts/openapi.yaml
+@@ -1,1062 +1,1367 @@
+-# OpenAPI 3.1 contract for module 001 (organization-tenancy). Draft generated from contracts.md and spec.md on 2026-11-20; hand-maintained afterwards.
+-openapi: 3.1.0
+-info:
+-  title: Synvro Organization and tenancy API
+-  version: 1.0.0-draft.7
+-  description: 'Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import,
+-    reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
+-
+-
+-    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match,
+-    camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.'
+-  license:
+-    name: MIT
+-    identifier: MIT
+-servers:
+-- url: https://{organizationHost}
+-  variables:
+-    organizationHost:
+-      default: acme.auth.localhost
+-tags:
+-- name: Organizations
+-paths:
+-  /admin/v1/organizations:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: createOrganization
+-      summary: Create an organization (starts the provisioning saga)
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.create
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/OrganizationCreate'
+-      responses:
+-        '202':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-          headers:
+-            Location:
+-              schema:
+-                type: string
+-              description: URL of the created resource
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-    get:
+-      tags:
+-      - Organizations
+-      operationId: listOrganizations
+-      summary: List organizations
+-      parameters:
+-      - name: status
+-        in: query
+-        required: false
+-        schema:
+-          $ref: '#/components/schemas/OrganizationStatus'
+-      - name: q
+-        in: query
+-        required: false
+-        schema:
+-          type: string
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.read
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/PageOrganization'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}:
+-    get:
+-      tags:
+-      - Organizations
+-      operationId: getOrganization
+-      summary: Get an organization
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.read
+-      x-organization-scoped: true
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-          headers:
+-            ETag:
+-              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-    patch:
+-      tags:
+-      - Organizations
+-      operationId: updateOrganization
+-      summary: Update organization name
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.update
+-      x-organization-scoped: true
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/OrganizationPatch'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-          headers:
+-            ETag:
+-              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-        '412':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
+-  /admin/v1/organizations/{organizationId}/owner-invitation:
+-    put:
+-      tags:
+-      - Organizations
+-      operationId: replaceOwnerInvitation
+-      summary: Invite a different address as the first owner
+-      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop
+-        working when the request succeeds. The answer says nothing about the organization's users.
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.create
+-      x-step-up:
+-        max_age_seconds: 300
+-      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.replace
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/OwnerInvitationReplace'
+-      responses:
+-        '202':
+-          description: Accepted; the mail is sent asynchronously
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/OwnerInvitation'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}/owner-invitation:resend:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: resendOwnerInvitation
+-      summary: Send the owner invitation again
+-      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop
+-        working when the request succeeds. The answer says nothing about the organization's users.
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.create
+-      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.resend
+-      responses:
+-        '202':
+-          description: Accepted; the mail is sent asynchronously
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/OwnerInvitation'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}:suspend:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: organizationSuspend
+-      summary: 'Suspend: all auth refused, sessions invalid'
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.suspend
+-      x-organization-scoped: true
+-      x-step-up:
+-        max_age_seconds: 300
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/StatusChange'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}:activate:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: organizationActivate
+-      summary: Activate a suspended organization
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.suspend
+-      x-organization-scoped: true
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/StatusChange'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}:archive:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: organizationArchive
+-      summary: 'Archive: read-only, no auth'
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.archive
+-      x-organization-scoped: true
+-      x-step-up:
+-        max_age_seconds: 300
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/StatusChange'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}:delete:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: organizationDelete
+-      summary: Move to PendingDeletion (grace period, slug reserved)
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.delete
+-      x-organization-scoped: true
+-      x-step-up:
+-        max_age_seconds: 300
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/StatusChange'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}:restore:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: organizationRestore
+-      summary: Restore from PendingDeletion or Archived
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.restore
+-      x-organization-scoped: true
+-      x-step-up:
+-        max_age_seconds: 300
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/StatusChange'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/Organization'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations/{organizationId}/settings:
+-    get:
+-      tags:
+-      - Organizations
+-      operationId: getOrganizationSettings
+-      summary: Get organization settings
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.settings.read
+-      x-organization-scoped: true
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/OrganizationSettings'
+-          headers:
+-            ETag:
+-              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-    put:
+-      tags:
+-      - Organizations
+-      operationId: putOrganizationSettings
+-      summary: Replace settings (validated against platform ceilings)
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.settings.update
+-      x-organization-scoped: true
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/OrganizationSettings'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/OrganizationSettings'
+-          headers:
+-            ETag:
+-              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-        '412':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
+-  /admin/v1/organizations:validate-hostname:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: validateHostname
+-      summary: Validate and check availability of a hostname
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.create
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/HostnameCheck'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/HostnameCheckResult'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-  /admin/v1/organizations/{organizationId}/config:export:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: exportOrganizationConfig
+-      summary: Export organization configuration (no secrets, no users by default)
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.config.export
+-      x-organization-scoped: true
+-      x-audit: written in the same transaction (Constitution V)
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/ConfigDocument'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '404':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-  /admin/v1/organizations:import:
+-    post:
+-      tags:
+-      - Organizations
+-      operationId: importOrganizationConfig
+-      summary: Import configuration (dry-run returns a diff)
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.config.import
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: '#/components/schemas/ImportRequest'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/ImportResult'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-  /admin/v1/reserved-slugs:
+-    get:
+-      tags:
+-      - Organizations
+-      operationId: listReservedSlugs
+-      summary: List reserved slugs
+-      description: Platform callers only; holding the permission in another organization is not enough.
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: organization.read
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/PageReservedSlug'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '409':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-        '503':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+-    put:
+-      tags:
+-      - Organizations
+-      operationId: putReservedSlugs
+-      summary: Replace reserved slugs (platform owner only)
+-      parameters:
+-      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+-      security:
+-      - bearerAuth: []
+-      x-required-permission: platform.reserved_slugs.manage
+-      x-step-up:
+-        max_age_seconds: 300
+-      x-audit: written in the same transaction (Constitution V)
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              type: array
+-              items:
+-                $ref: '#/components/schemas/ReservedSlug'
+-      responses:
+-        '200':
+-          description: Success
+-          content:
+-            application/json:
+-              schema:
+-                $ref: '#/components/schemas/PageReservedSlug'
+-        '400':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+-        '401':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+-        '403':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+-        '422':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+-        '429':
+-          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+-components:
+-  schemas:
+-    Organization:
+-      type: object
+-      properties:
+-        id:
+-          type: string
+-          format: uuid
+-        slug:
+-          type: string
+-        name:
+-          type: string
+-        status:
+-          $ref: '#/components/schemas/OrganizationStatus'
+-        primaryHostname:
+-          type: string
+-        issuer:
+-          type: string
+-          format: uri
+-        settingsVersion:
+-          type: integer
+-        createdAt:
+-          type: string
+-          format: date-time
+-        updatedAt:
+-          type: string
+-          format: date-time
+-      required:
+-      - id
+-      - slug
+-      - name
+-      - status
+-      - primaryHostname
+-      - issuer
+-      - settingsVersion
+-      - createdAt
+-      - updatedAt
+-    OrganizationStatus:
+-      type: string
+-      enum:
+-      - Provisioning
+-      - Active
+-      - Suspended
+-      - Archived
+-      - PendingDeletion
+-      - Deleted
+-    OrganizationCreate:
+-      type: object
+-      properties:
+-        name:
+-          type: string
+-        slug:
+-          type: string
+-        primaryHostname:
+-          type: string
+-        template:
+-          type: string
+-          description: Not supported yet. Sending it returns 422 organization.field_not_supported.
+-        ownerEmail:
+-          type: string
+-          format: email
+-          maxLength: 254
+-          description: The future organization-owner. That person is invited into the new organization once it is Active and holds
+-            the role only after accepting. Never returned, logged or put in an event.
+-      required:
+-      - name
+-      - slug
+-      - primaryHostname
+-      - ownerEmail
+-    OwnerInvitationReplace:
+-      type: object
+-      properties:
+-        ownerEmail:
+-          type: string
+-          format: email
+-          maxLength: 254
+-      required:
+-      - ownerEmail
+-    OwnerInvitation:
+-      type: object
+-      properties:
+-        organizationId:
+-          type: string
+-          format: uuid
+-        status:
+-          type: string
+-          enum:
+-          - pending
+-        requestedAt:
+-          type: string
+-          format: date-time
+-      required:
+-      - organizationId
+-      - status
+-      - requestedAt
+-    OrganizationPatch:
+-      type: object
+-      properties:
+-        name:
+-          type: string
+-    StatusChange:
+-      type: object
+-      properties:
+-        reason:
+-          type: string
+-      required:
+-      - reason
+-    OrganizationSettings:
+-      type: object
+-      description: 'Only settings that are enforced can be set. Any other value than the default, an unknown name or an unknown part of the document is 422 `settings.invalid`, with `settings.not_supported` or `settings.unknown_setting` for each.'
+-      properties:
+-        password:
+-          type: object
+-          additionalProperties: true
+-          description: '`minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform''s higher minimum) to 128. Optional `historyCount` (integer 5 to 24, default 5): how many of a user''s latest passwords, the current one included, a password reset refuses.'
+-        mfa:
+-          type: object
+-          additionalProperties: true
+-        session:
+-          type: object
+-          additionalProperties: true
+-          description: '`absoluteLifetimeMinutes` (required positive integer, 720 when never chosen): how long after sign-in a session may live, never above the platform''s maximum (default 43200). It also ends code and refresh token exchanges of that sign-in. A shorter value applies to sessions already open; a longer one only to new sign-ins. Idle timeout and concurrent-session limit are not settings yet.'
+-        registration:
+-          type: object
+-          additionalProperties: true
+-          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. `enabled` has no effect and may only be `false`.'
+-        recovery:
+-          type: object
+-          additionalProperties: true
+-          description: 'Not available yet: only `{"enabled": true}` or an empty object. Password reset is always available.'
+-        allowedOrigins:
+-          type: array
+-          items:
+-            type: string
+-          description: 'Not available yet: must be empty.'
+-        issuer:
+-          type: string
+-          format: uri
+-          description: 'Not available yet: must be absent.'
+-        email:
+-          type: object
+-          additionalProperties: true
+-          description: 'Not available yet: absent or empty. Mail settings are managed through module 003.'
+-        settingsVersion:
+-          type: integer
+-      required:
+-      - password
+-      - mfa
+-      - session
+-      - registration
+-      - recovery
+-      - allowedOrigins
+-      - settingsVersion
+-    HostnameCheck:
+-      type: object
+-      properties:
+-        hostname:
+-          type: string
+-      required:
+-      - hostname
+-    HostnameCheckResult:
+-      type: object
+-      properties:
+-        valid:
+-          type: boolean
+-        available:
+-          type: boolean
+-        reasons:
+-          type: array
+-          items:
+-            type: string
+-      required:
+-      - valid
+-      - available
+-      - reasons
+-    ConfigDocument:
+-      type: object
+-      properties:
+-        schemaVersion:
+-          type: integer
+-        organization:
+-          type: object
+-          additionalProperties: true
+-        settings:
+-          type: object
+-          additionalProperties: true
+-        applications:
+-          type: array
+-          items:
+-            type: object
+-            additionalProperties: true
+-        scopes:
+-          type: array
+-          items:
+-            type: object
+-            additionalProperties: true
+-        roles:
+-          type: array
+-          items:
+-            type: object
+-            additionalProperties: true
+-        identityProviders:
+-          type: array
+-          items:
+-            type: object
+-            additionalProperties: true
+-      required:
+-      - schemaVersion
+-      - organization
+-      - settings
+-      - applications
+-      - scopes
+-      - roles
+-      - identityProviders
+-    ImportRequest:
+-      type: object
+-      properties:
+-        document:
+-          $ref: '#/components/schemas/ConfigDocument'
+-        dryRun:
+-          type: boolean
+-        ownerEmail:
+-          type: string
+-          format: email
+-          maxLength: 254
+-          description: Required when dryRun is false, because a real import creates an organization (as in OrganizationCreate).
+-      required:
+-      - document
+-      - dryRun
+-    ImportResult:
+-      type: object
+-      properties:
+-        dryRun:
+-          type: boolean
+-        diff:
+-          type: array
+-          items:
+-            type: object
+-            additionalProperties: true
+-        createdOrganizationId:
+-          type: string
+-          format: uuid
+-      required:
+-      - dryRun
+-      - diff
+-    ReservedSlug:
+-      type: object
+-      properties:
+-        slug:
+-          type: string
+-        reason:
+-          type: string
+-        reservedUntil:
+-          type: string
+-          format: date-time
+-      required:
+-      - slug
+-      - reason
+-    PageOrganization:
+-      type: object
+-      required:
+-      - items
+-      properties:
+-        items:
+-          type: array
+-          items:
+-            $ref: '#/components/schemas/Organization'
+-        nextCursor:
+-          type:
+-          - string
+-          - 'null'
+-          description: Opaque cursor; null on the last page.
+-    PageReservedSlug:
+-      type: object
+-      required:
+-      - items
+-      properties:
+-        items:
+-          type: array
+-          items:
+-            $ref: '#/components/schemas/ReservedSlug'
+-        nextCursor:
+-          type:
+-          - string
+-          - 'null'
+-          description: Opaque cursor; null on the last page.
+-  securitySchemes:
+-    bearerAuth:
+-      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/bearerAuth
++# OpenAPI 3.1 contract for module 001 (organization-tenancy). Draft generated from contracts.md and spec.md on 2026-11-20; hand-maintained afterwards.
++openapi: 3.1.0
++info:
++  title: Synvro Organization and tenancy API
++  version: 1.0.0-draft.7
++  description: 'Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import,
++    reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
++
++
++    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match,
++    camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.'
++  license:
++    name: MIT
++    identifier: MIT
++servers:
++- url: https://{organizationHost}
++  variables:
++    organizationHost:
++      default: acme.auth.localhost
++tags:
++- name: Organizations
++paths:
++  /admin/v1/organizations:
++    post:
++      tags:
++      - Organizations
++      operationId: createOrganization
++      summary: Create an organization (starts the provisioning saga)
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.create
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/OrganizationCreate'
++      responses:
++        '202':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++          headers:
++            Location:
++              schema:
++                type: string
++              description: URL of the created resource
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++    get:
++      tags:
++      - Organizations
++      operationId: listOrganizations
++      summary: List organizations
++      parameters:
++      - name: status
++        in: query
++        required: false
++        schema:
++          $ref: '#/components/schemas/OrganizationStatus'
++      - name: q
++        in: query
++        required: false
++        schema:
++          type: string
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.read
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/PageOrganization'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}:
++    get:
++      tags:
++      - Organizations
++      operationId: getOrganization
++      summary: Get an organization
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.read
++      x-organization-scoped: true
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++          headers:
++            ETag:
++              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++    patch:
++      tags:
++      - Organizations
++      operationId: updateOrganization
++      summary: Update organization name
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.update
++      x-organization-scoped: true
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/OrganizationPatch'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++          headers:
++            ETag:
++              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++        '412':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
++  /admin/v1/organizations/{organizationId}/owner-invitation:
++    put:
++      tags:
++      - Organizations
++      operationId: replaceOwnerInvitation
++      summary: Invite a different address as the first owner
++      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop
++        working when the request succeeds. The answer says nothing about the organization's users.
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.create
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.replace
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/OwnerInvitationReplace'
++      responses:
++        '202':
++          description: Accepted; the mail is sent asynchronously
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerInvitation'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}/owner-invitation:resend:
++    post:
++      tags:
++      - Organizations
++      operationId: resendOwnerInvitation
++      summary: Send the owner invitation again
++      description: Only while no owner has accepted, and only while the organization is Provisioning or Active. Earlier links stop
++        working when the request succeeds. The answer says nothing about the organization's users.
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.create
++      x-audit: written in the same transaction (Constitution V), action organization.owner_invitation.resend
++      responses:
++        '202':
++          description: Accepted; the mail is sent asynchronously
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerInvitation'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}/owner-recoveries:
++    get:
++      tags:
++      - Organizations
++      operationId: listOwnerRecoveries
++      summary: "Owner recoveries of an organization, for platform administrators"
++      description: "Newest first. Shows what an approver must see before approving. It says nothing about the organization's users."
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.owner_recovery.approve
++      responses:
++        '200':
++          description: OK
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerRecoveryList'
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++    post:
++      tags:
++      - Organizations
++      operationId: requestOwnerRecovery
++      summary: "Request recovery of an organization whose owner lost access"
++      description: "FR-RLM-009. Only for an Active organization, not the Platform Organization, in which an owner has accepted. The address cannot be changed afterwards. The answer is the same whether or not the address belongs to a user of the organization."
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IdempotencyKey
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.owner_recovery.request
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.owner_recovery.request
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/OwnerRecoveryRequest'
++      responses:
++        '201':
++          description: Requested; waiting for two approvals
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerRecovery'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}/owner-recoveries/{recoveryId}:approve:
++    post:
++      tags:
++      - Organizations
++      operationId: approveOwnerRecovery
++      summary: "Approve an owner recovery"
++      description: "Two administrators other than the requester, at least one a platform owner, within 7 days. The second approval starts a waiting period of 72 hours."
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - name: recoveryId
++        in: path
++        required: true
++        schema:
++          type: string
++          format: uuid
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.owner_recovery.approve
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.owner_recovery.approve
++      responses:
++        '200':
++          description: OK
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerRecovery'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}/owner-recovery:
++    get:
++      tags:
++      - Organizations
++      operationId: getOpenOwnerRecovery
++      summary: "The open recovery, for the organization's owners"
++      description: "404 when none is open. Only a holder of the organization-owner role is answered; holding the permission through another role is not enough."
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.owner_recovery.cancel
++      x-organization-scoped: true
++      responses:
++        '200':
++          description: OK
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerRecoveryNotice'
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}/owner-recovery/{recoveryId}:cancel:
++    post:
++      tags:
++      - Organizations
++      operationId: cancelOwnerRecovery
++      summary: "Cancel an open recovery, as a current owner"
++      description: "Ends the recovery and any link already sent. Only a signed-in person holding the organization-owner role; holding the permission through another role is not enough."
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - name: recoveryId
++        in: path
++        required: true
++        schema:
++          type: string
++          format: uuid
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.owner_recovery.cancel
++      x-organization-scoped: true
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.owner_recovery.cancel
++      responses:
++        '200':
++          description: OK
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OwnerRecoveryNotice'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}:suspend:
++    post:
++      tags:
++      - Organizations
++      operationId: organizationSuspend
++      summary: 'Suspend: all auth refused, sessions invalid'
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.suspend
++      x-organization-scoped: true
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/StatusChange'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}:activate:
++    post:
++      tags:
++      - Organizations
++      operationId: organizationActivate
++      summary: Activate a suspended organization
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.suspend
++      x-organization-scoped: true
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/StatusChange'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}:archive:
++    post:
++      tags:
++      - Organizations
++      operationId: organizationArchive
++      summary: 'Archive: read-only, no auth'
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.archive
++      x-organization-scoped: true
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/StatusChange'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}:delete:
++    post:
++      tags:
++      - Organizations
++      operationId: organizationDelete
++      summary: Move to PendingDeletion (grace period, slug reserved)
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.delete
++      x-organization-scoped: true
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/StatusChange'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}:restore:
++    post:
++      tags:
++      - Organizations
++      operationId: organizationRestore
++      summary: Restore from PendingDeletion or Archived
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.restore
++      x-organization-scoped: true
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/StatusChange'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Organization'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations/{organizationId}/settings:
++    get:
++      tags:
++      - Organizations
++      operationId: getOrganizationSettings
++      summary: Get organization settings
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.settings.read
++      x-organization-scoped: true
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OrganizationSettings'
++          headers:
++            ETag:
++              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++    put:
++      tags:
++      - Organizations
++      operationId: putOrganizationSettings
++      summary: Replace settings (validated against platform ceilings)
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.settings.update
++      x-organization-scoped: true
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/OrganizationSettings'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/OrganizationSettings'
++          headers:
++            ETag:
++              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++        '412':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
++  /admin/v1/organizations:validate-hostname:
++    post:
++      tags:
++      - Organizations
++      operationId: validateHostname
++      summary: Validate and check availability of a hostname
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.create
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/HostnameCheck'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/HostnameCheckResult'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++  /admin/v1/organizations/{organizationId}/config:export:
++    post:
++      tags:
++      - Organizations
++      operationId: exportOrganizationConfig
++      summary: Export organization configuration (no secrets, no users by default)
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.config.export
++      x-organization-scoped: true
++      x-audit: written in the same transaction (Constitution V)
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/ConfigDocument'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '404':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++  /admin/v1/organizations:import:
++    post:
++      tags:
++      - Organizations
++      operationId: importOrganizationConfig
++      summary: Import configuration (dry-run returns a diff)
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.config.import
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/ImportRequest'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/ImportResult'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++  /admin/v1/reserved-slugs:
++    get:
++      tags:
++      - Organizations
++      operationId: listReservedSlugs
++      summary: List reserved slugs
++      description: Platform callers only; holding the permission in another organization is not enough.
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: organization.read
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/PageReservedSlug'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '409':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++        '503':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
++    put:
++      tags:
++      - Organizations
++      operationId: putReservedSlugs
++      summary: Replace reserved slugs (platform owner only)
++      parameters:
++      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
++      security:
++      - bearerAuth: []
++      x-required-permission: platform.reserved_slugs.manage
++      x-step-up:
++        max_age_seconds: 300
++      x-audit: written in the same transaction (Constitution V)
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              type: array
++              items:
++                $ref: '#/components/schemas/ReservedSlug'
++      responses:
++        '200':
++          description: Success
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/PageReservedSlug'
++        '400':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
++        '401':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
++        '403':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
++        '422':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
++        '429':
++          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
++components:
++  schemas:
++    Organization:
++      type: object
++      properties:
++        id:
++          type: string
++          format: uuid
++        slug:
++          type: string
++        name:
++          type: string
++        status:
++          $ref: '#/components/schemas/OrganizationStatus'
++        primaryHostname:
++          type: string
++        issuer:
++          type: string
++          format: uri
++        settingsVersion:
++          type: integer
++        createdAt:
++          type: string
++          format: date-time
++        updatedAt:
++          type: string
++          format: date-time
++      required:
++      - id
++      - slug
++      - name
++      - status
++      - primaryHostname
++      - issuer
++      - settingsVersion
++      - createdAt
++      - updatedAt
++    OrganizationStatus:
++      type: string
++      enum:
++      - Provisioning
++      - Active
++      - Suspended
++      - Archived
++      - PendingDeletion
++      - Deleted
++    OrganizationCreate:
++      type: object
++      properties:
++        name:
++          type: string
++        slug:
++          type: string
++        primaryHostname:
++          type: string
++        template:
++          type: string
++          description: Not supported yet. Sending it returns 422 organization.field_not_supported.
++        ownerEmail:
++          type: string
++          format: email
++          maxLength: 254
++          description: The future organization-owner. That person is invited into the new organization once it is Active and holds
++            the role only after accepting. Never returned, logged or put in an event.
++      required:
++      - name
++      - slug
++      - primaryHostname
++      - ownerEmail
++    OwnerInvitationReplace:
++      type: object
++      properties:
++        ownerEmail:
++          type: string
++          format: email
++          maxLength: 254
++      required:
++      - ownerEmail
++    OwnerInvitation:
++      type: object
++      properties:
++        organizationId:
++          type: string
++          format: uuid
++        status:
++          type: string
++          enum:
++          - pending
++        requestedAt:
++          type: string
++          format: date-time
++      required:
++      - organizationId
++      - status
++      - requestedAt
++    OwnerRecoveryStatus:
++      type: string
++      enum:
++      - AwaitingApproval
++      - Waiting
++      - Invited
++      - Accepted
++      - Cancelled
++      - Expired
++    OwnerRecoveryRequest:
++      type: object
++      additionalProperties: false
++      properties:
++        ownerEmail:
++          type: string
++          format: email
++          maxLength: 254
++        reason:
++          type: string
++          minLength: 1
++          maxLength: 500
++        ticketReference:
++          type: string
++          minLength: 1
++          maxLength: 100
++      required:
++      - ownerEmail
++      - reason
++      - ticketReference
++    OwnerRecovery:
++      type: object
++      properties:
++        id:
++          type: string
++          format: uuid
++        organizationId:
++          type: string
++          format: uuid
++        status:
++          $ref: '#/components/schemas/OwnerRecoveryStatus'
++        ownerEmail:
++          type: string
++          format: email
++          description: Absent once the recovery is in a final state.
++        reason:
++          type: string
++        ticketReference:
++          type: string
++        requestedBy:
++          type: string
++          format: uuid
++        approvedBy:
++          type: array
++          maxItems: 2
++          items:
++            type: string
++            format: uuid
++        requestedAt:
++          type: string
++          format: date-time
++        approvalDeadline:
++          type: string
++          format: date-time
++        invitationNotBefore:
++          type: string
++          format: date-time
++          description: Present once both approvals are given.
++      required:
++      - id
++      - organizationId
++      - status
++      - reason
++      - ticketReference
++      - requestedBy
++      - approvedBy
++      - requestedAt
++      - approvalDeadline
++    OwnerRecoveryList:
++      type: object
++      properties:
++        items:
++          type: array
++          items:
++            $ref: '#/components/schemas/OwnerRecovery'
++      required:
++      - items
++    OwnerRecoveryNotice:
++      type: object
++      description: What a current owner sees to decide whether to cancel. It names no platform administrator.
++      properties:
++        id:
++          type: string
++          format: uuid
++        status:
++          $ref: '#/components/schemas/OwnerRecoveryStatus'
++        ownerEmail:
++          type: string
++          format: email
++        requestedAt:
++          type: string
++          format: date-time
++        invitationNotBefore:
++          type: string
++          format: date-time
++      required:
++      - id
++      - status
++      - requestedAt
++    OrganizationPatch:
++      type: object
++      properties:
++        name:
++          type: string
++    StatusChange:
++      type: object
++      properties:
++        reason:
++          type: string
++      required:
++      - reason
++    OrganizationSettings:
++      type: object
++      description: 'Only settings that are enforced can be set. Any other value than the default, an unknown name or an unknown part of the document is 422 `settings.invalid`, with `settings.not_supported` or `settings.unknown_setting` for each.'
++      properties:
++        password:
++          type: object
++          additionalProperties: true
++          description: '`minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform''s higher minimum) to 128. Optional `historyCount` (integer 5 to 24, default 5): how many of a user''s latest passwords, the current one included, a password reset refuses.'
++        mfa:
++          type: object
++          additionalProperties: true
++        session:
++          type: object
++          additionalProperties: true
++          description: '`absoluteLifetimeMinutes` (required positive integer, 720 when never chosen): how long after sign-in a session may live, never above the platform''s maximum (default 43200). It also ends code and refresh token exchanges of that sign-in. A shorter value applies to sessions already open; a longer one only to new sign-ins. Idle timeout and concurrent-session limit are not settings yet.'
++        registration:
++          type: object
++          additionalProperties: true
++          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. `enabled` has no effect and may only be `false`.'
++        recovery:
++          type: object
++          additionalProperties: true
++          description: 'Not available yet: only `{"enabled": true}` or an empty object. Password reset is always available.'
++        allowedOrigins:
++          type: array
++          items:
++            type: string
++          description: 'Not available yet: must be empty.'
++        issuer:
++          type: string
++          format: uri
++          description: 'Not available yet: must be absent.'
++        email:
++          type: object
++          additionalProperties: true
++          description: 'Not available yet: absent or empty. Mail settings are managed through module 003.'
++        settingsVersion:
++          type: integer
++      required:
++      - password
++      - mfa
++      - session
++      - registration
++      - recovery
++      - allowedOrigins
++      - settingsVersion
++    HostnameCheck:
++      type: object
++      properties:
++        hostname:
++          type: string
++      required:
++      - hostname
++    HostnameCheckResult:
++      type: object
++      properties:
++        valid:
++          type: boolean
++        available:
++          type: boolean
++        reasons:
++          type: array
++          items:
++            type: string
++      required:
++      - valid
++      - available
++      - reasons
++    ConfigDocument:
++      type: object
++      properties:
++        schemaVersion:
++          type: integer
++        organization:
++          type: object
++          additionalProperties: true
++        settings:
++          type: object
++          additionalProperties: true
++        applications:
++          type: array
++          items:
++            type: object
++            additionalProperties: true
++        scopes:
++          type: array
++          items:
++            type: object
++            additionalProperties: true
++        roles:
++          type: array
++          items:
++            type: object
++            additionalProperties: true
++        identityProviders:
++          type: array
++          items:
++            type: object
++            additionalProperties: true
++      required:
++      - schemaVersion
++      - organization
++      - settings
++      - applications
++      - scopes
++      - roles
++      - identityProviders
++    ImportRequest:
++      type: object
++      properties:
++        document:
++          $ref: '#/components/schemas/ConfigDocument'
++        dryRun:
++          type: boolean
++        ownerEmail:
++          type: string
++          format: email
++          maxLength: 254
++          description: Required when dryRun is false, because a real import creates an organization (as in OrganizationCreate).
++      required:
++      - document
++      - dryRun
++    ImportResult:
++      type: object
++      properties:
++        dryRun:
++          type: boolean
++        diff:
++          type: array
++          items:
++            type: object
++            additionalProperties: true
++        createdOrganizationId:
++          type: string
++          format: uuid
++      required:
++      - dryRun
++      - diff
++    ReservedSlug:
++      type: object
++      properties:
++        slug:
++          type: string
++        reason:
++          type: string
++        reservedUntil:
++          type: string
++          format: date-time
++      required:
++      - slug
++      - reason
++    PageOrganization:
++      type: object
++      required:
++      - items
++      properties:
++        items:
++          type: array
++          items:
++            $ref: '#/components/schemas/Organization'
++        nextCursor:
++          type:
++          - string
++          - 'null'
++          description: Opaque cursor; null on the last page.
++    PageReservedSlug:
++      type: object
++      required:
++      - items
++      properties:
++        items:
++          type: array
++          items:
++            $ref: '#/components/schemas/ReservedSlug'
++        nextCursor:
++          type:
++          - string
++          - 'null'
++          description: Opaque cursor; null on the last page.
++  securitySchemes:
++    bearerAuth:
++      $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/securitySchemes/bearerAuth
