@@ -30,7 +30,7 @@ After changing a contract: `npm run generate:api -w shared` in `web/`, and `dotn
 3. The remaining Console screens (spec 017, FR-CON-004).
 4. A tested production deployment, then an independent security test.
 
-CI was skipped on the owner's instruction (2026-11-25). When it resumes, start with G-03 and G-04: push, read the results, and add the web tests and the two newer Compose checks, which CI does not run.
+CI was skipped on the owner's instruction (2026-11-25). On 2026-11-29 the workflow gained the web job, the alert rule tests and the registration, Console, browser and alert checks (G-03). On Windows the same day the rule tests, the alert check and the web tests, type checks and builds passed on a fresh clone; the Playwright install step and the new jobs themselves have never run. Next for G-03 and G-04: push and read the results.
 
 **Waiting for the owner:**
 - Reading the CI results of the push of 2026-11-28 (`db7fcb5`) on GitHub: they cannot be read from the development machine. Later pushes happen only when asked (row 22 below).
