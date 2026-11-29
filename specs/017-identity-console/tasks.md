@@ -36,3 +36,5 @@
 **Slice (2026-11-26):** the settings screen offers the minimum password length (12 to 128), now that it is enforced.
 
 **Slice (2026-11-26):** it also offers the sign-in session lifetime in minutes (1 to 43200; a lower platform ceiling is reported on saving), and says that a shorter time ends sessions already open, the administrator's own included.
+
+**Slice (2026-11-29): password history in the settings screen (AS-CON-11, AS-USR-33).** The screen offers `password.historyCount` (5 to 24), shows 5 when none is stored and does not write the value unless it is changed. Tests: `settings-screen.test.tsx` (failed before the field existed). The browser run passes with the field on the screen but does not edit it.
