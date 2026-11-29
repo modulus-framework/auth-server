@@ -63,6 +63,9 @@ public sealed class AuditTargetTests
         yield return Of(new FailProvisioningStepCommand(Id, "keys", "e"), new ProvisioningOutcome(Id, default), "organization", Id);
         yield return Of(new ResendOwnerInvitationCommand(Id), new OwnerInvitationDto(Id, "Requested", At), "organization", Id);
         yield return Of(new ReplaceOwnerInvitationCommand(Id, "owner@example.com"), new OwnerInvitationDto(Id, "Requested", At), "organization", Id);
+        yield return Of(new RequestOwnerRecoveryCommand(Id, "owner@example.com", "r", "t"), new OwnerRecoveryRef(Other), "organization", Id);
+        yield return Of(new ApproveOwnerRecoveryCommand(Id, Other), new OwnerRecoveryRef(Other), "organization", Id);
+        yield return Of(new CancelOwnerRecoveryCommand(Other), new OwnerRecoveryNoticeDto(Other, "Cancelled", null, At, null), "organization", Current);
         yield return Of(new UpdateOrganizationSettingsCommand(null, 1), new SettingsResult(null!, 2), "organization", Current);
         yield return Of(new RenameOrganizationCommand("Acme", 1), new OrganizationResource(Organization(Current), 2), "organization", Current);
         yield return Of(new ExportOrganizationConfigCommand(), (ConfigDocumentDto)new(1, [], [], [], [], [], []), "organization", Current);

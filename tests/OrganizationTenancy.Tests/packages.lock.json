@@ -148,6 +148,13 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.authorization.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
       "synvro.modules.organizationtenancy.api": {
         "type": "Project",
         "dependencies": {
@@ -165,8 +172,10 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
-          "Synvro.Modules.OrganizationTenancy.Domain": "[1.0.0, )"
+          "Synvro.Modules.OrganizationTenancy.Domain": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.organizationtenancy.contracts": {
@@ -194,6 +203,13 @@
           "Synvro.Modules.OrganizationTenancy.Application": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.platformbootstrap.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
         }
       },
       "Npgsql": {

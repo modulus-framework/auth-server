@@ -131,3 +131,26 @@ internal sealed class InMemoryOrganizationRepository : IOrganizationRepository
     public Task<bool> UpdateNameAsync(OrganizationId id, string name, int expectedRowVersion, DateTimeOffset now, CancellationToken ct) =>
         Task.FromResult(Items.ContainsKey(id.Value) && expectedRowVersion == 1);
 }
+
+internal sealed class InMemoryOwnerRecoveryRepository : IOwnerRecoveryRepository
+{
+    private readonly List<StoredOwnerRecovery> _items = [];
+
+    public Task<bool> AddAsync(Guid id, OrganizationId organization, OwnerRecovery recovery, CancellationToken ct)
+    {
+        if (_items.Exists(s => s.Organization == organization && s.Recovery.IsOpen))
+        {
+            return Task.FromResult(false);
+        }
+
+        _items.Add(new StoredOwnerRecovery(id, organization, recovery, 1));
+        return Task.FromResult(true);
+    }
+
+    public Task<StoredOwnerRecovery?> LockAsync(OrganizationId organization, Guid id, CancellationToken ct) => Task.FromResult(_items.Find(s => s.Organization == organization && s.Id == id));
+
+    public Task<IReadOnlyList<StoredOwnerRecovery>> ListAsync(OrganizationId organization, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoredOwnerRecovery>>([.. _items.Where(s => s.Organization == organization).Reverse()]);
+
+    public Task<bool> UpdateAsync(StoredOwnerRecovery stored, DateTimeOffset now, CancellationToken ct) => Task.FromResult(true);
+}

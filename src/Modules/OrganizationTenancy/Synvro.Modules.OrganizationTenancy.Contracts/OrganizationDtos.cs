@@ -70,3 +70,19 @@ public sealed record OrganizationPatch(string? Name);
 public sealed record HostnameCheckResult(bool Valid, bool Available, IReadOnlyList<string> Reasons);
 
 public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
+
+/// <summary>An owner recovery as platform administrators see it (FR-RLM-009). The address is absent once the recovery is final. It says nothing about the organization's users.</summary>
+public sealed record OwnerRecoveryDto(
+    Guid Id, Guid OrganizationId, string Status,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OwnerEmail,
+    string Reason, string TicketReference, Guid RequestedBy, IReadOnlyList<Guid> ApprovedBy, DateTimeOffset RequestedAt, DateTimeOffset ApprovalDeadline,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? InvitationNotBefore);
+
+public sealed record OwnerRecoveryListDto(IReadOnlyList<OwnerRecoveryDto> Items);
+
+/// <summary>What a current owner sees to decide whether to cancel. It names no platform administrator.</summary>
+public sealed record OwnerRecoveryNoticeDto(
+    Guid Id, string Status,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OwnerEmail,
+    DateTimeOffset RequestedAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? InvitationNotBefore);

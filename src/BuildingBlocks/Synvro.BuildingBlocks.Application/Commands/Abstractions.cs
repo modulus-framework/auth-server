@@ -98,6 +98,21 @@ public interface IAuditedCommand<TResponse> : IAuditedCommand
     AuditDetails IAuditedCommand.DescribeAudit(object response, OrganizationId? organization) => Audit((TResponse)response, organization);
 }
 
+/// <summary>
+/// A command whose records go into a second trail besides the one of the request (FR-RLM-009: the platform's and the organization's). Its module registers an
+/// <see cref="ISecondAuditTrail{TCommand}"/>; the pipeline fails without one.
+/// </summary>
+public interface IAuditedInTwoTrails : IAuditedCommand;
+
+/// <summary>
+/// Finds the second trail of a command, for the record of a success (inside the command's transaction) and of a refusal (after it). It is also asked about refused callers, who may be
+/// allowed nothing: it must return null unless the caller is a party that may write into that trail, or anyone could fill another organization's trail.
+/// </summary>
+public interface ISecondAuditTrail<in TCommand>
+{
+    Task<OrganizationId?> FindAsync(TCommand command, CancellationToken cancellationToken);
+}
+
 /// <summary>What an audit record is about. A type name and an id that is public inside its organization: never a name, an address or a secret (FR-AUD-006).</summary>
 public sealed record AuditTarget(string Type, string Id);
 
@@ -155,7 +170,7 @@ public interface IAuditWriter
 }
 
 /// <param name="Refusal">Set when the record is of a refused attempt (outcome <c>denied</c>): the error code of the refusal, a constant of the code. Nothing changed.</param>
-public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null, string? Refusal = null);
+public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null, string? Refusal = null, bool SecondTrail = false);
 
 /// <summary>
 /// Records an attempted change that was refused for access (AS-AUD-10), outside any unit of work of the command. It limits how many it stores for one caller, and it never throws:

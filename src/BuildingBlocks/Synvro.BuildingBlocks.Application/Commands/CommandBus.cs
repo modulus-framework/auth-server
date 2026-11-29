@@ -155,7 +155,12 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
                         services.GetRequiredService<IClock>().UtcNow,
                         subject.Target,
                         subject.Roles);
-                    await services.GetRequiredService<IAuditWriter>().WriteAsync(record, cancellationToken);
+                    var writer = services.GetRequiredService<IAuditWriter>();
+                    await writer.WriteAsync(record, cancellationToken);
+                    if (await SecondRecordAsync(services, typed, record, cancellationToken) is { } second)
+                    {
+                        await writer.WriteAsync(second, cancellationToken);
+                    }
                 }
 
                 if (store is not null)
@@ -187,17 +192,34 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         var action = audited?.AuditAction ?? (command as IPermissionGuarded)?.Permission;
         if (action is not null && services.GetService<IRefusalAuditor>() is { } auditor && services.GetRequiredService<ICurrentActor>().Actor is { Id: not null } actor)
         {
-            await auditor.RecordAsync(new AuditRecord(
+            var record = new AuditRecord(
                 action,
                 organization?.OrganizationId,
                 actor,
                 services.GetRequiredService<ICorrelationContext>().Id,
                 services.GetRequiredService<IClock>().UtcNow,
                 audited?.Attempted(organization?.OrganizationId).Target,
-                Refusal: error.Code));
+                Refusal: error.Code);
+            await auditor.RecordAsync(record);
+            if (await SecondRecordAsync(services, command, record, CancellationToken.None) is { } second)
+            {
+                await auditor.RecordAsync(second);
+            }
         }
 
         return Result.Failure<TResponse>(error);
+    }
+
+    /// <summary>The copy of a record for the second trail, when the command has one and the caller may write into it. A command that declares one without a finder throws.</summary>
+    private static async Task<AuditRecord?> SecondRecordAsync(IServiceProvider services, TCommand command, AuditRecord record, CancellationToken cancellationToken)
+    {
+        if (command is not IAuditedInTwoTrails)
+        {
+            return null;
+        }
+
+        var other = await services.GetRequiredService<ISecondAuditTrail<TCommand>>().FindAsync(command, cancellationToken);
+        return other is null || other == record.OrganizationId ? null : record with { OrganizationId = other, SecondTrail = true };
     }
 
     private static string RequestHash(ICommand<TResponse> command) =>

@@ -72,6 +72,8 @@ public static class OrganizationEndpoints
         g.MapPut("/organizations/{organizationId:guid}/owner-invitation", async (Guid organizationId, OwnerInvitationReplaceRequest body, ICommandBus bus, CancellationToken ct) =>
             Accepted(await bus.SendAsync(new ReplaceOwnerInvitationCommand(organizationId, body?.OwnerEmail), ct)));
 
+        MapOwnerRecovery(g);
+
         MapTransition(g, "suspend", OrganizationAction.Suspend);
         MapTransition(g, "activate", OrganizationAction.Activate);
         MapTransition(g, "archive", OrganizationAction.Archive);
@@ -132,6 +134,38 @@ public static class OrganizationEndpoints
         return app;
     }
 
+    /// <summary>FR-RLM-009. The first three are platform actions on a target organization; the last two belong to the organization of the request.</summary>
+    private static void MapOwnerRecovery(RouteGroupBuilder g)
+    {
+        g.MapGet("/organizations/{organizationId:guid}/owner-recoveries", async (Guid organizationId, OwnerRecoveryQueries q, CancellationToken ct) =>
+            Map(await q.ListAsync(organizationId, ct)));
+
+        g.MapPost("/organizations/{organizationId:guid}/owner-recoveries", async (Guid organizationId, OwnerRecoveryRequestBody body, HttpRequest http, ICommandBus bus, OwnerRecoveryQueries q, CancellationToken ct) =>
+        {
+            var result = await bus.SendAsync(new RequestOwnerRecoveryCommand(organizationId, body?.OwnerEmail, body?.Reason, body?.TicketReference, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : await RecoveryAsync(q, organizationId, result.Value.Id, StatusCodes.Status201Created, ct);
+        });
+
+        g.MapPost("/organizations/{organizationId:guid}/owner-recoveries/{recoveryId:guid}:approve", async (Guid organizationId, Guid recoveryId, ICommandBus bus, OwnerRecoveryQueries q, CancellationToken ct) =>
+        {
+            var result = await bus.SendAsync(new ApproveOwnerRecoveryCommand(organizationId, recoveryId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : await RecoveryAsync(q, organizationId, recoveryId, StatusCodes.Status200OK, ct);
+        });
+
+        g.MapGet("/organizations/{organizationId:guid}/owner-recovery", async (Guid organizationId, IOrganizationContextAccessor ctx, OwnerRecoveryQueries q, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await q.GetOpenAsync(ct)));
+
+        g.MapPost("/organizations/{organizationId:guid}/owner-recovery/{recoveryId:guid}:cancel", async (Guid organizationId, Guid recoveryId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new CancelOwnerRecoveryCommand(recoveryId), ct)));
+    }
+
+    // The commands return only the id (the address stays out of the idempotency store), so the answer is read afterwards, with the read permission checked again.
+    private static async Task<IResult> RecoveryAsync(OwnerRecoveryQueries q, Guid organizationId, Guid recoveryId, int status, CancellationToken ct)
+    {
+        var listed = await q.ListAsync(organizationId, ct);
+        return listed.IsFailure ? ProblemResults.From(listed.Error) : Results.Json(listed.Value.Items.Single(r => r.Id == recoveryId), statusCode: status);
+    }
+
     private static void MapTransition(RouteGroupBuilder g, string verb, OrganizationAction action) =>
         g.MapPost($"/organizations/{{organizationId:guid}}:{verb}", async (Guid organizationId, TransitionRequest body, ICommandBus bus, CancellationToken ct) =>
             Map(await bus.SendAsync(new TransitionOrganizationCommand(organizationId, action, body?.Reason), ct)));
@@ -172,6 +206,8 @@ public static class OrganizationEndpoints
 }
 
 public sealed record HostnameCheck(string? Hostname);
+
+public sealed record OwnerRecoveryRequestBody(string? OwnerEmail, string? Reason, string? TicketReference);
 
 public sealed record ImportRequest(ConfigDocumentDto? Document, bool DryRun = true, string? OwnerEmail = null);
 

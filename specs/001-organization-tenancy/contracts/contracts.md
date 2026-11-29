@@ -10,7 +10,7 @@
 - POST /admin/v1/organizations/{organizationId}:suspend|:activate|:archive|:delete|:restore
 - PUT /admin/v1/organizations/{organizationId}/owner-invitation · POST .../owner-invitation:resend (while no owner has accepted)
 - GET|PUT /admin/v1/organizations/{organizationId}/settings
-- *(FR-RLM-009; **planned**, drafted in `owner-recovery.openapi.patch`, which joins `openapi.yaml` with the endpoints)* GET|POST .../owner-recoveries · POST .../owner-recoveries/{recoveryId}:approve (platform) · GET .../owner-recovery · POST .../owner-recovery/{recoveryId}:cancel (organization owner)
+- *(FR-RLM-009)* GET|POST .../owner-recoveries · POST .../owner-recoveries/{recoveryId}:approve (platform) · GET .../owner-recovery · POST .../owner-recovery/{recoveryId}:cancel (organization owner). No invitation is sent yet (tasks R005, R006)
 - POST /admin/v1/organizations:validate-hostname
 - POST /admin/v1/organizations/{organizationId}/config:export · POST /admin/v1/organizations:import (dry-run flag)
 - GET /admin/v1/reserved-slugs · PUT (platform owner only)

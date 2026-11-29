@@ -19,7 +19,10 @@ using Synvro.Modules.OrganizationTenancy.Api;
 using Synvro.Modules.OrganizationTenancy.Application;
 using Synvro.Modules.OrganizationTenancy.Application.Config;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
+using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
+using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.OrganizationTenancy.Application.Queries;
 using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
@@ -62,7 +65,7 @@ public class ApiTests
 
     private sealed class Actor : ICurrentActor
     {
-        public EventActor Actor_ { get; } = new("platform_admin", Guid.NewGuid());
+        public EventActor Actor_ { get; set; } = new("platform_admin", Guid.NewGuid());
 
         EventActor ICurrentActor.Actor => Actor_;
     }
@@ -95,9 +98,24 @@ public class ApiTests
         public IOrganizationContext? Current => this;
     }
 
+    /// <summary>What the other modules answer: whoever calls as a user owns the organization of the request, and every platform administrator is a platform owner.</summary>
+    private sealed class RecoveryWorld(Guid own, Actor actor) : IOrganizationOwnerDirectory, IPlatformAdminRoleSource, IOwnerRecoveryParties
+    {
+        public Task<IReadOnlyList<Guid>> UserOwnersAsync(Guid organizationId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Guid>>(organizationId == own && actor.Actor_.Type == "user" ? [actor.Actor_.Id!.Value] : [Guid.NewGuid()]);
+
+        public Task<string?> RoleOfAsync(Guid organizationId, Guid userRef, CancellationToken ct) => Task.FromResult<string?>("platform-owner");
+
+        public Task<Guid?> PlatformOrganizationIdAsync(CancellationToken ct) => Task.FromResult<Guid?>(Guid.CreateVersion7());
+
+        public Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(true);
+    }
+
     private sealed class Server : IAsyncDisposable
     {
         public required HttpClient Client { get; init; }
+
+        public required Actor Caller { get; init; }
 
         public required InMemoryOrganizationRepository Repository { get; init; }
 
@@ -123,6 +141,7 @@ public class ApiTests
         await repo.AddAsync(own, default);
         await repo.AddAsync(foreign, default);
         var everything = new Everything(allowed);
+        var actor = new Actor();
         var host = await new HostBuilder().ConfigureWebHost(web => web
             .UseTestServer()
             .ConfigureServices(s =>
@@ -137,7 +156,7 @@ public class ApiTests
                 s.AddSingleton<IEventOutbox, Outbox>();
                 s.AddScoped<IUnitOfWork, Uow>();
                 s.AddScoped<IAuditWriter, Audit>();
-                s.AddSingleton<ICurrentActor, Actor>();
+                s.AddSingleton<ICurrentActor>(actor);
                 s.AddSingleton<IClock, Clock>();
                 s.AddSingleton<IOrganizationContextAccessor>(new Ctx { Id = own.Id });
                 s.AddSingleton(new PlatformCeilings());
@@ -157,6 +176,18 @@ public class ApiTests
                 s.AddScoped<OrganizationQueries>();
                 s.AddScoped<OrganizationSettingsReader>();
                 s.AddScoped<ReservedSlugReader>();
+                var recovery = new RecoveryWorld(own.Id.Value, actor);
+                s.AddSingleton<IOwnerRecoveryRepository, InMemoryOwnerRecoveryRepository>();
+                s.AddSingleton<IOrganizationOwnerDirectory>(recovery);
+                s.AddSingleton<IPlatformAdminRoleSource>(recovery);
+                s.AddSingleton<IOwnerRecoveryParties>(recovery);
+                s.AddScoped<ICommandHandler<RequestOwnerRecoveryCommand, OwnerRecoveryRef>, RequestOwnerRecoveryHandler>();
+                s.AddScoped<ICommandHandler<ApproveOwnerRecoveryCommand, OwnerRecoveryRef>, ApproveOwnerRecoveryHandler>();
+                s.AddScoped<ICommandHandler<CancelOwnerRecoveryCommand, OwnerRecoveryNoticeDto>, CancelOwnerRecoveryHandler>();
+                s.AddScoped<ISecondAuditTrail<RequestOwnerRecoveryCommand>, PlatformRecoveryTrail>();
+                s.AddScoped<ISecondAuditTrail<ApproveOwnerRecoveryCommand>, PlatformRecoveryTrail>();
+                s.AddScoped<ISecondAuditTrail<CancelOwnerRecoveryCommand>, OwnerCancellationTrail>();
+                s.AddScoped<OwnerRecoveryQueries>();
             })
             .Configure(app =>
             {
@@ -164,7 +195,7 @@ public class ApiTests
                 app.UseRouting();
                 app.UseEndpoints(e => e.MapOrganizationTenancyApi());
             })).StartAsync();
-        return new Server { Client = host.GetTestClient(), Repository = repo, Own = own, Foreign = foreign, Host = host };
+        return new Server { Caller = actor, Client = host.GetTestClient(), Repository = repo, Own = own, Foreign = foreign, Host = host };
     }
 
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.Clone();
@@ -328,6 +359,62 @@ public class ApiTests
         Assert.Equal(2, s.Repository.Items.Count);
     }
 
+    [Fact]
+    [Trait("FR", "FR-RLM-009")]
+    [Trait("AS", "AS-RLM-19")]
+    [Trait("AS", "AS-RLM-24")]
+    public async Task A_recovery_is_requested_approved_twice_and_cancelled_over_http()
+    {
+        await using var s = await StartAsync(allowed: true);
+        // The organization of the request stands in for the one being recovered, so that its owner routes can be called too.
+        var now = new Clock().UtcNow;
+        foreach (var step in new[] { "keys", "rbac-defaults", "console-client", "notifications-defaults" })
+        {
+            await s.Repository.SetProvisioningStepAsync(s.Own.Id, step, ProvisioningStepState.Done, null, now, default);
+        }
+
+        Assert.True(s.Own.CompleteProvisioning(now).IsSuccess);
+        var id = s.Own.Id.Value;
+        var body = new { ownerEmail = "new-owner@claimant.example", reason = "owner left", ticketReference = "T-7" };
+
+        var created = await s.Client.PostAsJsonAsync($"/admin/v1/organizations/{id}/owner-recoveries", body);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var recovery = await JsonAsync(created);
+        var recoveryId = recovery.GetProperty("id").GetGuid();
+        Assert.Equal(("AwaitingApproval", "new-owner@claimant.example"), (recovery.GetProperty("status").GetString(), recovery.GetProperty("ownerEmail").GetString()));
+        Assert.Equal(0, recovery.GetProperty("approvedBy").GetArrayLength());
+        Assert.False(recovery.TryGetProperty("invitationNotBefore", out _));
+        Assert.Equal(HttpStatusCode.Conflict, (await s.Client.PostAsJsonAsync($"/admin/v1/organizations/{id}/owner-recoveries", body)).StatusCode);
+
+        foreach (var expected in new[] { "AwaitingApproval", "Waiting" })
+        {
+            s.Caller.Actor_ = new EventActor("platform_admin", Guid.NewGuid());
+            var approved = await s.Client.PostAsync($"/admin/v1/organizations/{id}/owner-recoveries/{recoveryId}:approve", null);
+            Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+            Assert.Equal(expected, (await JsonAsync(approved)).GetProperty("status").GetString());
+        }
+
+        var listed = await JsonAsync(await s.Client.GetAsync($"/admin/v1/organizations/{id}/owner-recoveries"));
+        Assert.Equal(2, listed.GetProperty("items")[0].GetProperty("approvedBy").GetArrayLength());
+
+        s.Caller.Actor_ = new EventActor("user", Guid.NewGuid());
+        var open = await JsonAsync(await s.Client.GetAsync($"/admin/v1/organizations/{id}/owner-recovery"));
+        Assert.True(open.TryGetProperty("invitationNotBefore", out _));
+        Assert.False(open.TryGetProperty("requestedBy", out _) || open.TryGetProperty("approvedBy", out _));
+        var foreign = s.Foreign.Id.Value;
+        Assert.Equal(HttpStatusCode.NotFound, (await s.Client.GetAsync($"/admin/v1/organizations/{foreign}/owner-recovery")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await s.Client.PostAsync($"/admin/v1/organizations/{foreign}/owner-recovery/{recoveryId}:cancel", null)).StatusCode);
+
+        var cancelled = await s.Client.PostAsync($"/admin/v1/organizations/{id}/owner-recovery/{recoveryId}:cancel", null);
+
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        var notice = await JsonAsync(cancelled);
+        Assert.Equal("Cancelled", notice.GetProperty("status").GetString());
+        Assert.False(notice.TryGetProperty("ownerEmail", out _));
+        Assert.Equal(HttpStatusCode.NotFound, (await s.Client.GetAsync($"/admin/v1/organizations/{id}/owner-recovery")).StatusCode);
+    }
+
     // T022: the implemented routes and the OpenAPI contract describe the same operations, in both directions.
     [Fact]
     [Trait("FR", "FR-RLM-001")]
@@ -358,7 +445,7 @@ public class ApiTests
             }
         }
 
-        Assert.Equal(18, contract.Count);
+        Assert.Equal(23, contract.Count);
         Assert.Equal(contract.Order().ToList(), implemented);
     }
 

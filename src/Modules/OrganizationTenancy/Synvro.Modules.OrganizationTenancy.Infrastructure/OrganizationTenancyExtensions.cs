@@ -26,6 +26,15 @@ public static class OrganizationTenancyExtensions
         services.AddSingleton(OrganizationTenancyMigrations.Source);
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
         services.AddScoped<IOwnerRecoveryRepository, OwnerRecoveryRepository>();
+        services.AddSingleton<IOwnerRecoveryParties, PostgresOwnerRecoveryParties>();
+        services.AddScoped<ISecondAuditTrail<RequestOwnerRecoveryCommand>, PlatformRecoveryTrail>();
+        services.AddScoped<ISecondAuditTrail<ApproveOwnerRecoveryCommand>, PlatformRecoveryTrail>();
+        services.AddScoped<ISecondAuditTrail<CancelOwnerRecoveryCommand>, OwnerCancellationTrail>();
+        services.AddScoped<OwnerRecoveryQueries>();
+        services.AddSingleton<IValidator<RequestOwnerRecoveryCommand>, RequestOwnerRecoveryValidator>();
+        services.AddScoped<ICommandHandler<RequestOwnerRecoveryCommand, OwnerRecoveryRef>, RequestOwnerRecoveryHandler>();
+        services.AddScoped<ICommandHandler<ApproveOwnerRecoveryCommand, OwnerRecoveryRef>, ApproveOwnerRecoveryHandler>();
+        services.AddScoped<ICommandHandler<CancelOwnerRecoveryCommand, OwnerRecoveryNoticeDto>, CancelOwnerRecoveryHandler>();
         services.AddSingleton<IOrganizationDirectory, PostgresOrganizationDirectory>();
         services.AddSingleton<IOrganizationOwnerInvitations, PostgresOrganizationOwnerInvitations>();
         services.AddScoped<ICommandHandler<ResendOwnerInvitationCommand, OwnerInvitationDto>, ResendOwnerInvitationHandler>();

@@ -11,7 +11,7 @@ namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
 /// counted for all instances in Valkey (half of it per instance without it, ADR-009), because anyone who can sign in can be refused as often as they like, and every record takes the
 /// organization's chain lock. What is over the limit is only counted and logged. Nothing is thrown: a refusal changes nothing, so it stands whether or not it could be recorded.
 /// </summary>
-public sealed partial class RefusalAuditor(IUnitOfWork unitOfWork, IAuditWriter writer, SharedRateLimiter limiter, ILogger<RefusalAuditor> logger) : IRefusalAuditor
+public sealed partial class RefusalAuditor(IUnitOfWork unitOfWork, IAuditWriter writer, SharedRateLimiter limiter, ILogger<RefusalAuditor> logger, PlatformScope? platformScope = null) : IRefusalAuditor
 {
     internal static readonly RateRule[] PerCaller = [new(10, TimeSpan.FromMinutes(1))];
 
@@ -43,6 +43,12 @@ public sealed partial class RefusalAuditor(IUnitOfWork unitOfWork, IAuditWriter 
             await unitOfWork.BeginAsync(CancellationToken.None);
             try
             {
+                if (record.SecondTrail)
+                {
+                    // The second trail is another organization's chain, which only the platform role may write to.
+                    await (platformScope ?? throw new InvalidOperationException("No platform scope for the second audit trail.")).EnterAsync("audit.refusal.second_trail", CancellationToken.None);
+                }
+
                 await writer.WriteAsync(record, CancellationToken.None);
                 await unitOfWork.CommitAsync(CancellationToken.None);
             }
