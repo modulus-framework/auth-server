@@ -16,12 +16,17 @@ public static class OrganizationEventTypes
     public const string OwnerInvitationRequested = "organization.owner_invitation_requested";
     /// <summary>A recovery of ownership was requested (FR-RLM-009); module 004 tells the owners.</summary>
     public const string OwnerRecoveryRequested = "organization.owner_recovery_requested";
+    /// <summary>The waiting period of a recovery has passed (FR-RLM-009); module 004 sends the invitation and tells the owners.</summary>
+    public const string OwnerRecoveryInvited = "organization.owner_recovery_invited";
 }
 
 public sealed record OrganizationOwnerInvitationRequested(Guid OrganizationId);
 
 /// <summary>Ids only: who owned the organization when the recovery was requested, and which recovery it is. Never the address.</summary>
 public sealed record OrganizationOwnerRecoveryRequested(Guid OrganizationId, Guid RecoveryId, IReadOnlyList<Guid> OwnerUserIds);
+
+/// <summary>Ids only. <c>OwnerUserIds</c> are those who owned the organization when the recovery was requested.</summary>
+public sealed record OrganizationOwnerRecoveryInvited(Guid OrganizationId, Guid RecoveryId, IReadOnlyList<Guid> OwnerUserIds);
 
 public sealed record OrganizationCreated(Guid OrganizationId, string Slug, string PrimaryHostname, string Issuer);
 

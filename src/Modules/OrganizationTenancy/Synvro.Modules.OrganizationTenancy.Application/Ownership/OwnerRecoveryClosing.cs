@@ -1,3 +1,5 @@
+using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
@@ -31,10 +33,75 @@ public sealed record CloseInactiveOwnerRecoveryCommand(Guid TargetOrganizationId
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
+/// <summary>
+/// AS-RLM-23: the waiting period has passed, so the one invitation is due. It runs in the organization's context, issued by the Worker's job only. The mail is module 004's, which
+/// reacts to the event.
+/// </summary>
+public sealed record SendOwnerRecoveryInvitationCommand(Guid TargetOrganizationId, Guid RecoveryId)
+    : ICommand<OwnerRecoveryRef>, ISystemCommand, IOrganizationScopedCommand, IAuditedCommand<OwnerRecoveryRef>, IAuditedInTwoTrails
+{
+    string IAuditedCommand.AuditAction => "organization.owner_recovery.invite";
+
+    AuditDetails IAuditedCommand<OwnerRecoveryRef>.Audit(OwnerRecoveryRef response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+}
+
+public sealed class SendOwnerRecoveryInvitationHandler(
+    IOrganizationRepository organizations, IOwnerRecoveryRepository recoveries, IOrganizationContextAccessor context, IOrganizationInvitationPolicy invitations,
+    IEventOutbox outbox, ICurrentActor actor, ICorrelationContext correlation, IClock clock)
+    : ICommandHandler<SendOwnerRecoveryInvitationCommand, OwnerRecoveryRef>
+{
+    public async Task<Result<OwnerRecoveryRef>> HandleAsync(SendOwnerRecoveryInvitationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var organization = context.Current?.OrganizationId ?? throw new OrganizationContextMissingException();
+        var found = organization.Value == command.TargetOrganizationId ? await organizations.FindAsync(organization, cancellationToken) : null;
+        if (found is null)
+        {
+            return Result.Failure<OwnerRecoveryRef>(OwnerRecoveryRules.NoOrganization());
+        }
+
+        var stored = await recoveries.LockAsync(organization, command.RecoveryId, cancellationToken);
+        if (stored is null)
+        {
+            return Result.Failure<OwnerRecoveryRef>(OwnerRecoveryRules.NoRecovery());
+        }
+
+        if (found.Status != OrganizationStatus.Active)
+        {
+            return Result.Failure<OwnerRecoveryRef>(Error.Conflict("organization.invalid_state", $"Ownership cannot be recovered while the organization is {found.Status}."));
+        }
+
+        // The invitation keeps the organization's invitation lifetime, fixed when it is sent.
+        var lifetime = await invitations.LifetimeAsync(organization.Value, cancellationToken);
+        var now = clock.UtcNow;
+        var invited = stored.Recovery.MarkInvited(now, now + lifetime);
+        if (invited.IsFailure)
+        {
+            return Result.Failure<OwnerRecoveryRef>(invited.Error);
+        }
+
+        if (!await recoveries.UpdateAsync(stored, now, cancellationToken))
+        {
+            return Result.Failure<OwnerRecoveryRef>(OwnerRecoveryRules.Changed());
+        }
+
+        await outbox.EnqueueAsync(
+            EventEnvelope.Create(
+                OrganizationEventTypes.OwnerRecoveryInvited, organization, correlation.Id, actor.Actor,
+                new OrganizationOwnerRecoveryInvited(organization.Value, stored.Id, stored.RequestedOwners), clock),
+            cancellationToken);
+        return Result.Success(new OwnerRecoveryRef(stored.Id));
+    }
+}
+
 /// <summary>The platform's trail of what the system does to a recovery.</summary>
 public sealed class SystemRecoveryTrail(ICurrentActor actor, IOwnerRecoveryParties parties)
-    : ISecondAuditTrail<ExpireOwnerRecoveryCommand>, ISecondAuditTrail<CloseInactiveOwnerRecoveryCommand>
+    : ISecondAuditTrail<ExpireOwnerRecoveryCommand>, ISecondAuditTrail<CloseInactiveOwnerRecoveryCommand>, ISecondAuditTrail<SendOwnerRecoveryInvitationCommand>
 {
+    public Task<OrganizationId?> FindAsync(SendOwnerRecoveryInvitationCommand command, CancellationToken cancellationToken) => FindAsync(cancellationToken);
+
     public Task<OrganizationId?> FindAsync(ExpireOwnerRecoveryCommand command, CancellationToken cancellationToken) => FindAsync(cancellationToken);
 
     public Task<OrganizationId?> FindAsync(CloseInactiveOwnerRecoveryCommand command, CancellationToken cancellationToken) => FindAsync(cancellationToken);

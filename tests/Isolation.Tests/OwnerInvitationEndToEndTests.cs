@@ -49,7 +49,7 @@ public sealed partial class OwnerInvitationEndToEndTests(PostgresFixture pg) : I
 
     private sealed class SystemActor : ICurrentActor
     {
-        public EventActor Actor { get; } = new("system", null);
+        public EventActor Actor { get; set; } = new("system", null);
     }
 
     private sealed class UtcClock : IClock
@@ -83,6 +83,7 @@ public sealed partial class OwnerInvitationEndToEndTests(PostgresFixture pg) : I
 
     private readonly ConcurrentDictionary<string, (Guid Id, string Slug)> _hosts = new();
     private readonly Capture _channel = new();
+    private readonly SystemActor _actor = new();
     private IHost _host = null!;
 
     public async Task InitializeAsync()
@@ -102,7 +103,8 @@ public sealed partial class OwnerInvitationEndToEndTests(PostgresFixture pg) : I
                 var allow = new AllowAll();
                 s.AddSingleton<IPermissionAuthorizer>(allow);
                 s.AddSingleton<IStepUpVerifier>(allow);
-                s.AddSingleton<ICurrentActor, SystemActor>();
+                s.AddSingleton<ICurrentActor>(_actor);
+                AddRecoveryFakes(s);
                 s.AddSingleton<IClock, UtcClock>();
                 s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
                 s.AddSingleton<INotificationSender>(new NotificationSender(new PostgresDeliveryStore(pg.App), new AesGcmPayloadSealer(Ring), new byte[16], TimeProvider.System));
@@ -122,7 +124,10 @@ public sealed partial class OwnerInvitationEndToEndTests(PostgresFixture pg) : I
                     await next(http);
                 });
                 app.UseRouting();
-                app.UseEndpoints(e => e.MapInvitationEndpoints());
+                app.UseEndpoints(e => {
+                    e.MapInvitationEndpoints();
+                    e.MapOwnerRecoveryEndpoints();
+                });
             })).StartAsync();
     }
 

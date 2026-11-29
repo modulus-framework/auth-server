@@ -9,16 +9,17 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.OrganizationTenancy.Application;
 using Synvro.Modules.OrganizationTenancy.Application.Ownership;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 
 namespace Synvro.Modules.OrganizationTenancy.Infrastructure;
 
 /// <summary>
-/// FR-RLM-009: ends the recoveries that nobody ends: out of time, or open on an organization that is not <c>Active</c>. The list is read in its own unit of work and each one ends
-/// by its own command, in its own scope and transaction, so that a failure leaves the others untouched. Several instances are harmless: the command locks the row and checks again.
+/// FR-RLM-009: what nobody asks for. Sends the invitation of a recovery whose waiting period has passed, and ends those out of time or open on an organization that is not
+/// <c>Active</c>. The list is read in its own unit of work and each one is handled by its own command, in its own scope and transaction, so that a failure leaves the others untouched. Several instances are harmless: the command locks the row and checks again.
 /// </summary>
 public sealed partial class OwnerRecoveryExpiryJob(IServiceScopeFactory scopes, ILogger<OwnerRecoveryExpiryJob> logger)
 {
-    /// <returns>How many recoveries this run ended.</returns>
+    /// <returns>How many recoveries this run moved on: invited or ended.</returns>
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<DueOwnerRecovery> due;
@@ -44,9 +45,12 @@ public sealed partial class OwnerRecoveryExpiryJob(IServiceScopeFactory scopes, 
             {
                 await using var scope = scopes.CreateAsyncScope();
                 scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new EventOrganizationContext(item.Organization));
-                ICommand<OwnerRecoveryRef> command = item.OrganizationActive
-                    ? new ExpireOwnerRecoveryCommand(item.Organization.Value, item.Id)
-                    : new CloseInactiveOwnerRecoveryCommand(item.Organization.Value, item.Id);
+                ICommand<OwnerRecoveryRef> command = item.Step switch
+                {
+                    OwnerRecoveryDueStep.Invite => new SendOwnerRecoveryInvitationCommand(item.Organization.Value, item.Id),
+                    OwnerRecoveryDueStep.CloseInactive => new CloseInactiveOwnerRecoveryCommand(item.Organization.Value, item.Id),
+                    _ => new ExpireOwnerRecoveryCommand(item.Organization.Value, item.Id),
+                };
                 var result = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(command, cancellationToken);
                 if (result.IsSuccess)
                 {
@@ -67,10 +71,10 @@ public sealed partial class OwnerRecoveryExpiryJob(IServiceScopeFactory scopes, 
         return ended;
     }
 
-    [LoggerMessage(EventId = 50, Level = LogLevel.Information, Message = "Owner recovery {RecoveryId} was not ended: {Code}")]
+    [LoggerMessage(EventId = 50, Level = LogLevel.Information, Message = "Owner recovery {RecoveryId} was left as it is: {Code}")]
     private static partial void LogNotEnded(ILogger logger, Guid recoveryId, string code);
 
-    [LoggerMessage(EventId = 51, Level = LogLevel.Warning, Message = "Ending owner recovery {RecoveryId} failed: {ErrorType}")]
+    [LoggerMessage(EventId = 51, Level = LogLevel.Warning, Message = "Handling owner recovery {RecoveryId} failed: {ErrorType}")]
     private static partial void LogFailed(ILogger logger, Guid recoveryId, string errorType);
 }
 
@@ -98,7 +102,7 @@ internal sealed partial class OwnerRecoveryExpiryService(OwnerRecoveryExpiryJob 
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
 
-    [LoggerMessage(EventId = 52, Level = LogLevel.Error, Message = "Owner recovery expiry run failed: {ErrorType}")]
+    [LoggerMessage(EventId = 52, Level = LogLevel.Error, Message = "Owner recovery run failed: {ErrorType}")]
     private static partial void LogRunFailed(ILogger logger, string errorType);
 }
 
@@ -140,6 +144,9 @@ public static class OwnerRecoveryExpiryExtensions
         services.TryAddSingleton<IOwnerRecoveryParties, PostgresOwnerRecoveryParties>();
         services.TryAddScoped<ICommandHandler<ExpireOwnerRecoveryCommand, OwnerRecoveryRef>, ExpireOwnerRecoveryHandler>();
         services.TryAddScoped<ICommandHandler<CloseInactiveOwnerRecoveryCommand, OwnerRecoveryRef>, CloseInactiveOwnerRecoveryHandler>();
+        services.TryAddScoped<ICommandHandler<SendOwnerRecoveryInvitationCommand, OwnerRecoveryRef>, SendOwnerRecoveryInvitationHandler>();
+        services.TryAddScoped<ISecondAuditTrail<SendOwnerRecoveryInvitationCommand>, SystemRecoveryTrail>();
+        services.TryAddSingleton<IOrganizationInvitationPolicy, Resolution.PostgresOrganizationInvitationPolicy>();
         services.TryAddScoped<ISecondAuditTrail<ExpireOwnerRecoveryCommand>, SystemRecoveryTrail>();
         services.TryAddScoped<ISecondAuditTrail<CloseInactiveOwnerRecoveryCommand>, SystemRecoveryTrail>();
     }

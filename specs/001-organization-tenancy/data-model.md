@@ -90,7 +90,7 @@ The owner invitation of a normal organization (FR-RLM-001), one row per organiza
 Removed with the organization (compensation and hard delete).
 
 ### `organizations.owner_recoveries` (FR-RLM-009)
-Organization-scoped (RLS). Only the platform role has privileges (the application role has none); it cannot update what was requested (organization, requester, reason, ticket, time). Every repository statement names the organization, because that role sees all of them. At most one open row per organization (partial unique index over the three open states). Checks mirror the state and approval rules; that one approver is a platform owner is checked by the domain only. Removed with the organization.
+Organization-scoped (RLS). Only the platform role has privileges (the application role has none; the transaction that accepts a recovery enters that role for its part); it cannot update what was requested (organization, requester, reason, ticket, time). Every repository statement names the organization, because that role sees all of them. At most one open row per organization (partial unique index over the three open states). Checks mirror the state and approval rules; that one approver is a platform owner is checked by the domain only. Removed with the organization.
 
 | Column | Type | Constraints | Class |
 |---|---|---|---|
@@ -100,6 +100,7 @@ Organization-scoped (RLS). Only the platform role has privileges (the applicatio
 | `email` | text | NULL exactly when the state is final | PII |
 | `reason`, `ticket_reference` | text | NOT NULL | OPS |
 | `requested_by` | uuid | NOT NULL | ID |
+| `requested_owners` | uuid[] | NOT NULL; the owners at the time of the request, who are told again at sending; never updated | ID |
 | `first_approver`, `second_approver` | uuid | NULL until given; both differ from `requested_by` and from each other (CHECK) | ID |
 | `first_approver_is_owner` | boolean | NULL until the first approval | OPS |
 | `requested_at` | timestamptz | NOT NULL | OPS |

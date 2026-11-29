@@ -43,6 +43,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapAccountSecurityEndpoints();
         endpoints.MapPasswordResetEndpoints();
         endpoints.MapInvitationEndpoints();
+        endpoints.MapOwnerRecoveryEndpoints();
         endpoints.MapPost("/auth/logout", Logout).ExcludeFromDescription().DisableAntiforgery();
         return endpoints;
     }
@@ -348,9 +349,17 @@ public static class AuthFlowsEndpoints
         return Results.Redirect("/");
     }
 
-    /// <summary>Only the authorize endpoint of this host (a relative URL), so the login can never redirect elsewhere (open redirect).</summary>
+    /// <summary>
+    /// Only the authorize endpoint of this host, or its owner recovery page with nothing but a token (relative URLs), so the login can never redirect elsewhere (open redirect).
+    /// </summary>
     public static bool IsSafeReturnUrl(string? url)
     {
+        const string Recovery = OwnerRecoveryEndpoints.Path + "?token=";
+        if (url is not null && url.StartsWith(Recovery, StringComparison.Ordinal))
+        {
+            return OwnerRecoveryEndpoints.IsToken(url[Recovery.Length..]);
+        }
+
         const string Prefix = "/connect/authorize";
         return !string.IsNullOrEmpty(url) && url.Length <= 2048
             && url.StartsWith(Prefix, StringComparison.Ordinal)

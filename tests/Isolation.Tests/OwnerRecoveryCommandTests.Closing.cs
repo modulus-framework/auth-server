@@ -93,7 +93,7 @@ public partial class OwnerRecoveryCommandTests
 
     [Fact]
     [Trait("AS", "AS-RLM-25")]
-    public async Task An_unused_invitation_is_expired_but_a_young_request_and_an_old_approved_one_stay_open()
+    public async Task An_unused_invitation_is_expired_a_young_request_stays_open_and_an_old_approved_one_is_invited_not_expired()
     {
         await using var young = await NewCaseAsync();
         await using var waiting = await NewCaseAsync();
@@ -113,7 +113,8 @@ public partial class OwnerRecoveryCommandTests
         await young.RunExpiryAsync();
 
         Assert.Equal("AwaitingApproval", await StatusAsync(young.Organization));
-        Assert.Equal("Waiting", await StatusAsync(waiting.Organization));
+        // Both approvals were given in time, so it never expires: it is overdue to be sent (AS-RLM-23).
+        Assert.Equal("Invited", await StatusAsync(waiting.Organization));
         Assert.Equal("Expired", await StatusAsync(invited.Organization));
     }
 

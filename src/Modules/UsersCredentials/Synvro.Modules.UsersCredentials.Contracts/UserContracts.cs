@@ -104,7 +104,18 @@ public interface IInvitationPort
 
     /// <summary>Sets the first password, verifies the invited email and activates the user. Policy errors have codes starting <c>user.password_</c>; any other failure is one generic invalid-link error.</summary>
     Task<Synvro.BuildingBlocks.Domain.Result> RedeemAsync(Guid organizationId, string? token, string? newPassword, CancellationToken cancellationToken);
+
+    /// <summary>FR-RLM-009: the <c>Active</c> account an owner recovery link is for, while the link can still be used; null otherwise. Changes nothing.</summary>
+    Task<RecoverySignIn?> PeekRecoveryAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// FR-RLM-009: makes that account an owner. The caller must have established that <paramref name="userId"/> signed in after the link was issued. Any failure is the generic
+    /// invalid-link error.
+    /// </summary>
+    Task<Synvro.BuildingBlocks.Domain.Result> AcceptRecoveryAsync(Guid organizationId, string? token, Guid userId, CancellationToken cancellationToken);
 }
+
+public sealed record RecoverySignIn(Guid UserId, DateTimeOffset LinkIssuedAt);
 
 /// <summary>Which users may sign in. Reads committed data on its own connection, scoped to the given organization: call it after taking <c>IOwnershipLock</c>.</summary>
 public interface IActiveUserDirectory

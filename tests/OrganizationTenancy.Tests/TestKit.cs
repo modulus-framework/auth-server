@@ -136,14 +136,14 @@ internal sealed class InMemoryOwnerRecoveryRepository : IOwnerRecoveryRepository
 {
     private readonly List<StoredOwnerRecovery> _items = [];
 
-    public Task<bool> AddAsync(Guid id, OrganizationId organization, OwnerRecovery recovery, CancellationToken ct)
+    public Task<bool> AddAsync(Guid id, OrganizationId organization, OwnerRecovery recovery, IReadOnlyList<Guid> requestedOwners, CancellationToken ct)
     {
         if (_items.Exists(s => s.Organization == organization && s.Recovery.IsOpen))
         {
             return Task.FromResult(false);
         }
 
-        _items.Add(new StoredOwnerRecovery(id, organization, recovery, 1));
+        _items.Add(new StoredOwnerRecovery(id, organization, recovery, 1, requestedOwners));
         return Task.FromResult(true);
     }
 

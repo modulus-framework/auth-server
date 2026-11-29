@@ -9,8 +9,30 @@ using Synvro.Modules.UsersCredentials.Domain;
 
 namespace Synvro.Modules.UsersCredentials.Application;
 
-/// <summary>The Pending user an invitation is for, and the address it was sent to. <c>OwnerRequestId</c> marks the invitation of an organization's first owner (FR-RLM-001).</summary>
-public sealed record InvitationTarget(Guid UserId, string Email, string EmailNormalized, string? Locale, Guid? OwnerRequestId = null);
+/// <summary>
+/// The user a link is for, and the address it was sent to. <c>OwnerRequestId</c> marks the invitation of an organization's first owner (FR-RLM-001), <c>OwnerRecoveryId</c> the
+/// invitation of an owner recovery (FR-RLM-009). Only a recovery link can be for a user who is not <c>Pending</c>.
+/// </summary>
+public sealed record InvitationTarget(Guid UserId, string Email, string EmailNormalized, string? Locale, Guid? OwnerRequestId = null, Guid? OwnerRecoveryId = null);
+
+/// <summary>What the address of an owner recovery means in its organization (owner decision 2026-11-29, spec 001 section 9).</summary>
+public enum RecoveryInviteeKind
+{
+    /// <summary>Nobody has it, or a <c>Pending</c> user does: they choose a password through the link.</summary>
+    SetPassword,
+
+    /// <summary>An <c>Active</c> account has it: its holder signs in through the link.</summary>
+    SignIn,
+
+    /// <summary>Any other case: nothing changes and no role is given.</summary>
+    Blocked,
+}
+
+/// <summary><c>Target</c> is null when blocked.</summary>
+public sealed record RecoveryInvitee(RecoveryInviteeKind Kind, InvitationTarget? Target);
+
+/// <summary>An open recovery link of an <c>Active</c> account.</summary>
+public sealed record RecoveryLink(Guid UserId, Guid RecoveryId, DateTimeOffset IssuedAt);
 
 /// <summary>The newest invitation row of a user. <c>EmailStillPresent</c> is false when the invited address is no longer one of the user's addresses, which invalidates the invitation.</summary>
 public sealed record InvitationRecord(Guid Id, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, DateTimeOffset? UsedAt, DateTimeOffset? RevokedAt, bool EmailStillPresent);
@@ -32,6 +54,18 @@ public interface IInvitationStore
     /// Null when the address belongs to a user who is no longer Pending.
     /// </summary>
     Task<InvitationTarget?> EnsureOwnerInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Decides what a recovery's address means, and creates the <c>Pending</c> user when nobody has it (with its event and audit, in one transaction).</summary>
+    Task<RecoveryInvitee> EnsureRecoveryInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>The recovery link of an <c>Active</c> account: unused, not revoked, not expired; null otherwise. Changes nothing.</summary>
+    Task<RecoveryLink?> PeekRecoveryAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One transaction: uses the token of that <c>Active</c> user atomically, marks the address verified (the link proved it), accepts the recovery and grants
+    /// <c>organization-owner</c>. No password is set. False when the link or the recovery is no longer valid, or the address is verified for another user.
+    /// </summary>
+    Task<bool> AcceptRecoveryAsync(Guid organizationId, byte[] tokenHash, Guid userId, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
 
     /// <summary>Revokes the user's open invitations with an audit event. False when there was none.</summary>
     Task<bool> RevokeAsync(Guid organizationId, Guid userId, DateTimeOffset now, string actorType, Guid actorId, string correlationId, CancellationToken cancellationToken);
@@ -56,10 +90,12 @@ public sealed record InvitationOptions
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromDays(IOrganizationInvitationPolicy.DefaultDays);
 
     public string AcceptPath { get; init; } = "auth/accept-invitation";
+
+    public string RecoveryPath { get; init; } = "auth/accept-owner-recovery";
 }
 
 /// <summary>Invitation lifecycle (T-INV): send or resend, revoke, redeem. The invited email is where the link goes and what the redemption verifies.</summary>
-public sealed class InvitationService(IInvitationStore store, IPasswordHasher hasher, IOrganizationPasswordPolicy passwords, NewPasswordPolicy newPasswords, INotificationSender notifications, TimeProvider time, ICorrelationContext correlation, InvitationOptions? options = null, IOrganizationInvitationPolicy? policy = null) : IInvitationPort
+public sealed class InvitationService(IInvitationStore store, IPasswordHasher hasher, IOrganizationPasswordPolicy passwords, NewPasswordPolicy newPasswords, INotificationSender notifications, TimeProvider time, ICorrelationContext correlation, InvitationOptions? options = null, IOrganizationInvitationPolicy? policy = null, IOrganizationOwnerRecoveryInvitations? recoveries = null) : IInvitationPort
 {
     public static readonly Error InvalidToken = Error.Validation("invitation.invalid_token", "The invitation is invalid or has expired.");
     public static readonly Error NotInvitable = Error.Conflict("invitation.not_invitable", "Only a Pending user with an email address can be invited.");
@@ -98,15 +134,76 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
         }
     }
 
-    private async Task<InvitationDto> IssueAsync(Guid organizationId, Uri organizationBaseUri, InvitationTarget target, string actorType, Guid actorId, CancellationToken cancellationToken)
+    /// <summary>
+    /// FR-RLM-009: sends the one invitation of a recovery, to the address fixed at its request. What the mail holds depends on what the address means in the organization; nothing
+    /// outside the organization can tell the cases apart. Throws when the mail could not be queued, so that the outbox retries.
+    /// </summary>
+    public async Task SendRecoveryAsync(Guid organizationId, InvitedOwnerRecovery recovery, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(recovery);
+        var email = EmailAddress.Parse(recovery.Email);
+        var invitee = email.IsFailure
+            ? throw new InvalidOperationException("The recovery's address cannot be invited.") // no address in the message
+            : await store.EnsureRecoveryInviteeAsync(organizationId, email.Value, correlation.Id, time.GetUtcNow(), cancellationToken);
+        bool queued;
+        if (invitee.Target is { } target)
+        {
+            var sent = await IssueAsync(
+                organizationId, recovery.Issuer, target with { OwnerRecoveryId = recovery.RecoveryId }, "system", Guid.Empty, cancellationToken,
+                recovery.ExpiresAt, invitee.Kind == RecoveryInviteeKind.SignIn ? (options ?? new InvitationOptions()).RecoveryPath : null);
+            queued = sent.NotificationQueued == true;
+        }
+        else
+        {
+            queued = await notifications.EnqueueAsync(
+                new NotificationRequest(organizationId, TemplateKeys.SecurityAlert, "en", email.Value.Value, "owner-recovery-blocked:" + recovery.RecoveryId.ToString("N"), new Dictionary<string, string>
+                {
+                    ["event"] =
+                        "You were to be made an owner of this organization, but the account that has this address is not active, or cannot be told apart from another, so nothing was changed. "
+                        + "Ask your platform operator what to do. This was found",
+                    ["time"] = time.GetUtcNow().ToString("u", System.Globalization.CultureInfo.InvariantCulture),
+                }),
+                cancellationToken);
+        }
+
+        if (!queued)
+        {
+            throw new InvalidOperationException("The owner recovery mail could not be queued.");
+        }
+    }
+
+    /// <summary>The <c>Active</c> account a recovery link is for, while the link and its recovery can still be used; null otherwise.</summary>
+    public async Task<RecoverySignIn?> PeekRecoveryAsync(Guid organizationId, string? token, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 128 || recoveries is null)
+        {
+            return null;
+        }
+
+        var now = time.GetUtcNow();
+        return await store.PeekRecoveryAsync(organizationId, Hash(token), now, cancellationToken) is { } link
+            && await recoveries.FindInvitedAsync(organizationId, link.RecoveryId, now, cancellationToken) is not null
+            ? new RecoverySignIn(link.UserId, link.IssuedAt)
+            : null;
+    }
+
+    public async Task<Result> AcceptRecoveryAsync(Guid organizationId, string? token, Guid userId, CancellationToken cancellationToken) =>
+        !string.IsNullOrWhiteSpace(token) && token.Length <= 128
+        && await store.AcceptRecoveryAsync(organizationId, Hash(token), userId, time.GetUtcNow(), correlation.Id, cancellationToken)
+            ? Result.Success()
+            : Result.Failure(InvalidToken);
+
+    private async Task<InvitationDto> IssueAsync(Guid organizationId, Uri organizationBaseUri, InvitationTarget target, string actorType, Guid actorId, CancellationToken cancellationToken,
+        DateTimeOffset? expiresAt = null, string? path = null)
     {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var now = time.GetUtcNow();
         // The expiry is fixed here, when the invitation is issued: a later change of the organization's setting does not touch invitations already sent.
-        var lifetime = policy is null ? InvitationOptions.DefaultLifetime : await policy.LifetimeAsync(organizationId, cancellationToken);
+        // A recovery's link ends when the recovery does.
+        var lifetime = expiresAt is { } until ? until - now : policy is null ? InvitationOptions.DefaultLifetime : await policy.LifetimeAsync(organizationId, cancellationToken);
         var expires = now + lifetime;
         var id = await store.StoreAsync(organizationId, target, Hash(token), now, expires, actorType, actorId, correlation.Id, cancellationToken);
-        var link = new Uri(organizationBaseUri, (options ?? new InvitationOptions()).AcceptPath.TrimStart('/') + "?token=" + token).ToString();
+        var link = new Uri(organizationBaseUri, (path ?? (options ?? new InvitationOptions()).AcceptPath).TrimStart('/') + "?token=" + token).ToString();
 
         // The invitation is valid whether or not the mail could be queued; the caller is told which happened and can send again.
         var queued = false;

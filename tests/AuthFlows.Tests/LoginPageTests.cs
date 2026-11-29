@@ -22,6 +22,23 @@ public sealed partial class LoginPageTests : IAsyncLifetime
     private static readonly Guid User = Guid.CreateVersion7();
     private const string ReturnUrl = "/connect/authorize?client_id=spa-app&redirect_uri=https%3A%2F%2Fspa.example.com%2Fcb&response_type=code&state=xyz";
 
+    // FR-RLM-009: the owner recovery page is the second place the login may return to, and only with a token of the shape this product issues.
+    [Theory]
+    [Trait("FR", "FR-RLM-009")]
+    [Trait("AS", "AS-RLM-29")]
+    [InlineData("/auth/accept-owner-recovery?token=Ab0-_xyz", true)]
+    [InlineData("/auth/accept-owner-recovery", false)]
+    [InlineData("/auth/accept-owner-recovery?token=", false)]
+    [InlineData("/auth/accept-owner-recovery?token=abc&next=https://evil.example", false)]
+    [InlineData("/auth/accept-owner-recovery?token=abc#x", false)]
+    [InlineData("/auth/accept-owner-recovery?token=a%26b", false)]
+    [InlineData("/auth/accept-owner-recovery?token=a\r\nb", false)]
+    [InlineData("/auth/accept-owner-recoveryX?token=abc", false)]
+    [InlineData("//evil.example/auth/accept-owner-recovery?token=abc", false)]
+    [InlineData("https://evil.example/auth/accept-owner-recovery?token=abc", false)]
+    public void The_login_returns_to_the_owner_recovery_page_only_with_a_token_and_nothing_else(string url, bool safe) =>
+        Assert.Equal(safe, AuthFlowsEndpoints.IsSafeReturnUrl(url));
+
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
     private sealed class Accessor(IHttpContextAccessor http) : IOrganizationContextAccessor

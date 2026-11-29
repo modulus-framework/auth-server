@@ -63,7 +63,7 @@ public class OwnerRecoveryStoreTests(PostgresFixture pg)
     private static async Task<(Guid Id, bool Added)> AddAsync(ServiceProvider sp, OrganizationId organization, OwnerRecovery? recovery = null)
     {
         var id = Guid.CreateVersion7();
-        return (id, await InTransactionAsync(sp, r => r.AddAsync(id, organization, recovery ?? NewRecovery(), default)));
+        return (id, await InTransactionAsync(sp, r => r.AddAsync(id, organization, recovery ?? NewRecovery(), [], default)));
     }
 
     private static Task<bool> CancelAsync(ServiceProvider sp, OrganizationId organization, Guid id) => InTransactionAsync(sp, async r =>
@@ -174,7 +174,7 @@ public class OwnerRecoveryStoreTests(PostgresFixture pg)
         await using var sp = Services();
         var organization = NewOrganization();
 
-        Assert.True(await InTransactionAsync(sp, r => r.AddAsync(Guid.CreateVersion7(), organization, NewRecovery(), default), commit: false));
+        Assert.True(await InTransactionAsync(sp, r => r.AddAsync(Guid.CreateVersion7(), organization, NewRecovery(), [], default), commit: false));
 
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.owner_recoveries WHERE organization_id = @o", organization.Value));
     }

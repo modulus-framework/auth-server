@@ -27,6 +27,18 @@ public sealed class InvitedOwnerRolePort : IInvitedOwnerRolePort
             }
         }
 
+        await GrantAsync(connection, current, organizationId, userId, "organization.owner.accept", correlationId, now, cancellationToken);
+        return true;
+    }
+
+    public Task GrantRecoveredAsync(DbTransaction transaction, Guid organizationId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        return GrantAsync((NpgsqlConnection)transaction.Connection!, (NpgsqlTransaction)transaction, organizationId, userId, "organization.owner.recovered", correlationId, now, cancellationToken);
+    }
+
+    private static async Task GrantAsync(NpgsqlConnection connection, NpgsqlTransaction current, Guid organizationId, Guid userId, string action, string correlationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         await using (var insert = new NpgsqlCommand("INSERT INTO authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) VALUES (@id, @org, 'user', @user, @role, @user) ON CONFLICT DO NOTHING", connection, current))
         {
             insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
@@ -37,7 +49,6 @@ public sealed class InvitedOwnerRolePort : IInvitedOwnerRolePort
         }
 
         await AuditOutbox.InsertAsync(connection, current, AuditOutbox.Recorded, organizationId,
-            JsonSerializer.Serialize(new { action = "organization.owner.accept", actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId }, roles = new[] { OrganizationOwner } }), correlationId, now, cancellationToken);
-        return true;
+            JsonSerializer.Serialize(new { action, actor = new { Type = "user", Id = userId }, target = new { Type = "user", Id = userId }, roles = new[] { OrganizationOwner } }), correlationId, now, cancellationToken);
     }
 }

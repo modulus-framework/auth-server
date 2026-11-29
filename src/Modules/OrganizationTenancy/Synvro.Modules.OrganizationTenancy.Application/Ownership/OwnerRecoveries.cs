@@ -180,7 +180,7 @@ public sealed class RequestOwnerRecoveryHandler(
         }
 
         var id = Guid.CreateVersion7();
-        if (!await recoveries.AddAsync(id, organization.Id, requested.Value, cancellationToken))
+        if (!await recoveries.AddAsync(id, organization.Id, requested.Value, current, cancellationToken))
         {
             return Result.Failure<OwnerRecoveryRef>(Error.Conflict("organization.owner_recovery_open", "This organization already has an open owner recovery."));
         }

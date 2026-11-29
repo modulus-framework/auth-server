@@ -46,6 +46,12 @@ public sealed record CapabilitiesDto(IReadOnlyList<string> Platform, IReadOnlyLi
 public interface IInvitedOwnerRolePort
 {
     Task<bool> TryGrantAsync(DbTransaction transaction, Guid organizationId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// FR-RLM-009: grants <c>organization-owner</c> to whoever accepted an owner recovery, with its audit record, in the caller's transaction. Other owners are left as they are.
+    /// The caller has already accepted the recovery in this transaction.
+    /// </summary>
+    Task GrantRecoveredAsync(DbTransaction transaction, Guid organizationId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>The users (not machine clients) who hold <c>organization-owner</c> of an organization, whatever their status. Committed data, on its own connection.</summary>
