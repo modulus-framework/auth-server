@@ -11,6 +11,9 @@ Every spec must use these state names and transitions.
 - `Archived`: read-only, no auth. Reversible by platform admin.
 - `PendingDeletion`: grace period (default 30 days **(proposed)**), slug and hostnames reserved, restore possible. Then hard-delete job removes data (keys destroyed last) and writes a tombstone `{organization_id, slug, deleted_at}`. Slug stays reserved for `slug_reservation_days` (default 365 **(proposed)**).
 
+**Owner recovery** (FR-RLM-009): `AwaitingApproval → Waiting → Invited → Accepted`; `AwaitingApproval | Waiting | Invited → Cancelled`; `AwaitingApproval | Invited → Expired`. `Accepted`, `Cancelled` and `Expired` are final.
+- `AwaitingApproval → Waiting` on the second valid approval; `Expired` when 7 days pass first. `Waiting → Invited` no earlier than 72 hours after that approval. `Invited → Expired` when the invitation's lifetime ends. `Cancelled` by a current owner, or when the organization leaves `Active`.
+
 **User:** `Pending → Active ⇄ Inactive`, `Active ⇄ Locked` (automatic, time-boxed), `Active ⇄ Suspended`, `* → Archived`, `* → Deleted` (anonymize PII). `Locked` expires automatically, `Suspended` and `Inactive` need an admin.
 - Only `Active` may authenticate.
 

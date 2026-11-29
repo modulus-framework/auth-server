@@ -89,6 +89,23 @@ The owner invitation of a normal organization (FR-RLM-001), one row per organiza
 
 Removed with the organization (compensation and hard delete).
 
+### `organizations.owner_recoveries` *(planned, FR-RLM-009)*
+Organization-scoped (RLS). At most one open row per organization (partial unique index over the three open states).
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `id` | uuid | PK | ID |
+| `organization_id` | uuid | NOT NULL | ID |
+| `status` | text | NOT NULL; the states of `state-machines.md` | OPS |
+| `email` | text | NULL exactly when the state is final | PII |
+| `reason`, `ticket_reference` | text | NOT NULL | OPS |
+| `requested_by` | uuid | NOT NULL | ID |
+| `first_approver`, `second_approver` | uuid | NULL until given; both differ from `requested_by` and from each other (CHECK) | ID |
+| `first_approver_is_owner` | boolean | NULL until the first approval | OPS |
+| `requested_at` | timestamptz | NOT NULL | OPS |
+| `approved_at`, `invitation_expires_at`, `closed_at` | timestamptz | NULL until reached | OPS |
+| `row_version` | integer | NOT NULL | OPS |
+
 ### `organizations.provisioning_runs`
 Saga state for organization provisioning (FR-RLM-002), idempotent and resumable.
 

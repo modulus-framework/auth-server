@@ -1,6 +1,6 @@
 # Proposal: recovering an organization whose owner lost access
 
-**Status:** Draft, **not accepted** (2026-11-29). Nothing here is a requirement and nothing may be built from it until the owner answers section 3 and accepts it. On acceptance, the text moves into `spec.md` and the traceability, contract, permission catalogue, plan and tasks follow.
+**Status:** **Accepted** by the owner on 2026-11-29 with every recommended answer. Kept as the record of the questions; the requirement is FR-RLM-009 in `spec.md`, which governs. A ninth question found afterwards is open there (section 9).
 **Covers:** the lost-owner part of gap G-11. Not tenants created before 2026-11-25 (G-14) and not data access (break-glass, FR-PLT-007).
 
 ## 1. Already decided

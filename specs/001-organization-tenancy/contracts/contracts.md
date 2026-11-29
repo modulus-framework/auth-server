@@ -10,6 +10,7 @@
 - POST /admin/v1/organizations/{organizationId}:suspend|:activate|:archive|:delete|:restore
 - PUT /admin/v1/organizations/{organizationId}/owner-invitation · POST .../owner-invitation:resend (while no owner has accepted)
 - GET|PUT /admin/v1/organizations/{organizationId}/settings
+- *(planned, FR-RLM-009; not yet in `openapi.yaml`)* owner recovery: request, read and approve (platform), read and cancel (organization owner)
 - POST /admin/v1/organizations:validate-hostname
 - POST /admin/v1/organizations/{organizationId}/config:export · POST /admin/v1/organizations:import (dry-run flag)
 - GET /admin/v1/reserved-slugs · PUT (platform owner only)

@@ -39,6 +39,8 @@ State machines: `docs/architecture/state-machines.md`. ADRs that bind this modul
 - **Export/import (FR-RLM-006):** versioned document without secrets or users; dry-run computes a diff in memory and never writes.
 - **Isolation harness:** the reusable two-organization fixture and route registry built here is used by every later module (M1 exit).
 
+- **Owner recovery (FR-RLM-009):** its own aggregate and table, apart from the creation-time owner invitation; the domain holds every time and approver rule and takes the clock as a parameter. The Worker expires and ends recoveries and sends the invitation when due; sending and accepting wait for open question Q9. Task order: `tasks.md`, R001 to R008.
+
 ## 6. Security considerations
 Abuse cases: AB-01, AB-02, AB-03, AB-19. Step-up and audit requirements follow the spec; secrets handling per Constitution IV.
 
