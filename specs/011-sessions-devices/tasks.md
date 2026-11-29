@@ -52,3 +52,5 @@ Open: per-organization policies (FR-SES-002), concurrent-session limit with `blo
 - [ ] T032 Extend redaction canary corpus; verify audit and metrics for every privileged command
 - [ ] T033 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T034 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+**Slice (2026-11-29): the administrators' limit of 8 hours (AS-SES-20, part of FR-SES-002).** A limit on admin access counted from `auth_time` (owner decision), enforced in module 007: authorize, code and refresh token exchange, the access token's lifetime, and the admin API. Tests: `AuthorizationCodeTests.AdminSessionLimit.cs` (real OpenIddict pipeline and PostgreSQL, sessions faked); each of the four checks was removed in turn and a test failed. Not run against a real stack for 8 hours.
