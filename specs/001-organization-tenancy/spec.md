@@ -64,15 +64,15 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-RLM-17 [FR-RLM-003] Given the Platform Organization, when anyone suspends, archives or deletes it, then 409 `organization.platform_protected` and nothing changes: nobody could sign in to undo it, so the whole installation would be locked out (architect decision, 2026-11-25, found while testing the Console).
 - AS-RLM-18 [FR-RLM-005] Given a setting that nothing enforces (`allowedOrigins`, a recovery rule, email settings, `issuer`, `registration.enabled`, or any unknown name), when it is saved or imported with a value other than its default, then 422 `settings.invalid` names it (`settings.not_supported` or `settings.unknown_setting`) and nothing is stored.
 - AS-RLM-19 [FR-RLM-009] Given a pending request, when the requester approves it, one person approves twice, or neither approver is a platform owner, then no invitation is sent. With two distinct other approvers, one a platform owner, it is approved.
-- AS-RLM-20 [FR-RLM-009] Given a requester or approver without recent step-up, or a machine client, then the action is refused and nothing changes.
-- AS-RLM-21 [FR-RLM-009] Given an organization where no owner has ever accepted, then a request is refused and points to resend or replace. Given the Platform Organization, then it is refused.
+- AS-RLM-20 [FR-RLM-009] Given a requester or approver without recent step-up, or a machine client, when they request or approve, then the action is refused and nothing changes.
+- AS-RLM-21 [FR-RLM-009] Given an organization where no owner has ever accepted, when a recovery is requested, then it is refused and points to resend or replace; and given the Platform Organization, then it is refused too.
 - AS-RLM-22 [FR-RLM-009] Given an open recovery, when a second one is requested, then it is refused.
-- AS-RLM-23 [FR-RLM-009] Given a request, then every current owner is mailed at request time. Given 72 hours have not passed since the second approval, then no invitation exists.
-- AS-RLM-24 [FR-RLM-009] Given a current owner cancels before acceptance, then the recovery ends, any sent link stops working and nothing was granted.
-- AS-RLM-25 [FR-RLM-009] Given a pending request not approved within 7 days, then it expires and cannot be approved.
-- AS-RLM-26 [FR-RLM-009] Given the invitation is accepted, then that user holds `organization-owner` of that organization only, and earlier owners are changed in no way.
-- AS-RLM-27 [FR-RLM-009] Given any step, then exactly one audit record per trail is written with it, a failed write leaves nothing changed, and no event or log holds an address.
-- AS-RLM-28 [FR-RLM-009] Given any platform administrator, before and after recovery, then reading or changing the organization's users, roles or data is refused, and responses are the same whether or not the address belongs to a user there.
+- AS-RLM-23 [FR-RLM-009] Given an organization with owners, when a recovery is requested, then every current owner is mailed at once; and when 72 hours have not passed since the second approval, then no invitation exists.
+- AS-RLM-24 [FR-RLM-009] Given an open recovery, when a current owner cancels it before acceptance, then it ends, any sent link stops working and nothing was granted.
+- AS-RLM-25 [FR-RLM-009] Given a pending request, when 7 days pass without approval, then it expires and cannot be approved.
+- AS-RLM-26 [FR-RLM-009] Given a sent recovery invitation, when it is accepted, then that user holds `organization-owner` of that organization only, and earlier owners are changed in no way.
+- AS-RLM-27 [FR-RLM-009] Given an open or new recovery, when any step is taken, then exactly one audit record per trail is written with it, a failed write leaves nothing changed, and no event or log holds an address.
+- AS-RLM-28 [FR-RLM-009] Given any platform administrator, when they try before or after recovery to read or change the organization's users, roles or data, then it is refused; and responses are the same whether or not the address belongs to a user there.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-005, NFR-AVAIL-002.
