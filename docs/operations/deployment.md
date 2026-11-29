@@ -152,7 +152,7 @@ At `/connect/token`, `/connect/introspect` and `/connect/revoke` together, in on
 - **At once:** at most 50 requests of one client from one address, and 150 of one address, may be in progress; more are refused even when all would succeed. A very busy client behind one address should reuse its tokens until they expire.
 - Behind a proxy, `Network:TrustedProxies` must list it, or every application shares the proxy's allowance.
 - Each checked failure is audited (`client.authentication`). Refused requests are only counted, in `synvro_client_authentication_refused_total`. Alerts: see "Rate limit alerts".
-- **Request limits** (per organization, per minute, not configurable): token endpoint 60 for a confidential client and 60 for a public client at each address; authorization endpoint 120 per address; admin API 600 per user or client application. Over a limit the answer is 429 with `Retry-After`; refusals raise `synvro_rate_limit_refused_total` (labels `limit`, `organization`), which no alert rule watches yet. A machine client should reuse its access token until it expires instead of asking for one per call. Behind a proxy, set `Network:TrustedProxies`, or all users share one authorization allowance.
+- **Request limits** (per organization, per minute, not configurable): token endpoint 60 for a confidential client and 60 for a public client at each address; authorization endpoint 120 per address; admin API 600 per user or client application. Over a limit the answer is 429 with `Retry-After`; refusals raise `synvro_rate_limit_refused_total` (labels `limit`, `organization`), watched by the alert `RequestLimitRefusals`. A machine client should reuse its access token until it expires instead of asking for one per call. Behind a proxy, set `Network:TrustedProxies`, or all users share one authorization allowance.
 - There is no limit on a client id across addresses (spec 007 section 9).
 
 ### Rate limit alerts (web host)
@@ -163,6 +163,7 @@ Load `deploy/prometheus/rate-limit-alerts.yml` and route the alerts with Alertma
 | `RateLimitCountersUnavailable` (high) | any request was counted by one instance alone in the last 5 minutes |
 | `RateLimitMetricsMissing` (high) | no web instance has reported the counters for 15 minutes |
 | `ClientAuthenticationRefusals` (medium) | more than 100 requests in 10 minutes, all instances together and all organizations, were refused for failed client authentication |
+| `RequestLimitRefusals` (medium) | more than 100 requests in 10 minutes, all instances and organizations together, were refused by one request limit (label `limit`). Its counter appears only with a first refusal, so a Prometheus that has just started scraping, or one back after a gap of more than 10 minutes, counts earlier refusals once |
 
 - **The numbers are starting points, not measured.** One application that keeps retrying with a wrong secret once a second passes 100 by itself.
 - An outage with **no traffic** raises nothing, as the counter only rises with requests.
