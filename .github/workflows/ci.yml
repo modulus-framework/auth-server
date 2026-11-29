@@ -34,10 +34,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: sbom, path: sbom }
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: web }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: npm ci
+      - name: Tests, type checks and builds
+        run: |
+          for w in shared console account; do npm run test -w $w; npm run typecheck -w $w; done
+          for w in console account; do npm run build -w $w; done
+
+  alert-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: promtool tests of every alert rule file
+        run: >
+          docker run --rm -v "$PWD/deploy/prometheus:/rules:ro" -w /rules --entrypoint sh docker.io/prom/prometheus:v3.16.0
+          -c 'for f in *.test.yml; do promtool test rules "$f" || exit 1; done'
+
   compose:
     # FR-FND-008: the whole stack on Docker Engine, driven through real workflows. Each script brings the stack up on new volumes and removes it.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Stack health and first-run setup
@@ -50,6 +73,19 @@ jobs:
         run: bash scripts/compose-mail-check.sh
       - name: Administration with MFA
         run: python3 scripts/compose-mfa-check.py
+      - name: Self-registration and lockout mail
+        run: python3 scripts/compose-registration-check.py
+      - name: Identity Console over HTTP
+        run: python3 scripts/compose-console-check.py
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - name: Browser for the Console check
+        working-directory: web
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Identity Console in Chromium
+        run: python3 scripts/compose-console-check.py --browser
+      - name: Alert delivery through Prometheus and Alertmanager
+        run: python3 scripts/compose-alert-check.py
 
   secret-scan:
     runs-on: ubuntu-latest
