@@ -2,6 +2,12 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-29: module 002, send a platform administrator's invitation again (additive)
+- **Accepted by:** owner, 2026-11-29 (gap G-38, the activation fix, which named this operation).
+- **Contract version:** `1.0.0-draft.2` to `1.0.0-draft.3`.
+- **Added:** `POST /admin/v1/platform/admins/{adminId}/invitation:resend` (`platform.admin.manage`, step-up).
+- **Behaviour without a schema change:** `POST .../platform/admins` now mails the invitation, and the administrator becomes `Active` by accepting it. The user invitation operation answers 409 `invitation.platform_admin` for an administrator who has not accepted.
+
 ## 2026-11-29: module 001, settings nothing enforces are refused
 - **Accepted by:** owner, 2026-11-29 (gap G-26, AS-RLM-18).
 - **Contract version:** `1.0.0-draft.6` to `1.0.0-draft.7`. Descriptions only: the schema is unchanged.

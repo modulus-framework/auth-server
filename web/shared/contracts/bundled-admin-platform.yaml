@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Platform bootstrap and administration API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: |-
     First-run setup (one-time token), platform administrators, global settings, maintenance mode, feature flags, health, statistics and break-glass.
 
@@ -270,6 +270,46 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/platform/admins/{adminId}/invitation:resend:
+    post:
+      tags:
+        - Platform
+      operationId: resendPlatformAdminInvitation
+      summary: Send an invited administrator's invitation again, to the same address; earlier links stop working
+      parameters:
+        - name: adminId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: platform.admin.manage
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformAdmin'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
