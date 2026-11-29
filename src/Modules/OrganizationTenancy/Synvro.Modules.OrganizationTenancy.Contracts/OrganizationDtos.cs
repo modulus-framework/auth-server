@@ -39,7 +39,12 @@ public sealed record OrganizationSettingsDto(
     System.Text.Json.Nodes.JsonObject Recovery,
     IReadOnlyList<string> AllowedOrigins,
     System.Text.Json.Nodes.JsonObject? Email,
-    int SettingsVersion);
+    int SettingsVersion)
+{
+    /// <summary>Parts of a received document that have no place here. Kept so that they are refused, never dropped in silence.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public IDictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+}
 
 /// <summary>A reserved slug (FR-RLM-008). <c>ReservedUntil</c> null means permanent.</summary>
 public sealed record ReservedSlugDto(string Slug, string Reason, DateTimeOffset? ReservedUntil);

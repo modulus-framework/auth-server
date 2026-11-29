@@ -296,28 +296,93 @@ public class SettingsTests
         Assert.Single(h.Outbox.Events);
     }
 
-    [Theory]
-    [Trait("FR", "FR-RLM-005")]
-    [InlineData("*")]
-    [InlineData("https://*.example.com")]
-    [InlineData("http://app.example.com")]
-    [InlineData("https://app.example.com/path")]
-    public async Task Allowed_origins_must_be_exact_https_origins(string origin)
+    private static JsonNode? Node(string json) => JsonNode.Parse(json);
+
+    private static async Task AssertRefusedAsync(OrganizationSettingsDto settings, string field, string code)
     {
         var h = new Harness();
 
-        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid() with { AllowedOrigins = [origin] }, 1));
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(settings, 1));
 
-        Assert.Contains(result.Error.Details, d => d.Field == "allowedOrigins");
+        Assert.Equal("settings.invalid", result.Error.Code);
+        Assert.Contains(result.Error.Details, d => d.Field == field && d.Code == code);
+        Assert.Empty(h.Repository.Settings);
+        Assert.Empty(h.Outbox.Events);
+        Assert.Empty(h.Audit.Records);
     }
+
+    // A setting that nothing enforces is refused, so that nobody believes a rule is in force when it is not (gap G-26).
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    [InlineData("https://app.example.com")]
+    [InlineData("*")]
+    public async Task Allowed_origins_are_refused_while_nothing_enforces_them(string origin) =>
+        await AssertRefusedAsync(Valid() with { AllowedOrigins = [origin] }, "allowedOrigins", "settings.not_supported");
+
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    [InlineData("""{"enabled":false}""", "recovery.enabled", "settings.not_supported")]
+    [InlineData("""{"enabled":"true"}""", "recovery.enabled", "settings.not_supported")]
+    [InlineData("""{"enabled":true,"methods":["sms"]}""", "recovery.methods", "settings.unknown_setting")]
+    public async Task A_recovery_rule_nothing_enforces_is_refused(string json, string field, string code) =>
+        await AssertRefusedAsync(Valid() with { Recovery = (JsonObject)Node(json)! }, field, code);
 
     [Fact]
     [Trait("FR", "FR-RLM-005")]
-    public async Task An_exact_https_origin_is_accepted()
+    [Trait("AS", "AS-RLM-18")]
+    public async Task Email_settings_are_refused_while_nothing_reads_them() =>
+        await AssertRefusedAsync(Valid() with { Email = new JsonObject { ["from"] = "no-reply@example.com" } }, "email", "settings.not_supported");
+
+    [Fact]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    public async Task The_registration_flag_that_nothing_reads_cannot_be_switched_on() =>
+        await AssertRefusedAsync(Valid(s => s.Registration["enabled"] = true), "registration.enabled", "settings.not_supported");
+
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    [InlineData("password", "requireSymbols")]
+    [InlineData("password", "MinLength")] // names are exact: the enforced one is minLength
+    [InlineData("mfa", "methods")]
+    [InlineData("session", "idleTimeoutMinutes")]
+    [InlineData("registration", "approval")]
+    public async Task An_unknown_setting_in_a_section_is_refused(string section, string name)
+    {
+        var settings = Valid();
+        var sections = new Dictionary<string, JsonObject> { ["password"] = settings.Password, ["mfa"] = settings.Mfa, ["session"] = settings.Session, ["registration"] = settings.Registration };
+        sections[section][name] = 1;
+
+        await AssertRefusedAsync(settings, $"{section}.{name}", "settings.unknown_setting");
+    }
+
+    // As the API reads a request body: what the document has no place for must not be dropped in silence.
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    [InlineData("issuer", "\"https://login.example.com/\"", "settings.not_supported")]
+    [InlineData("branding", "{}", "settings.unknown_setting")]
+    public async Task An_unknown_part_of_the_document_is_refused_and_not_dropped(string name, string value, string code)
+    {
+        var body = (JsonObject)Node(SettingsDocument.Write(SettingsDocument.Default()))!;
+        body[name] = Node(value);
+
+        await AssertRefusedAsync(System.Text.Json.JsonSerializer.Deserialize<OrganizationSettingsDto>(body.ToJsonString(), SettingsDocument.Json)!, name, code);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    [InlineData("""{"enabled":true}""", null)]
+    [InlineData("""{}""", "{}")] // empty sections choose nothing
+    public async Task The_values_that_choose_nothing_are_accepted(string recovery, string? email)
     {
         var h = new Harness();
+        var settings = Valid() with { Recovery = (JsonObject)Node(recovery)!, Email = email is null ? null : (JsonObject)Node(email)! };
 
-        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid() with { AllowedOrigins = ["https://app.example.com", "https://localhost:5173"] }, 1));
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(settings, 1));
 
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
     }

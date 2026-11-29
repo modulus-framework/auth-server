@@ -187,6 +187,26 @@ public class ConfigTests
         Assert.Equal(24, SettingsDocument.Read(h.Repository.Settings[id].Json).Password["minLength"]!.GetValue<int>());
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-RLM-006")]
+    [Trait("AS", "AS-RLM-18")]
+    [InlineData("allowedOrigins", """["https://app.example.com"]""", "settings.allowedOrigins")]
+    [InlineData("recovery", """{"enabled":false}""", "settings.recovery.enabled")]
+    [InlineData("issuer", "\"https://login.example.com/\"", "settings.issuer")]
+    public async Task An_import_with_a_setting_nothing_enforces_is_refused(string part, string value, string field)
+    {
+        var h = new Harness();
+        var exported = (await h.Bus.SendAsync(new ExportOrganizationConfigCommand())).Value;
+        exported.Settings[part] = JsonNode.Parse(value);
+
+        var result = await h.Bus.SendAsync(new ImportOrganizationConfigCommand(Retarget(exported, "copy"), DryRun: false, "import-1", "owner@example.test"));
+
+        Assert.True(result.IsFailure);
+        Assert.Contains(result.Error.Details, d => d.Field == field && d.Code == "settings.not_supported");
+        Assert.Single(h.Repository.Items);
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-006")]
     public async Task Importing_over_an_existing_slug_or_hostname_is_a_409_even_in_a_dry_run()

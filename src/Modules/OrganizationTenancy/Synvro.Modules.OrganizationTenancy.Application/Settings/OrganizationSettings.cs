@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
@@ -95,11 +94,8 @@ public static class SecretKeys
     };
 }
 
-public static partial class SettingsValidator
+public static class SettingsValidator
 {
-    [GeneratedRegex(@"^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$", RegexOptions.None, matchTimeoutMilliseconds: 200)]
-    private static partial Regex Origin();
-
     /// <summary>Validates a settings document. All problems are returned at once; weaker-than-ceiling values use <c>settings.below_platform_ceiling</c>.</summary>
     public static IReadOnlyList<ErrorDetail> Validate(OrganizationSettingsDto s, PlatformCeilings ceilings)
     {
@@ -159,17 +155,62 @@ public static partial class SettingsValidator
             errors.Add(new("registration.selfRegistration", "settings.invalid_value", "Self-registration is switched with true or false."));
         }
 
-        if (s.AllowedOrigins is null or { Count: > 50 } || s.AllowedOrigins.Any(o => o is null || !Origin().IsMatch(o)))
-        {
-            errors.Add(new("allowedOrigins", "settings.invalid_origin", "Exact https origins only: no wildcards, paths or http."));
-        }
-
         if (s.Email is not null && ContainsSecretKey(s.Email))
         {
             errors.Add(new("email", "settings.secret_not_allowed", "Secrets belong in the secret store, not in settings."));
         }
+        else if (s.Email is { Count: > 0 })
+        {
+            errors.Add(NotSupported("email"));
+        }
+
+        RefuseWhatNothingEnforces(s, errors);
 
         return errors;
+    }
+
+    private static ErrorDetail NotSupported(string field) =>
+        new(field, "settings.not_supported", "This setting is not available yet: nothing would enforce it. Leave it at its default.");
+
+    private static ErrorDetail Unknown(string field) => new(field, "settings.unknown_setting", "There is no setting of this name.");
+
+    /// <summary>
+    /// Gap G-26 (owner decision 2026-11-29): a setting that nothing reads is refused rather than stored, so that nobody believes a rule is in force when it is not. Only the values that
+    /// choose nothing pass. A setting is added here in the change that enforces it.
+    /// </summary>
+    private static void RefuseWhatNothingEnforces(OrganizationSettingsDto s, List<ErrorDetail> errors)
+    {
+        RefuseOtherNames("password", s.Password, errors, "minLength", "historyCount");
+        RefuseOtherNames("mfa", s.Mfa, errors, "required");
+        RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes");
+        RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "invitationLifetimeDays", "enabled");
+        RefuseOtherNames("recovery", s.Recovery, errors, "enabled");
+
+        // Both are in the default document. Nothing reads them, so they stay as they are there: selfRegistration is the switch that works, and password reset is always available.
+        RefuseOtherValue("registration.enabled", s.Registration, false, errors);
+        RefuseOtherValue("recovery.enabled", s.Recovery, true, errors);
+
+        if (s.AllowedOrigins is { Count: > 0 })
+        {
+            errors.Add(NotSupported("allowedOrigins"));
+        }
+
+        foreach (var name in s.Unknown?.Keys ?? [])
+        {
+            // "issuer" is in the published contract.
+            errors.Add(name.Equals("issuer", StringComparison.OrdinalIgnoreCase) ? NotSupported("issuer") : Unknown(name));
+        }
+    }
+
+    private static void RefuseOtherNames(string section, JsonObject? values, List<ErrorDetail> errors, params string[] known) =>
+        errors.AddRange((values ?? []).Where(p => !known.Contains(p.Key, StringComparer.Ordinal)).Select(p => Unknown($"{section}.{p.Key}")));
+
+    private static void RefuseOtherValue(string field, JsonObject? section, bool only, List<ErrorDetail> errors)
+    {
+        if (section is not null && section.TryGetPropertyValue("enabled", out var value) && !(value is JsonValue v && v.TryGetValue(out bool chosen) && chosen == only))
+        {
+            errors.Add(NotSupported(field));
+        }
     }
 
     private static bool ContainsSecretKey(JsonNode node) => SecretKeys.Contains(node);

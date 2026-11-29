@@ -181,6 +181,31 @@ public class ApiIsolationTests(PostgresFixture pg)
     // T024 / Constitution IV: secrets sent through the module's endpoints are refused and never echoed, queued as events or audited.
     [Fact]
     [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-RLM-18")]
+    public async Task A_request_body_with_a_setting_nothing_enforces_is_422_and_stores_nothing()
+    {
+        using var host = await StartAsync();
+        var client = host.GetTestClient();
+        var a = await CreateActiveAsync(host, "iso-s-" + Guid.NewGuid().ToString("N")[..6]);
+        var url = $"/admin/v1/organizations/{a}/settings";
+        var body = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(SettingsDocument.Write(SettingsDocument.Default()))!;
+        body["issuer"] = "https://login.example.com/";
+        body["recovery"] = new System.Text.Json.Nodes.JsonObject { ["enabled"] = false };
+
+        var refused = await client.SendAsync(Request(HttpMethod.Put, url, a, body, "\"1\""));
+        var problem = await refused.Content.ReadAsStringAsync();
+        body.Remove("issuer");
+        body["recovery"] = new System.Text.Json.Nodes.JsonObject { ["enabled"] = true };
+        var accepted = await client.SendAsync(Request(HttpMethod.Put, url, a, body, "\"1\""));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains("recovery.enabled", problem, StringComparison.Ordinal);
+        Assert.Contains("\"issuer\"", problem, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode); // the refusal stored nothing: the first version still matches
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-005")]
     [Trait("FR", "FR-RLM-006")]
     public async Task Canary_secrets_sent_through_settings_and_import_never_reach_responses_events_or_audit()
     {
