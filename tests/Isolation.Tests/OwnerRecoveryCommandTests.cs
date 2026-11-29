@@ -24,7 +24,7 @@ namespace Synvro.Isolation.Tests;
 /// </summary>
 [Collection("postgres")]
 [Trait("FR", "FR-RLM-009")]
-public class OwnerRecoveryCommandTests(PostgresFixture pg)
+public partial class OwnerRecoveryCommandTests(PostgresFixture pg)
 {
     private const string Address = "recovery-canary@claimant.example";
 
@@ -100,6 +100,7 @@ public class OwnerRecoveryCommandTests(PostgresFixture pg)
         s.AddSingleton<ICorrelationContext>(world);
         s.AddSingleton<IClock>(world);
         s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+        s.AddOwnerRecoveryExpiryJob();
         return s.BuildServiceProvider();
     }
 
@@ -133,6 +134,13 @@ public class OwnerRecoveryCommandTests(PostgresFixture pg)
 
         public Task<Result<OwnerRecoveryNoticeDto>> CancelAsync(Guid recovery, Guid by, string actorType = "user") =>
             SendAsync(new CancelOwnerRecoveryCommand(recovery), organization, actorType, by);
+
+        /// <summary>One run of the Worker's job, as the system. The job looks at every organization, those of other tests too.</summary>
+        public Task<int> RunExpiryAsync()
+        {
+            world.Actor = new EventActor("system", null);
+            return services.GetRequiredService<OwnerRecoveryExpiryJob>().RunAsync(default);
+        }
 
         public ValueTask DisposeAsync() => services.DisposeAsync();
     }

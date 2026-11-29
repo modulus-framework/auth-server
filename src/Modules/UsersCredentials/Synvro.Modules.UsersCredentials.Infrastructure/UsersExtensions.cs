@@ -59,6 +59,7 @@ public static class UsersExtensions
         services.AddSingleton<IUserContactStore, PostgresUserContactStore>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, OwnerInvitationOnActivationConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, OwnerInvitationRequestedConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, OwnerRecoveryRequestedConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaRecoveryCodeNoticeConsumer>();
         services.AddSingleton<ILockoutNoticeStore, PostgresLockoutNoticeStore>();

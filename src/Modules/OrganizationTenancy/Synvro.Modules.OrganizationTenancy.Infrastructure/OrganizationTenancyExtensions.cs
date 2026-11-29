@@ -25,8 +25,8 @@ public static class OrganizationTenancyExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(OrganizationTenancyMigrations.Source);
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
-        services.AddScoped<IOwnerRecoveryRepository, OwnerRecoveryRepository>();
-        services.AddSingleton<IOwnerRecoveryParties, PostgresOwnerRecoveryParties>();
+        services.AddOwnerRecoveryEnding();
+        services.AddScoped<OwnerRecoveryStateChange>();
         services.AddScoped<ISecondAuditTrail<RequestOwnerRecoveryCommand>, PlatformRecoveryTrail>();
         services.AddScoped<ISecondAuditTrail<ApproveOwnerRecoveryCommand>, PlatformRecoveryTrail>();
         services.AddScoped<ISecondAuditTrail<CancelOwnerRecoveryCommand>, OwnerCancellationTrail>();

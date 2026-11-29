@@ -23,6 +23,7 @@
 - `organization.status_changed`
 - `organization.settings_changed`
 - `organization.owner_invitation_requested` (organization id only; consumed by 004)
+- `organization.owner_recovery_requested` (organization id, recovery id, ids of the owners at that moment; consumed by 004, which mails them)
 - `organization.deleted (tombstone)`
 
 Event envelope (all events): `{ id, type, occurredAt, organizationId, correlationId, actor, data }`; `data` never contains secrets or PII beyond ids (Constitution IV).

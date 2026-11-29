@@ -188,6 +188,7 @@ public class ApiTests
                 s.AddScoped<ISecondAuditTrail<ApproveOwnerRecoveryCommand>, PlatformRecoveryTrail>();
                 s.AddScoped<ISecondAuditTrail<CancelOwnerRecoveryCommand>, OwnerCancellationTrail>();
                 s.AddScoped<OwnerRecoveryQueries>();
+                s.AddScoped<OwnerRecoveryStateChange>();
             })
             .Configure(app =>
             {

@@ -6,9 +6,13 @@ namespace Synvro.Modules.OrganizationTenancy.Application.Ownership;
 /// <summary>A recovery as stored. <c>RowVersion</c> is the version that was read.</summary>
 public sealed record StoredOwnerRecovery(Guid Id, OrganizationId Organization, OwnerRecovery Recovery, int RowVersion);
 
+/// <summary>An open recovery that the system has to end: out of time, or its organization is not <c>Active</c>.</summary>
+public sealed record DueOwnerRecovery(OrganizationId Organization, Guid Id, bool OrganizationActive);
+
 /// <summary>
 /// Storage of owner recoveries (FR-RLM-009). Platform administrators and the organization's owners both reach it through <c>PlatformScope</c>, which sees every organization,
-/// so every method takes the organization and returns or changes nothing of another one.
+/// so every method takes the organization and returns or changes nothing of another one; only the
+/// system's <c>DueAsync</c> looks across them, and gives ids only.
 /// </summary>
 public interface IOwnerRecoveryRepository
 {
@@ -20,6 +24,9 @@ public interface IOwnerRecoveryRepository
 
     /// <summary>Every recovery of the organization, newest first. Locks nothing.</summary>
     Task<IReadOnlyList<StoredOwnerRecovery>> ListAsync(OrganizationId organization, CancellationToken cancellationToken);
+
+    /// <summary>What the Worker's job has to end at <paramref name="now"/>, in every organization. Locks nothing.</summary>
+    Task<IReadOnlyList<DueOwnerRecovery>> DueAsync(DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>Writes the progress of a recovery read before; false when it was changed since. <paramref name="now"/> becomes the closing time when it is final.</summary>
     Task<bool> UpdateAsync(StoredOwnerRecovery stored, DateTimeOffset now, CancellationToken cancellationToken);

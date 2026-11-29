@@ -6,6 +6,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.OrganizationTenancy.Application;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
+using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Domain;
@@ -78,6 +79,13 @@ public class LifecycleTests
         }
     }
 
+    private sealed class NoPlatform : IOwnerRecoveryParties
+    {
+        public Task<Guid?> PlatformOrganizationIdAsync(CancellationToken ct) => Task.FromResult<Guid?>(null);
+
+        public Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(true);
+    }
+
     private sealed class Harness
     {
         public Harness(bool stepUp = true, params string[] permissions)
@@ -100,6 +108,10 @@ public class LifecycleTests
             services.AddSingleton<IOrganizationDirectory>(new RepoDirectory(Repository));
             services.AddSingleton<OrganizationResolver>();
             services.AddSingleton(new OrganizationLifecycleOptions());
+            // No recovery is open here; ending one on a state change is tested on PostgreSQL (OwnerRecoveryCommandTests).
+            services.AddSingleton<IOwnerRecoveryRepository, InMemoryOwnerRecoveryRepository>();
+            services.AddSingleton<IOwnerRecoveryParties, NoPlatform>();
+            services.AddScoped<OwnerRecoveryStateChange>();
             services.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
             services.AddScoped<ICommandHandler<PurgeOrganizationCommand, PurgeResult>, PurgeOrganizationHandler>();
             services.AddSingleton<OrganizationPurgeJob>();

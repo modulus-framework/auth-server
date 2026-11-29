@@ -14,9 +14,14 @@ public static class OrganizationEventTypes
     public const string Deleted = "organization.deleted";
     /// <summary>The owner invitation was resent or its address replaced (FR-RLM-001). Carries the organization id only, never the address.</summary>
     public const string OwnerInvitationRequested = "organization.owner_invitation_requested";
+    /// <summary>A recovery of ownership was requested (FR-RLM-009); module 004 tells the owners.</summary>
+    public const string OwnerRecoveryRequested = "organization.owner_recovery_requested";
 }
 
 public sealed record OrganizationOwnerInvitationRequested(Guid OrganizationId);
+
+/// <summary>Ids only: who owned the organization when the recovery was requested, and which recovery it is. Never the address.</summary>
+public sealed record OrganizationOwnerRecoveryRequested(Guid OrganizationId, Guid RecoveryId, IReadOnlyList<Guid> OwnerUserIds);
 
 public sealed record OrganizationCreated(Guid OrganizationId, string Slug, string PrimaryHostname, string Issuer);
 

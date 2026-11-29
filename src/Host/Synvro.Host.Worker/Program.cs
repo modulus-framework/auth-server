@@ -10,6 +10,7 @@ using Synvro.Modules.Audit.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.OrganizationTenancy.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Infrastructure.Resolution;
 using Synvro.Modules.Protocol.Infrastructure;
 
@@ -49,6 +50,8 @@ builder.Services.AddBackchannelLogoutDelivery();
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddSmtpChannel(builder.Configuration);
 builder.Services.AddNotificationDelivery();
+// Ends owner recoveries that ran out of time or whose organization left Active (FR-RLM-009).
+builder.Services.AddOwnerRecoveryExpiryJob();
 builder.Services.AddHostedService<WorkerHeartbeat>();
 
 var app = builder.Build();

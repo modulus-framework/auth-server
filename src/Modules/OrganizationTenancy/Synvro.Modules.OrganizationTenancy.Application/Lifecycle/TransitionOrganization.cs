@@ -54,7 +54,8 @@ public sealed class TransitionOrganizationHandler(
     ICurrentActor actor,
     ICorrelationContext correlation,
     OrganizationLifecycleOptions options,
-    OrganizationResolver resolver) : ICommandHandler<TransitionOrganizationCommand, OrganizationDto>
+    OrganizationResolver resolver,
+    Ownership.OwnerRecoveryStateChange recoveries) : ICommandHandler<TransitionOrganizationCommand, OrganizationDto>
 {
     public async Task<Result<OrganizationDto>> HandleAsync(TransitionOrganizationCommand command, CancellationToken cancellationToken)
     {
@@ -97,6 +98,12 @@ public sealed class TransitionOrganizationHandler(
                 new OrganizationStatusChanged(organization.Id.Value, from.ToString(), organization.Status.ToString(), organization.StatusReason),
                 clock),
             cancellationToken);
+
+        // FR-RLM-009: only an Active organization's ownership can be recovered.
+        if (from == OrganizationStatus.Active && organization.Status != OrganizationStatus.Active)
+        {
+            await recoveries.EndOpenAsync(organization.Id, cancellationToken);
+        }
 
         // Takes effect for this instance at once; other instances converge within the 5 s cache TTL (AS-RLM-05). Valkey invalidation is added with the host wiring.
         resolver.Invalidate(organization.Id.Value);

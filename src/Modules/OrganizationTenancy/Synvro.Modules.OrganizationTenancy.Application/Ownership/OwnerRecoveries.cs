@@ -1,5 +1,6 @@
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Authorization.Contracts;
@@ -104,6 +105,8 @@ internal static class OwnerRecoveryRules
 
     public static Error NoRecovery() => Error.NotFound("organization.owner_recovery_not_found", "No such owner recovery.");
 
+    public static Error NotDue() => Error.Conflict("organization.owner_recovery_not_due", "There is nothing to end yet.");
+
     public static Error Changed() => Error.Conflict("organization.owner_recovery_changed", "The recovery was changed at the same time. Read it again.");
 
     public static OwnerRecoveryEligibility Eligibility(Organization organization, bool hasAcceptedOwner) =>
@@ -148,6 +151,8 @@ public sealed class RequestOwnerRecoveryHandler(
     IOrganizationOwnerDirectory owners,
     IPlatformCaller platform,
     ICurrentActor actor,
+    IEventOutbox outbox,
+    ICorrelationContext correlation,
     IClock clock) : ICommandHandler<RequestOwnerRecoveryCommand, OwnerRecoveryRef>
 {
     public async Task<Result<OwnerRecoveryRef>> HandleAsync(RequestOwnerRecoveryCommand command, CancellationToken cancellationToken)
@@ -165,7 +170,8 @@ public sealed class RequestOwnerRecoveryHandler(
         }
 
         var invitation = await organizations.LockOwnerInvitationAsync(organization.Id, cancellationToken);
-        var accepted = invitation is { Accepted: true } || (await owners.UserOwnersAsync(organization.Id.Value, cancellationToken)).Count > 0;
+        var current = await owners.UserOwnersAsync(organization.Id.Value, cancellationToken);
+        var accepted = invitation is { Accepted: true } || current.Count > 0;
         var requested = OwnerRecovery.Request(
             OwnerRecoveryRules.Eligibility(organization, accepted), requester, command.OwnerEmail, command.Reason, command.TicketReference, clock.UtcNow);
         if (requested.IsFailure)
@@ -174,9 +180,18 @@ public sealed class RequestOwnerRecoveryHandler(
         }
 
         var id = Guid.CreateVersion7();
-        return await recoveries.AddAsync(id, organization.Id, requested.Value, cancellationToken)
-            ? Result.Success(new OwnerRecoveryRef(id))
-            : Result.Failure<OwnerRecoveryRef>(Error.Conflict("organization.owner_recovery_open", "This organization already has an open owner recovery."));
+        if (!await recoveries.AddAsync(id, organization.Id, requested.Value, cancellationToken))
+        {
+            return Result.Failure<OwnerRecoveryRef>(Error.Conflict("organization.owner_recovery_open", "This organization already has an open owner recovery."));
+        }
+
+        // AS-RLM-23: the owners at this moment are told. Module 004 finds their addresses and sends the mail.
+        await outbox.EnqueueAsync(
+            EventEnvelope.Create(
+                OrganizationEventTypes.OwnerRecoveryRequested, organization.Id, correlation.Id, actor.Actor,
+                new OrganizationOwnerRecoveryRequested(organization.Id.Value, id, current), clock),
+            cancellationToken);
+        return Result.Success(new OwnerRecoveryRef(id));
     }
 }
 

@@ -152,5 +152,7 @@ internal sealed class InMemoryOwnerRecoveryRepository : IOwnerRecoveryRepository
     public Task<IReadOnlyList<StoredOwnerRecovery>> ListAsync(OrganizationId organization, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<StoredOwnerRecovery>>([.. _items.Where(s => s.Organization == organization).Reverse()]);
 
+    public Task<IReadOnlyList<DueOwnerRecovery>> DueAsync(DateTimeOffset now, CancellationToken ct) => Task.FromResult<IReadOnlyList<DueOwnerRecovery>>([]);
+
     public Task<bool> UpdateAsync(StoredOwnerRecovery stored, DateTimeOffset now, CancellationToken ct) => Task.FromResult(true);
 }

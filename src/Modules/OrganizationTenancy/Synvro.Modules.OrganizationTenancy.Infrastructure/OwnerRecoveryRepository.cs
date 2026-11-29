@@ -56,6 +56,32 @@ public sealed class OwnerRecoveryRepository(IDbSession session, PlatformScope pl
         return await ReadAsync(cmd, organization, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<DueOwnerRecovery>> DueAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await EnterScopeAsync("organization.owner_recovery.due", cancellationToken);
+        // The same limits as OwnerRecovery.ExpireIfDue, which the command applies again under the row lock.
+        await using var cmd = Command(
+            """
+            SELECT r.organization_id, r.id, o.status = 'Active'
+            FROM organizations.owner_recoveries r JOIN organizations.organizations o ON o.id = r.organization_id
+            WHERE r.status IN ('AwaitingApproval', 'Waiting', 'Invited')
+              AND (o.status <> 'Active'
+                   OR (r.status = 'AwaitingApproval' AND r.requested_at <= @requested_by_then)
+                   OR (r.status = 'Invited' AND r.invitation_expires_at <= @now))
+            ORDER BY r.requested_at, r.id
+            """);
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("requested_by_then", now - OwnerRecovery.ApprovalWindow);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        var due = new List<DueOwnerRecovery>();
+        while (await r.ReadAsync(cancellationToken))
+        {
+            due.Add(new DueOwnerRecovery(new OrganizationId(r.GetGuid(0)), r.GetGuid(1), r.GetBoolean(2)));
+        }
+
+        return due;
+    }
+
     public async Task<bool> UpdateAsync(StoredOwnerRecovery stored, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stored);
