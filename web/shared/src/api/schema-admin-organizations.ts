@@ -80,6 +80,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/owner-recoveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Owner recoveries of an organization, for platform administrators
+         * @description Newest first. Shows what an approver must see before approving. It says nothing about the organization's users.
+         */
+        get: operations["listOwnerRecoveries"];
+        put?: never;
+        /**
+         * Request recovery of an organization whose owner lost access
+         * @description FR-RLM-009. Only for an Active organization, not the Platform Organization, in which an owner has accepted. The address cannot be changed afterwards. The answer is the same whether or not the address belongs to a user of the organization.
+         */
+        post: operations["requestOwnerRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organizationId}/owner-recoveries/{recoveryId}:approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an owner recovery
+         * @description Two administrators other than the requester, at least one a platform owner, within 7 days. The second approval starts a waiting period of 72 hours.
+         */
+        post: operations["approveOwnerRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organizationId}/owner-recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The open recovery, for the organization's owners
+         * @description 404 when none is open. Only a holder of the organization-owner role is answered; holding the permission through another role is not enough.
+         */
+        get: operations["getOpenOwnerRecovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organizationId}/owner-recovery/{recoveryId}:cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an open recovery, as a current owner
+         * @description Ends the recovery and any link already sent. Only a signed-in person holding the organization-owner role; holding the permission through another role is not enough.
+         */
+        post: operations["cancelOwnerRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}:suspend": {
         parameters: {
             query?: never;
@@ -299,6 +383,55 @@ export interface components {
             status: "pending";
             /** Format: date-time */
             requestedAt: string;
+        };
+        /** @enum {string} */
+        OwnerRecoveryStatus: "AwaitingApproval" | "Waiting" | "Invited" | "Accepted" | "Cancelled" | "Expired";
+        OwnerRecoveryRequest: {
+            /** Format: email */
+            ownerEmail: string;
+            reason: string;
+            ticketReference: string;
+        };
+        OwnerRecovery: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organizationId: string;
+            status: components["schemas"]["OwnerRecoveryStatus"];
+            /**
+             * Format: email
+             * @description Absent once the recovery is in a final state.
+             */
+            ownerEmail?: string;
+            reason: string;
+            ticketReference: string;
+            /** Format: uuid */
+            requestedBy: string;
+            approvedBy: string[];
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            approvalDeadline: string;
+            /**
+             * Format: date-time
+             * @description Present once both approvals are given.
+             */
+            invitationNotBefore?: string;
+        };
+        OwnerRecoveryList: {
+            items: components["schemas"]["OwnerRecovery"][];
+        };
+        /** @description What a current owner sees to decide whether to cancel. It names no platform administrator. */
+        OwnerRecoveryNotice: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["OwnerRecoveryStatus"];
+            /** Format: email */
+            ownerEmail?: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            invitationNotBefore?: string;
         };
         OrganizationPatch: {
             name?: string;
@@ -739,6 +872,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnerInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listOwnerRecoveries: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRecoveryList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    requestOwnerRecovery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Makes a creating POST safe to retry (24 h). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description Requested; waiting for two approvals */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRecovery"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    approveOwnerRecovery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                recoveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRecovery"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getOpenOwnerRecovery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRecoveryNotice"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelOwnerRecovery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                recoveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRecoveryNotice"];
                 };
             };
             400: components["responses"]["BadRequest"];

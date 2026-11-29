@@ -274,6 +274,203 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/owner-recoveries:
+    get:
+      tags:
+        - Organizations
+      operationId: listOwnerRecoveries
+      summary: Owner recoveries of an organization, for platform administrators
+      description: Newest first. Shows what an approver must see before approving. It says nothing about the organization's users.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.owner_recovery.approve
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRecoveryList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+        - Organizations
+      operationId: requestOwnerRecovery
+      summary: Request recovery of an organization whose owner lost access
+      description: FR-RLM-009. Only for an Active organization, not the Platform Organization, in which an owner has accepted. The address cannot be changed afterwards. The answer is the same whether or not the address belongs to a user of the organization.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.owner_recovery.request
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.owner_recovery.request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerRecoveryRequest'
+      responses:
+        '201':
+          description: Requested; waiting for two approvals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRecovery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/owner-recoveries/{recoveryId}:approve:
+    post:
+      tags:
+        - Organizations
+      operationId: approveOwnerRecovery
+      summary: Approve an owner recovery
+      description: Two administrators other than the requester, at least one a platform owner, within 7 days. The second approval starts a waiting period of 72 hours.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: recoveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.owner_recovery.approve
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.owner_recovery.approve
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRecovery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/owner-recovery:
+    get:
+      tags:
+        - Organizations
+      operationId: getOpenOwnerRecovery
+      summary: The open recovery, for the organization's owners
+      description: 404 when none is open. Only a holder of the organization-owner role is answered; holding the permission through another role is not enough.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.owner_recovery.cancel
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRecoveryNotice'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/owner-recovery/{recoveryId}:cancel:
+    post:
+      tags:
+        - Organizations
+      operationId: cancelOwnerRecovery
+      summary: Cancel an open recovery, as a current owner
+      description: Ends the recovery and any link already sent. Only a signed-in person holding the organization-owner role; holding the permission through another role is not enough.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: recoveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: organization.owner_recovery.cancel
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.owner_recovery.cancel
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRecoveryNotice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}:suspend:
     post:
       tags:
@@ -858,6 +1055,114 @@ components:
           format: date-time
       required:
         - organizationId
+        - status
+        - requestedAt
+    OwnerRecoveryStatus:
+      type: string
+      enum:
+        - AwaitingApproval
+        - Waiting
+        - Invited
+        - Accepted
+        - Cancelled
+        - Expired
+    OwnerRecoveryRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        ticketReference:
+          type: string
+          minLength: 1
+          maxLength: 100
+      required:
+        - ownerEmail
+        - reason
+        - ticketReference
+    OwnerRecovery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/OwnerRecoveryStatus'
+        ownerEmail:
+          type: string
+          format: email
+          description: Absent once the recovery is in a final state.
+        reason:
+          type: string
+        ticketReference:
+          type: string
+        requestedBy:
+          type: string
+          format: uuid
+        approvedBy:
+          type: array
+          maxItems: 2
+          items:
+            type: string
+            format: uuid
+        requestedAt:
+          type: string
+          format: date-time
+        approvalDeadline:
+          type: string
+          format: date-time
+        invitationNotBefore:
+          type: string
+          format: date-time
+          description: Present once both approvals are given.
+      required:
+        - id
+        - organizationId
+        - status
+        - reason
+        - ticketReference
+        - requestedBy
+        - approvedBy
+        - requestedAt
+        - approvalDeadline
+    OwnerRecoveryList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OwnerRecovery'
+      required:
+        - items
+    OwnerRecoveryNotice:
+      type: object
+      description: What a current owner sees to decide whether to cancel. It names no platform administrator.
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/OwnerRecoveryStatus'
+        ownerEmail:
+          type: string
+          format: email
+        requestedAt:
+          type: string
+          format: date-time
+        invitationNotBefore:
+          type: string
+          format: date-time
+      required:
+        - id
         - status
         - requestedAt
     OrganizationPatch:

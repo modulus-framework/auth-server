@@ -105,3 +105,8 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Added:** optional query parameters `target` and `correlationId` on `GET /admin/v1/organizations/{organizationId}/audit-events` (FR-AUD-003 names the filters; the contract lacked them).
 - **Described:** newest first, whole-value filters, 422 for a filter that cannot be applied, no platform records, `ip` absent when unknown or erased; `format: uuid` on `actor` and lengths on the text filters.
 - **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`.
+
+## 2026-11-29: module 001, owner recovery (additive)
+- **Accepted by:** the owner, 2026-11-29 (FR-RLM-009; the operations and field shapes were drafted from it).
+- **Added:** `GET`/`POST .../owner-recoveries`, `POST .../owner-recoveries/{recoveryId}:approve`, `GET .../owner-recovery`, `POST .../owner-recovery/{recoveryId}:cancel` and their schemas.
+- **Not built yet:** no invitation is sent and no owner is mailed (tasks R005 and R006), so a recovery cannot be completed.
