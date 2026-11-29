@@ -115,4 +115,4 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 ## 2026-11-29: module 001, owner recovery (additive)
 - **Accepted by:** the owner, 2026-11-29 (FR-RLM-009; the operations and field shapes were drafted from it).
 - **Added:** `GET`/`POST .../owner-recoveries`, `POST .../owner-recoveries/{recoveryId}:approve`, `GET .../owner-recovery`, `POST .../owner-recovery/{recoveryId}:cancel` and their schemas.
-- **Not built yet:** no invitation is sent and no owner is mailed (tasks R005 and R006), so a recovery cannot be completed. *Later the same day R005 was built (owners are mailed at request time; no contract change); R006 is still open.*
+- **Not built yet:** no invitation is sent and no owner is mailed (tasks R005 and R006), so a recovery cannot be completed. *Later the same day R005 was built (owners are mailed at request time; no contract change); R006 is still open.* *R006 and the stack check (R008) were built on 2026-11-29, without a change to these operations.*

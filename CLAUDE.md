@@ -64,6 +64,7 @@ dotnet test tests/Architecture.Tests   # module boundary rules (FR-FND-001)
 dotnet test --filter "FR=FR-FND-003"   # tests of one requirement (tests carry FR and AS traits)
 scripts/compose-smoke.sh               # dev stack end to end (docker compose; COMPOSE="podman compose" for Podman), see deploy/compose/README.md
 scripts/compose-tenant-check.sh        # also compose-mail-check.sh, compose-invitation-check.sh, compose-mfa-check.py, compose-registration-check.py and compose-console-check.py (--browser): real workflows through the stack
+python3 scripts/compose-owner-recovery-check.py # platform admins activate by mail; an owner recovery end to end (the 72 h wait is skipped with SQL)
 python3 scripts/compose-alert-check.py # real Prometheus and Alertmanager deliver two alerts (removes the stack's volumes, like the others)
 (cd web && npm run test -w console)    # web tests; also -w shared and -w account, and `npm run typecheck`
 dotnet run --project tools/Synvro.Gates -- license    # licence gate
