@@ -6,10 +6,24 @@ using Synvro.BuildingBlocks.Infrastructure.Health;
 
 namespace Synvro.BuildingBlocks.Infrastructure.Migrations;
 
-/// <summary>One forward-only SQL migration. Applied scripts are immutable: the checksum is verified on every run.</summary>
+/// <summary>
+/// One forward-only SQL migration. Applied scripts are immutable: the checksum is verified on every run. The line ends of a script are those of the checkout that built the migrator, so
+/// they are not part of it (gap G-35).
+/// </summary>
 public sealed record SqlMigration(string Id, string Sql)
 {
-    public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Sql)));
+    private string WithLf => Sql.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    /// <summary>What a run records: the hash of the script with LF line ends.</summary>
+    public string Checksum => Hash(WithLf);
+
+    /// <summary>
+    /// Whether a recorded checksum is this script's. Earlier builds recorded the hash of the text as it was embedded, with LF or with CRLF line ends, so both are accepted and neither is
+    /// rewritten.
+    /// </summary>
+    public bool Matches(string stored) => stored == Checksum || stored == Hash(WithLf.Replace("\n", "\r\n", StringComparison.Ordinal));
+
+    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }
 
 /// <summary>A module contributes its migrations through a source (embedded SQL files). Order is by id.</summary>
@@ -84,7 +98,7 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
             {
                 if (applied.TryGetValue(migration.Id, out var checksum))
                 {
-                    if (checksum != migration.Checksum)
+                    if (!migration.Matches(checksum))
                     {
                         throw new InvalidOperationException($"Migration {migration.Id} was changed after it was applied. Applied migrations are immutable; add a new migration instead.");
                     }

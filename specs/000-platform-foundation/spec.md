@@ -51,6 +51,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-FND-07 [FR-FND-006] Given a command that fails validation, when dispatched, then no transaction opens and no audit event is written; given a command that throws after validation, then the transaction rolls back including the audit row.
 - AS-FND-08 [FR-FND-007] Given a PR adding a dependency not in the license allow-list, when CI runs, then the license gate fails.
 - AS-FND-09 [FR-FND-007] Given a PR that removes a field from an OpenAPI response, when CI runs, then the breaking-change check fails.
+- AS-FND-14 [FR-FND-008] Given a database migrated by a build whose scripts had CRLF (or LF) line ends, when a build with the other kind migrates it, then it goes on and the recorded checksums stay as they are; a script that differs in anything else is still refused.
 - AS-FND-10 [FR-FND-008] Given a clean checkout, when `docker compose up`, then PostgreSQL, Valkey, OpenBao (dev profile), web host, worker and OTel collector start and migrations complete.
 
 ## 5. Non-functional requirements
@@ -69,6 +70,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- **Decided 2026-11-29 (owner), line ends of migration scripts** (gap G-35): the checksum ignores line ends (CRLF counts as LF), and a recorded checksum of either form is accepted and not rewritten. A migrator built before this change still refuses a database that a newer one first migrated, if its own checkout has CRLF line ends.
 - **Decided 2026-11-27 (owner), database roles that already exist** (gap G-31): on every run the migrator tries to sign in as `synvro_app` and `synvro_retention` with the published password `change-me`, and stops, changing nothing, if one accepts it. If signing in cannot show it (the server's access rules refuse the attempt, or accept any password) it **stops too**; `Database:AcceptUncheckedRolePasswords=true` lets an operator who has checked go on, with a warning, and never covers a role seen to accept `change-me`.
 - Otherwise none open. In-memory signing keys remain possible in Development only, behind `Keys:AllowInMemorySigningKeys` *(architect decision, 2026-11-25, delegated by the owner)*.
 
