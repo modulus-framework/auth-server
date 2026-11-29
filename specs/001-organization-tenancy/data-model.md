@@ -89,8 +89,8 @@ The owner invitation of a normal organization (FR-RLM-001), one row per organiza
 
 Removed with the organization (compensation and hard delete).
 
-### `organizations.owner_recoveries` *(planned, FR-RLM-009)*
-Organization-scoped (RLS). At most one open row per organization (partial unique index over the three open states).
+### `organizations.owner_recoveries` (FR-RLM-009)
+Organization-scoped (RLS). Only the platform role has privileges (the application role has none); it cannot update what was requested (organization, requester, reason, ticket, time). Every repository statement names the organization, because that role sees all of them. At most one open row per organization (partial unique index over the three open states). Checks mirror the state and approval rules; that one approver is a platform owner is checked by the domain only. Removed with the organization.
 
 | Column | Type | Constraints | Class |
 |---|---|---|---|

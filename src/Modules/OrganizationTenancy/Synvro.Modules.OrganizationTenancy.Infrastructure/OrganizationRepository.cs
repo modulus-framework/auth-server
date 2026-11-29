@@ -339,7 +339,7 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
 
     private async Task RemoveRowsAsync(Organization organization, CancellationToken cancellationToken)
     {
-        foreach (var table in new[] { "owner_invitations", "provisioning_runs", "organization_domains" })
+        foreach (var table in new[] { "owner_recoveries", "owner_invitations", "provisioning_runs", "organization_domains" })
         {
             await using var delete = Command($"DELETE FROM organizations.{table} WHERE organization_id = @id");
             delete.Parameters.AddWithValue("id", organization.Id.Value);

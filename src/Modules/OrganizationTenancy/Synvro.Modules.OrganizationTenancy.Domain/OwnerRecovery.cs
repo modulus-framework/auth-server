@@ -27,7 +27,7 @@ public sealed class OwnerRecovery
     /// <summary>Counted from the second approval. Deliberately not configurable: it gives the current owners time to cancel.</summary>
     public static readonly TimeSpan WaitingPeriod = TimeSpan.FromHours(72);
 
-    private OwnerRecovery(Guid requestedBy, string email, string reason, string ticketReference, DateTimeOffset now) =>
+    private OwnerRecovery(Guid requestedBy, string? email, string reason, string ticketReference, DateTimeOffset now) =>
         (RequestedBy, Email, Reason, TicketReference, RequestedAt) = (requestedBy, email, reason, ticketReference, now);
 
     public OwnerRecoveryStatus Status { get; private set; } = OwnerRecoveryStatus.AwaitingApproval;
@@ -90,6 +90,20 @@ public sealed class OwnerRecovery
 
         static Result<OwnerRecovery> Refused(Error error) => Result.Failure<OwnerRecovery>(error);
     }
+
+    /// <summary>A recovery read back from storage. No rule is checked here: it was checked when the state was reached.</summary>
+    public static OwnerRecovery Rehydrate(
+        OwnerRecoveryStatus status, string? email, string reason, string ticketReference, Guid requestedBy, Guid? firstApprover, bool firstApproverIsOwner, Guid? secondApprover,
+        DateTimeOffset requestedAt, DateTimeOffset? approvedAt, DateTimeOffset? invitationExpiresAt) =>
+        new(requestedBy, email, reason, ticketReference, requestedAt)
+        {
+            Status = status,
+            FirstApprover = firstApprover,
+            FirstApproverIsOwner = firstApproverIsOwner,
+            SecondApprover = secondApprover,
+            ApprovedAt = approvedAt,
+            InvitationExpiresAt = invitationExpiresAt,
+        };
 
     public Result Approve(Guid approver, bool isPlatformOwner, DateTimeOffset now)
     {

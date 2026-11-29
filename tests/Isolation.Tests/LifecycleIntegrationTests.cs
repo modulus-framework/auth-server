@@ -106,12 +106,14 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         Assert.Equal("organization.grace_period_active", early.Error.Code);
 
         await ExecuteAsync("UPDATE organizations.organizations SET delete_after = now() - interval '1 minute' WHERE id = @id", id);
+        await ExecuteAsync("INSERT INTO organizations.owner_recoveries (id, organization_id, status, email, reason, ticket_reference, requested_by, requested_at) VALUES (gen_random_uuid(), @id, 'AwaitingApproval', 'claimant@example.test', 'r', 't', gen_random_uuid(), now())", id);
         var purged = await sp.GetRequiredService<OrganizationPurgeJob>().RunAsync(default);
 
         Assert.True(purged >= 1);
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.organizations WHERE id = @id", id));
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.organization_domains WHERE organization_id = @id", id));
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.provisioning_runs WHERE organization_id = @id", id));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.owner_recoveries WHERE organization_id = @id", id));
         Assert.Equal(slug, await ScalarAsync("SELECT slug FROM organizations.organization_tombstones WHERE organization_id = @id", id));
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @id AND type = 'organization.deleted'", id));
 

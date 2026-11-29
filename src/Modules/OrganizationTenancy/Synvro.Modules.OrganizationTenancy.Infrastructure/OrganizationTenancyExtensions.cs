@@ -25,6 +25,7 @@ public static class OrganizationTenancyExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(OrganizationTenancyMigrations.Source);
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
+        services.AddScoped<IOwnerRecoveryRepository, OwnerRecoveryRepository>();
         services.AddSingleton<IOrganizationDirectory, PostgresOrganizationDirectory>();
         services.AddSingleton<IOrganizationOwnerInvitations, PostgresOrganizationOwnerInvitations>();
         services.AddScoped<ICommandHandler<ResendOwnerInvitationCommand, OwnerInvitationDto>, ResendOwnerInvitationHandler>();
