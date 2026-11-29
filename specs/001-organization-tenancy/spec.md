@@ -73,7 +73,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-RLM-26 [FR-RLM-009] Given a sent recovery invitation, when it is accepted, then that user holds `organization-owner` of that organization only, and earlier owners are changed in no way.
 - AS-RLM-27 [FR-RLM-009] Given an open or new recovery, when any step is taken, then exactly one audit record per trail is written with it, a failed write leaves nothing changed, and no event or log holds an address.
 - AS-RLM-28 [FR-RLM-009] Given any platform administrator, when they try before or after recovery to read or change the organization's users, roles or data, then it is refused; and responses are the same whether or not the address belongs to a user there.
-- AS-RLM-29 [FR-RLM-009] Given the new owner's address has an `Active` account, then the link alone grants nothing: only that account, signed in after the link was sent, can confirm, and the login returns to no address but that page; a cancelled or expired recovery refuses it.
+- AS-RLM-29 [FR-RLM-009] Given the new owner's address has an `Active` account, when the mailed link is opened, then the link alone grants nothing: only that account, signed in after the link was sent, can confirm, and the login returns to no address but that page; a cancelled or expired recovery refuses it.
 - AS-RLM-30 [FR-RLM-009] Given the address has an account that is neither `Active` nor `Pending`, when the invitation is due, then that account is unchanged, gets no role and no link, its holder is mailed why, and the recovery reads as any other invited one.
 
 ## 5. Non-functional requirements

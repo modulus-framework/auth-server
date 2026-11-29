@@ -59,3 +59,5 @@
 **Slice (2026-11-25): invited owner grant.** `IInvitedOwnerRolePort` makes the person accepting the owner invitation the first human `organization-owner`, inside the redemption transaction, with the audit record `organization.owner.accept`; it refuses when another user already holds the role. Tenants created from now on get an administrator this way (G-11).
 
 **Slice (2026-11-25): owner removal counts only owners who can sign in (AS-AZ-12).** `OwnerRemovalRule` takes the ownership lock and asks module 004 which other holders are `Active`; before, a suspended second owner was enough to let the role be removed from the only usable one. `IRoleWriter.PersonHoldersAsync` replaces the count.
+
+**Slice (2026-11-29): recovered owner (FR-RLM-009; spec 001 tasks R006).** `IInvitedOwnerRolePort.GrantRecoveredAsync` grants `organization-owner` beside existing owners, audited as `organization.owner.recovered`, in the caller's transaction.
