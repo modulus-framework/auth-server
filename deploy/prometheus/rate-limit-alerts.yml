@@ -29,3 +29,17 @@ groups:
         annotations:
           summary: Many requests are refused for failed client authentication
           description: More than 100 requests in ten minutes were turned away at the token, introspection or revocation endpoint. An application with a wrong or expired secret keeps retrying, or someone is guessing. The audit trail records the failures that were checked (client.authentication), with the application when known and with the client address.
+      # This counter has the organization as a label, so it cannot be reported as zero from the start: a series appears with the first refusal, and increase() would not see what it
+      # appears with. The second term adds the whole value of series that were not there ten minutes ago. A Prometheus that has just started scraping counts earlier refusals once.
+      - alert: RequestLimitRefusals
+        expr: >-
+          (
+            (sum by (limit) (increase(synvro_rate_limit_refused_total[10m])) or sum by (limit) (synvro_rate_limit_refused_total) * 0)
+            +
+            (sum by (limit) (synvro_rate_limit_refused_total unless synvro_rate_limit_refused_total offset 10m) or sum by (limit) (synvro_rate_limit_refused_total) * 0)
+          ) > 100
+        labels:
+          severity: medium
+        annotations:
+          summary: Many requests are refused by the {{ $labels.limit }} request limit
+          description: More than 100 requests in ten minutes were refused with 429 by this limit, all instances and organizations together. A client or integration is calling too often, many users share one address (check Network:TrustedProxies behind a proxy), or someone is flooding. The metric synvro_rate_limit_refused_total names the organization; refused requests are not audited.

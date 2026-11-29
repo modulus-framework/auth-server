@@ -107,7 +107,10 @@ def scenario(base):
     check(not mailed("AuditChainBreak"), "AuditChainBreak must not have been sent before the record was changed")
     changed = sql("update audit.audit_events set action = 'tampered.by.alert.check' where (scope_key, seq) = (select scope_key, seq from audit.audit_events order by scope_key, seq limit 1) returning seq")
     check(changed.isdigit(), f"exactly one record must have been changed, got {changed!r}")
-    run(CLI, "restart", container("worker"))
+    # Stop and start, not restart: Podman refuses to restart a container whose one-off dependencies have exited.
+    worker = container("worker")
+    run(CLI, "stop", worker)
+    run(CLI, "start", worker)
     wait("AuditChainBreak by mail", lambda: mailed("AuditChainBreak"), 180)
     print("delivered: AuditChainBreak")
 

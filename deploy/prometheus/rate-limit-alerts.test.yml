@@ -75,3 +75,54 @@ tests:
             exp_annotations:
               summary: Many requests are refused for failed client authentication
               description: More than 100 requests in ten minutes were turned away at the token, introspection or revocation endpoint. An application with a wrong or expired secret keeps retrying, or someone is guessing. The audit trail records the failures that were checked (client.authentication), with the application when known and with the client address.
+
+  # Refusals by the request limits carry the organization, so a series appears with an organization's first refusal, already above zero. 150 at once, never rising again, still fires.
+  - interval: 1m
+    input_series:
+      - series: synvro_rate_limit_refused_total{instance="web-1",limit="token",organization="a"}
+        values: _x12 150x25
+    alert_rule_test:
+      - {eval_time: 11m, alertname: RequestLimitRefusals, exp_alerts: []}
+      - eval_time: 16m
+        alertname: RequestLimitRefusals
+        exp_alerts:
+          - exp_labels: {severity: medium, limit: token}
+            exp_annotations:
+              summary: Many requests are refused by the token request limit
+              description: More than 100 requests in ten minutes were refused with 429 by this limit, all instances and organizations together. A client or integration is calling too often, many users share one address (check Network:TrustedProxies behind a proxy), or someone is flooding. The metric synvro_rate_limit_refused_total names the organization; refused requests are not audited.
+      # Ten minutes after it appeared, with no further refusal, it ends.
+      - {eval_time: 30m, alertname: RequestLimitRefusals, exp_alerts: []}
+
+  # 60 for each of two limits is below the threshold: limits are not added together.
+  - interval: 1m
+    input_series:
+      - series: synvro_rate_limit_refused_total{instance="web-1",limit="token",organization="a"}
+        values: 0+6x30
+      - series: synvro_rate_limit_refused_total{instance="web-1",limit="admin",organization="a"}
+        values: 0+6x30
+    alert_rule_test:
+      - {eval_time: 25m, alertname: RequestLimitRefusals, exp_alerts: []}
+
+  # 120 in ten minutes for one limit, across two instances and two organizations, none of them above it alone.
+  - interval: 1m
+    input_series:
+      - series: synvro_rate_limit_refused_total{instance="web-1",limit="authorize",organization="a"}
+        values: 0+6x30
+      - series: synvro_rate_limit_refused_total{instance="web-2",limit="authorize",organization="b"}
+        values: 0+6x30
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RequestLimitRefusals
+        exp_alerts:
+          - exp_labels: {severity: medium, limit: authorize}
+            exp_annotations:
+              summary: Many requests are refused by the authorize request limit
+              description: More than 100 requests in ten minutes were refused with 429 by this limit, all instances and organizations together. A client or integration is calling too often, many users share one address (check Network:TrustedProxies behind a proxy), or someone is flooding. The metric synvro_rate_limit_refused_total names the organization; refused requests are not audited.
+
+  # A large total from long ago, unchanged, is not news.
+  - interval: 1m
+    input_series:
+      - series: synvro_rate_limit_refused_total{instance="web-1",limit="token",organization="a"}
+        values: 500x30
+    alert_rule_test:
+      - {eval_time: 25m, alertname: RequestLimitRefusals, exp_alerts: []}

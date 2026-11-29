@@ -576,6 +576,17 @@ def scenario(base):
         result = run(CLI, "logs", container(name))
         check(guess not in result.stdout + result.stderr, f"the presented secret is in the {name} log")
 
+    # 13. The real hosts limit authorization requests from one address (AS-OID-17), and report the refusal under the name and labels deploy/prometheus/rate-limit-alerts.yml watches.
+    #     Last, because it uses up this address's allowance. Earlier sign-ins may have used part of it.
+    for _ in range(121):
+        status, headers, _ = Browser(base).request("/connect/authorize?client_id=nobody&response_type=code")
+        if status == 429:
+            break
+    check(status == 429 and int(headers.get("Retry-After", "0")) >= 1 and "Location" not in headers, f"the authorization limit must refuse within 121 requests: {status} {headers}")
+    with urllib.request.urlopen(f"http://127.0.0.1:{web_metrics_port}/metrics", timeout=5) as answer:
+        refused = [line for line in answer.read().decode().splitlines() if line.startswith("synvro_rate_limit_refused_total{")]
+    check(any('limit="authorize"' in line and 'organization="' in line and float(line.rsplit(" ", 1)[1]) >= 1 for line in refused), f"the web host must report the refusal: {refused}")
+
 
 def browser_scenario(base):
     probe = Browser(base)
