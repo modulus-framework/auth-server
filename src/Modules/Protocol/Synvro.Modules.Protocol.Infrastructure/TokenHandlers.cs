@@ -104,7 +104,8 @@ public sealed class HandleTokenRequest(
     IOrganizationContextAccessor context,
     Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader profiles,
     IServiceProvider services,
-    Stores.ProtocolDbContext db) : IOpenIddictServerHandler<HandleTokenRequestContext>
+    Stores.ProtocolDbContext db,
+    TimeProvider time) : IOpenIddictServerHandler<HandleTokenRequestContext>
 {
     public async ValueTask HandleAsync(HandleTokenRequestContext handlerContext)
     {
@@ -161,6 +162,18 @@ public sealed class HandleTokenRequest(
                 return;
             }
 
+            // AS-SES-20: nor does an admin grant, past the administrators' limit. Without a readable auth_time there is no admin access.
+            TimeSpan? adminTimeLeft = null;
+            if (source.HasScope(AdminBearer.Scope))
+            {
+                adminTimeLeft = AdminBearer.AuthTimeOf(source) is { } authTime ? AdminBearer.TimeLeft(authTime, time.GetUtcNow()) : TimeSpan.Zero;
+                if (adminTimeLeft < TimeSpan.FromSeconds(1))
+                {
+                    handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                    return;
+                }
+            }
+
             var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
             foreach (var claim in source.Claims.Where(c => c.Type is Claims.Subject or Claims.AuthenticationTime or Claims.AuthenticationMethodReference or "sid"))
             {
@@ -188,9 +201,14 @@ public sealed class HandleTokenRequest(
 
             // The scopes stay those of the original grant; a refresh request may only narrow them (OpenIddict checks that), never widen.
             principal.SetScopes(source.GetScopes());
-            if (source.HasScope(AdminBearer.Scope))
+            if (adminTimeLeft is { } left)
             {
                 principal.SetAudiences(AdminBearer.Audience);
+                // No admin access token is valid past the limit.
+                if (left < (handlerContext.Options.AccessTokenLifetime ?? left))
+                {
+                    principal.SetAccessTokenLifetime(left);
+                }
             }
 
             // The authorization is the token family: reuse of any member revokes all of it.

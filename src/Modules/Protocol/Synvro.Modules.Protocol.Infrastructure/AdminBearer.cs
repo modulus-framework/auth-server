@@ -30,6 +30,21 @@ public static class AdminBearer
     /// <summary>Step-up window of the admin API (AS-AUT-09: 300 seconds).</summary>
     public static readonly TimeSpan StepUpMaxAge = TimeSpan.FromSeconds(300);
 
+    /// <summary>
+    /// The security baseline's limit for administrators (AS-SES-20, owner decision 2026-11-29): a person has admin access for this long after signing in, however long the sign-in
+    /// session itself lasts for other applications.
+    /// </summary>
+    public static readonly TimeSpan SignInMaxAge = TimeSpan.FromHours(8);
+
+    /// <summary>How much longer the sign-in of <paramref name="authTime"/> gives admin access; zero or less means not at all.</summary>
+    internal static TimeSpan TimeLeft(DateTimeOffset authTime, DateTimeOffset now) => authTime + SignInMaxAge - now;
+
+    /// <summary>The <c>auth_time</c> claim; null when absent or unreadable, which gives no admin access.</summary>
+    internal static DateTimeOffset? AuthTimeOf(System.Security.Claims.ClaimsPrincipal principal) =>
+        long.TryParse(principal.GetClaim(Claims.AuthenticationTime), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
+
     public static IServiceCollection AddAdminBearer(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -107,10 +122,16 @@ public static class AdminBearer
                 {
                     caller = new AdminCaller(application, principal.GetCreationDate() ?? DateTimeOffset.UtcNow, [], IsClient: true);
                 }
-                else if (Guid.TryParse(principal.GetClaim(Claims.Subject), out var user)
-                    && long.TryParse(principal.GetClaim(Claims.AuthenticationTime), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var authTime))
+                else if (Guid.TryParse(principal.GetClaim(Claims.Subject), out var user) && AuthTimeOf(principal) is { } authTime)
                 {
-                    caller = new AdminCaller(user, DateTimeOffset.FromUnixTimeSeconds(authTime), principal.GetClaims(Claims.AuthenticationMethodReference).ToArray());
+                    // AS-SES-20. A token issued under this rule has expired by then; this also refuses one that has not.
+                    if (TimeLeft(authTime, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow()) <= TimeSpan.Zero)
+                    {
+                        await ProblemResults.From(Error.Unauthorized("auth.invalid_token", "The bearer token is not valid.")).ExecuteAsync(http);
+                        return;
+                    }
+
+                    caller = new AdminCaller(user, authTime, principal.GetClaims(Claims.AuthenticationMethodReference).ToArray());
                 }
             }
 

@@ -64,7 +64,7 @@ public static class ProtocolEndpoints
 
     /// <summary>
     /// The authorization endpoint after OpenIddict validated the request (FR-AUT-003): without a valid session of this organization the user goes to the login page and returns here;
-    /// <c>prompt=none</c> answers <c>login_required</c> instead; <c>prompt=login</c> and an exceeded <c>max_age</c> force a new login. With a session a code is issued.
+    /// <c>prompt=none</c> answers <c>login_required</c> instead; <c>prompt=login</c>, an exceeded <c>max_age</c> and, for admin access, a sign-in past <see cref="AdminBearer.SignInMaxAge"/> force a new login. With a session a code is issued.
     /// </summary>
     private static async Task<IResult> AuthorizeAsync(
         HttpContext http,
@@ -84,10 +84,12 @@ public static class ProtocolEndpoints
 
         var session = await sessions.ValidateAsync(current.OrganizationId.Value, http.Request.Cookies[SessionCookie], http.RequestAborted);
         var tooOld = session is not null && request.MaxAge is { } maxAge && time.GetUtcNow() - session.AuthTime > TimeSpan.FromSeconds(maxAge);
+        // Admin access is not given on a sign-in older than the administrators' limit (AS-SES-20); the same session still serves requests without the admin scope.
+        var tooOldForAdmin = session is not null && request.GetScopes().Contains(AdminBearer.Scope) && AdminBearer.TimeLeft(session.AuthTime, time.GetUtcNow()) <= TimeSpan.Zero;
         // An application that requires MFA (FR-MFA-004) does not accept a session that did not pass a second factor: the user goes back through the login, where an enrolled user is challenged and others enrol.
         var needsMfa = session is not null && !session.Amr.Contains("mfa") && request.ClientId is { } clientId
             && (await directory.FindAsync(current.OrganizationId.Value, clientId, http.RequestAborted))?.MfaRequired == true;
-        var mustLogin = session is null || request.HasPromptValue(PromptValues.Login) || tooOld || needsMfa;
+        var mustLogin = session is null || request.HasPromptValue(PromptValues.Login) || tooOld || tooOldForAdmin || needsMfa;
         if (mustLogin)
         {
             if (request.HasPromptValue(PromptValues.None))

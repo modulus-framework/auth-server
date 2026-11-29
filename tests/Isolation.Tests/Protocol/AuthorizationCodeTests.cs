@@ -137,6 +137,19 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
             Task.FromResult<UserProfile?>(Active && organizationId == OrgA && userId == User ? new UserProfile(User, "ada", "Ada Lovelace", "en", "Europe/London", "ada@example.com", true) : null);
     }
 
+    /// <summary>The host's clock, OpenIddict's included.</summary>
+    private sealed class Clock : TimeProvider
+    {
+        public TimeSpan Ahead { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Ahead;
+    }
+
+    private readonly Clock _clock = new();
+
+    /// <summary>When set, the lifetime of the access tokens issued from then on, whatever the product decided.</summary>
+    private TimeSpan? _accessTokenLifetime;
+
     private IHost _host = null!;
     private readonly Sessions _sessions = new();
     private readonly Profiles _profiles = new();
@@ -151,10 +164,22 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                 {
                     s.AddRouting();
                     s.AddHttpContextAccessor();
+                    s.AddSingleton<TimeProvider>(_clock);
                     s.AddScoped<IOrganizationContextAccessor, HostAccessor>();
                     s.AddSingleton<ISessionService>(_sessions);
                     s.AddSingleton<IUserProfileReader>(_profiles);
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddOpenIddict().AddServer(server => server.AddEventHandler<OpenIddict.Server.OpenIddictServerEvents.ProcessSignInContext>(handler => handler
+                        .UseInlineHandler(context =>
+                        {
+                            if (_accessTokenLifetime is { } lifetime)
+                            {
+                                OpenIddict.Abstractions.OpenIddictExtensions.SetAccessTokenLifetime(context.Principal!, lifetime);
+                            }
+
+                            return default;
+                        })
+                        .SetOrder(int.MinValue + 100_000)));
                     s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     s.AddSingleton<IProtocolClientDirectory>(_apps);
                     s.AddSingleton<NpgsqlDataSource>(pg.App);
