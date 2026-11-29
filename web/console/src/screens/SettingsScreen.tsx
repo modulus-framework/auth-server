@@ -23,6 +23,7 @@ interface Loaded {
 
 interface Values {
   passwordMinLength: string;
+  passwordHistory: string;
   mfaRequired: boolean;
   sessionMinutes: string;
   selfRegistration: boolean;
@@ -36,6 +37,10 @@ const DEFAULT_INVITATION_DAYS = 7;
 const PASSWORD_MIN = 12;
 const PASSWORD_MAX = 128;
 
+/** How many recent passwords, the current one included, cannot be chosen again: the platform's floor, also in effect when nothing is stored, and the most an organization may ask for. */
+const HISTORY_MIN = 5;
+const HISTORY_MAX = 24;
+
 /** The server's default when no session lifetime was ever stored, and the platform's default ceiling (30 days). A lower ceiling is reported by the server when saving. */
 const DEFAULT_SESSION_MINUTES = 720;
 const SESSION_MAX_MINUTES = 43200;
@@ -43,6 +48,7 @@ const SESSION_MAX_MINUTES = 43200;
 function valuesOf(document: SettingsDocument): Values {
   return {
     passwordMinLength: String(document.password["minLength"] ?? PASSWORD_MIN),
+    passwordHistory: String(document.password["historyCount"] ?? HISTORY_MIN),
     mfaRequired: document.mfa["required"] === true,
     sessionMinutes: String(document.session["absoluteLifetimeMinutes"] ?? DEFAULT_SESSION_MINUTES),
     selfRegistration: document.registration["selfRegistration"] === true,
@@ -57,7 +63,11 @@ function changedFields(before: Values, after: Values): Partial<Values> {
 function withChanges(document: SettingsDocument, changes: Partial<Values>): SettingsDocument {
   return {
     ...document,
-    password: { ...document.password, ...(changes.passwordMinLength !== undefined ? { minLength: Number(changes.passwordMinLength) } : {}) },
+    password: {
+      ...document.password,
+      ...(changes.passwordMinLength !== undefined ? { minLength: Number(changes.passwordMinLength) } : {}),
+      ...(changes.passwordHistory !== undefined ? { historyCount: Number(changes.passwordHistory) } : {}),
+    },
     mfa: { ...document.mfa, ...(changes.mfaRequired !== undefined ? { required: changes.mfaRequired } : {}) },
     session: { ...document.session, ...(changes.sessionMinutes !== undefined ? { absoluteLifetimeMinutes: Number(changes.sessionMinutes) } : {}) },
     registration: {
@@ -140,8 +150,9 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
   const changes = changedFields(valuesOf(loaded.document), values);
   const daysValid = /^[1-7]$/.test(values.invitationDays);
   const passwordValid = /^\d{1,3}$/.test(values.passwordMinLength) && Number(values.passwordMinLength) >= PASSWORD_MIN && Number(values.passwordMinLength) <= PASSWORD_MAX;
+  const historyValid = /^\d{1,2}$/.test(values.passwordHistory) && Number(values.passwordHistory) >= HISTORY_MIN && Number(values.passwordHistory) <= HISTORY_MAX;
   const sessionValid = /^\d{1,5}$/.test(values.sessionMinutes) && Number(values.sessionMinutes) >= 1 && Number(values.sessionMinutes) <= SESSION_MAX_MINUTES;
-  const valid = daysValid && passwordValid && sessionValid;
+  const valid = daysValid && passwordValid && historyValid && sessionValid;
   const edit = (change: Partial<Values>) => {
     setSaved(false);
     setValues({ ...values, ...change });
@@ -214,6 +225,17 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
             help={passwordValid ? "From 12 to 128. Applies when a password is set or changed; existing passwords keep working." : "Enter a whole number from 12 to 128."}
             disabled={!canUpdate}
             onChange={(passwordMinLength) => edit({ passwordMinLength })}
+          />
+          <NumberField
+            id="password-history"
+            label="Passwords that cannot be reused"
+            min={HISTORY_MIN}
+            max={HISTORY_MAX}
+            value={values.passwordHistory}
+            valid={historyValid}
+            help={historyValid ? "From 5 to 24: how many of a person's latest passwords, the current one included, they cannot choose again. After the number is raised, the longer history builds up from the next password change." : `Enter a whole number from ${HISTORY_MIN} to ${HISTORY_MAX}.`}
+            disabled={!canUpdate}
+            onChange={(passwordHistory) => edit({ passwordHistory })}
           />
           <NumberField
             id="session-lifetime"
