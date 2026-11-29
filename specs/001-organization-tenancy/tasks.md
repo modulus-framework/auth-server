@@ -61,3 +61,5 @@
 **Slice (2026-11-26):** `password.minLength` is enforced (spec 004, AS-USR-23); the default platform ceiling is 12, was 10, and no configuration lets less than 12 be stored. This narrows the "Open" note on G-26 above.
 
 **Slice (2026-11-26):** `session.absoluteLifetimeMinutes` is enforced (spec 011, AS-SES-18, AS-SES-19). Still stored and read by nothing: `allowedOrigins`, `recovery`, `email`, `issuer`.
+
+**Slice (2026-11-29): settings nothing enforces are refused (FR-RLM-005, AS-RLM-18; gap G-26).** `SettingsValidator` accepts only enforced names and the values that choose nothing; `OrganizationSettingsDto.Unknown` keeps unrecognised parts of a received document so that they are refused. The earlier origin-syntax check was removed with the setting; it must return, no wildcards, with `allowedOrigins`. **Open:** `allowedOrigins`, `recovery`, `email` and `issuer` themselves.
