@@ -2,6 +2,11 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-29: module 001, settings nothing enforces are refused
+- **Accepted by:** owner, 2026-11-29 (gap G-26, AS-RLM-18).
+- **Contract version:** `1.0.0-draft.6` to `1.0.0-draft.7`. Descriptions only: the schema is unchanged.
+- **Behaviour without a schema change, and breaking for a client that used them:** `PUT .../settings` and configuration import answer 422 for a non-default `allowedOrigins`, `recovery`, `email` or `registration.enabled`, for `issuer` (before: silently dropped) and for unknown names (before: stored or dropped).
+
 ## 2026-11-28: module 001, password history setting (description only)
 - **Accepted by:** owner, 2026-11-28 (the setting and its range, spec 004).
 - **Contract version:** `1.0.0-draft.5` to `1.0.0-draft.6`. The schema is unchanged (`password` already takes additional properties).

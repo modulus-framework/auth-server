@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft.6
+  version: 1.0.0-draft.7
   description: |-
     Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import, reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -874,6 +874,7 @@ components:
         - reason
     OrganizationSettings:
       type: object
+      description: Only settings that are enforced can be set. Any other value than the default, an unknown name or an unknown part of the document is 422 `settings.invalid`, with `settings.not_supported` or `settings.unknown_setting` for each.
       properties:
         password:
           type: object
@@ -889,20 +890,24 @@ components:
         registration:
           type: object
           additionalProperties: true
-          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization.'
+          description: 'Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. `enabled` has no effect and may only be `false`.'
         recovery:
           type: object
           additionalProperties: true
+          description: 'Not available yet: only `{"enabled": true}` or an empty object. Password reset is always available.'
         allowedOrigins:
           type: array
           items:
             type: string
+          description: 'Not available yet: must be empty.'
         issuer:
           type: string
           format: uri
+          description: 'Not available yet: must be absent.'
         email:
           type: object
           additionalProperties: true
+          description: 'Not available yet: absent or empty. Mail settings are managed through module 003.'
         settingsVersion:
           type: integer
       required:

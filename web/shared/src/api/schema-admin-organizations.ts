@@ -306,6 +306,7 @@ export interface components {
         StatusChange: {
             reason: string;
         };
+        /** @description Only settings that are enforced can be set. Any other value than the default, an unknown name or an unknown part of the document is 422 `settings.invalid`, with `settings.not_supported` or `settings.unknown_setting` for each. */
         OrganizationSettings: {
             /** @description `minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform's higher minimum) to 128. Optional `historyCount` (integer 5 to 24, default 5): how many of a user's latest passwords, the current one included, a password reset refuses. */
             password: {
@@ -318,16 +319,22 @@ export interface components {
             session: {
                 [key: string]: unknown;
             };
-            /** @description Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. */
+            /** @description Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. `enabled` has no effect and may only be `false`. */
             registration: {
                 [key: string]: unknown;
             };
+            /** @description Not available yet: only `{"enabled": true}` or an empty object. Password reset is always available. */
             recovery: {
                 [key: string]: unknown;
             };
+            /** @description Not available yet: must be empty. */
             allowedOrigins: string[];
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Not available yet: must be absent.
+             */
             issuer?: string;
+            /** @description Not available yet: absent or empty. Mail settings are managed through module 003. */
             email?: {
                 [key: string]: unknown;
             };
