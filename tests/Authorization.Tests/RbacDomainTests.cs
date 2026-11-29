@@ -149,6 +149,26 @@ public class RbacDomainTests
         Assert.DoesNotContain("user.invite", custom.EffectivePermissions(["creator"]));
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-009")]
+    [InlineData("organization.owner_recovery.request")]
+    [InlineData("organization.owner_recovery.approve")]
+    public void Owner_recovery_is_requested_and_approved_by_platform_roles_only(string permission)
+    {
+        var holders = PermissionCatalogue.BuiltInRolePermissions.Where(r => r.Value.Contains(permission)).Select(r => r.Key);
+        Assert.Equal(["platform-admin", "platform-owner"], holders.Order(StringComparer.Ordinal));
+        Assert.False(GrantCeiling.IsOrganizationGrantable(permission));
+        Assert.True(CustomRoleRules.ValidatePermissions([permission]).IsFailure);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-009")]
+    public void Among_built_in_roles_only_the_organization_owner_may_cancel_an_owner_recovery()
+    {
+        var holders = PermissionCatalogue.BuiltInRolePermissions.Where(r => r.Value.Contains("organization.owner_recovery.cancel")).Select(r => r.Key);
+        Assert.Equal(["organization-owner"], holders);
+    }
+
     [Fact]
     [Trait("FR", "FR-AZ-002")]
     public void The_catalogue_matches_the_spec_table()
