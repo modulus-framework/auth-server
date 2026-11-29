@@ -37,6 +37,12 @@ public static class PlatformEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/platform/admins/{result.Value.Id}", result.Value);
         });
 
+        g.MapPost("/admins/{adminId:guid}/invitation:resend", async (Guid adminId, ICommandBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.SendAsync(new ResendPlatformAdminInvitationCommand(adminId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         g.MapPatch("/admins/{adminId:guid}", async (Guid adminId, PlatformAdminPatch body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new UpdatePlatformAdminCommand(adminId, body?.Role, body?.Status, IfMatch(http)), ct);

@@ -2,6 +2,7 @@ using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Npgsql;
 using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
@@ -10,10 +11,11 @@ namespace Synvro.Modules.UsersCredentials.Infrastructure;
 
 /// <summary>
 /// Invitation tokens and redemption. Runs as <c>synvro_app</c> with <c>app.organization_id</c> set per transaction (RLS). The owner ports (modules 001 and 013) are needed to redeem an owner
-/// or a recovery's; without them such a link is refused (fail closed).
+/// a recovery's or a platform administrator's (module 002); without them such a link is refused (fail closed).
 /// </summary>
 public sealed class PostgresInvitationStore(
-    NpgsqlDataSource dataSource, IOrganizationOwnerInvitations? owners = null, IInvitedOwnerRolePort? ownerRole = null, IOrganizationOwnerRecoveryInvitations? recoveries = null) : IInvitationStore
+    NpgsqlDataSource dataSource, IOrganizationOwnerInvitations? owners = null, IInvitedOwnerRolePort? ownerRole = null, IOrganizationOwnerRecoveryInvitations? recoveries = null,
+    IPlatformAdminInvitations? platformAdmins = null) : IInvitationStore
 {
     private const string Open = "t.used_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > @now";
 
@@ -55,9 +57,10 @@ public sealed class PostgresInvitationStore(
         }
 
         var id = Guid.CreateVersion7();
-        await using (var insert = scope.Command("INSERT INTO users.invitation_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at, owner_request_id, owner_recovery_id) VALUES (@id, @o, @u, @e, @h, @now, @exp, @owner, @recovery)"))
+        await using (var insert = scope.Command("INSERT INTO users.invitation_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at, owner_request_id, owner_recovery_id, platform_admin_request_id) VALUES (@id, @o, @u, @e, @h, @now, @exp, @owner, @recovery, @admin)"))
         {
             insert.Parameters.Add(new NpgsqlParameter("owner", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)target.OwnerRequestId ?? DBNull.Value });
+            insert.Parameters.Add(new NpgsqlParameter("admin", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)target.PlatformAdminRequestId ?? DBNull.Value });
             insert.Parameters.Add(new NpgsqlParameter("recovery", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)target.OwnerRecoveryId ?? DBNull.Value });
             insert.Parameters.AddWithValue("id", id);
             insert.Parameters.AddWithValue("o", organizationId);
@@ -123,6 +126,15 @@ public sealed class PostgresInvitationStore(
         await AuditAsync(scope, organizationId, "organization.owner.invitee_create", "system", Guid.Empty, user.Id, correlationId, now, cancellationToken);
         await scope.CommitAsync(cancellationToken);
         return new InvitationTarget(user.Id, email.Value, email.Normalized, null);
+    }
+
+    public async Task<InvitationTarget?> FindPendingInviteeAsync(Guid organizationId, Guid userId, string emailNormalized, CancellationToken cancellationToken)
+    {
+        await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: true, cancellationToken);
+        await using var cmd = scope.Command("SELECT u.id, e.email, e.email_normalized, u.locale FROM users.users u JOIN users.user_emails e ON e.user_id = u.id WHERE u.id = @u AND u.status = 'Pending' AND e.email_normalized = @e LIMIT 1");
+        cmd.Parameters.AddWithValue("u", userId);
+        cmd.Parameters.AddWithValue("e", emailNormalized);
+        return await ReadAsync(cmd, cancellationToken);
     }
 
     public async Task<RecoveryInvitee> EnsureRecoveryInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken)
@@ -242,7 +254,7 @@ public sealed class PostgresInvitationStore(
     public async Task<bool> RevokeAsync(Guid organizationId, Guid userId, DateTimeOffset now, string actorType, Guid actorId, string correlationId, CancellationToken cancellationToken)
     {
         await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
-        await using (var revoke = scope.Command("UPDATE users.invitation_tokens SET revoked_at = @now WHERE user_id = @u AND owner_recovery_id IS NULL AND used_at IS NULL AND revoked_at IS NULL"))
+        await using (var revoke = scope.Command("UPDATE users.invitation_tokens SET revoked_at = @now WHERE user_id = @u AND owner_recovery_id IS NULL AND platform_admin_request_id IS NULL AND used_at IS NULL AND revoked_at IS NULL"))
         {
             revoke.Parameters.AddWithValue("now", now);
             revoke.Parameters.AddWithValue("u", userId);
@@ -286,7 +298,8 @@ public sealed class PostgresInvitationStore(
             string email;
             Guid? ownerRequest;
             Guid? ownerRecovery;
-            await using (var use = scope.Command($"UPDATE users.invitation_tokens t SET used_at = @now FROM users.users u WHERE t.token_hash = @h AND {Open} AND u.id = t.user_id AND u.status = 'Pending' AND EXISTS (SELECT 1 FROM users.user_emails e WHERE e.user_id = t.user_id AND e.email_normalized = t.email_normalized) RETURNING t.user_id, t.email_normalized, t.owner_request_id, t.owner_recovery_id"))
+            Guid? adminRequest;
+            await using (var use = scope.Command($"UPDATE users.invitation_tokens t SET used_at = @now FROM users.users u WHERE t.token_hash = @h AND {Open} AND u.id = t.user_id AND u.status = 'Pending' AND EXISTS (SELECT 1 FROM users.user_emails e WHERE e.user_id = t.user_id AND e.email_normalized = t.email_normalized) RETURNING t.user_id, t.email_normalized, t.owner_request_id, t.owner_recovery_id, t.platform_admin_request_id"))
             {
                 use.Parameters.AddWithValue("h", tokenHash);
                 use.Parameters.AddWithValue("now", now);
@@ -300,6 +313,14 @@ public sealed class PostgresInvitationStore(
                 email = r.GetString(1);
                 ownerRequest = r.IsDBNull(2) ? null : r.GetGuid(2);
                 ownerRecovery = r.IsDBNull(3) ? null : r.GetGuid(3);
+                adminRequest = r.IsDBNull(4) ? null : r.GetGuid(4);
+            }
+
+            // Same transaction: the administrator becomes Active only together with their account.
+            if (adminRequest is { } invited
+                && (platformAdmins is null || !await platformAdmins.TryActivateAsync(scope.Transaction, organizationId, userId, invited, correlationId, now, cancellationToken)))
+            {
+                return false;
             }
 
             if (ownerRecovery is { } recovery)

@@ -4,6 +4,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.Modules.Notifications.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
 
@@ -11,9 +12,10 @@ namespace Synvro.Modules.UsersCredentials.Application;
 
 /// <summary>
 /// The user a link is for, and the address it was sent to. <c>OwnerRequestId</c> marks the invitation of an organization's first owner (FR-RLM-001), <c>OwnerRecoveryId</c> the
-/// invitation of an owner recovery (FR-RLM-009). Only a recovery link can be for a user who is not <c>Pending</c>.
+/// invitation of an owner recovery (FR-RLM-009),
+/// <c>PlatformAdminRequestId</c> that of a platform administrator (FR-PLT-003). Only a recovery link can be for a user who is not <c>Pending</c>.
 /// </summary>
-public sealed record InvitationTarget(Guid UserId, string Email, string EmailNormalized, string? Locale, Guid? OwnerRequestId = null, Guid? OwnerRecoveryId = null);
+public sealed record InvitationTarget(Guid UserId, string Email, string EmailNormalized, string? Locale, Guid? OwnerRequestId = null, Guid? OwnerRecoveryId = null, Guid? PlatformAdminRequestId = null);
 
 /// <summary>What the address of an owner recovery means in its organization (owner decision 2026-11-29, spec 001 section 9).</summary>
 public enum RecoveryInviteeKind
@@ -55,6 +57,9 @@ public interface IInvitationStore
     /// </summary>
     Task<InvitationTarget?> EnsureOwnerInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
 
+    /// <summary>That <c>Pending</c> user, while the address is still one of theirs; null otherwise.</summary>
+    Task<InvitationTarget?> FindPendingInviteeAsync(Guid organizationId, Guid userId, string emailNormalized, CancellationToken cancellationToken);
+
     /// <summary>Decides what a recovery's address means, and creates the <c>Pending</c> user when nobody has it (with its event and audit, in one transaction).</summary>
     Task<RecoveryInvitee> EnsureRecoveryInviteeAsync(Guid organizationId, EmailAddress email, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
 
@@ -95,16 +100,25 @@ public sealed record InvitationOptions
 }
 
 /// <summary>Invitation lifecycle (T-INV): send or resend, revoke, redeem. The invited email is where the link goes and what the redemption verifies.</summary>
-public sealed class InvitationService(IInvitationStore store, IPasswordHasher hasher, IOrganizationPasswordPolicy passwords, NewPasswordPolicy newPasswords, INotificationSender notifications, TimeProvider time, ICorrelationContext correlation, InvitationOptions? options = null, IOrganizationInvitationPolicy? policy = null, IOrganizationOwnerRecoveryInvitations? recoveries = null) : IInvitationPort
+public sealed class InvitationService(IInvitationStore store, IPasswordHasher hasher, IOrganizationPasswordPolicy passwords, NewPasswordPolicy newPasswords, INotificationSender notifications, TimeProvider time, ICorrelationContext correlation, InvitationOptions? options = null, IOrganizationInvitationPolicy? policy = null, IOrganizationOwnerRecoveryInvitations? recoveries = null, IPlatformAdminInvitations? platformAdmins = null) : IInvitationPort
 {
     public static readonly Error InvalidToken = Error.Validation("invitation.invalid_token", "The invitation is invalid or has expired.");
     public static readonly Error NotInvitable = Error.Conflict("invitation.not_invitable", "Only a Pending user with an email address can be invited.");
+
+    public static readonly Error PlatformAdminInvitation = Error.Conflict("invitation.platform_admin", "This user is an invited platform administrator: send the invitation from the platform administrators.");
 
     public static readonly Error NotFound = Error.NotFound("invitation.not_found", "This user has not been invited.");
 
     public async Task<Result<InvitationDto>> SendAsync(Guid organizationId, Uri organizationBaseUri, Guid userId, string actorType, Guid actorId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(organizationBaseUri);
+        // An administrator accepts only the link sent to the address given with platform.admin.manage and step-up: an ordinary invitation would neither activate them nor
+        // be limited to that address (AS-PLT-23).
+        if (platformAdmins is not null && await platformAdmins.IsAwaitingAsync(organizationId, userId, cancellationToken))
+        {
+            return Result.Failure<InvitationDto>(PlatformAdminInvitation);
+        }
+
         if (await store.FindPendingUserAsync(organizationId, userId, cancellationToken) is not { } target)
         {
             return Result.Failure<InvitationDto>(await store.UserExistsAsync(organizationId, userId, cancellationToken) ? NotInvitable : Error.NotFound("user.not_found", "No such user."));
@@ -131,6 +145,27 @@ public sealed class InvitationService(IInvitationStore store, IPasswordHasher ha
         if (sent.NotificationQueued != true)
         {
             throw new InvalidOperationException("The owner invitation mail could not be queued.");
+        }
+    }
+
+    /// <summary>
+    /// FR-PLT-003: mails a platform administrator's invitation to the address given with it. Nothing is sent when that user is no longer <c>Pending</c> with that address. Throws
+    /// when the mail could not be queued, so that the outbox retries.
+    /// </summary>
+    public async Task SendPlatformAdminAsync(OpenPlatformAdminInvitation invitation, Uri platformBaseUri, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(invitation);
+        var email = EmailAddress.Parse(invitation.Email);
+        if (email.IsFailure
+            || await store.FindPendingInviteeAsync(invitation.PlatformOrganizationId, invitation.UserRef, email.Value.Normalized, cancellationToken) is not { } invitee)
+        {
+            return;
+        }
+
+        var sent = await IssueAsync(invitation.PlatformOrganizationId, platformBaseUri, invitee with { PlatformAdminRequestId = invitation.RequestId }, "system", Guid.Empty, cancellationToken);
+        if (sent.NotificationQueued != true)
+        {
+            throw new InvalidOperationException("The platform administrator invitation mail could not be queued.");
         }
     }
 

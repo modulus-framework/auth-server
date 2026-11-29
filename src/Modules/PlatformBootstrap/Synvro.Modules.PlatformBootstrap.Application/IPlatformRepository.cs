@@ -16,6 +16,12 @@ public interface IPlatformRepository
 
     Task<PlatformAdmin?> FindAdminAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Names the one invitation link that works from now on, for an <c>Invited</c> administrator. <paramref name="email"/> is stored when given; without it the stored address is
+    /// kept. False, and nothing changed, when the administrator is not <c>Invited</c> or would have no address.
+    /// </summary>
+    Task<bool> SetInvitationAsync(Guid adminId, string? email, Guid requestId, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<PlatformAdmin>> ListAdminsAsync(int limit, Guid? afterId, CancellationToken cancellationToken);
 
     /// <summary>Number of active owners, with the owner rows locked until the end of the transaction (concurrent demotions serialise).</summary>

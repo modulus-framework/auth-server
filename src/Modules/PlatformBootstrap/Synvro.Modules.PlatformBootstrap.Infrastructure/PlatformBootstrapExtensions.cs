@@ -22,6 +22,7 @@ public static class PlatformBootstrapExtensions
         services.AddSingleton(PlatformMigrations.Source);
         services.AddSingleton(options);
         services.AddScoped<IPlatformRepository, PlatformRepository>();
+        services.AddSingleton<IPlatformAdminInvitations, PostgresPlatformAdminInvitations>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PlatformConsoleClientConsumer>();
         services.AddSingleton<PostgresPlatformDirectory>();
         services.AddSingleton<IPlatformDirectory>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
@@ -32,6 +33,7 @@ public static class PlatformBootstrapExtensions
         services.AddScoped<ICommandHandler<CompleteSetupCommand, SetupResult>, CompleteSetupHandler>();
         services.AddScoped<ICommandHandler<InvitePlatformAdminCommand, PlatformAdminDto>, InvitePlatformAdminHandler>();
         services.AddScoped<ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>, UpdatePlatformAdminHandler>();
+        services.AddScoped<ICommandHandler<ResendPlatformAdminInvitationCommand, PlatformAdminDto>, ResendPlatformAdminInvitationHandler>();
         services.AddScoped<SetupTokenIssuer>();
         services.AddScoped<PlatformAdminQueries>();
         services.AddSingleton<IOrganizationResolutionExemption, SetupPathExemption>();

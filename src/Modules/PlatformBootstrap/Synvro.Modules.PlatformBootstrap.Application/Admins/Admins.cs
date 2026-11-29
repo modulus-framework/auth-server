@@ -58,7 +58,60 @@ public sealed class InvitePlatformAdminHandler(
 
         var admin = PlatformAdmin.Invite(user.Value, role, actor.Actor.Id);
         await repository.AddAdminAsync(admin, cancellationToken);
+        if (!await repository.SetInvitationAsync(admin.Id, command.Email.Trim(), Guid.CreateVersion7(), cancellationToken))
+        {
+            throw new InvalidOperationException("A new platform administrator could not be given an invitation.");
+        }
+
+        await Publish.InvitationAsync(outbox, admin.Id, platformOrganization.Value, correlation, actor, clock, cancellationToken);
         await Publish.ChangedAsync(outbox, admin, platformOrganization.Value, correlation, actor, clock, cancellationToken);
+        return Result.Success(AdminMapper.ToDto(admin));
+    }
+}
+
+/// <summary>
+/// FR-PLT-003, AS-PLT-24: send an invited administrator's invitation again, to the same address. It decides who may become a platform administrator, so it needs what inviting
+/// needs. The earlier link is dead when the command commits.
+/// </summary>
+public sealed record ResendPlatformAdminInvitationCommand(Guid AdminId) : ICommand<PlatformAdminDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<PlatformAdminDto>
+{
+    string IPermissionGuarded.Permission => "platform.admin.manage";
+
+    string IAuditedCommand.AuditAction => "platform.admin.invitation.resend";
+
+    AuditDetails IAuditedCommand<PlatformAdminDto>.Audit(PlatformAdminDto response, OrganizationId? organization) => AuditDetails.On("user", response.UserRef, [response.Role]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
+}
+
+public sealed class ResendPlatformAdminInvitationHandler(IPlatformRepository repository, IEventOutbox outbox, IClock clock, ICurrentActor actor, ICorrelationContext correlation)
+    : ICommandHandler<ResendPlatformAdminInvitationCommand, PlatformAdminDto>
+{
+    public async Task<Result<PlatformAdminDto>> HandleAsync(ResendPlatformAdminInvitationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var admin = await repository.FindAdminAsync(command.AdminId, cancellationToken);
+        if (admin is null)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.NotFound("platform.admin_not_found", "No such administrator."));
+        }
+
+        if (admin.Status != PlatformAdminStatus.Invited)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Conflict("platform.admin_invalid_state", "Only an invited administrator can be sent an invitation."));
+        }
+
+        if (await repository.PlatformOrganizationIdAsync(cancellationToken) is not { } platformOrganization)
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Unavailable("platform.not_set_up", "The platform has not been set up."));
+        }
+
+        if (!await repository.SetInvitationAsync(admin.Id, null, Guid.CreateVersion7(), cancellationToken))
+        {
+            return Result.Failure<PlatformAdminDto>(Error.Conflict("platform.admin_invitation_unavailable", "No address was recorded for this invitation, so it cannot be sent again."));
+        }
+
+        await Publish.InvitationAsync(outbox, admin.Id, platformOrganization, correlation, actor, clock, cancellationToken);
         return Result.Success(AdminMapper.ToDto(admin));
     }
 }
@@ -168,6 +221,11 @@ public sealed class UpdatePlatformAdminHandler(
 
 internal static class Publish
 {
+    public static Task InvitationAsync(IEventOutbox outbox, Guid adminId, Guid platformOrganization, ICorrelationContext correlation, ICurrentActor actor, IClock clock, CancellationToken ct) =>
+        outbox.EnqueueAsync(
+            EventEnvelope.Create(PlatformEventTypes.AdminInvitationRequested, new OrganizationId(platformOrganization), correlation.Id, actor.Actor, new PlatformAdminInvitationRequested(adminId), clock),
+            ct);
+
     public static Task ChangedAsync(IEventOutbox outbox, PlatformAdmin admin, Guid platformOrganization, ICorrelationContext correlation, ICurrentActor actor, IClock clock, CancellationToken ct) =>
         outbox.EnqueueAsync(
             EventEnvelope.Create(

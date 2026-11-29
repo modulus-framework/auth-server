@@ -18,7 +18,7 @@ namespace Synvro.Isolation.Tests;
 
 /// <summary>Module 002 on a real database: setup (FR-PLT-001/002), exactly-once completion under concurrency, last-owner rule with row locks (FR-PLT-003), platform caller (FR-PLT-004).</summary>
 [Collection("postgres")]
-public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
+public partial class PlatformBootstrapIntegrationTests(PostgresFixture pg)
 {
     private const string Password = "correct-horse-battery";
 
@@ -67,7 +67,7 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
         }
     }
 
-    private ServiceProvider Services(Identity identity, bool failAfterGrant = false)
+    private ServiceProvider Services(Identity identity, bool failAfterGrant = false, Action<IServiceCollection>? more = null)
     {
         var s = new ServiceCollection();
         s.AddLogging();
@@ -93,6 +93,7 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
         s.AddSingleton<ICorrelationContext, Correlation>();
         s.AddSingleton<IClock, SystemClock2>();
         s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+        more?.Invoke(s);
         return s.BuildServiceProvider();
     }
 
@@ -215,7 +216,7 @@ public class PlatformBootstrapIntegrationTests(PostgresFixture pg)
         var invited = (await SendAsync(sp, new InvitePlatformAdminCommand("second@example.com", "platform-owner", null))).Value;
         await using (var c = await pg.Migrator.OpenConnectionAsync())
         {
-            await using var cmd = new NpgsqlCommand("UPDATE platform.platform_admins SET status = 'Active'", c);
+            await using var cmd = new NpgsqlCommand("UPDATE platform.platform_admins SET status = 'Active', invitation_email = NULL", c);
             await cmd.ExecuteNonQueryAsync();
         }
 

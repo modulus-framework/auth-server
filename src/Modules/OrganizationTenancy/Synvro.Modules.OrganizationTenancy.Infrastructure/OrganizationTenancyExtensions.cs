@@ -38,6 +38,7 @@ public static class OrganizationTenancyExtensions
         services.AddSingleton<IOrganizationDirectory, PostgresOrganizationDirectory>();
         services.AddSingleton<IOrganizationOwnerInvitations, PostgresOrganizationOwnerInvitations>();
         services.AddSingleton<IOrganizationOwnerRecoveryInvitations, PostgresOwnerRecoveryInvitations>();
+        services.AddSingleton<IOrganizationIssuers, PostgresOrganizationIssuers>();
         services.AddScoped<ICommandHandler<ResendOwnerInvitationCommand, OwnerInvitationDto>, ResendOwnerInvitationHandler>();
         services.AddScoped<ICommandHandler<ReplaceOwnerInvitationCommand, OwnerInvitationDto>, ReplaceOwnerInvitationHandler>();
         services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();

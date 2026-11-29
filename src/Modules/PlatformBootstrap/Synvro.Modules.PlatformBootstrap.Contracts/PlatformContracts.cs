@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Synvro.BuildingBlocks.Domain;
 
 namespace Synvro.Modules.PlatformBootstrap.Contracts;
@@ -6,6 +7,33 @@ public static class PlatformEventTypes
 {
     public const string SetupCompleted = "platform.setup_completed";
     public const string AdminChanged = "platform.admin_changed";
+
+    /// <summary>An administrator was invited, or the invitation was sent again (FR-PLT-003). Carries the administrator's id only, never the address.</summary>
+    public const string AdminInvitationRequested = "platform.admin_invitation_requested";
+}
+
+public sealed record PlatformAdminInvitationRequested(Guid AdminId);
+
+/// <summary>The invitation to send now. <c>Email</c> is the address given with the invitation; <c>RequestId</c> is new each time it is sent again, so earlier links stop working.</summary>
+public sealed record OpenPlatformAdminInvitation(Guid AdminId, Guid RequestId, Guid PlatformOrganizationId, Guid UserRef, string Email);
+
+/// <summary>
+/// The invitation of a platform administrator (FR-PLT-003), for the module that mails and redeems the link (004). The administrator's record decides whether a link still works:
+/// accepting, sending again and disabling all change the same row, so only one of them can win. No other invitation activates an administrator.
+/// </summary>
+public interface IPlatformAdminInvitations
+{
+    /// <summary>Only while the administrator is <c>Invited</c>; null otherwise.</summary>
+    Task<OpenPlatformAdminInvitation?> FindOpenAsync(Guid adminId, CancellationToken cancellationToken);
+
+    /// <summary>Whether this user is an administrator still waiting to accept. Always false outside the Platform Organization.</summary>
+    Task<bool> IsAwaitingAsync(Guid organizationId, Guid userRef, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Activates the administrator inside the caller's transaction, which runs as the application role with <c>app.organization_id</c> set to the Platform Organization, with its
+    /// audit record. False when the request id is no longer the current one or the administrator is no longer <c>Invited</c>: the caller must then roll back.
+    /// </summary>
+    Task<bool> TryActivateAsync(DbTransaction transaction, Guid organizationId, Guid userRef, Guid requestId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 public sealed record PlatformSetupCompleted(Guid PlatformOrganizationId, Guid OwnerUserRef);

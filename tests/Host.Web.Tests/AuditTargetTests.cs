@@ -78,6 +78,7 @@ public sealed class AuditTargetTests
 
         // Platform administrators: the target is the person whose access changes, as platform.setup.owner_roles records it.
         yield return Of(new InvitePlatformAdminCommand("a@example.com", "platform-admin", null), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
+        yield return Of(new ResendPlatformAdminInvitationCommand(Other), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
         yield return Of(new UpdatePlatformAdminCommand(Other, "platform-auditor", null, 1), new PlatformAdminDto(Other, Id, "platform-auditor", "Active"), "user", Id, ["platform-auditor"]);
         yield return Of(new CompleteSetupCommand("t", "a@example.com", "A", "not-a-real-password"), new SetupResult(Id), "organization", Id);
 
@@ -145,7 +146,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "VerifyAuditChainCommand platform",
         "RotateKeysCommand", "RevokeKeyCommand", "PutTemplateCommand",
     ];
 

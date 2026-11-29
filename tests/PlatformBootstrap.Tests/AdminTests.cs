@@ -134,6 +134,31 @@ public class AdminTests
 
     [Fact]
     [Trait("FR", "FR-PLT-003")]
+    [Trait("AS", "AS-PLT-24")]
+    public async Task Sending_an_invitation_again_needs_step_up_an_invited_administrator_and_a_stored_address()
+    {
+        var noStepUp = new Harness(stepUp: false);
+        var waiting = noStepUp.SeedOwner(PlatformRole.PlatformAuditor);
+        Assert.Equal("auth.step_up_required", (await noStepUp.Bus.SendAsync(new ResendPlatformAdminInvitationCommand(waiting.Id))).Error.Code);
+
+        var h = new Harness();
+        await h.Repository.SaveSetupStateAsync(h.Repository.State, Guid.NewGuid(), default);
+        var active = h.SeedOwner();
+        Assert.Equal("platform.admin_invalid_state", (await h.Bus.SendAsync(new ResendPlatformAdminInvitationCommand(active.Id))).Error.Code);
+        Assert.Equal("platform.admin_not_found", (await h.Bus.SendAsync(new ResendPlatformAdminInvitationCommand(Guid.NewGuid()))).Error.Code);
+
+        var invited = (await h.Bus.SendAsync(new InvitePlatformAdminCommand("new@example.com", "platform-admin", null))).Value;
+        var first = h.Repository.Invitations[invited.Id];
+        Assert.True((await h.Bus.SendAsync(new ResendPlatformAdminInvitationCommand(invited.Id))).IsSuccess);
+        Assert.Equal(first.Email, h.Repository.Invitations[invited.Id].Email); // never another address
+        Assert.NotEqual(first.RequestId, h.Repository.Invitations[invited.Id].RequestId);
+
+        h.Repository.Invitations.Remove(invited.Id); // invited before invitations were recorded
+        Assert.Equal("platform.admin_invitation_unavailable", (await h.Bus.SendAsync(new ResendPlatformAdminInvitationCommand(invited.Id))).Error.Code);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-003")]
     [Trait("AS", "AS-PLT-07")]
     public async Task Listing_needs_the_read_permission_and_a_platform_caller()
     {

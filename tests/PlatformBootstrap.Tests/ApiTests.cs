@@ -50,6 +50,7 @@ public class ApiTests
                 s.AddSingleton<Synvro.Modules.Applications.Contracts.IAdminSignInClientPort>(new FakeSignInClients());
                 s.AddScoped<ICommandHandler<CompleteSetupCommand, SetupResult>, CompleteSetupHandler>();
                 s.AddScoped<ICommandHandler<InvitePlatformAdminCommand, PlatformAdminDto>, InvitePlatformAdminHandler>();
+                s.AddScoped<ICommandHandler<ResendPlatformAdminInvitationCommand, PlatformAdminDto>, ResendPlatformAdminInvitationHandler>();
                 s.AddScoped<ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>, UpdatePlatformAdminHandler>();
                 s.AddScoped<PlatformAdminQueries>();
             })
@@ -137,7 +138,7 @@ public class ApiTests
             }
         }
 
-        Assert.Equal(4, implemented.Count); // setup + list, invite, update
+        Assert.Equal(5, implemented.Count); // setup + list, invite, send again, update
         Assert.All(implemented, r => Assert.Contains(r, contract));
     }
 

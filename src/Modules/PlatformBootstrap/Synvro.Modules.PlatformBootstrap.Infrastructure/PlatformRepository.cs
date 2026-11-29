@@ -105,11 +105,25 @@ public sealed class PlatformRepository(IDbSession session, PlatformScope platfor
         ArgumentNullException.ThrowIfNull(admin);
         await EnterAsync("platform.admin.update", cancellationToken);
         await using var cmd = Command(
-            "UPDATE platform.platform_admins SET role = @role, status = @status, row_version = row_version + 1, updated_at = now() WHERE id = @id AND row_version = @version");
+            // Leaving Invited erases the address; the CHECK constraint requires it.
+            "UPDATE platform.platform_admins SET role = @role, status = @status, invitation_email = CASE WHEN @status = 'Invited' THEN invitation_email END, row_version = row_version + 1, updated_at = now() WHERE id = @id AND row_version = @version");
         cmd.Parameters.AddWithValue("id", admin.Id);
         cmd.Parameters.AddWithValue("role", PlatformRoles.ToWire(admin.Role));
         cmd.Parameters.AddWithValue("status", admin.Status.ToString());
         cmd.Parameters.AddWithValue("version", expectedRowVersion);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    public async Task<bool> SetInvitationAsync(Guid adminId, string? email, Guid requestId, CancellationToken cancellationToken)
+    {
+        await EnterAsync("platform.admin.invitation", cancellationToken);
+        // The row version is left alone: sending an invitation changes nothing an ETag stands for.
+        await using var cmd = Command(
+            "UPDATE platform.platform_admins SET invitation_email = COALESCE(@email, invitation_email), invitation_request_id = @request, updated_at = now() "
+            + "WHERE id = @id AND status = 'Invited' AND COALESCE(@email, invitation_email) IS NOT NULL");
+        cmd.Parameters.Add(new NpgsqlParameter("email", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)email ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("request", requestId);
+        cmd.Parameters.AddWithValue("id", adminId);
         return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 

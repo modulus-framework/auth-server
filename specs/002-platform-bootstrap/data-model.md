@@ -44,6 +44,8 @@ Platform administrator roles.
 | `role` | text | NOT NULL CHECK in (platform-owner, platform-admin, platform-security, platform-auditor) | OPS |
 | `status` | text | NOT NULL CHECK in (Invited, Active, Disabled) | OPS |
 | `invited_by` | uuid | NULL | ID |
+| `invitation_email` | text | NULL; kept only while `Invited` (CHECK) | PII |
+| `invitation_request_id` | uuid | NULL; the one invitation link that works; new each time it is sent | ID |
 
 **Indexes and constraints:** partial unique rule enforced in code: at least one Active `platform-owner` at all times (409 `owner.last_owner`).
 

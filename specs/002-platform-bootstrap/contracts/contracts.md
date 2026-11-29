@@ -17,6 +17,7 @@
 
 - `platform.setup_completed`
 - `platform.admin_changed`
+- `platform.admin_invitation_requested` (administrator id only)
 - `platform.maintenance_changed`
 - `platform.break_glass_requested|approved|rejected|granted|revoked|expired`
 

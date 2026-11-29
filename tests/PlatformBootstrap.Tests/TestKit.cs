@@ -42,6 +42,20 @@ internal sealed class InMemoryPlatformRepository : IPlatformRepository
 
     public Task<PlatformAdmin?> FindAdminAsync(Guid id, CancellationToken ct) => Task.FromResult(Admins.GetValueOrDefault(id));
 
+    public Dictionary<Guid, (string Email, Guid RequestId)> Invitations { get; } = [];
+
+    public Task<bool> SetInvitationAsync(Guid adminId, string? email, Guid requestId, CancellationToken ct)
+    {
+        var address = email ?? (Invitations.TryGetValue(adminId, out var earlier) ? earlier.Email : null);
+        if (Admins.GetValueOrDefault(adminId)?.Status != PlatformAdminStatus.Invited || address is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        Invitations[adminId] = (address, requestId);
+        return Task.FromResult(true);
+    }
+
     public Task<IReadOnlyList<PlatformAdmin>> ListAdminsAsync(int limit, Guid? afterId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<PlatformAdmin>>(Admins.Values.Take(limit).ToList());
 
@@ -209,6 +223,7 @@ internal sealed class Harness
         s.AddSingleton<IAdminSignInClientPort>(new FakeSignInClients());
         s.AddScoped<ICommandHandler<CompleteSetupCommand, SetupResult>, CompleteSetupHandler>();
         s.AddScoped<ICommandHandler<InvitePlatformAdminCommand, PlatformAdminDto>, InvitePlatformAdminHandler>();
+        s.AddScoped<ICommandHandler<ResendPlatformAdminInvitationCommand, PlatformAdminDto>, ResendPlatformAdminInvitationHandler>();
         s.AddScoped<ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>, UpdatePlatformAdminHandler>();
         s.AddScoped<SetupTokenIssuer>();
         s.AddScoped<PlatformAdminQueries>();
