@@ -5,6 +5,7 @@
 - [Key compromise (signing or encryption key)](key-compromise.md)
 - [Mass account lockout or credential-stuffing attack](mass-lockout.md)
 - [OpenBao sealed or unavailable](openbao-sealed.md)
+- [Recovering an organization whose owner lost access](owner-recovery.md)
 - [PostgreSQL failover or restore](postgres-failover.md)
 - [Organization restore or recovery from PendingDeletion](organization-restore.md)
 - [Upgrade and rollback](upgrade-rollback.md)
