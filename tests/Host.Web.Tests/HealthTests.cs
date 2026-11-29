@@ -246,7 +246,10 @@ public class HealthTests
 
         var stop = app.StopAsync(); // what SIGTERM triggers
         await Task.Delay(300);
-        await Assert.ThrowsAnyAsync<HttpRequestException>(async () => await new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(2) }.GetStringAsync("/slow"));
+        // Windows takes about 2 s to report a refused connection. Only a connection error counts: an accepted second request would answer 500, because `started` is already set.
+        using var late = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
+        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => late.GetStringAsync("/slow"));
+        Assert.Equal(HttpRequestError.ConnectionError, refused.HttpRequestError);
 
         release.SetResult();
         Assert.Equal("done", await inFlight);
