@@ -184,7 +184,7 @@ def main():
     os.chmod(listed.name, 0o644)  # the web host runs as its own user
     os.environ["PASSWORDS_BREACHED_LIST_PATH"] = BREACHED_PATH
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as override:
-        override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{MAILPIT_PORT}:8025"\n  web:\n    volumes:\n      - "{listed.name}:{BREACHED_PATH}:ro"\n')
+        override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{MAILPIT_PORT}:8025"\n  web:\n    volumes:\n      - "{Path(listed.name).as_posix()}:{BREACHED_PATH}:ro"\n')
     compose = [*COMPOSE, "-f", "compose.yaml", "-f", override.name]
     os.environ["ADMIN_SIGN_IN_REDIRECT_URI"] = CALLBACK
     try:
