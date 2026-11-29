@@ -94,6 +94,24 @@ public sealed partial class AuthorizationCodeTests
         Assert.DoesNotContain("access_token", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
+    // Suspending a user revokes their tokens. The admin API must honour that at once, not only when the access token expires.
+    [Fact]
+    [Trait("FR", "FR-OID-007")]
+    [Trait("AS", "AS-OID-10")]
+    public async Task The_admin_api_refuses_a_persons_token_once_their_tokens_are_revoked()
+    {
+        SignedIn(TimeSpan.FromMinutes(1));
+        var person = await AdminTokenAsync();
+        Assert.Equal(HttpStatusCode.OK, (await Client().SendAsync(Ping(person))).StatusCode);
+
+        Assert.True((await JsonAsync(await Client().PostAsync("/test/revoke-user", null))).GetInt32() >= 1);
+
+        var refused = await Client().SendAsync(Ping(person));
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        // OpenIddict answers this itself, with the reason in the header only (gap G-37).
+        Assert.Contains("invalid_token", refused.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("FR", "FR-SES-002")]
     [Trait("AS", "AS-SES-20")]
