@@ -29,7 +29,10 @@ public sealed partial class AuditIntegrityCheck(NpgsqlDataSource dataSource, Aud
 {
     private const int CommandTimeoutSeconds = 1800;
 
-    private sealed record Session(NpgsqlConnection Connection, NpgsqlTransaction Transaction) : IDbSession;
+    private sealed record Session(NpgsqlConnection Connection, NpgsqlTransaction Transaction) : IDbSession
+    {
+        public Guid TransactionId { get; } = Guid.CreateVersion7();
+    }
 
     /// <summary>Throws when the chains cannot be listed: then nothing was checked and the metrics stay as they were.</summary>
     public async Task<AuditCheckReport> RunAsync(CancellationToken cancellationToken)

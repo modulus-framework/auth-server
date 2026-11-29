@@ -110,6 +110,8 @@ public partial class OwnerRecoveryCommandTests(PostgresFixture pg)
 
         public Guid Organization => organization;
 
+        public AsyncServiceScope NewScope() => services.CreateAsyncScope();
+
         public Guid Owner => owner;
 
         public Guid Requester { get; } = Guid.CreateVersion7();

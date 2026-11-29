@@ -14,7 +14,7 @@ public sealed class OwnerRecoveryRepository(IDbSession session, PlatformScope pl
         "SELECT id, status, email, reason, ticket_reference, requested_by, first_approver, first_approver_is_owner, second_approver, requested_at, approved_at, invitation_expires_at, row_version, requested_owners "
         + "FROM organizations.owner_recoveries WHERE organization_id = @org";
 
-    private bool _scopeEntered;
+    private Guid? _scopeEnteredIn;
 
     public async Task<bool> AddAsync(Guid id, OrganizationId organization, OwnerRecovery recovery, IReadOnlyList<Guid> requestedOwners, CancellationToken cancellationToken)
     {
@@ -141,13 +141,13 @@ public sealed class OwnerRecoveryRepository(IDbSession session, PlatformScope pl
 
     private async Task EnterScopeAsync(string reason, CancellationToken cancellationToken)
     {
-        if (_scopeEntered)
+        if (_scopeEnteredIn == session.TransactionId)
         {
             return;
         }
 
         await platformScope.EnterAsync(reason, cancellationToken);
-        _scopeEntered = true;
+        _scopeEnteredIn = session.TransactionId;
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);

@@ -9,6 +9,12 @@ public interface IDbSession
     NpgsqlConnection Connection { get; }
 
     NpgsqlTransaction Transaction { get; }
+
+    /// <summary>
+    /// New for every transaction. Whatever lasts only as long as a transaction, such as the platform role, is remembered under it: one request can run several transactions,
+    /// and the driver may hand out the same transaction object again.
+    /// </summary>
+    Guid TransactionId { get; }
 }
 
 /// <summary>
@@ -24,6 +30,8 @@ public sealed class NpgsqlUnitOfWork(NpgsqlDataSource dataSource, IOrganizationC
 
     public NpgsqlTransaction Transaction => _transaction ?? throw new InvalidOperationException("No unit of work is active.");
 
+    public Guid TransactionId { get; private set; }
+
     public async Task BeginAsync(CancellationToken cancellationToken)
     {
         if (_transaction is not null)
@@ -33,6 +41,7 @@ public sealed class NpgsqlUnitOfWork(NpgsqlDataSource dataSource, IOrganizationC
 
         _connection = await dataSource.OpenConnectionAsync(cancellationToken);
         _transaction = await _connection.BeginTransactionAsync(cancellationToken);
+        TransactionId = Guid.CreateVersion7();
         if (accessor.Current is { } organization)
         {
             await using var set = new NpgsqlCommand("SELECT set_config('app.organization_id', @id, true)", _connection, _transaction);

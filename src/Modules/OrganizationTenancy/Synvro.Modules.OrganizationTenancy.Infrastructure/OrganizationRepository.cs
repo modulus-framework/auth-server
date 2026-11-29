@@ -15,7 +15,7 @@ namespace Synvro.Modules.OrganizationTenancy.Infrastructure;
 /// </summary>
 public sealed class OrganizationRepository(IDbSession session, PlatformScope platformScope) : IOrganizationRepository
 {
-    private bool _scopeEntered;
+    private Guid? _scopeEnteredIn;
 
     public async Task<IReadOnlySet<string>> ReservedSlugsAsync(CancellationToken cancellationToken)
     {
@@ -353,13 +353,13 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
 
     private async Task EnterScopeAsync(string reason, CancellationToken cancellationToken)
     {
-        if (_scopeEntered)
+        if (_scopeEnteredIn == session.TransactionId)
         {
             return;
         }
 
         await platformScope.EnterAsync(reason, cancellationToken);
-        _scopeEntered = true;
+        _scopeEnteredIn = session.TransactionId;
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);

@@ -10,7 +10,7 @@ public sealed class PlatformRepository(IDbSession session, PlatformScope platfor
 {
     private const string AdminColumns = "id, user_ref, role, status, invited_by, row_version";
 
-    private bool _scopeEntered;
+    private Guid? _scopeEnteredIn;
 
     public async Task<SetupState> LockSetupStateAsync(CancellationToken cancellationToken)
     {
@@ -140,13 +140,13 @@ public sealed class PlatformRepository(IDbSession session, PlatformScope platfor
 
     private async Task EnterAsync(string reason, CancellationToken cancellationToken)
     {
-        if (_scopeEntered)
+        if (_scopeEnteredIn == session.TransactionId)
         {
             return;
         }
 
         await platformScope.EnterAsync(reason, cancellationToken);
-        _scopeEntered = true;
+        _scopeEnteredIn = session.TransactionId;
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);
