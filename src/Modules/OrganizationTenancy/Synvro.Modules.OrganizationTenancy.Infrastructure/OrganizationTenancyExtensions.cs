@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.OrganizationTenancy.Application;
 using Microsoft.AspNetCore.Builder;
@@ -61,8 +62,9 @@ public static class OrganizationTenancyExtensions
         services.AddScoped<IOrganizationCreator, OrganizationCreator>();
         services.AddSingleton(new OrganizationLifecycleOptions());
         services.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
-        services.AddScoped<ICommandHandler<PurgeOrganizationCommand, PurgeResult>, PurgeOrganizationHandler>();
-        services.AddSingleton<OrganizationPurgeJob>();
+        // Without an eraser connection nothing is verified, so nothing completes. The host that erases registers the real check.
+        services.TryAddSingleton<IErasureVerifier, NoErasureVerifier>();
+        services.AddScoped<ICommandHandler<CompleteErasureCommand, ErasureCompletion>, CompleteErasureHandler>();
         services.AddSingleton(new PlatformCeilings());
         services.AddScoped<ICommandHandler<ReplaceReservedSlugsCommand, IReadOnlyList<ReservedSlugDto>>, ReplaceReservedSlugsHandler>();
         services.AddScoped<ICommandHandler<ExportOrganizationConfigCommand, ConfigDocumentDto>, ExportOrganizationConfigHandler>();

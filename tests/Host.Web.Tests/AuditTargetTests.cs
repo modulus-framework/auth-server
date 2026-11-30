@@ -59,7 +59,7 @@ public sealed class AuditTargetTests
         // Organizations
         yield return Of(new CreateOrganizationCommand("Acme", "acme", "acme.example", null), Organization(Id), "organization", Id);
         yield return Of(new TransitionOrganizationCommand(Id, OrganizationAction.Suspend, "r"), Organization(Id), "organization", Id);
-        yield return Of(new PurgeOrganizationCommand(Id), new PurgeResult(Id, "acme", At), "organization", Id);
+        yield return Of(new CompleteErasureCommand(Id), new ErasureCompletion(Id, "acme", At), "organization", Id);
         yield return Of(new CompleteProvisioningStepCommand(Id, "keys"), new ProvisioningOutcome(Id, default), "organization", Id);
         yield return Of(new FailProvisioningStepCommand(Id, "keys", "e"), new ProvisioningOutcome(Id, default), "organization", Id);
         yield return Of(new ResendOwnerInvitationCommand(Id), new OwnerInvitationDto(Id, "Requested", At), "organization", Id);

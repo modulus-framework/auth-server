@@ -17,7 +17,7 @@ public sealed class ErasureStepRunner(NpgsqlDataSource eraser, IClock clock, int
     public async Task<ErasureStepResult> RunAsync(IOrganizationErasureStep step, Guid organizationId, CancellationToken cancellationToken)
     {
         await using var connection = await eraser.OpenConnectionAsync(cancellationToken);
-        var recorded = await InTransactionAsync(connection, organizationId, tx => ReadAsync(connection, tx, step.Name, organizationId, cancellationToken), cancellationToken);
+        var recorded = await ErasureStepRecords.InTransactionAsync(connection, organizationId, tx => ErasureStepRecords.ReadAsync(tx, step.Name, organizationId, cancellationToken), cancellationToken);
         if (recorded is { Completed: true })
         {
             return recorded;
@@ -29,12 +29,12 @@ public sealed class ErasureStepRunner(NpgsqlDataSource eraser, IClock clock, int
             long removed;
             do
             {
-                removed = await InTransactionAsync(connection, organizationId, async tx =>
+                removed = await ErasureStepRecords.InTransactionAsync(connection, organizationId, async tx =>
                 {
                     var count = await DeleteBatchAsync(connection, tx, table, organizationId, cancellationToken);
                     if (count > 0)
                     {
-                        await RecordAsync(connection, tx, step.Name, organizationId, count, null, cancellationToken);
+                        await ErasureStepRecords.AddAsync(tx, step.Name, organizationId, count, null, cancellationToken);
                     }
 
                     return count;
@@ -42,7 +42,7 @@ public sealed class ErasureStepRunner(NpgsqlDataSource eraser, IClock clock, int
             }
             while (removed > 0);
 
-            remaining |= await InTransactionAsync(connection, organizationId, async tx =>
+            remaining |= await ErasureStepRecords.InTransactionAsync(connection, organizationId, async tx =>
             {
                 await using var command = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM {table.Name} AS t WHERE t.organization_id = @o)", connection, tx);
                 command.Parameters.AddWithValue("o", organizationId);
@@ -50,14 +50,14 @@ public sealed class ErasureStepRunner(NpgsqlDataSource eraser, IClock clock, int
             }, cancellationToken);
         }
 
-        return await InTransactionAsync(connection, organizationId, async tx =>
+        return await ErasureStepRecords.InTransactionAsync(connection, organizationId, async tx =>
         {
             if (!remaining)
             {
-                await RecordAsync(connection, tx, step.Name, organizationId, 0, clock.UtcNow, cancellationToken);
+                await ErasureStepRecords.AddAsync(tx, step.Name, organizationId, 0, clock.UtcNow, cancellationToken);
             }
 
-            return await ReadAsync(connection, tx, step.Name, organizationId, cancellationToken) ?? new ErasureStepResult(false, 0);
+            return await ErasureStepRecords.ReadAsync(tx, step.Name, organizationId, cancellationToken) ?? new ErasureStepResult(false, 0);
         }, cancellationToken);
     }
 
@@ -72,42 +72,5 @@ public sealed class ErasureStepRunner(NpgsqlDataSource eraser, IClock clock, int
         command.Parameters.AddWithValue("o", organizationId);
         command.Parameters.AddWithValue("n", batchSize);
         return await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    private static async Task<ErasureStepResult?> ReadAsync(NpgsqlConnection connection, NpgsqlTransaction tx, string step, Guid organizationId, CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand("SELECT completed_at IS NOT NULL, items FROM organizations.erasure_steps WHERE organization_id = @o AND step = @s", connection, tx);
-        command.Parameters.AddWithValue("o", organizationId);
-        command.Parameters.AddWithValue("s", step);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken) ? new ErasureStepResult(reader.GetBoolean(0), reader.GetInt64(1)) : null;
-    }
-
-    private static async Task RecordAsync(NpgsqlConnection connection, NpgsqlTransaction tx, string step, Guid organizationId, long items, DateTimeOffset? completedAt, CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand(
-            """
-            INSERT INTO organizations.erasure_steps AS s (organization_id, step, items, completed_at) VALUES (@o, @s, @i, @c)
-            ON CONFLICT (organization_id, step) DO UPDATE SET items = s.items + excluded.items, completed_at = coalesce(s.completed_at, excluded.completed_at)
-            """, connection, tx);
-        command.Parameters.AddWithValue("o", organizationId);
-        command.Parameters.AddWithValue("s", step);
-        command.Parameters.AddWithValue("i", items);
-        command.Parameters.Add(new NpgsqlParameter("c", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = completedAt?.ToUniversalTime() ?? (object)DBNull.Value });
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    private static async Task<T> InTransactionAsync<T>(NpgsqlConnection connection, Guid organizationId, Func<NpgsqlTransaction, Task<T>> work, CancellationToken cancellationToken)
-    {
-        await using var tx = await connection.BeginTransactionAsync(cancellationToken);
-        await using (var set = new NpgsqlCommand("SELECT set_config('app.organization_id', @id, true)", connection, tx))
-        {
-            set.Parameters.AddWithValue("id", organizationId.ToString());
-            await set.ExecuteScalarAsync(cancellationToken);
-        }
-
-        var result = await work(tx);
-        await tx.CommitAsync(cancellationToken);
-        return result;
     }
 }

@@ -6,6 +6,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
+using Synvro.Modules.OrganizationTenancy.Application.Erasure;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
 using Synvro.Modules.OrganizationTenancy.Application.Provisioning;
 using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
@@ -16,7 +17,7 @@ using Synvro.Modules.OrganizationTenancy.Infrastructure;
 
 namespace Synvro.Isolation.Tests;
 
-/// <summary>FR-RLM-003 on a real database: transitions persist with their event and audit, and the hard-delete job leaves only a tombstone (AS-RLM-07).</summary>
+/// <summary>FR-RLM-003 on a real database: transitions persist with their event and audit, and the completion of an erasure leaves only a tombstone (AS-RLM-07).</summary>
 [Collection("postgres")]
 public class LifecycleIntegrationTests(PostgresFixture pg)
 {
@@ -27,6 +28,12 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         public Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<bool> IsSatisfiedAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    /// <summary>Finds nothing outstanding: the check itself is covered by <c>ErasureDataTests</c>.</summary>
+    private sealed class NothingOutstanding : IErasureVerifier
+    {
+        public Task<IReadOnlyList<string>> OutstandingAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>([]);
     }
 
     private sealed class TestActor : ICurrentActor
@@ -50,6 +57,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
+        s.AddSingleton<IErasureVerifier, NothingOutstanding>();
         var allow = new AllowAll();
         s.AddSingleton<IPermissionAuthorizer>(allow);
         s.AddSingleton<IStepUpVerifier>(allow);
@@ -87,7 +95,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
     [Trait("FR", "FR-RLM-003")]
     [Trait("AS", "AS-RLM-05")]
     [Trait("AS", "AS-RLM-07")]
-    public async Task The_full_lifecycle_persists_each_step_and_the_hard_delete_leaves_only_a_tombstone()
+    public async Task The_full_lifecycle_persists_each_step_and_completion_leaves_only_a_tombstone()
     {
         await using var sp = Services();
         var slug = "life-" + Guid.NewGuid().ToString("N")[..8];
@@ -102,14 +110,15 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         Assert.Equal("PendingDeletion", deleted.Value.Status);
         Assert.Equal("3", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @id AND type = 'organization.status_changed'", id));
 
-        var early = await SendAsync(sp, new PurgeOrganizationCommand(id));
+        var early = await SendAsync(sp, new CompleteErasureCommand(id));
         Assert.Equal("organization.grace_period_active", early.Error.Code);
 
         await ExecuteAsync("UPDATE organizations.organizations SET delete_after = now() - interval '1 minute' WHERE id = @id", id);
         await ExecuteAsync("INSERT INTO organizations.owner_recoveries (id, organization_id, status, email, reason, ticket_reference, requested_by, requested_at) VALUES (gen_random_uuid(), @id, 'AwaitingApproval', 'claimant@example.test', 'r', 't', gen_random_uuid(), now())", id);
-        var purged = await sp.GetRequiredService<OrganizationPurgeJob>().RunAsync(default);
+        await ExecuteAsync("UPDATE organizations.organizations SET erasure_started_at = now() WHERE id = @id", id); // stands in for the job that starts erasures
+        var completed = await SendAsync(sp, new CompleteErasureCommand(id));
 
-        Assert.True(purged >= 1);
+        Assert.True(completed.IsSuccess, completed.IsFailure ? completed.Error.Code : null);
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.organizations WHERE id = @id", id));
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.organization_domains WHERE organization_id = @id", id));
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM organizations.provisioning_runs WHERE organization_id = @id", id));

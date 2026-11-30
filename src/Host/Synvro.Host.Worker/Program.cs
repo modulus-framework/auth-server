@@ -23,6 +23,12 @@ if (string.IsNullOrEmpty(builder.Configuration[WebHostDefaults.ServerUrlsKey]))
 }
 // First: published development keys, and a plain OpenBao token outside Development, stop the host (FR-FND-005).
 StartupSecurity.Check(builder.Configuration, builder.Environment.IsDevelopment());
+// A command of this image instead of the service: the operator destroys an erased organization's secrets and keys with their own OpenBao token (FR-RLM-010).
+if (args is [EraseSecretsCli.Name, .. var rest])
+{
+    return await EraseSecretsCli.RunAsync(rest, builder.Configuration, Console.Out, Console.Error, CancellationToken.None);
+}
+
 builder.ConfigureSynvroShutdown();
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning); // otherwise every scrape of /metrics writes several lines
 builder.Services.AddSynvroMetrics();
@@ -58,3 +64,4 @@ var app = builder.Build();
 _ = app.Services.GetRequiredService<PrometheusRegistry>(); // listens from the start: what is counted before the first scrape is not lost
 app.MapSynvroMetrics();
 await app.RunAsync();
+return 0;

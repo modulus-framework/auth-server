@@ -37,6 +37,7 @@ public class OrganizationDomainTests
                 o.Suspend("r", Now);
                 o.Archive("r", Now);
                 o.RequestDeletion("r", Now, graceDays: 30);
+                o.StartErasure(Now.AddDays(31));
                 o.MarkDeleted(Now.AddDays(31));
                 break;
         }
@@ -215,7 +216,7 @@ public class OrganizationDomainTests
         Assert.Null(org.DeleteAfter);
     }
 
-    // --- AS-RLM-07: the hard delete happens only after the grace period; Deleted is terminal.
+    // --- AS-RLM-07: deletion happens only after the grace period and the start of erasure; Deleted is terminal.
     [Fact]
     [Trait("FR", "FR-RLM-003")]
     [Trait("AS", "AS-RLM-07")]
@@ -226,13 +227,18 @@ public class OrganizationDomainTests
         Assert.Equal("organization.grace_period_active", org.MarkDeleted(Now.AddDays(29)).Error.Code);
         Assert.Equal(OrganizationStatus.PendingDeletion, org.Status);
 
+        Assert.Equal("organization.erasure_not_started", org.MarkDeleted(Now.AddDays(30)).Error.Code);
+        Assert.True(org.StartErasure(Now.AddDays(30)).IsSuccess);
         Assert.True(org.MarkDeleted(Now.AddDays(30)).IsSuccess);
         Assert.Equal(OrganizationStatus.Deleted, org.Status);
 
-        foreach (var attempt in new Func<Result>[] { () => org.Activate("r", Now), () => org.Suspend("r", Now), () => org.Restore("r", Now), () => org.Archive("r", Now), () => org.RequestDeletion("r", Now, 30) })
+        foreach (var attempt in new Func<Result>[] { () => org.Activate("r", Now), () => org.Suspend("r", Now), () => org.Archive("r", Now), () => org.RequestDeletion("r", Now, 30) })
         {
             Assert.Equal("organization.invalid_transition", attempt().Error.Code);
         }
+
+        // Deletion comes only through an erasure, whose start already refuses a restore (AS-RLM-35).
+        Assert.Equal("organization.erasure_started", org.Restore("r", Now).Error.Code);
     }
 
     // The full transition table: every pair not allowed by the state machine is refused with 409 and changes nothing.

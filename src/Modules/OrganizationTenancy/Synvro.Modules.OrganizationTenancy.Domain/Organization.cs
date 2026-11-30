@@ -165,7 +165,7 @@ public sealed class Organization
         return result;
     }
 
-    /// <summary>The hard-delete job's transition, allowed only after the grace period (AS-RLM-07). <c>Deleted</c> is terminal.</summary>
+    /// <summary>The completion of an erasure (FR-RLM-010): only once it has started, and so only after the grace period (AS-RLM-07). <c>Deleted</c> is terminal.</summary>
     public Result MarkDeleted(DateTimeOffset now)
     {
         if (Status != OrganizationStatus.PendingDeletion)
@@ -181,6 +181,11 @@ public sealed class Organization
         if (LegalHoldReason is not null)
         {
             return UnderLegalHold();
+        }
+
+        if (ErasureStartedAt is null)
+        {
+            return Result.Failure(Error.Conflict("organization.erasure_not_started", "The erasure of the organization has not started."));
         }
 
         return Transition(OrganizationStatus.PendingDeletion, OrganizationStatus.Deleted, "grace period elapsed", now, reasonRequired: false);

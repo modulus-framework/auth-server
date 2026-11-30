@@ -62,6 +62,7 @@ public static class KeyLifecycleExtensions
         openBao.Validate();
 
         services.AddSingleton(KeysMigrations.Source);
+        services.AddSingleton(KeyRecordsErasure.Step);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(openBao);
         services.AddSingleton(policy ?? KeyPolicy.Default);

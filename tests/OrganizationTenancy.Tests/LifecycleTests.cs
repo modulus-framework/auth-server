@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.OrganizationTenancy.Application;
+using Synvro.Modules.OrganizationTenancy.Application.Erasure;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
 using Synvro.Modules.OrganizationTenancy.Application.Ownership;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
@@ -86,6 +87,13 @@ public class LifecycleTests
         public Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(true);
     }
 
+    private sealed class Verifier : IErasureVerifier
+    {
+        public List<string> Outstanding { get; } = [];
+
+        public Task<IReadOnlyList<string>> OutstandingAsync(Guid organizationId, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(Outstanding);
+    }
+
     private sealed class Harness
     {
         public Harness(bool stepUp = true, params string[] permissions)
@@ -113,8 +121,8 @@ public class LifecycleTests
             services.AddSingleton<IOwnerRecoveryParties, NoPlatform>();
             services.AddScoped<OwnerRecoveryStateChange>();
             services.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
-            services.AddScoped<ICommandHandler<PurgeOrganizationCommand, PurgeResult>, PurgeOrganizationHandler>();
-            services.AddSingleton<OrganizationPurgeJob>();
+            services.AddSingleton<IErasureVerifier>(Verifier);
+            services.AddScoped<ICommandHandler<CompleteErasureCommand, ErasureCompletion>, CompleteErasureHandler>();
             Provider = services.BuildServiceProvider();
             var provider = Provider;
             Resolver = provider.GetRequiredService<OrganizationResolver>();
@@ -125,7 +133,7 @@ public class LifecycleTests
 
         public IServiceProvider Provider { get; private set; } = null!;
 
-        public OrganizationPurgeJob NewJob() => Provider.GetRequiredService<OrganizationPurgeJob>();
+        public Verifier Verifier { get; } = new();
 
         public InMemoryOrganizationRepository Repository { get; } = new();
 
@@ -308,44 +316,50 @@ public class LifecycleTests
         Assert.IsNotAssignableFrom<IOrganizationScopedCommand>(new TransitionOrganizationCommand(Guid.NewGuid(), OrganizationAction.Suspend, "r"));
     }
 
-    // AS-RLM-07: after the grace period the hard-delete job removes the organization, leaves a tombstone, reserves the slug and announces the deletion so other modules destroy their data and keys.
+    // AS-RLM-07 and FR-RLM-010 (5): completing a started erasure removes the organization, leaves a tombstone, reserves the slug and announces the deletion.
     [Fact]
-    [Trait("FR", "FR-RLM-003")]
+    [Trait("FR", "FR-RLM-010")]
     [Trait("AS", "AS-RLM-07")]
-    public async Task After_the_grace_period_the_job_deletes_the_organization_leaves_a_tombstone_and_publishes_organization_deleted()
+    public async Task Completing_a_started_erasure_leaves_a_tombstone_and_publishes_organization_deleted()
     {
         var h = new Harness();
         var o = h.Seed(OrganizationStatus.PendingDeletion);
+        h.Clock.UtcNow = h.Clock.UtcNow.AddDays(31);
+        Assert.True(o.StartErasure(h.Clock.UtcNow).IsSuccess);
 
-        h.Clock.UtcNow = h.Clock.UtcNow.AddDays(29);
-        Assert.Equal(0, await h.NewJob().RunAsync(default));
-        Assert.True(h.Repository.Items.ContainsKey(o.Id.Value));
+        var result = await h.Bus.SendAsync(new CompleteErasureCommand(o.Id.Value));
 
-        h.Clock.UtcNow = h.Clock.UtcNow.AddDays(2);
-        Assert.Equal(1, await h.NewJob().RunAsync(default));
-
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
         Assert.False(h.Repository.Items.ContainsKey(o.Id.Value));
         var tombstone = Assert.Single(h.Repository.Tombstones);
         Assert.Equal(h.Clock.UtcNow.AddDays(365), tombstone.ReservedUntil);
-        var evt = Assert.Single(h.Outbox.Events);
-        Assert.Equal(OrganizationEventTypes.Deleted, evt.Type);
-        Assert.Contains("organization.purge", h.Journal.Audit.Select(a => a.Action));
+        Assert.Equal(OrganizationEventTypes.Deleted, Assert.Single(h.Outbox.Events).Type);
+        Assert.Contains("organization.erasure.complete", h.Journal.Audit.Select(a => a.Action));
     }
 
     [Fact]
-    [Trait("FR", "FR-RLM-003")]
-    [Trait("AS", "AS-RLM-07")]
-    public async Task Purging_before_the_grace_period_elapsed_or_outside_PendingDeletion_is_refused()
+    [Trait("FR", "FR-RLM-010")]
+    [Trait("AS", "AS-RLM-39")]
+    public async Task Nothing_is_deleted_while_the_check_finds_something_outstanding_or_before_a_start()
     {
         var h = new Harness();
-        var early = h.Seed(OrganizationStatus.PendingDeletion, "early");
+        var started = h.Seed(OrganizationStatus.PendingDeletion, "started");
+        var waiting = h.Seed(OrganizationStatus.PendingDeletion, "waiting");
         var active = h.Seed(OrganizationStatus.Active, "live");
+        h.Clock.UtcNow = h.Clock.UtcNow.AddDays(31);
+        Assert.True(started.StartErasure(h.Clock.UtcNow).IsSuccess);
 
-        var tooEarly = await h.Bus.SendAsync(new PurgeOrganizationCommand(early.Id.Value));
-        var wrongState = await h.Bus.SendAsync(new PurgeOrganizationCommand(active.Id.Value));
+        var notStarted = await h.Bus.SendAsync(new CompleteErasureCommand(waiting.Id.Value));
+        var wrongState = await h.Bus.SendAsync(new CompleteErasureCommand(active.Id.Value));
+        h.Verifier.Outstanding.Add("the step openbao-keys is not complete");
+        var outstanding = await h.Bus.SendAsync(new CompleteErasureCommand(started.Id.Value));
 
-        Assert.Equal("organization.grace_period_active", tooEarly.Error.Code);
+        Assert.Equal("organization.erasure_not_started", notStarted.Error.Code);
         Assert.Equal("organization.invalid_transition", wrongState.Error.Code);
+        Assert.Equal("organization.erasure_incomplete", outstanding.Error.Code);
+        Assert.Contains("openbao-keys", outstanding.Error.Message, StringComparison.Ordinal);
+        Assert.Equal(3, h.Repository.Items.Count);
         Assert.Empty(h.Repository.Tombstones);
+        Assert.Empty(h.Outbox.Events);
     }
 }
