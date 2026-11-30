@@ -38,6 +38,8 @@ Tenant root.
 Platform scope: not RLS. `organization.status` is cached (Valkey plus in-memory) and invalidated by pub/sub on change (FR-RLM-004).
 
 ### `organizations.erasure_steps` (FR-RLM-010)
+Besides the modules' data steps it holds `openbao-secrets` and `openbao-keys` (written by the operator's command) and `key-records`. When a row gets its `completed_at`, a trigger writes `organization.erasure.step_completed` (actor `system`, the organization as target, `step`, `items`) to the platform's audit trail. The final check clears `completed_at` of a step whose table has rows again, which is audited again when it completes.
+
 One row per erasure step, written with its first batch (or on completion, if it had nothing to remove). Each batch adds to `items` in its own transaction; the step is complete once `completed_at` is set. Removed with the organization at completion.
 
 | Column | Type | Constraints | Class |
