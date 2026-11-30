@@ -79,6 +79,8 @@ jobs:
         run: python3 scripts/compose-console-check.py
       - name: Platform administrators and owner recovery
         run: python3 scripts/compose-owner-recovery-check.py
+      - name: Erasure of a deleted organization
+        run: python3 scripts/compose-erasure-check.py
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
       - name: Browser for the Console check
