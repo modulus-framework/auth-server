@@ -62,3 +62,20 @@ tests:
             exp_annotations:
               summary: No completed run of the erasure job is reported
               description: The worker is down, is not scraped, or has not completed a run since it started. See worker log event 84.
+
+  # A release is told at once, and no release tells nothing.
+  - interval: 1h
+    input_series:
+      - series: synvro_erasure_holds_released_recently
+        values: 0 0 1x3
+      - series: synvro_erasure_run_last_success_timestamp_seconds
+        values: 0+3600x5
+    alert_rule_test:
+      - {eval_time: 1h, alertname: LegalHoldReleased, exp_alerts: []}
+      - eval_time: 3h
+        alertname: LegalHoldReleased
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: A legal hold was released in the last 7 days
+              description: Check that each release was intended (platform audit trail, action organization.erasure.hold_release_recorded). If one was not, set the hold again before the 7 days end and investigate the database login.

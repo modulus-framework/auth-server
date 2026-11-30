@@ -137,6 +137,36 @@ public partial class ErasureDataTests
     }
 
     [Fact]
+    [Trait("FR", "FR-RLM-013")]
+    [Trait("AS", "AS-RLM-47")]
+    public async Task After_a_hold_is_released_the_job_waits_seven_days_without_failing_and_reports_the_release()
+    {
+        var id = await DueAsync();
+        await using var worker = StartWorker();
+        await using var off = StartWorker(enabled: false);
+        await off.Job.RunAsync(default);
+        var before = Metric(off, "synvro_erasure_holds_released_recently");
+        await SqlAsync("UPDATE organizations.organizations SET legal_hold_reason = 'case 7' WHERE id = @o", id);
+        await SqlAsync("UPDATE organizations.organizations SET legal_hold_reason = NULL WHERE id = @o", id);
+
+        await off.Job.RunAsync(default);
+        var run = await worker.Job.RunAsync(default);
+
+        Assert.True(before >= 0, "the metric must be reported also at zero");
+        Assert.Equal(before + 1, Metric(off, "synvro_erasure_holds_released_recently")); // also while erasure is off
+        Assert.False(await IsStartedAsync(id));
+        Assert.Equal("0", await TextAsync("SELECT count(*)::text FROM audit.audit_events WHERE target_id = @o::text AND action = 'organization.erasure.start'", id));
+        Assert.Equal(0, run.Failed);
+
+        await SqlAsync("UPDATE organizations.organizations SET legal_hold_released_at = now() - interval '7 days 1 second' WHERE id = @o", id);
+        await off.Job.RunAsync(default);
+        await worker.Job.RunAsync(default);
+
+        Assert.Equal(before, Metric(off, "synvro_erasure_holds_released_recently"));
+        Assert.True(await IsStartedAsync(id));
+    }
+
+    [Fact]
     [Trait("AS", "AS-RLM-37")]
     [Trait("AS", "AS-RLM-39")]
     public async Task From_the_end_of_the_grace_period_to_Deleted_with_the_operator_in_between()

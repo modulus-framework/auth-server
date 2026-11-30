@@ -99,7 +99,7 @@ public sealed class LegalHoldChange(
             return Result.Failure<LegalHoldDto>(changed.Error);
         }
 
-        await organizations.UpdateErasureAsync(organization, cancellationToken);
+        await organizations.UpdateLegalHoldAsync(organization, cancellationToken);
         return Result.Success(LegalHoldRules.ToDto(organization));
     }
 }

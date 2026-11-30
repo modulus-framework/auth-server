@@ -120,12 +120,47 @@ public class ErasureStoreTests(PostgresFixture pg)
         return id;
     }
 
+    /// <summary>A transaction of the erasing role, in which the Worker's start can be held open (FR-RLM-013).</summary>
+    private sealed class EraserTransaction(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
+    {
+        public static async Task<EraserTransaction> BeginAsync(PostgresFixture pg)
+        {
+            var connection = await pg.Migrator.OpenConnectionAsync();
+            var transaction = await connection.BeginTransactionAsync();
+            await using var role = new NpgsqlCommand("SET LOCAL ROLE synvro_eraser", connection, transaction);
+            await role.ExecuteNonQueryAsync();
+            return new EraserTransaction(connection, transaction);
+        }
+
+        public async Task<bool> StartAsync(OrganizationId id)
+        {
+            await using var command = new NpgsqlCommand("SELECT organizations.start_erasure(@o) IS NOT NULL", connection, transaction);
+            command.Parameters.AddWithValue("o", id.Value);
+            return (bool)(await command.ExecuteScalarAsync())!;
+        }
+
+        public Task CommitAsync() => transaction.CommitAsync();
+
+        public async ValueTask DisposeAsync()
+        {
+            await transaction.DisposeAsync();
+            await connection.DisposeAsync();
+        }
+    }
+
+    private async Task StartAsync(OrganizationId id)
+    {
+        await using var eraser = await EraserTransaction.BeginAsync(pg);
+        Assert.True(await eraser.StartAsync(id));
+        await eraser.CommitAsync();
+    }
+
     private static Task<bool> ChangeAsync(ServiceProvider sp, OrganizationId id, Func<Organization, Result> change) => InTransactionAsync(sp, async r =>
     {
         var organization = (await r.LockAsync(id, default))!;
         var result = change(organization);
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
-        await r.UpdateErasureAsync(organization, default);
+        await r.UpdateLegalHoldAsync(organization, default);
         return true;
     });
 
@@ -144,7 +179,9 @@ public class ErasureStoreTests(PostgresFixture pg)
         Assert.Equal("case 7", listed.Single(o => o.Id == id).LegalHoldReason);
 
         await ChangeAsync(sp, id, o => o.ReleaseLegalHold("closed", DateTimeOffset.UtcNow));
-        await ChangeAsync(sp, id, o => o.StartErasure(DateTimeOffset.UtcNow));
+        // A release holds the start back for 7 days (FR-RLM-013); the owner of the database moves the release into the past.
+        await SqlAsync("UPDATE organizations.organizations SET legal_hold_released_at = now() - interval '8 days' WHERE id = @o", id.Value);
+        await StartAsync(id);
 
         var stored = (await ReadAsync(sp, id))!;
         Assert.Null(stored.LegalHoldReason);
@@ -178,11 +215,12 @@ public class ErasureStoreTests(PostgresFixture pg)
         Assert.True(organization.Restore("keep it", DateTimeOffset.UtcNow).IsSuccess);
         await restoring.Repository.UpdateStatusAsync(organization, default);
 
-        var starting = InTransactionAsync(sp, async r => (await r.LockAsync(id, default))!.StartErasure(DateTimeOffset.UtcNow));
+        await using var eraser = await EraserTransaction.BeginAsync(pg);
+        var starting = eraser.StartAsync(id);
         Assert.NotSame(starting, await Task.WhenAny(starting, Task.Delay(TimeSpan.FromSeconds(1))));
         await restoring.CommitAsync();
 
-        Assert.Equal("organization.invalid_transition", (await starting).Error.Code);
+        Assert.False(await starting);
     }
 
     [Fact]
@@ -191,10 +229,8 @@ public class ErasureStoreTests(PostgresFixture pg)
     {
         await using var sp = Services();
         var id = await DueAsync(sp);
-        await using var starting = await Unit.BeginAsync(sp);
-        var organization = (await starting.Repository.LockAsync(id, default))!;
-        Assert.True(organization.StartErasure(DateTimeOffset.UtcNow).IsSuccess);
-        await starting.Repository.UpdateErasureAsync(organization, default);
+        await using var starting = await EraserTransaction.BeginAsync(pg);
+        Assert.True(await starting.StartAsync(id));
 
         var restoring = Task.Run(async () =>
         {
@@ -237,7 +273,7 @@ public class ErasureStoreTests(PostgresFixture pg)
     {
         await using var sp = Services();
         var id = await DueAsync(sp);
-        await ChangeAsync(sp, id, o => o.StartErasure(DateTimeOffset.UtcNow));
+        await StartAsync(id);
 
         var refused = await Assert.ThrowsAsync<PostgresException>(() => SqlAsync($"UPDATE organizations.organizations SET {change} WHERE id = @o", id.Value));
 
@@ -288,7 +324,7 @@ public class ErasureStoreTests(PostgresFixture pg)
         await using var sp = Services();
         var started = await DueAsync(sp);
         var waiting = await DueAsync(sp);
-        await ChangeAsync(sp, started, o => o.StartErasure(DateTimeOffset.UtcNow));
+        await StartAsync(started);
 
         await AsEraserAsync(started.Value, RecordStep, started.Value);
 

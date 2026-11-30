@@ -29,3 +29,11 @@ groups:
         annotations:
           summary: No completed run of the erasure job is reported
           description: The worker is down, is not scraped, or has not completed a run since it started. See worker log event 84.
+      # FR-RLM-013: the wait after a release protects only if somebody looks within it. The count comes from the database, so a release written past the application shows too.
+      - alert: LegalHoldReleased
+        expr: max(synvro_erasure_holds_released_recently) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: A legal hold was released in the last 7 days
+          description: Check that each release was intended (platform audit trail, action organization.erasure.hold_release_recorded). If one was not, set the hold again before the 7 days end and investigate the database login.

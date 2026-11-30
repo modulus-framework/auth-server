@@ -228,6 +228,8 @@ public class LegalHoldCommandTests(PostgresFixture pg)
         Assert.True((await SendAsync(services, world, new ReleaseLegalHoldCommand(organization, "r"))).IsSuccess);
 
         await ScalarAsync("UPDATE organizations.organizations SET status = 'PendingDeletion', delete_after = now() - interval '1 minute' WHERE id = @o", organization);
+        // The release above holds a start back for 7 days (FR-RLM-013): the owner of the database moves it into the past.
+        await ScalarAsync("UPDATE organizations.organizations SET legal_hold_released_at = now() - interval '8 days' WHERE id = @o", organization);
         await ScalarAsync("UPDATE organizations.organizations SET erasure_started_at = now() WHERE id = @o", organization);
 
         Assert.Equal("organization.erasure_started", (await SendAsync(services, world, new SetLegalHoldCommand(organization, "late"))).Error.Code);

@@ -41,12 +41,14 @@ public sealed class ErasureMetrics : IDisposable
     private long? _stalled;
     private long? _waiting;
     private long? _ranAt;
+    private long? _released;
 
     public ErasureMetrics()
     {
         Gauge("synvro.erasure.organizations.overdue", "Organizations past their grace period that are not yet erased, held ones included", () => _overdue);
         Gauge("synvro.erasure.organizations.stalled", "Erasures not complete 24 hours after their start", () => _stalled);
         Gauge("synvro.erasure.organizations.waiting_for_operator", "Erasures waiting for the operator to destroy the secrets and keys", () => _waiting);
+        Gauge("synvro.erasure.holds.released_recently", "Organizations whose legal hold was released in the last 7 days; nothing of theirs is erased until those have passed", () => _released);
         Gauge("synvro.erasure.run.last_success.timestamp.seconds", "When a run last went through every organization due, whatever became of each", () => _ranAt);
         _failures = _meter.CreateCounter<long>("synvro.erasure.failures.total", description: "Attempts to start, advance or complete an erasure that failed");
         _failures.Add(0);
@@ -67,6 +69,14 @@ public sealed class ErasureMetrics : IDisposable
         {
             _waiting = waitingForOperator;
             _ranAt = at.ToUnixTimeSeconds();
+        }
+    }
+
+    public void Released(int recently)
+    {
+        lock (_meter)
+        {
+            _released = recently;
         }
     }
 
@@ -118,6 +128,16 @@ public sealed class ErasureEngine : IAsyncDisposable, IDisposable
         {
             throw new InvalidOperationException($"Setting '{ErasureSettings.EraserSetting}' must sign in as synvro_eraser. Nothing was started.");
         }
+    }
+
+    /// <summary>The point of no return (FR-RLM-013): only this identity may take it, and the database records it. Null when the organization may not start now.</summary>
+    public async Task<DateTimeOffset?> StartAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var command = _eraser.CreateCommand("SELECT organizations.start_erasure(@o)");
+        command.Parameters.AddWithValue("o", organizationId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+        return await reader.IsDBNullAsync(0, cancellationToken) ? null : reader.GetFieldValue<DateTimeOffset>(0);
     }
 
     public enum Progress
@@ -188,6 +208,7 @@ public sealed partial class OrganizationErasureJob(IServiceScopeFactory scopes, 
         var candidates = await ListAsync(cancellationToken);
         var open = candidates.ToDictionary(c => c.Id, c => c.StartedAt);
         Count(open); // before anything that can fail, so that what is overdue is always reported
+        metrics.Released(await ReadAsync(r => r.RecentHoldReleasesAsync(cancellationToken), cancellationToken));
         int started = 0, completed = 0, waiting = 0, failed = 0;
         if (engine is not null)
         {
@@ -198,15 +219,14 @@ public sealed partial class OrganizationErasureJob(IServiceScopeFactory scopes, 
                 {
                     if (candidate.StartedAt is null)
                     {
-                        var start = await SendAsync(new StartErasureCommand(candidate.Id), cancellationToken);
-                        if (start.IsFailure)
+                        if (await engine.StartAsync(candidate.Id, cancellationToken) is not { } startedAt)
                         {
-                            // Held or restored since the list was read.
-                            LogNotStarted(logger, candidate.Id, start.Error.Code);
+                            // Held, released or restored since the list was read.
+                            LogNotStarted(logger, candidate.Id);
                             continue;
                         }
 
-                        open[candidate.Id] = start.Value.StartedAt;
+                        open[candidate.Id] = startedAt;
                         started++;
                     }
 
@@ -256,14 +276,17 @@ public sealed partial class OrganizationErasureJob(IServiceScopeFactory scopes, 
         return (open.Count, stalled);
     }
 
-    private async Task<IReadOnlyList<ErasureCandidate>> ListAsync(CancellationToken cancellationToken)
+    private Task<IReadOnlyList<ErasureCandidate>> ListAsync(CancellationToken cancellationToken) =>
+        ReadAsync(r => r.ErasureCandidatesAsync(clock.UtcNow, cancellationToken), cancellationToken);
+
+    private async Task<T> ReadAsync<T>(Func<IOrganizationRepository, Task<T>> read, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            return await scope.ServiceProvider.GetRequiredService<IOrganizationRepository>().ErasureCandidatesAsync(clock.UtcNow, cancellationToken);
+            return await read(scope.ServiceProvider.GetRequiredService<IOrganizationRepository>());
         }
         finally
         {
@@ -277,8 +300,8 @@ public sealed partial class OrganizationErasureJob(IServiceScopeFactory scopes, 
         return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(command, cancellationToken);
     }
 
-    [LoggerMessage(EventId = 80, Level = LogLevel.Information, Message = "The erasure of organization {OrganizationId} was not started: {Code}")]
-    private static partial void LogNotStarted(ILogger logger, Guid organizationId, string code);
+    [LoggerMessage(EventId = 80, Level = LogLevel.Information, Message = "The erasure of organization {OrganizationId} was not started: the database does not allow it now")]
+    private static partial void LogNotStarted(ILogger logger, Guid organizationId);
 
     [LoggerMessage(EventId = 81, Level = LogLevel.Information, Message = "The erasure of organization {OrganizationId} waits for the operator: run erase-secrets {OrganizationId}")]
     private static partial void LogWaitingForOperator(ILogger logger, Guid organizationId);
@@ -355,7 +378,6 @@ public static class OrganizationErasureExtensions
             services.TryAddSingleton(new OrganizationLifecycleOptions());
             services.TryAddSingleton<IOrganizationDirectory, PostgresOrganizationDirectory>();
             services.TryAddSingleton<OrganizationResolver>();
-            services.AddScoped<ICommandHandler<StartErasureCommand, StartedErasure>, StartErasureHandler>();
             services.AddScoped<ICommandHandler<CompleteErasureCommand, ErasureCompletion>, CompleteErasureHandler>();
         }
 

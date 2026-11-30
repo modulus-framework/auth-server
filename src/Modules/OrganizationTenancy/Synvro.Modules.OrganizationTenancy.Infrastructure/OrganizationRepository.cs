@@ -163,15 +163,14 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
             r.IsDBNull(13) ? null : r.GetString(13),
             r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14));
 
-    public async Task UpdateErasureAsync(Organization organization, CancellationToken cancellationToken)
+    public async Task UpdateLegalHoldAsync(Organization organization, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(organization);
         await EnterScopeAsync("organization.erasure.update", cancellationToken);
         await using var cmd = Command(
-            "UPDATE organizations.organizations SET legal_hold_reason = @hold, erasure_started_at = @started, updated_at = @updated, row_version = row_version + 1 WHERE id = @id");
+            "UPDATE organizations.organizations SET legal_hold_reason = @hold, updated_at = @updated, row_version = row_version + 1 WHERE id = @id");
         cmd.Parameters.AddWithValue("id", organization.Id.Value);
         cmd.Parameters.Add(new NpgsqlParameter("hold", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)organization.LegalHoldReason ?? DBNull.Value });
-        cmd.Parameters.Add(new NpgsqlParameter("started", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = (object?)organization.ErasureStartedAt ?? DBNull.Value });
         cmd.Parameters.AddWithValue("updated", organization.UpdatedAt);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -218,12 +217,19 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task<int> RecentHoldReleasesAsync(CancellationToken cancellationToken)
+    {
+        await EnterScopeAsync("organization.erasure.releases", cancellationToken);
+        await using var cmd = Command("SELECT count(*)::int FROM organizations.organizations WHERE legal_hold_released_at > now() - interval '7 days'");
+        return (int)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
     public async Task<IReadOnlyList<ErasureCandidate>> ErasureCandidatesAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         await EnterScopeAsync("organization.erasure.list", cancellationToken);
         await using var cmd = Command(
             """
-            SELECT id, erasure_started_at, legal_hold_reason IS NOT NULL FROM organizations.organizations
+            SELECT id, erasure_started_at, legal_hold_reason IS NOT NULL OR coalesce(legal_hold_released_at > now() - interval '7 days', false) FROM organizations.organizations
             WHERE status = 'PendingDeletion' AND (delete_after <= @now OR erasure_started_at IS NOT NULL) AND slug <> @platform ORDER BY delete_after, id
             """);
         cmd.Parameters.AddWithValue("now", now);

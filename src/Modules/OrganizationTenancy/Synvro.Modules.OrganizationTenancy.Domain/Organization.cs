@@ -191,7 +191,10 @@ public sealed class Organization
         return Transition(OrganizationStatus.PendingDeletion, OrganizationStatus.Deleted, "grace period elapsed", now, reasonRequired: false);
     }
 
-    /// <summary>FR-RLM-010: the point of no return. Allowed after the grace period and without a legal hold.</summary>
+    /// <summary>
+    /// FR-RLM-010: the point of no return. Allowed after the grace period and without a legal hold. No host command calls it: the start that is stored is made by the database
+    /// (<c>organizations.start_erasure</c>, FR-RLM-013), which adds the wait after a release. This states what a started organization is, for the rules that follow from it.
+    /// </summary>
     public Result StartErasure(DateTimeOffset now)
     {
         if (Status != OrganizationStatus.PendingDeletion)

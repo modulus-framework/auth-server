@@ -119,6 +119,22 @@ def scenario(base, compose, metrics_port):
     check(status_of(gone) == status_of(held) == "PendingDeletion:false" and rows_of(gone).get("users.users"), "with erasure off nothing may start")
     print("off: two organizations overdue, nothing started")
 
+    # FR-RLM-013, on the stack: the hosts' own login, with plain SQL, can bring nothing forward.
+    def as_hosts(statement):
+        command = [console.CLI, "exec", "-i", "-e", "PGPASSWORD", console.container("postgres"), "psql", "-h", "127.0.0.1", "-U", "synvro_app", "synvro", "-v", "ON_ERROR_STOP=1", "-qtA"]
+        script = f"BEGIN;\nSET LOCAL ROLE synvro_platform;\n{statement};\nROLLBACK;\n"
+        return subprocess.run(command, cwd=console.DIRECTORY, env={**os.environ, "PGPASSWORD": settings()["APP_DB_PASSWORD"]}, input=script, text=True, capture_output=True)
+
+    reached = as_hosts("SELECT 1 FROM organizations.organizations LIMIT 1")
+    check(reached.returncode == 0, f"the hosts' login must work, or the refusals below prove nothing: {reached.stderr}")
+    for statement in (f"UPDATE organizations.organizations SET delete_after = now() - interval '1 day' WHERE id = '{held['id']}'",
+                      f"UPDATE organizations.organizations SET erasure_started_at = now() WHERE id = '{gone['id']}'",
+                      f"SELECT organizations.start_erasure('{gone['id']}')",
+                      f"UPDATE organizations.organizations SET status = 'Provisioning' WHERE id = '{gone['id']}'",
+                      f"DELETE FROM organizations.organizations WHERE id = '{gone['id']}'"):
+        refused = as_hosts(statement)
+        check(refused.returncode != 0 and "ERROR" in refused.stderr, f"the hosts' login must be refused: {statement}: {refused.stdout} {refused.stderr}")
+
     # 2. The runbook's switch: a login for synvro_eraser, then the worker alone is recreated. OpenBao in development mode keeps its keys in memory, so no dependency may restart.
     sql(f"alter role synvro_eraser login password '{ERASER_PASSWORD}'")
     connection = f"Host=postgres;Port=5432;Database=synvro;Username=synvro_eraser;Password={ERASER_PASSWORD}"
@@ -168,10 +184,10 @@ def scenario(base, compose, metrics_port):
     check(status in (409, 422), f"the reserved slug answered {status}: {body}")
     check(sql(f"select count(*) from audit.audit_events where scope_key='{gone['id']}'") != "0", "the organization's audit chain is kept")
     check(not sql("select string_agg(h.scope_key, ',') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v"), "an audit chain does not hold")
-    # (8): the platform's trail holds the start, each of the 12 steps and the completion.
+    # (8): the platform's trail holds the start, each of the 12 steps and the completion, and the database's own record of the deletion (FR-RLM-013).
     trail = sql(f"select string_agg(action || ':' || n, ',' order by action) from (select action, count(*) n from audit.audit_events where scope_key='platform' and target_id='{gone['id']}' "
                 "and action like 'organization.erasure.%' and outcome='success' group by action) x")
-    check(trail == "organization.erasure.complete:1,organization.erasure.start:1,organization.erasure.step_completed:12", f"the platform trail holds {trail}")
+    check(trail == "organization.erasure.complete:1,organization.erasure.deletion_recorded:1,organization.erasure.start:1,organization.erasure.step_completed:12", f"the platform trail holds {trail}")
     check(sql(f"select count(*) from core.outbox_messages where payload::text ilike '%{gone['email']}%'") == "0", "the owner's address is in an event or audit record")
     for name in ("web", "worker"):
         result = run(console.CLI, "logs", console.container(name))

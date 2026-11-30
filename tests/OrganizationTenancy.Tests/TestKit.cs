@@ -63,13 +63,15 @@ internal sealed class InMemoryOrganizationRepository : IOrganizationRepository
 
     public Task<Organization?> LockAsync(OrganizationId id, CancellationToken ct) => FindAsync(id, ct);
 
-    public Task UpdateErasureAsync(Organization organization, CancellationToken ct) => Task.CompletedTask;
+    public Task UpdateLegalHoldAsync(Organization organization, CancellationToken ct) => Task.CompletedTask;
 
     public Task UpdateStatusAsync(Organization organization, CancellationToken ct)
     {
         Updates++;
         return Task.CompletedTask;
     }
+
+    public Task<int> RecentHoldReleasesAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 
     public Task<IReadOnlyList<ErasureCandidate>> ErasureCandidatesAsync(DateTimeOffset now, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ErasureCandidate>>(Items.Values.Where(o => o.Status == OrganizationStatus.PendingDeletion && o.DeleteAfter <= now)

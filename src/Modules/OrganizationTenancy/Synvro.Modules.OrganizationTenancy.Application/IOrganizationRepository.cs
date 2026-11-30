@@ -6,7 +6,7 @@ using Synvro.Modules.OrganizationTenancy.Domain;
 
 namespace Synvro.Modules.OrganizationTenancy.Application;
 
-/// <summary>An organization that is past its grace period or being erased (FR-RLM-010).</summary>
+/// <summary>An organization that is past its grace period or being erased (FR-RLM-010). <c>Held</c>: it may not start now, under a legal hold or released from one in the last 7 days (FR-RLM-013).</summary>
 public sealed record ErasureCandidate(Guid Id, DateTimeOffset? StartedAt, bool Held);
 
 /// <summary>Persistence port of module 001. The implementation enters PlatformScope itself, because the tenant-root tables are platform-scope (ADR-002).</summary>
@@ -31,7 +31,7 @@ public interface IOrganizationRepository
     Task<Organization?> LockAsync(OrganizationId id, CancellationToken cancellationToken);
 
     /// <summary>Persists the legal hold and the start of erasure.</summary>
-    Task UpdateErasureAsync(Organization organization, CancellationToken cancellationToken);
+    Task UpdateLegalHoldAsync(Organization organization, CancellationToken cancellationToken);
 
     /// <summary>Persists the status, reason and deletion schedule after a lifecycle transition.</summary>
     Task UpdateStatusAsync(Organization organization, CancellationToken cancellationToken);
@@ -41,6 +41,9 @@ public interface IOrganizationRepository
     /// is never among them (FR-RLM-010).
     /// </summary>
     Task<IReadOnlyList<ErasureCandidate>> ErasureCandidatesAsync(DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>How many organizations had a legal hold released in the last 7 days, by the database's clock (FR-RLM-013).</summary>
+    Task<int> RecentHoldReleasesAsync(CancellationToken cancellationToken);
 
     /// <summary>Hard delete: removes the organization row, its domains and provisioning runs and writes the tombstone (id, slug, hostnames; slug reserved until the given time).</summary>
     Task DeleteWithTombstoneAsync(Organization organization, DateTimeOffset slugReservedUntil, CancellationToken cancellationToken);
