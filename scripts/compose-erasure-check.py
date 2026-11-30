@@ -131,7 +131,10 @@ def scenario(base, compose, metrics_port):
                       f"UPDATE organizations.organizations SET erasure_started_at = now() WHERE id = '{gone['id']}'",
                       f"SELECT organizations.start_erasure('{gone['id']}')",
                       f"UPDATE organizations.organizations SET status = 'Provisioning' WHERE id = '{gone['id']}'",
-                      f"DELETE FROM organizations.organizations WHERE id = '{gone['id']}'"):
+                      f"DELETE FROM organizations.organizations WHERE id = '{gone['id']}'",
+                      # FR-FND-009: nor delete an account, also of the held organization, or the record of a handled event.
+                      f"DELETE FROM users.users WHERE organization_id = '{held['id']}'",
+                      "DELETE FROM core.consumed_events"):
         refused = as_hosts(statement)
         check(refused.returncode != 0 and "ERROR" in refused.stderr, f"the hosts' login must be refused: {statement}: {refused.stdout} {refused.stderr}")
 

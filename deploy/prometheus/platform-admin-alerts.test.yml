@@ -1,0 +1,50 @@
+rule_files:
+  - platform-admin-alerts.yml
+evaluation_interval: 1m
+tests:
+  # No change tells nothing; a change is told at once.
+  - interval: 1m
+    input_series:
+      - series: synvro_platform_admins_changed_recently
+        values: 0 0 1x3
+      - series: synvro_platform_admins_watch_last_success_timestamp_seconds
+        values: 0+60x5
+    alert_rule_test:
+      - {eval_time: 1m, alertname: PlatformAdminChanged, exp_alerts: []}
+      - eval_time: 3m
+        alertname: PlatformAdminChanged
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: A platform administrator was added or changed in the last 7 days
+              description: Check that each change was intended (platform audit trail, action platform.admin.change_recorded). If one was not, disable the administrator and investigate the database login.
+      - {eval_time: 5m, alertname: PlatformAdminWatchStale, exp_alerts: []}
+      - {eval_time: 5m, alertname: PlatformAdminWatchMissing, exp_alerts: []}
+
+  - interval: 1m
+    input_series:
+      - series: synvro_platform_admins_watch_last_success_timestamp_seconds
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 14m, alertname: PlatformAdminWatchStale, exp_alerts: []}
+      - eval_time: 17m
+        alertname: PlatformAdminWatchStale
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: Changes to platform administrators have not been counted for 15 minutes
+              description: See worker log event 95.
+
+  - interval: 1m
+    input_series:
+      - series: unrelated
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 10m, alertname: PlatformAdminWatchMissing, exp_alerts: []}
+      - eval_time: 20m
+        alertname: PlatformAdminWatchMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: No count of changed platform administrators is reported
+              description: The worker is down, is not scraped, or has not counted since it started. See worker log event 95.

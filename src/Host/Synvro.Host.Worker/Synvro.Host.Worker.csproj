@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\UsersCredentials\Synvro.Modules.UsersCredentials.Infrastructure\Synvro.Modules.UsersCredentials.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Bff\Synvro.Bff\Synvro.Bff.csproj" />
+    <ProjectReference Include="..\..\Modules\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Infrastructure\Synvro.Modules.PlatformBootstrap.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />

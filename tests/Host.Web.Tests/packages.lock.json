@@ -566,6 +566,7 @@
           "Synvro.Modules.Notifications.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Protocol.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Sessions.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Infrastructure": "[1.0.0, )"

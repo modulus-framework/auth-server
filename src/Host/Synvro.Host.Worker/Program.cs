@@ -18,6 +18,7 @@ using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.OrganizationTenancy.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Infrastructure.Resolution;
+using Synvro.Modules.PlatformBootstrap.Infrastructure;
 using Synvro.Modules.Protocol.Infrastructure;
 
 // A web application only to serve /metrics on the internal port; the Worker has no other endpoint.
@@ -64,6 +65,8 @@ builder.Services.AddSmtpChannel(builder.Configuration);
 builder.Services.AddNotificationDelivery();
 // Ends owner recoveries that ran out of time or whose organization left Active (FR-RLM-009).
 builder.Services.AddOwnerRecoveryExpiryJob();
+// Reports platform administrators added or changed lately, also past the application (FR-FND-009).
+builder.Services.AddPlatformAdminWatch();
 // The erasure of deleted organizations (FR-RLM-010), off unless the operator switches it on. Even while off, the job reports the overdue and the stalled ones.
 var switchValue = builder.Configuration[ErasureSettings.EnabledSetting];
 var erasureOn = false;

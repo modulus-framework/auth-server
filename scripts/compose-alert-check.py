@@ -5,7 +5,8 @@ Alertmanager mails what fires to the development mail catcher, and two faults ar
  1. Valkey is stopped and a request is rate limited: RateLimitCountersUnavailable.
  2. A stored audit record is changed with the database owner's rights, in this throwaway database, and the worker is restarted: AuditChainBreak.
 
-Before the faults, both hosts must be scraped, every rule must be loaded and healthy, and neither alert may be firing or mailed. Only these two alerts are shown to be delivered.
+Before the faults, both hosts must be scraped, every rule must be loaded and healthy, and neither alert may be firing or mailed. PlatformAdminChanged must be mailed too: first-run
+setup creates the platform owner. Only these three alerts are shown to be delivered.
 It proves nothing about any production monitoring. Standard library only; COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. It removes the stack's volumes.
 """
 import json, os, re, shlex, subprocess, sys, tempfile, time, urllib.request
@@ -89,6 +90,9 @@ def scenario(base):
     rules = wait("every rule evaluated", lambda: (found := [rule for group in prometheus("rules")["groups"] for rule in group["rules"]]) and all(rule["health"] == "ok" for rule in found) and found)
     check(sorted(rule["name"] for rule in rules) == expected, f"Prometheus must run exactly the shipped rules {expected}, it runs {sorted(rule['name'] for rule in rules)}")
     wait("a completed audit check", lambda: any(float(sample["value"][1]) > 0 for sample in prometheus("query?query=synvro_audit_check_last_success_timestamp_seconds")["result"]))
+    # FR-FND-009: first-run setup created the platform owner, a real change of the administrators. No fault is needed.
+    wait("PlatformAdminChanged by mail", lambda: mailed("PlatformAdminChanged"), 180)
+    print("delivered: PlatformAdminChanged")
     # Counters must have been scraped at zero before a fault, or increase() cannot see them rise.
     time.sleep(12)
     for alert in ("RateLimitCountersUnavailable", "AuditChainBreak"):
@@ -128,7 +132,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}")
-        print("OK: a real Prometheus ran the shipped rules against the real hosts, and a real Alertmanager mailed RateLimitCountersUnavailable (Valkey stopped) and AuditChainBreak (a record changed)")
+        print("OK: a real Prometheus ran the shipped rules against the real hosts, and a real Alertmanager mailed PlatformAdminChanged (first-run setup), RateLimitCountersUnavailable (Valkey stopped) and AuditChainBreak (a record changed)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

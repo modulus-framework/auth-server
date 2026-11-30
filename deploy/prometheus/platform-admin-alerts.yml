@@ -1,0 +1,29 @@
+# Alerts on changes to platform administrators (FR-FND-009, gap G-39). The metrics come from the worker's /metrics (port 9464).
+# Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# Test: promtool test rules platform-admin-alerts.test.yml
+groups:
+  - name: synvro-platform-admins
+    rules:
+      # The count comes from the database, so an administrator written past the application shows too. It also fires for intended changes, first-run setup included.
+      - alert: PlatformAdminChanged
+        expr: max(synvro_platform_admins_changed_recently) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: A platform administrator was added or changed in the last 7 days
+          description: Check that each change was intended (platform audit trail, action platform.admin.change_recorded). If one was not, disable the administrator and investigate the database login.
+      - alert: PlatformAdminWatchStale
+        expr: time() - max(synvro_platform_admins_watch_last_success_timestamp_seconds) > 900
+        labels:
+          severity: high
+        annotations:
+          summary: Changes to platform administrators have not been counted for 15 minutes
+          description: See worker log event 95.
+      - alert: PlatformAdminWatchMissing
+        expr: absent(synvro_platform_admins_watch_last_success_timestamp_seconds)
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: No count of changed platform administrators is reported
+          description: The worker is down, is not scraped, or has not counted since it started. See worker log event 95.

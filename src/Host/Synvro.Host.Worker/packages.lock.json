@@ -1039,11 +1039,48 @@
           "Synvro.Modules.OrganizationTenancy.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.platformbootstrap.application": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.15, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
+          "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Domain": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
+        }
+      },
       "synvro.modules.platformbootstrap.contracts": {
         "type": "Project",
         "dependencies": {
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.platformbootstrap.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.platformbootstrap.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
+          "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Application": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Domain": "[1.0.0, )"
         }
       },
       "synvro.modules.protocol.contracts": {
