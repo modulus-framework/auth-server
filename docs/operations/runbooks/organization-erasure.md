@@ -9,7 +9,7 @@
 
 ## A. Before switching erasure on
 1. Whoever handles privacy has confirmed that the audit chain may be kept indefinitely, and the tombstone's slug and hostnames (spec 001 section 9). **Not confirmed as of 2026-11-30.**
-2. Accept or close the open risk: the web host's database role can set the legal hold and erasure start columns, so a compromised web host could release a hold and start a due erasure (spec 001 task E002 note).
+2. Accept or close the open risk G-39: with the hosts' database password, anyone can mark a living organization as overdue, release a hold and start an erasure (`proposal-erasure-write-restriction.md`, not built).
 3. Check that backups are kept **no longer than the 30 day grace period** (see E).
 4. A platform mail server is configured and delivers (the deletion notice uses nothing else).
 5. Read `synvro_erasure_organizations_overdue` and list the organizations: `SELECT id, slug, delete_after FROM organizations.organizations WHERE status = 'PendingDeletion' ORDER BY delete_after;`. **Every overdue one that is not held starts within about a minute of switching on.**
@@ -27,7 +27,7 @@
 
 ## C. The operator's step (for each waiting erasure)
 The worker erases stored data, then waits (event 81, `synvro_erasure_organizations_waiting_for_operator`).
-1. Check the id in the log against the organization you expect.
+1. **Do not trust the database alone** (G-39). Match the id against a deletion ticket kept outside the installation, and check that the deletion was requested at least 30 days ago. If you find no ticket, switch erasure off and investigate.
 2. Once, write the policy: `bao policy write synvro-erasure-operator deploy/openbao/policies/synvro-erasure-operator.hcl`. It allows deleting **any** organization's secrets and keys: never give it to a service.
 3. Issue a short-lived token with that policy only: `bao token create -policy=synvro-erasure-operator -no-default-policy -ttl=15m`.
 4. Run the command from the worker image, in a one-off container, with `SYNVRO_Database__EraserConnectionString`, `SYNVRO_OpenBao__Address` and your token in `SYNVRO_Organizations__Erasure__OperatorToken`, taken from the environment, **never an argument**:
