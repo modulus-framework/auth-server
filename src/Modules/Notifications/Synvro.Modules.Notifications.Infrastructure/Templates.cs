@@ -42,7 +42,8 @@ public static partial class TemplateEngine
     public static IReadOnlyList<string> Validate(string key, TemplateContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var allowed = TemplateRules.AllowedVariables(key);
+        // Every way an organization saves or previews a template comes through here.
+        var allowed = TemplateRules.IsKnownKey(key) ? TemplateRules.AllowedVariables(key) : null;
         if (allowed is null)
         {
             return [$"Unknown template key '{key}'."];

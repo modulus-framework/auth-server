@@ -11,6 +11,9 @@ public static class TemplateKeys
     public const string SecurityAlert = "security-alert";
     public const string Enrollment = "enrollment";
     public const string DeviceRequest = "device-request";
+
+    /// <summary>The deletion notice to an organization's owners (FR-RLM-012). Platform only: sent through the platform's mail server with the built-in text; an organization can neither change it nor redirect it.</summary>
+    public const string OrganizationDeletion = "organization-deletion";
 }
 
 /// <summary>One message to send. <c>Variables</c> may hold links and tokens: they are stored encrypted and purged once sent or expired (FR-NTF-004).</summary>

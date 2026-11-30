@@ -28,12 +28,22 @@ public static partial class TemplateRules
         [TemplateKeys.DeviceRequest] = ["device", "code", "expires_in_minutes"],
     };
 
+    /// <summary>Templates only the platform words and sends (<see cref="TemplateKeys.OrganizationDeletion"/>): no organization reads, saves or previews them, so they are not among <see cref="Keys"/>.</summary>
+    private static readonly Dictionary<string, string[]> PlatformOnly = new(StringComparer.Ordinal)
+    {
+        [TemplateKeys.OrganizationDeletion] = ["erase_not_before"],
+    };
+
+    public static bool IsPlatformOnly(string key) => PlatformOnly.ContainsKey(key);
+
+    /// <summary>True for a key an organization may work with.</summary>
     public static bool IsKnownKey(string key) => PerKey.ContainsKey(key);
 
     public static IEnumerable<string> Keys => PerKey.Keys;
 
     /// <summary>Dotted variable names a template of this key may print or test; null for an unknown key.</summary>
-    public static IReadOnlySet<string>? AllowedVariables(string key) => PerKey.TryGetValue(key, out var own) ? new HashSet<string>(Common.Concat(own), StringComparer.Ordinal) : null;
+    public static IReadOnlySet<string>? AllowedVariables(string key) =>
+        PerKey.TryGetValue(key, out var own) || PlatformOnly.TryGetValue(key, out own) ? new HashSet<string>(Common.Concat(own), StringComparer.Ordinal) : null;
 
     /// <summary>Lower-cased BCP 47 tag, or null when it is not one (for example <c>fr</c>, <c>pt-br</c>).</summary>
     public static string? NormalizeLocale(string? locale) => locale is { Length: <= 35 } && LocalePattern().IsMatch(locale) ? locale.ToLowerInvariant() : null;

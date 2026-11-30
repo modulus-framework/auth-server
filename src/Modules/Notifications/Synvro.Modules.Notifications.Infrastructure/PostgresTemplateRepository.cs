@@ -130,7 +130,8 @@ public sealed class TemplateMessageRenderer(ITemplateRepository repository, IOrg
 {
     public async Task<RenderedMessage?> RenderAsync(Guid organizationId, string templateKey, string locale, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken)
     {
-        if (!TemplateRules.IsKnownKey(templateKey))
+        var platformOnly = TemplateRules.IsPlatformOnly(templateKey);
+        if (!platformOnly && !TemplateRules.IsKnownKey(templateKey))
         {
             return null;
         }
@@ -138,7 +139,8 @@ public sealed class TemplateMessageRenderer(ITemplateRepository repository, IOrg
         var chain = TemplateRules.LocaleChain(locale, await defaultLocale.GetAsync(organizationId, cancellationToken));
         foreach (var candidate in chain)
         {
-            var content = (await repository.FindCurrentAsync(organizationId, templateKey, candidate, cancellationToken))?.Content ?? SystemTemplates.Find(templateKey, candidate);
+            var own = platformOnly ? null : await repository.FindCurrentAsync(organizationId, templateKey, candidate, cancellationToken);
+            var content = own?.Content ?? SystemTemplates.Find(templateKey, candidate);
             if (content is null)
             {
                 continue;

@@ -1,7 +1,7 @@
 namespace Synvro.Modules.Notifications.Application;
 
 /// <summary>A message ready for a provider. Never logged.</summary>
-public sealed record OutgoingMessage(Guid OrganizationId, string Recipient, string Subject, string BodyHtml, string? BodyText);
+public sealed record OutgoingMessage(Guid OrganizationId, string Recipient, string Subject, string BodyHtml, string? BodyText, bool PlatformOnly = false);
 
 /// <summary>Result of one send. <c>Code</c> is a short machine code (for example <c>timeout</c>, <c>smtp_550</c>), never recipient or content.</summary>
 public sealed record ChannelResult(bool Succeeded, bool Permanent, string? Code)

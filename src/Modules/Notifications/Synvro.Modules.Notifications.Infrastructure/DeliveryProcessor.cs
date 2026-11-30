@@ -104,7 +104,7 @@ public sealed partial class DeliveryProcessor(IDeliveryStore store, IPayloadSeal
                 return ChannelResult.PermanentFailure("template_missing");
             }
 
-            return await channel.SendAsync(new OutgoingMessage(organizationId, payload.Recipient, rendered.Subject, rendered.BodyHtml, rendered.BodyText), cancellationToken);
+            return await channel.SendAsync(new OutgoingMessage(organizationId, payload.Recipient, rendered.Subject, rendered.BodyHtml, rendered.BodyText, TemplateRules.IsPlatformOnly(item.TemplateKey)), cancellationToken);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

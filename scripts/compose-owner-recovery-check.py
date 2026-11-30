@@ -268,7 +268,21 @@ def scenario(base):
         check(found == expected, f"the legal hold records of {'the tenant' if chain == tenant else 'the platform'} are {found}")
     check(sql(f"select count(*) from core.outbox_messages where payload::text like '%{hold_reason}%'") == "0", "the reason of a hold is in an event or audit record")
 
-    # 9. Both trails hold every step, every chain holds, and no event or log holds a claimant's address (AS-RLM-27).
+    # 9. Deletion notice (FR-RLM-012, AS-RLM-43): both owners are mailed through the platform's server with the earliest date of erasure.
+    owner.sign_in_again()
+    for action in ("suspend", "archive"):
+        status, body = owner.call(f"organizations/{tenant}:{action}", {"reason": "closing"}, "POST", f"{action}-{slug}")
+        check(status == 200, f"{action} answered {status}: {body}")
+    seen = {address: seen_by(address) for address in (member_email, newcomer_email)}
+    status, body = owner.call(f"organizations/{tenant}:delete", {"reason": f"delete-reason-{slug}"}, "POST", "delete-" + slug)
+    check(status == 200, f"requesting deletion answered {status}: {body}")
+    due = sql(f"""select to_char(delete_after at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS"Z"') from organizations.organizations where id='{tenant}'""")
+    for address, before in seen.items():
+        notice = new_mail(address, before, due)
+        check("Recovered" in notice["Subject"] and "://" not in text_of(notice) and f"delete-reason-{slug}" not in text_of(notice), f"unexpected deletion notice: {notice['Subject']} {text_of(notice)}")
+    check(sql(f"select count(*) || ':' || count(*) filter (where status='Sent') from notify.deliveries where organization_id='{tenant}' and template_key='organization-deletion'") == "2:2", "one notice per owner must be sent")
+
+    # 10. Both trails hold every step, every chain holds, and no event or log holds a claimant's address (AS-RLM-27).
     for chain in (tenant, platform):
         found = sql(f"select string_agg(action || ':' || n, ',' order by action) from (select action, count(*) n from audit.audit_events where scope_key='{chain}' and action like 'organization.owner_recovery.%' and outcome='success' group by action) x")
         expected = "organization.owner_recovery.accept:2,organization.owner_recovery.approve:6,organization.owner_recovery.cancel:1,organization.owner_recovery.invite:2,organization.owner_recovery.request:3"
@@ -300,7 +314,7 @@ def main():
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
         print("OK: platform administrators activate by accepting; an owner recovery is cancelled by the owner, completed by a new user and completed by an Active account through the real login; "
-              "the new owner removes the earlier one; a platform owner alone sets and releases a legal hold; both audit trails hold (the 72 hour wait was skipped by moving the recovery's times)")
+              "the new owner removes the earlier one; a platform owner alone sets and releases a legal hold; both owners are told of a requested deletion; both audit trails hold (the 72 hour wait was skipped by moving the recovery's times)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

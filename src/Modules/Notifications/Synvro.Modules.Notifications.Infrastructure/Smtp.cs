@@ -71,7 +71,7 @@ public sealed class PostgresEmailSettingsStore(NpgsqlDataSource dataSource) : IE
 
 /// <summary>
 /// SMTP provider (FR-NTF-001) on MailKit. The organization's override is used when it has one, otherwise the platform server; a broken override never falls back to the platform server, which
-/// would send the organization's mail through someone else's. Failure codes are short (<c>smtp_550</c>, <c>timeout</c>), never recipients, content or server text.
+/// would send the organization's mail through someone else's. A platform-only message (FR-RLM-012) always uses the platform server. Failure codes are short (<c>smtp_550</c>, <c>timeout</c>), never recipients, content or server text.
 /// </summary>
 public sealed partial class SmtpNotificationChannel(SmtpOptions platform, IEmailSettingsStore overrides, ISecretResolver? secrets, ILogger<SmtpNotificationChannel> logger, SmtpTrust? trust = null) : INotificationChannel
 {
@@ -90,7 +90,7 @@ public sealed partial class SmtpNotificationChannel(SmtpOptions platform, IEmail
 
         EmailSettings settings;
         var isOverride = false;
-        if (await overrides.FindEnabledAsync(message.OrganizationId, cancellationToken) is { } own)
+        if (!message.PlatformOnly && await overrides.FindEnabledAsync(message.OrganizationId, cancellationToken) is { } own)
         {
             settings = own;
             isOverride = true;
