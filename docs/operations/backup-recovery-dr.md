@@ -24,6 +24,10 @@ Targets: **RPO ≤ 5 min, RTO ≤ 1 h** *(proposed, NFR-DR-001/002)*. Verified b
 5. Verify: JWKS `kid`s equal the pre-incident set; sign in as platform owner; token issuance and validation succeed; audit chain verifies for the restored range.
 6. Warm Valkey; re-enable traffic.
 
+**Erased organizations** (spec 001, FR-RLM-010): backups keep erased data until they expire, and a restore brings it back. Before reopening traffic, follow section E of `runbooks/organization-erasure.md`, using the list of erased organization ids kept **outside** the backups. Two conditions:
+- Keep database and OpenBao backups **no longer than the 30 day grace period**. With longer retention, a restore point can predate a deletion request, and the product cannot erase that organization again without another full grace period. (The retention in the table above is only proposed.)
+- Start the worker with erasure **off** until legal holds set after the restore point are set again.
+
 ### 2.2 Single-organization restore
 Organization export/import (spec 001) for configuration; for data loss within one organization use PITR on a scratch database and the platform-scope export tool to re-import that organization's rows. Never restore another organization's data.
 

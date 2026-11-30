@@ -2,6 +2,7 @@
 
 - [Device lock rollout and lockout recovery](device-lock-rollout-and-recovery.md)
 - [Dead-letter queue drain (notifications, webhooks, outbox)](dlq-drain.md)
+- [Erasing a deleted organization](organization-erasure.md)
 - [Key compromise (signing or encryption key)](key-compromise.md)
 - [Mass account lockout or credential-stuffing attack](mass-lockout.md)
 - [OpenBao sealed or unavailable](openbao-sealed.md)

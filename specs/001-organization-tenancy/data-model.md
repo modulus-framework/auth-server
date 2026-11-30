@@ -160,7 +160,7 @@ Steps `keys` and `rbac-defaults` complete when 006 and 013 publish `organization
 | `authz` (3 tables) | Roles and assignments | Yes | Erase |
 | `notify` (4 tables) | SMTP settings, templates, delivery history, **sealed unsent messages** | **No** | Erase |
 | `keys.key_versions`, `key_events` | Public keys, wrapped data keys, key history | **No** | Erase, after the OpenBao keys are destroyed |
-| `core.outbox_messages` | Event payloads, **including a copy of audit records** | Retention role only; no job uses it for this | Erase the organization's delivered rows |
+| `core.outbox_messages` | Event payloads, **including a copy of audit records** | Retention role only; no job uses it for this | Erase the organization's delivered rows. The `organization.deleted` row written at completion stays (id, slug, reservation date) |
 | `core.idempotency_keys` | Stored responses of commands | Retention role only | Erase |
 | `core.consumed_events` | Event and consumer ids; no organization column | Yes | Keep: ids only |
 | `audit.audit_events`, `chain_heads`, `anchors` | The organization's hash chain: actor and target ids, role names, outcomes. The trigger copies no other free data except the reason of a platform-scope entry | **No**, by design | Keep |
