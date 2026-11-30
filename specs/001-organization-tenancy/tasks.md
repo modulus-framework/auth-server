@@ -86,3 +86,13 @@ Ordered; each starts with its failing tests. **Erasure stays off, and the presen
 - [ ] E007 Worker job, switch off by default, failure isolation, metrics and alert rules (AS-RLM-31, 34, 37, 38)
 - [ ] E008 Deletion notice to owners (AS-RLM-43)
 - [ ] E009 Compose check, runbook (erasing, and erasing again after a restore), `deployment.md`, `backup-recovery-dr.md`, G-36, traceability
+
+### Notes for E004 (handover, 2026-11-30; from reading the migrations, not yet tried)
+- **Shape (plan section 5):** a contract in `BuildingBlocks.Application`, like `IOrganizationStatisticsContributor`; each module names the tables it empties and deletes in repeatable batches as `synvro_eraser`, writing its `organizations.erasure_steps` row in the same transaction. Nothing calls the steps until E007.
+- **Each module needs a new migration** (applied ones are immutable): `USAGE` on its schema, `DELETE` (and the `SELECT` the statement needs) for `synvro_eraser`, and on every table with row-level security a policy `TO synvro_eraser` that requires `organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid AND organizations.erasure_started(organization_id)` (pattern: `0006_erasure.sql`). `EXECUTE` on that function is already granted to the role. Check that the migration order puts module 001 before every module that uses the function.
+- **Order inside `users`:** the foreign keys of `password_reset_tokens`, `invitation_tokens` and `registration_tokens` do not cascade, so they go before `users`.
+- **`core.outbox_messages`:** only the organization's delivered rows, and dead-lettered ones (Q9); the audit records were copied to the store when they committed. Undelivered rows are waited for, mail and logout notices excepted.
+- **Keep:** `audit.*`, `core.consumed_events`, the tombstone and reserved slugs. `keys.*` rows wait for E006.
+- **Coverage test (AS-RLM-33):** read the database catalogue for every table with an `organization_id` column and require each to be claimed as erased or kept. `organizations.organizations` is keyed by `id`, so name it apart; tables without the column (`core.consumed_events`, `platform.*`, `audit.chain_heads`, `anchors`) are outside what that test can see.
+- **Two-organization test (AS-RLM-32):** compare every row of the other organization before and after, not only counts.
+- **Module 001's own rows** (and `PurgeOrganizationCommand`, which the completion of E006 replaces) are removed only at completion: afterwards `erasure_started` is false and the erasing role can delete nothing.
