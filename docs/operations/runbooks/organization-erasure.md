@@ -9,11 +9,11 @@
 
 ## A. Before switching erasure on
 1. Whoever handles privacy has confirmed that the audit chain may be kept indefinitely, and the tombstone's slug and hostnames (spec 001 section 9). **Not confirmed as of 2026-11-30.**
-2. Accept or close the open risk G-39: with the hosts' database password, anyone can mark a living organization as overdue, release a hold and start an erasure (`proposal-erasure-write-restriction.md`, not built).
+2. Know the limit G-39: the hosts' database password cannot force an erasure early (FR-RLM-013), but it can delete or read tenant data directly, also under legal hold. Guard it accordingly.
 3. Check that backups are kept **no longer than the 30 day grace period** (see E).
 4. A platform mail server is configured and delivers (the deletion notice uses nothing else).
 5. Read `synvro_erasure_organizations_overdue` and list the organizations: `SELECT id, slug, delete_after FROM organizations.organizations WHERE status = 'PendingDeletion' ORDER BY delete_after;`. **Every overdue one that is not held starts within about a minute of switching on.**
-6. Set the legal holds now: `PUT /admin/v1/organizations/{id}/legal-hold` (platform owner, sign-in within 5 minutes). Restore any that must not be deleted.
+6. Set the legal holds now: `PUT /admin/v1/organizations/{id}/legal-hold` (platform owner, sign-in within 5 minutes). Restore any that must not be deleted. After a hold is released, nothing starts for 7 days.
 7. Organizations marked for deletion before the deletion notice existed were never told. Tell their owners yourself, and give them time to object and to take their data (a hold keeps one from starting meanwhile).
 8. Load `deploy/prometheus/erasure-alerts.yml`.
 9. Create the list of erased organization ids, **kept outside the database and its backups**. You need it after a restore.
@@ -43,6 +43,7 @@ Secrets stored outside `organizations/<id>/` and `synvro/organizations/<id>/` (f
 ## D. Alerts and failures
 | Sign | Meaning | Do |
 |---|---|---|
+| `LegalHoldReleased` | A hold was released in the last 7 days; nothing of that organization starts until they have passed | **Act within the 7 days.** Match each `organization.erasure.hold_release_recorded` in the platform trail with a ticket. For one that was not intended, set the hold again and treat the database login as compromised. It also stays on for 7 days after an intended release |
 | `ErasureStalled` | Not complete 24 hours after its start | Event 81: do C. Event 82: read what is left. Event 83: read the error; the next run retries. A step that waits: is the web host running? |
 | `ErasureJobStale` | No complete run for two hours | Event 84; check the eraser connection string and the role's password |
 | `ErasureJobMissing` | No run reported | Is the worker running and scraped? |

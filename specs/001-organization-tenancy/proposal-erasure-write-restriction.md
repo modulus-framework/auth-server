@@ -1,6 +1,6 @@
 # Proposal: stop the web database login from forcing an erasure
 
-> **Status: proposed 2026-11-30, not accepted. Nothing is built.** Owner direction: continue with the architect's recommendation to restrict this before erasure is switched on. On acceptance, section 4 moves into `spec.md` (FR-RLM-013), and a plan and tasks follow. Concerns gap G-36 and the new gap G-39.
+> **Status: accepted by the owner 2026-11-30, every recommendation (Q1 to Q4: P1, P2, P3, P5, P4 with 7 days; G-39 documented now, examined separately).** The requirement is FR-RLM-013 in `spec.md`; tasks E010 to E012. Concerns gap G-36 and the new gap G-39.
 
 ## 1. What was tested
 2026-11-30, a PostgreSQL migrated by the real migrator (development stack, PostgreSQL and migrator only), signed in as `synvro_app`, the login of the web host **and of the worker**. It may enter `synvro_platform`.
@@ -48,6 +48,8 @@ Notes:
 - AS-RLM-46 [FR-RLM-013] Given an organization whose erasure has not started, when that identity deletes its record, then it is refused.
 - AS-RLM-47 [FR-RLM-013] Given a hold released less than 7 days ago, when an erasure is started, then it is refused, and that identity cannot write or clear the release time.
 - AS-RLM-48 [FR-RLM-013] Given a deletion entered or a hold released by SQL alone, then the platform's trail has a record of it.
+
+**Correction while building (2026-11-30):** P3 and the table's "completion is the only delete" were wrong: compensation of a failed provisioning also removes the record (found by an existing test). As built, a record may also be removed while still `Provisioning`, and the hosts cannot take any organization back to that state. FR-RLM-013 in `spec.md` is the text that holds.
 
 ## 5. Questions for the owner
 | # | Question | Recommended |

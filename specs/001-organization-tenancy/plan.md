@@ -51,6 +51,8 @@ State machines: `docs/architecture/state-machines.md`. ADRs that bind this modul
   - *Job (as built):* because a start cannot be undone, the Worker starts nothing unless its eraser connection works and signs in as `synvro_eraser` itself. It runs with the switch off too, only to report overdue and stalled erasures, so that switching erasure off hides none left half done.
   - *Completion:* the present purge command is replaced: tombstone, slug reservation, removal of module 001's rows and `organization.deleted` happen only here.
 
+- **What the hosts' database login cannot force (FR-RLM-013):** triggers on `organizations.organizations` hold for `synvro_app` and `synvro_platform`; the migrator is not bound by them. Only `synvro_eraser` starts an erasure, through the `SECURITY DEFINER` function `organizations.start_erasure`, which replaces the Worker's start command and writes the start's audit record. The database stamps a deletion's times (30 days at least) and a hold's release (7 days before a start), refuses to delete a record before the start, and writes its own platform audit record of each deletion and release. The Worker reports releases of the last 7 days as a metric with an alert. Direct deletion of tenant data by that login is not covered (G-39).
+
 ## 6. Security considerations
 Abuse cases: AB-01, AB-02, AB-03, AB-19. Step-up and audit requirements follow the spec; secrets handling per Constitution IV.
 
