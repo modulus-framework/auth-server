@@ -41,6 +41,14 @@ State machines: `docs/architecture/state-machines.md`. ADRs that bind this modul
 
 - **Owner recovery (FR-RLM-009):** its own aggregate and table, apart from the creation-time owner invitation; the domain holds every time and approver rule and takes the clock as a parameter. The Worker expires and ends recoveries and sends the invitation when due; sending and accepting follow the Q9 decision (spec section 9). The invitation link belongs to module 004 (its own mark on the token); acceptance asks module 001, in the same transaction, whether the recovery may still be accepted. Task order: `tasks.md`, R001 to R008.
 
+- **Erasure (FR-RLM-010 to FR-RLM-012):**
+  - *Records:* module 001 stores the legal hold, and the erasure with one row per completed step. No new organization state; the organization row stays `PendingDeletion` until completion. Restore checks the erasure record under the organization row's lock, so that a restore and a start cannot both succeed; setting a hold takes the same lock.
+  - *Identity:* a new role `synvro_eraser`. The migration creates it **without login**; the operator gives it a login and a password only when switching erasure on, so no password is ever created for it by default. Its row-level policies require the transaction's `app.organization_id` **and** a started erasure for that organization, so even a faulty statement cannot delete a living organization's rows. It has no privilege on the audit chain. The Worker connects with `Database:EraserConnectionString`; erasure is on only with `Organizations:Erasure:Enabled=true`.
+  - *Steps:* each module offers its erasure step through a contract in BuildingBlocks.Application (as with statistics); a step names the tables it empties, and one test compares the names with the database catalogue (AS-RLM-33). Steps delete in batches and are repeatable.
+  - *No new data (AS-RLM-36):* restrictive policies refuse inserts for an organization under erasure; the dispatcher and the jobs skip it, so that a late event is dropped and not retried into the dead-letter queue.
+  - *OpenBao (Q3-B):* after the data steps the erasure waits. An operator command of the Worker image, run with the operator's own OpenBao token, destroys the KV secrets and then the Transit keys named by `keys.key_versions`, **verifies each is gone**, and records the step. The Worker needs no OpenBao right: it trusts that record. (The proposal left this to the plan.) The Worker then erases the key records, runs the final check and completes.
+  - *Completion:* the present purge command is replaced: tombstone, slug reservation, removal of module 001's rows and `organization.deleted` happen only here.
+
 ## 6. Security considerations
 Abuse cases: AB-01, AB-02, AB-03, AB-19. Step-up and audit requirements follow the spec; secrets handling per Constitution IV.
 

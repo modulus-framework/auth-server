@@ -1,6 +1,6 @@
 # Proposal: erasing a deleted organization
 
-**Status:** **Draft, 2026-11-30. Not accepted. Nothing here is built or may be built yet.** The requirement text assumes the recommended answer to every question in section 5.
+**Status:** **Accepted** by the owner on 2026-11-30 with every recommended answer. Kept as the record of what was found and of the questions; the requirements are FR-RLM-010 to FR-RLM-012 in `spec.md`, which govern.
 **Covers:** gap G-36, AS-RLM-07, the organization part of ADR-018. **Not covered:** deleting one user (FR-USR-009, not built) and retention schedules of living organizations (FR-AUD-004, NFR-DATA-001).
 
 ## 1. Already decided

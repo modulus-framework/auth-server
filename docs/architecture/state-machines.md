@@ -9,7 +9,7 @@ Every spec must use these state names and transitions.
 - `Provisioning→Active` requires: hostname validated and unique, issuer set, initial signing and encryption keys created, default policies written, default roles seeded. Failure leaves `Provisioning` and is retried or rolled back (saga with compensations).
 - `Suspended`: all auth, token, introspection and userinfo requests refused. Existing sessions are not valid. Admin read access is retained. Reversible.
 - `Archived`: read-only, no auth. Reversible by platform admin.
-- `PendingDeletion`: grace period (default 30 days **(proposed)**), slug and hostnames reserved, restore possible. Then hard-delete job removes data (keys destroyed last) and writes a tombstone `{organization_id, slug, deleted_at}`. Slug stays reserved for `slug_reservation_days` (default 365 **(proposed)**).
+- `PendingDeletion`: grace period (default 30 days **(proposed)**), slug and hostnames reserved, restore possible. Then erasure (FR-RLM-010; once started, restore is refused): data is removed, secrets and keys are destroyed last by an operator, and only then it becomes `Deleted` with a tombstone `{organization_id, slug, deleted_at}`. Slug stays reserved for `slug_reservation_days` (default 365 **(proposed)**).
 
 **Owner recovery** (FR-RLM-009): `AwaitingApproval → Waiting → Invited → Accepted`; `AwaitingApproval | Waiting | Invited → Cancelled`; `AwaitingApproval | Invited → Expired`. `Accepted`, `Cancelled` and `Expired` are final.
 - `AwaitingApproval → Waiting` on the second valid approval; `Expired` when 7 days pass first. `Waiting → Invited` no earlier than 72 hours after that approval. `Invited → Expired` when the invitation's lifetime ends. `Cancelled` by a current owner, or when the organization leaves `Active`.

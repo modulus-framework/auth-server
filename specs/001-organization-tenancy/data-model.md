@@ -125,3 +125,33 @@ Saga state for organization provisioning (FR-RLM-002), idempotent and resumable.
 
 Steps `keys` and `rbac-defaults` complete when 006 and 013 publish `organization.provisioning_step_completed` (ADR/boundaries); `console-client` registers the first-party Account Portal client through 008 events (spike S4 follow-up).
 
+
+## Erasure inventory (FR-RLM-010)
+"Can delete today" is as of 2026-11-30, before the erasure was built, read from the migration files. A new table with an organization column must be added here and to the erasure (AS-RLM-33).
+
+| Where | What it holds | Can delete today | Decided |
+|---|---|---|---|
+| `organizations.organizations`, `organization_domains`, `provisioning_runs`, `owner_invitations`, `owner_recoveries` | Name, hostnames, settings; **owner and recovery email addresses**, recovery reason and ticket | Yes (platform role) | Erase |
+| `organizations.organization_tombstones`, `reserved_slugs` | Id, slug, hostnames, dates | n/a | Keep |
+| `users.users`, `user_emails`, `password_credentials`, `known_browsers`, `password_history`, `lockout_notices` | **Personal data, password hashes** | Yes (the last three by cascade or grant) | Erase |
+| `users.password_reset_tokens`, `invitation_tokens`, `registration_tokens` | Token hashes, **email addresses** | **No.** Their foreign key to `users` does not cascade, so they also block deleting the users | Erase |
+| `mfa` (3 tables) | **Sealed authenticator secrets**, recovery code hashes, challenges | Yes | Erase |
+| `sessions.sessions` | Session token hashes | **No** | Erase |
+| `bff.sessions` | Console sessions, with their payload | Yes | Erase |
+| `apps` (5 tables) | Clients, secret hashes, addresses | Yes (some by cascade) | Erase |
+| `protocol.oidc_*` (4), `backchannel_logout_deliveries` | Authorizations, token entries and payloads, signed logout tokens | Yes | Erase |
+| `protocol.consumed_tokens` | Used token ids | **No** | Erase |
+| `authz` (3 tables) | Roles and assignments | Yes | Erase |
+| `notify` (4 tables) | SMTP settings, templates, delivery history, **sealed unsent messages** | **No** | Erase |
+| `keys.key_versions`, `key_events` | Public keys, wrapped data keys, key history | **No** | Erase, after the OpenBao keys are destroyed |
+| `core.outbox_messages` | Event payloads, **including a copy of audit records** | Retention role only; no job uses it for this | Erase the organization's delivered rows |
+| `core.idempotency_keys` | Stored responses of commands | Retention role only | Erase |
+| `core.consumed_events` | Event and consumer ids; no organization column | Yes | Keep: ids only |
+| `audit.audit_events`, `chain_heads`, `anchors` | The organization's hash chain: actor and target ids, role names, outcomes. The trigger copies no other free data except the reason of a platform-scope entry | **No**, by design | Keep |
+| `audit.event_addresses` | **Client addresses** | Retention role; after 90 days anyway | Keep its own 90 day rule |
+| `platform.*` | Platform administrators. The Platform Organization cannot be deleted (AS-RLM-17) | n/a | Not touched |
+| OpenBao Transit `<organization>-<kid>` | Signing and wrapping keys | **No service** | Destroy (by the operator) |
+| OpenBao KV `organizations/<id>/account-portal-client`, `…/console-client` | Client secrets, written by the web host | **No service** | Destroy (by the operator) |
+| OpenBao KV `synvro/organizations/<id>/smtp` | SMTP password, put there by the operator | **No service** | Destroy (by the operator) |
+| Valkey; memory of running hosts | Rate limit counters with client addresses; cached keys and settings | Expire by themselves | Leave to expire |
+| Backups, logs, anchors off-host, mail already sent | Copies of the above | Outside the product | Not promised |
