@@ -77,7 +77,7 @@ Ordered; each starts with its failing tests.
 
 ## Erasure, legal hold and deletion notice (FR-RLM-010, FR-RLM-011, FR-RLM-012, accepted 2026-11-30)
 Ordered; each starts with its failing tests. **Erasure stays off, and the present purge stays unscheduled, until E007.**
-- [ ] E001 Legal hold and erasure-start rules in the domain; restore refused after the start (AS-RLM-34 domain part, 35, 42)
+- [x] E001 Legal hold and erasure-start rules in the domain; restore refused after the start (the parts of AS-RLM-34, 35, 41 and 42 that need no storage; the Platform Organization check comes with E003). `ErasureDomainTests` (20 cases); written together with the code, so shown to bite by removing the hold check and the restore check, each of which failed a test. **Nothing uses it yet:** neither the hold nor the start is stored
 - [ ] E002 Storage (hold, erasure, steps), `synvro_eraser` without login, its policies tied to a started erasure; restore, hold and start serialised on the organization row (AS-RLM-34, 35)
 - [ ] E003 Legal hold commands, permission, routes and contract (AS-RLM-41, 42); contract committed apart and recorded
 - [ ] E004 The data steps of every module with their grants, the catalogue coverage test and the two-organization test (AS-RLM-32, 33, 37)

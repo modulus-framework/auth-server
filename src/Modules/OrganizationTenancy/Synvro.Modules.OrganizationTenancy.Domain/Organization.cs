@@ -39,6 +39,12 @@ public sealed class Organization
 
     public DateTimeOffset? DeleteAfter { get; private set; }
 
+    /// <summary>Why the organization is under legal hold (FR-RLM-011); null when it is not. Shown to platform callers only.</summary>
+    public string? LegalHoldReason { get; private set; }
+
+    /// <summary>When its erasure started (FR-RLM-010). From then on it cannot be restored; it stays <c>PendingDeletion</c> until the erasure is complete.</summary>
+    public DateTimeOffset? ErasureStartedAt { get; private set; }
+
     public int SettingsVersion { get; private set; } = 1;
 
     /// <summary>Optimistic-concurrency token, exposed as the ETag of the organization resource.</summary>
@@ -86,7 +92,9 @@ public sealed class Organization
         Guid? createdBy,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        int rowVersion = 1) =>
+        int rowVersion = 1,
+        string? legalHoldReason = null,
+        DateTimeOffset? erasureStartedAt = null) =>
         new(id, name, Slug.FromStored(slug), Hostname.FromStored(primaryHostname), createdAt, createdBy)
         {
             Status = status,
@@ -96,6 +104,8 @@ public sealed class Organization
             SettingsVersion = settingsVersion,
             UpdatedAt = updatedAt,
             RowVersion = rowVersion,
+            LegalHoldReason = legalHoldReason,
+            ErasureStartedAt = erasureStartedAt,
         };
 
     /// <summary>The saga's last step: <c>Provisioning → Active</c>, once all provisioning steps are done (FR-RLM-002).</summary>
@@ -140,6 +150,11 @@ public sealed class Organization
     /// <summary><c>PendingDeletion → Archived</c> within the grace period.</summary>
     public Result Restore(string? reason, DateTimeOffset now)
     {
+        if (ErasureStartedAt is not null)
+        {
+            return ErasureHasStarted();
+        }
+
         var result = Transition(OrganizationStatus.PendingDeletion, OrganizationStatus.Archived, reason, now);
         if (result.IsSuccess)
         {
@@ -165,6 +180,84 @@ public sealed class Organization
 
         return Transition(OrganizationStatus.PendingDeletion, OrganizationStatus.Deleted, "grace period elapsed", now, reasonRequired: false);
     }
+
+    /// <summary>FR-RLM-010: the point of no return. Allowed after the grace period and without a legal hold.</summary>
+    public Result StartErasure(DateTimeOffset now)
+    {
+        if (Status != OrganizationStatus.PendingDeletion)
+        {
+            return Invalid(OrganizationStatus.Deleted);
+        }
+
+        if (ErasureStartedAt is not null)
+        {
+            return ErasureHasStarted();
+        }
+
+        if (DeleteAfter is not { } after || now < after)
+        {
+            return Result.Failure(Error.Conflict("organization.grace_period_active", "The grace period has not elapsed."));
+        }
+
+        if (LegalHoldReason is not null)
+        {
+            return Result.Failure(Error.Conflict("organization.legal_hold", "The organization is under legal hold."));
+        }
+
+        ErasureStartedAt = UpdatedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>FR-RLM-011: allowed in any state until erasure has started. It changes no state.</summary>
+    public Result SetLegalHold(string? reason, DateTimeOffset now)
+    {
+        if (ErasureStartedAt is not null || Status == OrganizationStatus.Deleted)
+        {
+            return ErasureHasStarted();
+        }
+
+        if (LegalHoldReason is not null)
+        {
+            return Result.Failure(Error.Conflict("organization.legal_hold_set", "The organization is already under legal hold."));
+        }
+
+        if (!IsHoldReason(reason))
+        {
+            return HoldReasonRequired();
+        }
+
+        LegalHoldReason = reason!.Trim();
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>The reason of a release is required too; the audit record carries who released it, and the hold's reason is removed.</summary>
+    public Result ReleaseLegalHold(string? reason, DateTimeOffset now)
+    {
+        if (LegalHoldReason is null)
+        {
+            return Result.Failure(Error.Conflict("organization.legal_hold_not_set", "The organization is not under legal hold."));
+        }
+
+        if (!IsHoldReason(reason))
+        {
+            return HoldReasonRequired();
+        }
+
+        LegalHoldReason = null;
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    private const int MaxHoldReason = 500;
+
+    private static bool IsHoldReason(string? reason) => !string.IsNullOrWhiteSpace(reason) && reason.Trim().Length <= MaxHoldReason;
+
+    private static Result HoldReasonRequired() =>
+        Result.Failure(Error.Validation("organization.reason_required", "A reason of at most 500 characters is required."));
+
+    private static Result ErasureHasStarted() =>
+        Result.Failure(Error.Conflict("organization.erasure_started", "The erasure of the organization has started and cannot be undone."));
 
     private Result Transition(OrganizationStatus from, OrganizationStatus to, string? reason, DateTimeOffset now, bool reasonRequired = true)
     {
