@@ -7,17 +7,21 @@ using Synvro.BuildingBlocks.Application.Events;
 
 namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
 
-public sealed record OutboxDispatchSummary(int Dispatched, int Retried, int DeadLettered);
+public sealed record OutboxDispatchSummary(int Dispatched, int Retried, int DeadLettered, int Dropped = 0);
 
 /// <summary>
 /// Publishes the transactional outbox (Constitution V): claims due <c>Pending</c> messages that some handler subscribes to, with <c>FOR UPDATE SKIP LOCKED</c> so several worker
 /// instances never take the same message, and gives each to every subscribed handler once (<c>core.consumed_events</c>). A failure schedules a retry with a growing delay and ends in
 /// <c>DeadLettered</c> after <see cref="MaxAttempts"/>. Messages nobody subscribes to are left alone. Runs as <c>synvro_platform</c> (it reads every organization's events); only the error
 /// type name is stored, never a message that could hold a secret.
+/// <para>Every pending message of an organization whose erasure has started is dropped, subscribed or not (FR-RLM-010): it is marked <c>Dispatched</c> and given to no one. That is done in bulk
+/// and apart from delivery, so that its backlog holds up no other organization's messages, and it is what lets the erasure remove the messages.</para>
 /// </summary>
 public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServiceScopeFactory scopes, TimeProvider time, ILogger<OutboxDispatcher> logger)
 {
     public const int MaxAttempts = 8;
+
+    private const int DropBatch = 1000;
 
     private static bool TryGet(JsonElement element, string name, out JsonElement value)
     {
@@ -47,11 +51,6 @@ public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServi
             types = probe.ServiceProvider.GetServices<IIntegrationEventConsumer>().Select(h => h.EventType).Distinct(StringComparer.Ordinal).ToArray();
         }
 
-        if (types.Length == 0)
-        {
-            return new OutboxDispatchSummary(0, 0, 0);
-        }
-
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var role = new NpgsqlCommand("SET LOCAL ROLE synvro_platform", connection, transaction))
@@ -60,14 +59,17 @@ public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServi
         }
 
         var now = time.GetUtcNow();
+        var erasing = await ErasingAsync(connection, transaction, cancellationToken);
+        var dropped = erasing.Length == 0 ? 0 : await DropAsync(connection, transaction, erasing, now, cancellationToken);
         var due = new List<(Guid Id, Guid? Org, string Type, string Payload, string Correlation, DateTimeOffset Created, int Attempts)>();
         await using (var claim = new NpgsqlCommand(
-            "SELECT id, organization_id, type, payload::text, correlation_id, created_at, attempts FROM core.outbox_messages WHERE state = 'Pending' AND available_at <= @now AND type = ANY(@types) ORDER BY created_at, id LIMIT @n FOR UPDATE SKIP LOCKED",
+            "SELECT id, organization_id, type, payload::text, correlation_id, created_at, attempts FROM core.outbox_messages WHERE state = 'Pending' AND available_at <= @now AND type = ANY(@types) AND (organization_id IS NULL OR organization_id <> ALL(@erasing)) ORDER BY created_at, id LIMIT @n FOR UPDATE SKIP LOCKED",
             connection,
             transaction))
         {
             claim.Parameters.AddWithValue("now", now);
             claim.Parameters.AddWithValue("types", types);
+            claim.Parameters.AddWithValue("erasing", erasing);
             claim.Parameters.AddWithValue("n", batchSize);
             await using var reader = await claim.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
@@ -103,7 +105,32 @@ public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServi
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return new OutboxDispatchSummary(dispatched, retried, dead);
+        return new OutboxDispatchSummary(dispatched, retried, dead, dropped);
+    }
+
+    private static async Task<Guid[]> ErasingAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("SELECT id FROM organizations.organizations WHERE erasure_started_at IS NOT NULL", connection, transaction);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var ids = new List<Guid>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return [.. ids];
+    }
+
+    private static async Task<int> DropAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid[] erasing, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "UPDATE core.outbox_messages SET state = 'Dispatched', dispatched_at = @now WHERE id IN (SELECT id FROM core.outbox_messages WHERE state = 'Pending' AND organization_id = ANY(@erasing) LIMIT @n FOR UPDATE SKIP LOCKED)",
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("now", now);
+        command.Parameters.AddWithValue("erasing", erasing);
+        command.Parameters.AddWithValue("n", DropBatch);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <summary>Gives the message to each subscribed consumer not yet recorded for it. Returns the error type of the first consumer that failed, or null. Database errors of the dispatcher itself are not caught.</summary>
@@ -172,7 +199,7 @@ internal sealed partial class OutboxDispatcherService(OutboxDispatcher dispatche
             try
             {
                 var summary = await dispatcher.RunOnceAsync(Batch, stoppingToken);
-                full = summary.Dispatched + summary.Retried + summary.DeadLettered >= Batch;
+                full = summary.Dropped > 0 || summary.Dispatched + summary.Retried + summary.DeadLettered >= Batch;
             }
             catch (OperationCanceledException)
             {

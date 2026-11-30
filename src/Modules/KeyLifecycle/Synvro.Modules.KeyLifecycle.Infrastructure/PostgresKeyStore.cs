@@ -9,6 +9,13 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
 {
     private const string Columns = "id, organization_id, kid, algorithm, state, public_jwk::text, vault_ref, created_at, retire_at, purpose, wrapped_key";
 
+    public async Task<bool> IsUnderErasureAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("SELECT organizations.erasure_started(@organization)");
+        command.Parameters.AddWithValue("organization", organizationId);
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
     public IReadOnlyList<StoredKey> ListPublished(Guid organizationId, string purpose = KeyPurposes.Signing)
     {
         using var connection = dataSource.OpenConnection();

@@ -34,6 +34,9 @@ public interface IKeyBackend
 /// <summary>Persistence inside one organization (row-level security on <c>app.organization_id</c>). Every mutation runs under a per-organization advisory lock, so two instances never create two Active keys.</summary>
 public interface IKeyStore
 {
+    /// <summary>Whether the organization's erasure has started (FR-RLM-010).</summary>
+    Task<bool> IsUnderErasureAsync(Guid organizationId, CancellationToken cancellationToken);
+
     /// <summary>Active and Retiring keys, Active first.</summary>
     IReadOnlyList<StoredKey> ListPublished(Guid organizationId, string purpose = KeyPurposes.Signing);
 
@@ -115,6 +118,12 @@ public sealed class KeyService(IKeyStore store, IKeyBackend backend, KeyPolicy p
     /// <summary>Creates the next key in OpenBao (idempotent by its random <c>kid</c>) without making it Active. An unused key left behind by a failed activation is harmless: it is never published.</summary>
     public async Task<StoredKey> PrepareNextAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing)
     {
+        // Before OpenBao: the database would refuse the row, and the key made for it would stay there with no record.
+        if (await store.IsUnderErasureAsync(organizationId, cancellationToken))
+        {
+            throw new KeysUnavailableException("The organization is being erased: no key is made for it.");
+        }
+
         if (purpose == KeyPurposes.Encryption)
         {
             var dekKid = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
