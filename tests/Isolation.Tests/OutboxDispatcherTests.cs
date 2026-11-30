@@ -175,8 +175,10 @@ public sealed class OutboxDispatcherTests(PostgresFixture pg)
         }
 
         var consumer = new Consumer(type, "test.race", _ => Task.Delay(5));
-        var one = Dispatcher(new Clock(), consumer);
-        var two = Dispatcher(new Clock(), consumer);
+        // The database stamps a message's due time with its own clock, which can run a little ahead of this process (a container VM). A clock held at "now" would never see the newest one due.
+        var ahead = new Clock { Now = DateTimeOffset.UtcNow.AddSeconds(30) };
+        var one = Dispatcher(ahead, consumer);
+        var two = Dispatcher(ahead, consumer);
 
         async Task Drain(OutboxDispatcher d)
         {
