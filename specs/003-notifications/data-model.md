@@ -39,7 +39,7 @@ Current template per organization, key and locale. `organization_id` NULL rows a
 |---|---|---|---|
 | `id` | uuid | PK | ID |
 | `organization_id` | uuid | NULL | ID |
-| `key` | text | NOT NULL (verification, reset, login-alert, mfa-change, suspension, security-alert, enrollment, device-request) | OPS |
+| `key` | text | NOT NULL (verification, reset, login-alert, mfa-change, suspension, security-alert, enrollment, device-request; `organization-deletion` is built in only: platform-only, never stored by an organization, FR-RLM-012) | OPS |
 | `locale` | text | NOT NULL (BCP 47) | OPS |
 | `current_version` | integer | NOT NULL | OPS |
 | `is_system` | boolean | NOT NULL DEFAULT false | OPS |

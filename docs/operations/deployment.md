@@ -149,6 +149,14 @@ Five wrong passwords in a row lock an account for 15 minutes, doubling with ever
 - **Lockout emails:** when the account's lock, a known browser's lock or the second step's lock starts, the user is emailed at their verified address, at most **once in 24 hours for each of the three**. There is no setting to turn this off. The email has no network address and no link, and is in English. It uses the `security-alert` template, so an organization's own version of that template applies. A user without a verified email is told nothing, and administrators are not told. The web host hands the event to the queue and the Worker sends it: without a working mail server nothing arrives.
 - Run the migrator when upgrading: migrations 0006 (known browsers), 0007 (which lockout emails were sent) and 0008 (password history). Until 0008 has run, a password reset fails.
 
+### Deletion notice (FR-RLM-012)
+When deletion of an organization is requested, each of its owners with a verified email is mailed the earliest date of erasure. The mail has no link and not your reason, and is in English. It **always uses the platform mail server** (`Notifications:Smtp`), never the organization's own, and the organization cannot change its text.
+
+- **Without a platform mail server it does not arrive**, also where every organization has its own. With none configured the message waits or fails and is given up after 8 attempts (about 9 hours); with no `Notifications:Smtp:Host` at all, the Worker sends no mail.
+- An organization with no owner (the invitation never accepted), or an owner without a verified email, is told nothing.
+- Organizations already marked for deletion before this version are **not** told. Check them before switching erasure on, and tell their owners yourself.
+- The web host hands the event to the queue and the Worker sends it. A notice still unsent when erasure starts is dropped.
+
 ### Administrators' sign-in limit (web host)
 **Admin access ends 8 hours after sign-in**, however long the organization's sessions last; the number is fixed, and a shorter session lifetime ends it sooner. The Console then asks for a new sign-in, and a request made at that moment fails and has to be repeated. The same sign-in keeps working for other applications. A person's admin access tokens never last beyond the limit (so the last ones may be shorter than 10 minutes), and refresh tokens with the `admin` scope stop working. Machine clients (`client_credentials`) are not affected. On upgrade, anyone who signed in more than 8 hours earlier has to sign in again to administer.
 
