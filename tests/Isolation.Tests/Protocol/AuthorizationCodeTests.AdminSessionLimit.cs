@@ -108,8 +108,54 @@ public sealed partial class AuthorizationCodeTests
 
         var refused = await Client().SendAsync(Ping(person));
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
-        // OpenIddict answers this itself, with the reason in the header only (gap G-37).
-        Assert.Contains("invalid_token", refused.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+        await AssertInvalidTokenProblemAsync(refused);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-API-002")]
+    [Trait("AS", "AS-API-02")]
+    [InlineData("not-a-token")]
+    [InlineData("bad-signature")]
+    [InlineData("expired")]
+    [InlineData("two words")]
+    public async Task The_admin_api_answers_an_unusable_bearer_token_with_a_problem(string kind)
+    {
+        SignedIn(TimeSpan.FromMinutes(1));
+        if (kind == "expired")
+        {
+            _accessTokenLifetime = TimeSpan.FromSeconds(1);
+        }
+
+        var token = kind switch
+        {
+            "bad-signature" => Tampered(await AdminTokenAsync()),
+            "expired" => await AdminTokenAsync(),
+            _ => kind,
+        };
+        if (kind == "expired")
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+
+        var request = Ping(null);
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
+
+        await AssertInvalidTokenProblemAsync(await Client().SendAsync(request));
+    }
+
+    // The middle of the signature: the last character can differ only in bits the decoder ignores.
+    private static string Tampered(string token)
+    {
+        var at = token.Length - 20;
+        return token[..at] + (token[at] == 'A' ? 'B' : 'A') + token[(at + 1)..];
+    }
+
+    private static async Task AssertInvalidTokenProblemAsync(HttpResponseMessage refused)
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal("application/problem+json", refused.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("auth.invalid_token", (await JsonAsync(refused)).GetProperty("code").GetString());
+        Assert.StartsWith("Bearer", refused.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

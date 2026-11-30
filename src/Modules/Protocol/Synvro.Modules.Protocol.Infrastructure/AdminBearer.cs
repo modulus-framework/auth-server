@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
+using OpenIddict.Server;
 using OpenIddict.Server.AspNetCore;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Web;
@@ -80,6 +82,23 @@ public static class AdminBearer
             await next(http);
         });
 
+    /// <summary>
+    /// OpenIddict answers an unusable token itself, before <see cref="UseAdminBearer"/> runs: 401 with the reason in <c>WWW-Authenticate</c> and no body. For a request of the admin API
+    /// this adds the problem body the contract describes and keeps that header. Userinfo requests of applications are left as they are.
+    /// </summary>
+    internal static async ValueTask WriteRefusalProblemAsync(OpenIddictServerEvents.ApplyUserInfoResponseContext context)
+    {
+        if (context.Transaction.GetHttpRequest() is not { HttpContext: var http } || !http.Items.ContainsKey(OriginalPath) || http.Response.StatusCode != StatusCodes.Status401Unauthorized)
+        {
+            return;
+        }
+
+        await InvalidToken().ExecuteAsync(http);
+        context.HandleRequest();
+    }
+
+    private static IResult InvalidToken() => ProblemResults.From(Error.Unauthorized("auth.invalid_token", "The bearer token is not valid."));
+
     /// <summary>After <c>UseAuthentication</c> (done by <c>UseProtocol</c>): authenticates every request under <c>/admin</c>.</summary>
     internal static IApplicationBuilder UseAdminBearer(this IApplicationBuilder app)
     {
@@ -111,7 +130,7 @@ public static class AdminBearer
             var result = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
             if (result.Principal is not { } principal)
             {
-                await ProblemResults.From(Error.Unauthorized("auth.invalid_token", "The bearer token is not valid.")).ExecuteAsync(http);
+                await InvalidToken().ExecuteAsync(http);
                 return;
             }
 
@@ -127,7 +146,7 @@ public static class AdminBearer
                     // AS-SES-20. A token issued under this rule has expired by then; this also refuses one that has not.
                     if (TimeLeft(authTime, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow()) <= TimeSpan.Zero)
                     {
-                        await ProblemResults.From(Error.Unauthorized("auth.invalid_token", "The bearer token is not valid.")).ExecuteAsync(http);
+                        await InvalidToken().ExecuteAsync(http);
                         return;
                     }
 

@@ -7,6 +7,7 @@ using Npgsql;
 using Synvro.Modules.Protocol.Infrastructure.Stores;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
+using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using Synvro.BuildingBlocks.Web.RateLimiting;
 using Synvro.Modules.Protocol.Contracts;
@@ -100,6 +101,9 @@ public static class ProtocolExtensions
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
+            // The admin API validates its tokens as a userinfo request: after OpenIddict has set the status and the header, the refusal gets its problem body.
+            server.AddEventHandler<ApplyUserInfoResponseContext>(b => b.UseInlineHandler(AdminBearer.WriteRefusalProblemAsync)
+                .SetOrder(OpenIddictServerAspNetCoreHandlers.AttachWwwAuthenticateHeader<ApplyUserInfoResponseContext>.Descriptor.Order + 500));
             server.AddEventHandler<ApplyTokenResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ApplyIntrospectionResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ApplyRevocationResponseContext>(b => b.UseScopedHandler<SettleClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
