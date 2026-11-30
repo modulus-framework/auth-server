@@ -14,6 +14,7 @@ public static partial class MfaTotpExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(key);
         services.AddSingleton(MfaTotpMigrations.Source);
+        services.AddSingleton(MfaErasure.Step);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(policy ?? new MfaPolicy());
         services.AddSingleton<ISecretProtector>(new AesGcmSecretProtector(key));

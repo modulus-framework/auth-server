@@ -15,6 +15,7 @@ public static class AuthorizationExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(AuthorizationMigrations.Source);
+        services.AddSingleton(AuthorizationErasure.Step);
         services.AddSingleton<PostgresRoleReader>();
         // Platform administrators (module 002) get their role in the Platform Organization; without module 002 registered only assignments count.
         services.AddSingleton<ISubjectRoleDirectory>(sp => sp.GetService<IPlatformAdminRoleSource>() is { } source

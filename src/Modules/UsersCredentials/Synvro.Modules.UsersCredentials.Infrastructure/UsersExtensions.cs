@@ -22,6 +22,7 @@ public static class UsersExtensions
         services.AddHostedService(sp => sp.GetRequiredService<BreachedPasswordReport>());
         services.AddScoped<NewPasswordPolicy>();
         services.AddSingleton(UsersMigrations.Source);
+        services.AddSingleton(UsersErasure.Step);
         // Argon2id at the configured cost; a cost out of bounds stops the host.
         services.AddValidatedOptions<Argon2Options>(Argon2Options.Section);
         services.AddSingleton<IPasswordHasher>(sp => new Argon2idPasswordHasher(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Argon2Options>>().Value));

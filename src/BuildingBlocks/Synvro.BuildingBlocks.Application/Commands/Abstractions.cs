@@ -252,3 +252,21 @@ public interface IConfigSectionExporter
 
     Task<System.Text.Json.Nodes.JsonArray> ExportAsync(OrganizationId organizationId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// One table an erasure step empties of an organization's rows (FR-RLM-010). A batch is chosen by the columns of <paramref name="Key"/>, and all rows of the chosen values go together.
+/// Besides these, <c>organization_id</c> and what <paramref name="Only"/> asks, the erasing role may read no column. <paramref name="Only"/> is a fixed SQL condition on the table, named
+/// <c>t</c>, for the rows that may go now; it must hold for every row that shares a key. While other rows remain, the step is not complete. All of it is code, never input.
+/// </summary>
+public sealed record ErasureTable(string Name, IReadOnlyList<string> Key, string? Only = null);
+
+/// <summary>A module's data step of the erasure of an organization (FR-RLM-010): the tables it empties, children before parents.</summary>
+public interface IOrganizationErasureStep
+{
+    /// <summary>Stored with the completed step; lower case letters, digits and hyphens.</summary>
+    string Name { get; }
+
+    IReadOnlyList<ErasureTable> Tables { get; }
+}
+
+public sealed record OrganizationErasureStep(string Name, IReadOnlyList<ErasureTable> Tables) : IOrganizationErasureStep;

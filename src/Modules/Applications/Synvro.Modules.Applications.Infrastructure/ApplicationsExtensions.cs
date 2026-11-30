@@ -66,6 +66,7 @@ public static class ApplicationsExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(pepper);
         services.AddSingleton(ApplicationsMigrations.Source);
+        services.AddSingleton(ApplicationsErasure.Step);
         services.AddSingleton<IClientSecretPepperSource>(new ConfiguredPepperSource(pepper));
         services.AddSingleton<ClientSecrets>();
         services.TryAddSingleton(TimeProvider.System);

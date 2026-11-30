@@ -39,6 +39,7 @@ public static class ProtocolExtensions
         services.TryAddSingleton<Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader, DenyAllProfileReader>();
         services.AddSingleton<OrganizationOptionsCache>();
         services.AddSingleton(ProtocolMigrations.Source);
+        services.AddSingleton(ProtocolErasure.Step);
         services.AddDbContext<ProtocolDbContext>((sp, db) => db
             .UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>())
             .UseOpenIddict<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>()

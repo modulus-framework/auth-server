@@ -12,6 +12,7 @@ public static class SessionsExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(SessionsMigrations.Source);
+        services.AddSingleton(SessionsErasure.Step);
         services.AddSingleton(policy ?? new SessionPolicy());
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ISessionStore, PostgresSessionStore>(); // scoped: each audit record carries the request's correlation id

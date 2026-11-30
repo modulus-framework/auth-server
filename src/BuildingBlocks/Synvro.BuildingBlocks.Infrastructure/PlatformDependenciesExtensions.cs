@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Health;
 using Synvro.BuildingBlocks.Infrastructure.Migrations;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 
 namespace Synvro.BuildingBlocks.Infrastructure;
 
@@ -27,6 +28,7 @@ public static class PlatformDependenciesExtensions
         });
 
         services.AddSingleton(CoreMigrations.Source);
+        services.AddSingleton(CoreErasure.Step);
         services.AddSingleton<IHealthComponent>(sp => new PostgresHealthComponent(sp.GetRequiredService<IOptions<DatabaseSettings>>().Value.ConnectionString));
         services.AddSingleton<IHealthComponent>(sp =>
         {

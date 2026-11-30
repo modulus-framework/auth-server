@@ -1,0 +1,12 @@
+using Synvro.BuildingBlocks.Application.Commands;
+
+namespace Synvro.Modules.Sessions.Infrastructure;
+
+/// <summary>Module 011's data step of the erasure of an organization (FR-RLM-010), children before parents.</summary>
+public static class SessionsErasure
+{
+    public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("sessions",
+    [
+        new("sessions.sessions", ["id"]),
+    ]);
+}

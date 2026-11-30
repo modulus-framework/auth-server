@@ -59,6 +59,7 @@ public static class BffEndpoints
         ArgumentNullException.ThrowIfNull(options);
         services.AddSingleton(options);
         services.AddSingleton(BffMigrations.Source);
+        services.AddSingleton(BffErasure.Step);
         services.AddSingleton<IBffSessionStore, PostgresBffSessionStore>();
         // Starting and finishing a sign-in costs a redirect chain and a token exchange: limited per client address in each organization, apart from the budget of the auth pages. Counted in
         // the shared store the host registers (ADR-009). The host must call UseRateLimiter.

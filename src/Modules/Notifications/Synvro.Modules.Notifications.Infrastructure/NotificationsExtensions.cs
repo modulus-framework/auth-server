@@ -83,6 +83,7 @@ public static class NotificationsExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(secrets);
         services.AddSingleton(NotificationsMigrations.Source);
+        services.AddSingleton(NotificationsErasure.Step);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IPayloadSealer>(new AesGcmPayloadSealer(secrets.Keys));
         services.AddSingleton<PostgresDeliveryStore>();

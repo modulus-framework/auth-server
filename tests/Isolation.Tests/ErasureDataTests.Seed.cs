@@ -1,0 +1,70 @@
+namespace Synvro.Isolation.Tests;
+
+/// <summary>Rows in every table an erasure step names, written by the migrator. <c>@o</c> is the organization.</summary>
+public partial class ErasureDataTests
+{
+    private const string User = "(SELECT id FROM users.users WHERE organization_id = @o AND username = 'ann')";
+    private const string App = "(SELECT id FROM apps.applications WHERE organization_id = @o)";
+    private const string Hash = "sha256(gen_random_uuid()::text::bytea)";
+
+    private static string Event(string state) =>
+        $$"""
+        INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, state)
+        VALUES (gen_random_uuid(), @o, 'organization.something_happened', '{}', 'it', '{{state}}')
+        """;
+
+    private static readonly string[] Seed =
+    [
+        // Users: two, so that batches of one need more than one turn.
+        "INSERT INTO users.users (id, organization_id, username, status) VALUES (gen_random_uuid(), @o, 'ann', 'Active'), (gen_random_uuid(), @o, 'ben', 'Pending')",
+        $"INSERT INTO users.user_emails (id, organization_id, user_id, email, email_normalized, is_primary) VALUES (gen_random_uuid(), @o, {User}, 'ann@example.test', 'ann@example.test', true)",
+        $"INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm) VALUES ({User}, @o, 'h', 'argon2id')",
+        $"INSERT INTO users.password_history (id, organization_id, user_id, hash, replaced_at) VALUES (gen_random_uuid(), @o, {User}, 'h', now())",
+        $"INSERT INTO users.known_browsers (user_id, token_hash, organization_id, created_at, expires_at) VALUES ({User}, {Hash}, @o, now(), now())",
+        $"INSERT INTO users.lockout_notices (user_id, lock_type, organization_id, event_id, locked_at) VALUES ({User}, 'account_password', @o, gen_random_uuid(), now())",
+        $"INSERT INTO users.password_reset_tokens (id, organization_id, user_id, token_hash, created_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, now(), now())",
+        $"INSERT INTO users.invitation_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'ann@example.test', {Hash}, now(), now())",
+        $"INSERT INTO users.registration_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'ann@example.test', {Hash}, now(), now())",
+
+        $"INSERT INTO mfa.totp_factors (id, organization_id, user_id, secret_cipher, status) VALUES (gen_random_uuid(), @o, {User}, '\\x01', 'Active')",
+        $"INSERT INTO mfa.recovery_codes (id, organization_id, user_id, code_hash) VALUES (gen_random_uuid(), @o, {User}, {Hash})",
+        $"INSERT INTO mfa.login_challenges (id, organization_id, user_id, token_hash, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, now())",
+
+        $"INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, now(), now(), now(), now())",
+        $"INSERT INTO bff.sessions (id_hash, organization_id, payload, created_at, expires_at) VALUES ({Hash}, @o, '\\x01', now(), now())",
+
+        "INSERT INTO apps.applications (id, organization_id, client_id, name, type, status, grant_types) VALUES (gen_random_uuid(), @o, 'c', 'C', 'web', 'Active', ARRAY['authorization_code'])",
+        $"INSERT INTO apps.application_credentials (id, organization_id, application_id, kind, secret_hash, pepper_id, state) VALUES (gen_random_uuid(), @o, {App}, 'secret', {Hash}, 1, 'Active')",
+        $"INSERT INTO apps.redirect_uris (id, organization_id, application_id, uri) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test/cb')",
+        $"INSERT INTO apps.post_logout_uris (id, organization_id, application_id, uri) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test/out')",
+        $"INSERT INTO apps.application_scopes (application_id, organization_id, scope_name) VALUES ({App}, @o, 'openid'), ({App}, @o, 'profile')",
+
+        "INSERT INTO protocol.oidc_applications (id, organization_id, client_id) VALUES (gen_random_uuid(), @o, 'c')",
+        "INSERT INTO protocol.oidc_authorizations (id, organization_id, application_id) SELECT gen_random_uuid(), @o, id FROM protocol.oidc_applications WHERE organization_id = @o",
+        "INSERT INTO protocol.oidc_tokens (id, organization_id, application_id, authorization_id, payload) SELECT gen_random_uuid(), @o, application_id, id, 'p' FROM protocol.oidc_authorizations WHERE organization_id = @o",
+        "INSERT INTO protocol.oidc_scopes (id, organization_id, name) VALUES (gen_random_uuid(), @o, 'openid')",
+        "INSERT INTO protocol.consumed_tokens (organization_id, token_id, expires_at) VALUES (@o, 't', now())",
+        "INSERT INTO protocol.backchannel_logout_deliveries (id, organization_id, session_id, client_id, endpoint, logout_token, status, next_attempt_at, expires_at) VALUES (gen_random_uuid(), @o, gen_random_uuid(), 'c', 'https://a.test/bc', 'x', 'Pending', now(), now())",
+
+        // Roles three deep: a parent can go only after the role that names it.
+        "INSERT INTO authz.roles (id, organization_id, name) VALUES (gen_random_uuid(), @o, 'a')",
+        "INSERT INTO authz.roles (id, organization_id, name, parent_role_id) SELECT gen_random_uuid(), @o, 'b', id FROM authz.roles WHERE organization_id = @o AND name = 'a'",
+        "INSERT INTO authz.roles (id, organization_id, name, parent_role_id) SELECT gen_random_uuid(), @o, 'c', id FROM authz.roles WHERE organization_id = @o AND name = 'b'",
+        "INSERT INTO authz.role_permissions (role_id, organization_id, permission_key) SELECT id, @o, 'users.user.read' FROM authz.roles WHERE organization_id = @o",
+        $"INSERT INTO authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) VALUES (gen_random_uuid(), @o, 'user', {User}, 'organization-owner', gen_random_uuid())",
+
+        "INSERT INTO notify.email_settings (organization_id, host, port, security, from_address) VALUES (@o, 'smtp.test', 25, 'none', 'no-reply@a.test')",
+        "INSERT INTO notify.deliveries (id, organization_id, template_key, locale, recipient_hash, payload_enc, dedupe_key, status, created_at) VALUES (gen_random_uuid(), @o, 'k', 'en', '\\x01', '\\x02', 'd', 'Queued', now())",
+        "INSERT INTO notify.templates (id, organization_id, key, locale, current_version, created_at, updated_at) VALUES (gen_random_uuid(), @o, 'k', 'en', 1, now(), now())",
+        "INSERT INTO notify.template_versions (template_id, organization_id, version, subject, body_html, created_at) SELECT id, @o, 1, 's', 'b', now() FROM notify.templates WHERE organization_id = @o",
+
+        // Delivered, dead-lettered and an audit record, which the trigger copies to the chain.
+        Event("Dispatched"),
+        Event("DeadLettered"),
+        """
+        INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, state)
+        VALUES (gen_random_uuid(), @o, 'audit.recorded', '{"action":"organization.updated","actor":{"type":"system"},"target":{"type":"organization","id":"x"}}', 'it', 'Dispatched')
+        """,
+        "INSERT INTO core.idempotency_keys (organization_id, key, request_hash, response_type, response) VALUES (@o, 'k', 'h', 't', '{}')",
+    ];
+}
