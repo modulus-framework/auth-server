@@ -28,6 +28,7 @@ using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
 using Synvro.Modules.OrganizationTenancy.Application.Resolution;
 using Synvro.Modules.OrganizationTenancy.Application.Settings;
 using Synvro.Modules.OrganizationTenancy.Contracts;
+using Synvro.Modules.OrganizationTenancy.Application.Erasure;
 using Synvro.Modules.OrganizationTenancy.Domain;
 
 namespace Synvro.Modules.OrganizationTenancy.Tests;
@@ -189,6 +190,12 @@ public class ApiTests
                 s.AddScoped<ISecondAuditTrail<CancelOwnerRecoveryCommand>, OwnerCancellationTrail>();
                 s.AddScoped<OwnerRecoveryQueries>();
                 s.AddScoped<OwnerRecoveryStateChange>();
+                s.AddScoped<ICommandHandler<SetLegalHoldCommand, LegalHoldDto>, SetLegalHoldHandler>();
+                s.AddScoped<ICommandHandler<ReleaseLegalHoldCommand, LegalHoldDto>, ReleaseLegalHoldHandler>();
+                s.AddScoped<ISecondAuditTrail<SetLegalHoldCommand>, LegalHoldTrail>();
+                s.AddScoped<ISecondAuditTrail<ReleaseLegalHoldCommand>, LegalHoldTrail>();
+                s.AddScoped<LegalHoldQueries>();
+                s.AddScoped<LegalHoldChange>();
             })
             .Configure(app =>
             {
@@ -416,6 +423,38 @@ public class ApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await s.Client.GetAsync($"/admin/v1/organizations/{id}/owner-recovery")).StatusCode);
     }
 
+    [Fact]
+    [Trait("FR", "FR-RLM-011")]
+    [Trait("AS", "AS-RLM-41")]
+    [Trait("AS", "AS-RLM-42")]
+    public async Task A_legal_hold_is_set_read_and_released_over_http_and_never_on_the_platform_organization()
+    {
+        await using var s = await StartAsync(allowed: true);
+        var path = $"/admin/v1/organizations/{s.Foreign.Id.Value}/legal-hold";
+        Assert.False((await JsonAsync(await s.Client.GetAsync(path))).GetProperty("held").GetBoolean());
+
+        var set = await s.Client.PutAsJsonAsync(path, new { reason = "case 7" });
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        var held = await JsonAsync(await s.Client.GetAsync(path));
+        Assert.Equal((true, "case 7"), (held.GetProperty("held").GetBoolean(), held.GetProperty("reason").GetString()));
+        Assert.Equal(HttpStatusCode.Conflict, (await s.Client.PutAsJsonAsync(path, new { reason = "again" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await s.Client.PostAsJsonAsync(path + ":release", new { reason = "  " })).StatusCode);
+        var released = await s.Client.PostAsJsonAsync(path + ":release", new { reason = "closed" });
+        Assert.Equal(HttpStatusCode.OK, released.StatusCode);
+        var after = await JsonAsync(released);
+        Assert.False(after.GetProperty("held").GetBoolean());
+        Assert.False(after.TryGetProperty("reason", out var reason) && reason.ValueKind != JsonValueKind.Null);
+        Assert.Equal(HttpStatusCode.Conflict, (await s.Client.PostAsJsonAsync(path + ":release", new { reason = "twice" })).StatusCode);
+
+        var platform = Organization.Create(OrganizationId.New(), "Platform", "platform", "platform.auth.localhost", _ => false, new Clock().UtcNow, null).Value;
+        await s.Repository.AddAsync(platform, default);
+        var refused = await s.Client.PutAsJsonAsync($"/admin/v1/organizations/{platform.Id.Value}/legal-hold", new { reason = "r" });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("organization.platform_protected", (await JsonAsync(refused)).GetProperty("code").GetString());
+        Assert.Null(platform.LegalHoldReason);
+    }
+
     // T022: the implemented routes and the OpenAPI contract describe the same operations, in both directions.
     [Fact]
     [Trait("FR", "FR-RLM-001")]
@@ -446,7 +485,7 @@ public class ApiTests
             }
         }
 
-        Assert.Equal(23, contract.Count);
+        Assert.Equal(26, contract.Count);
         Assert.Equal(contract.Order().ToList(), implemented);
     }
 

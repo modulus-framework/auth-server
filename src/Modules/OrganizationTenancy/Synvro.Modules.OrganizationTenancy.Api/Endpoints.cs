@@ -7,6 +7,7 @@ using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Web;
+using Synvro.Modules.OrganizationTenancy.Application.Erasure;
 using Synvro.Modules.OrganizationTenancy.Application.Config;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
@@ -73,6 +74,7 @@ public static class OrganizationEndpoints
             Accepted(await bus.SendAsync(new ReplaceOwnerInvitationCommand(organizationId, body?.OwnerEmail), ct)));
 
         MapOwnerRecovery(g);
+        MapLegalHold(g);
 
         MapTransition(g, "suspend", OrganizationAction.Suspend);
         MapTransition(g, "activate", OrganizationAction.Activate);
@@ -132,6 +134,19 @@ public static class OrganizationEndpoints
         });
 
         return app;
+    }
+
+    /// <summary>FR-RLM-011: platform actions on a target organization.</summary>
+    private static void MapLegalHold(RouteGroupBuilder g)
+    {
+        g.MapGet("/organizations/{organizationId:guid}/legal-hold", async (Guid organizationId, LegalHoldQueries q, CancellationToken ct) =>
+            Map(await q.GetAsync(organizationId, ct)));
+
+        g.MapPut("/organizations/{organizationId:guid}/legal-hold", async (Guid organizationId, LegalHoldBody body, ICommandBus bus, CancellationToken ct) =>
+            Map(await bus.SendAsync(new SetLegalHoldCommand(organizationId, body?.Reason), ct)));
+
+        g.MapPost("/organizations/{organizationId:guid}/legal-hold:release", async (Guid organizationId, LegalHoldBody body, ICommandBus bus, CancellationToken ct) =>
+            Map(await bus.SendAsync(new ReleaseLegalHoldCommand(organizationId, body?.Reason), ct)));
     }
 
     /// <summary>FR-RLM-009. The first three are platform actions on a target organization; the last two belong to the organization of the request.</summary>
@@ -208,6 +223,8 @@ public static class OrganizationEndpoints
 public sealed record HostnameCheck(string? Hostname);
 
 public sealed record OwnerRecoveryRequestBody(string? OwnerEmail, string? Reason, string? TicketReference);
+
+public sealed record LegalHoldBody(string? Reason);
 
 public sealed record ImportRequest(ConfigDocumentDto? Document, bool DryRun = true, string? OwnerEmail = null);
 

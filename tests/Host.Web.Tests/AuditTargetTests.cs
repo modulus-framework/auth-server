@@ -13,6 +13,7 @@ using Synvro.Modules.MfaTotp.Application;
 using Synvro.Modules.MfaTotp.Contracts;
 using Synvro.Modules.Notifications.Application;
 using Synvro.Modules.Notifications.Contracts;
+using Synvro.Modules.OrganizationTenancy.Application.Erasure;
 using Synvro.Modules.OrganizationTenancy.Application.Config;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
 using Synvro.Modules.OrganizationTenancy.Application.Lifecycle;
@@ -69,6 +70,8 @@ public sealed class AuditTargetTests
         yield return Of(new ExpireOwnerRecoveryCommand(Id, Other), new OwnerRecoveryRef(Other), "organization", Id);
         yield return Of(new CloseInactiveOwnerRecoveryCommand(Id, Other), new OwnerRecoveryRef(Other), "organization", Id);
         yield return Of(new SendOwnerRecoveryInvitationCommand(Id, Other), new OwnerRecoveryRef(Other), "organization", Id);
+        yield return Of(new SetLegalHoldCommand(Id, "r"), new LegalHoldDto(true, "r"), "organization", Id);
+        yield return Of(new ReleaseLegalHoldCommand(Id, "r"), new LegalHoldDto(false, null), "organization", Id);
         yield return Of(new UpdateOrganizationSettingsCommand(null, 1), new SettingsResult(null!, 2), "organization", Current);
         yield return Of(new RenameOrganizationCommand("Acme", 1), new OrganizationResource(Organization(Current), 2), "organization", Current);
         yield return Of(new ExportOrganizationConfigCommand(), (ConfigDocumentDto)new(1, [], [], [], [], [], []), "organization", Current);

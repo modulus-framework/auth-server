@@ -24,6 +24,9 @@ public sealed record OwnerInvitationDto(Guid OrganizationId, string Status, Date
 /// <summary>Body of the lifecycle actions (<c>:suspend</c>, <c>:activate</c>, <c>:archive</c>, <c>:delete</c>, <c>:restore</c>): a reason is mandatory (FR-RLM-003).</summary>
 public sealed record TransitionRequest(string Reason);
 
+/// <summary>FR-RLM-011: whether an organization is under legal hold, and why. For platform callers only.</summary>
+public sealed record LegalHoldDto(bool Held, string? Reason);
+
 /// <summary>What the rest of the platform may know about a resolved organization.</summary>
 public sealed record ResolvedOrganization(Guid OrganizationId, string Slug, string Issuer, string Status);
 

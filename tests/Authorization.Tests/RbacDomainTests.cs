@@ -162,6 +162,18 @@ public class RbacDomainTests
     }
 
     [Fact]
+    [Trait("FR", "FR-RLM-011")]
+    [Trait("AS", "AS-RLM-41")]
+    public void Among_built_in_roles_only_the_platform_owner_manages_legal_holds_and_no_tenant_can_grant_it()
+    {
+        const string Permission = "organization.legal_hold.manage";
+        var holders = PermissionCatalogue.BuiltInRolePermissions.Where(r => r.Value.Contains(Permission)).Select(r => r.Key);
+        Assert.Equal(["platform-owner"], holders);
+        Assert.False(GrantCeiling.IsOrganizationGrantable(Permission));
+        Assert.True(CustomRoleRules.ValidatePermissions([Permission]).IsFailure);
+    }
+
+    [Fact]
     [Trait("FR", "FR-RLM-009")]
     public void Among_built_in_roles_only_the_organization_owner_may_cancel_an_owner_recovery()
     {

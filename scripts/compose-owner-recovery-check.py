@@ -248,7 +248,27 @@ def scenario(base):
     check("You are now an owner" in answer, f"confirming answered {status}: {answer[-400:]}")
     check(recovery_of(rid) == "Accepted" and owners() == ",".join(sorted([member_email, newcomer_email])), f"unexpected owners: {owners()}")
 
-    # 8. Both trails hold every step, every chain holds, and no event or log holds a claimant's address (AS-RLM-27).
+    # 8. Legal hold (FR-RLM-011): only a platform owner sets and releases it, with a fresh sign-in; the tenant sees nothing of it.
+    owner.sign_in_again()
+    requester.sign_in_again()
+    hold, hold_reason = f"organizations/{tenant}/legal-hold", f"hold-reason-{slug}"
+    status, body = requester.call(hold, {"reason": hold_reason}, "PUT")
+    check(status == 403 and "authz.denied" in body, f"a platform administrator who is not an owner answered {status}: {body}")
+    status, body = newcomer.call(hold)
+    check(status in (403, 404) and hold_reason not in body, f"a tenant's owner must not read a hold: {status} {body}")
+    status, body = owner.call(hold, {"reason": hold_reason}, "PUT")
+    check(status == 200 and json.loads(body) == {"held": True, "reason": hold_reason}, f"setting a hold answered {status}: {body}")
+    status, body = requester.call(hold)
+    check(status == 200 and json.loads(body)["held"], f"a platform caller must see the hold: {status} {body}")
+    status, body = owner.call(hold + ":release", {"reason": "closed"}, "POST")
+    check(status == 200 and not json.loads(body)["held"], f"releasing the hold answered {status}: {body}")
+    for chain in (tenant, platform):
+        found = sql(f"select string_agg(action || ' ' || outcome, ',' order by seq) from audit.audit_events where scope_key='{chain}' and action like 'organization.legal_hold.%'")
+        expected = "organization.legal_hold.set denied,organization.legal_hold.set success,organization.legal_hold.release success"
+        check(found == expected, f"the legal hold records of {'the tenant' if chain == tenant else 'the platform'} are {found}")
+    check(sql(f"select count(*) from core.outbox_messages where payload::text like '%{hold_reason}%'") == "0", "the reason of a hold is in an event or audit record")
+
+    # 9. Both trails hold every step, every chain holds, and no event or log holds a claimant's address (AS-RLM-27).
     for chain in (tenant, platform):
         found = sql(f"select string_agg(action || ':' || n, ',' order by action) from (select action, count(*) n from audit.audit_events where scope_key='{chain}' and action like 'organization.owner_recovery.%' and outcome='success' group by action) x")
         expected = "organization.owner_recovery.accept:2,organization.owner_recovery.approve:6,organization.owner_recovery.cancel:1,organization.owner_recovery.invite:2,organization.owner_recovery.request:3"
@@ -280,7 +300,7 @@ def main():
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
         print("OK: platform administrators activate by accepting; an owner recovery is cancelled by the owner, completed by a new user and completed by an Active account through the real login; "
-              "the new owner removes the earlier one; both audit trails hold (the 72 hour wait was skipped by moving the recovery's times)")
+              "the new owner removes the earlier one; a platform owner alone sets and releases a legal hold; both audit trails hold (the 72 hour wait was skipped by moving the recovery's times)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

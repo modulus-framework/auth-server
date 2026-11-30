@@ -73,6 +73,7 @@ public static class PermissionCatalogue
         ("organization.config.import", ["platform-owner", "platform-admin"]),
         ("organization.create", ["platform-owner", "platform-admin"]),
         ("organization.delete", ["platform-owner", "platform-admin"]),
+        ("organization.legal_hold.manage", ["platform-owner"]),
         ("organization.owner_recovery.approve", ["platform-owner", "platform-admin"]),
         ("organization.owner_recovery.cancel", ["organization-owner"]),
         ("organization.owner_recovery.request", ["platform-owner", "platform-admin"]),
