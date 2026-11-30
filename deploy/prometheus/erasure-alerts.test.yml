@@ -1,0 +1,64 @@
+# promtool test rules erasure-alerts.test.yml
+rule_files:
+  - erasure-alerts.yml
+evaluation_interval: 1m
+tests:
+  # Healthy for four hours: the job runs and nothing is stalled. Overdue organizations alone raise nothing (erasure may be off).
+  - interval: 1h
+    input_series:
+      - series: synvro_erasure_organizations_stalled
+        values: 0x4
+      - series: synvro_erasure_organizations_overdue
+        values: 3x4
+      - series: synvro_erasure_run_last_success_timestamp_seconds
+        values: 0+3600x4
+    alert_rule_test:
+      - {eval_time: 3h, alertname: ErasureStalled, exp_alerts: []}
+      - {eval_time: 3h, alertname: ErasureJobStale, exp_alerts: []}
+      - {eval_time: 3h, alertname: ErasureJobMissing, exp_alerts: []}
+
+  # A stalled erasure fires at once, also when only one of two workers has seen it yet.
+  - interval: 1m
+    input_series:
+      - series: synvro_erasure_organizations_stalled{instance="a"}
+        values: 0x5
+      - series: synvro_erasure_organizations_stalled{instance="b"}
+        values: 1x5
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ErasureStalled
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: An erasure is not complete 24 hours after its start
+              description: See worker log events 81 (waiting for the operator to run erase-secrets), 82 (the final check found something) and 83 (a failure); they name the organization.
+
+  # The last completed run stays where it was: the alert fires after two hours, not before.
+  - interval: 1h
+    input_series:
+      - series: synvro_erasure_run_last_success_timestamp_seconds
+        values: 0x4
+    alert_rule_test:
+      - {eval_time: 1h, alertname: ErasureJobStale, exp_alerts: []}
+      - eval_time: 3h
+        alertname: ErasureJobStale
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: The erasure job has not completed a run for two hours
+              description: See worker log event 84. If erasure is switched on, check Database:EraserConnectionString.
+
+  # No series at all: silent at first, then reported missing.
+  - interval: 1h
+    input_series:
+      - series: unrelated
+        values: 0x4
+    alert_rule_test:
+      - {eval_time: 1h, alertname: ErasureJobMissing, exp_alerts: []}
+      - eval_time: 3h
+        alertname: ErasureJobMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: No completed run of the erasure job is reported
+              description: The worker is down, is not scraped, or has not completed a run since it started. See worker log event 84.

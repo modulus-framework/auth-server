@@ -218,19 +218,24 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Guid>> DueForDeletionAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ErasureCandidate>> ErasureCandidatesAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await EnterScopeAsync("organization.purge.list", cancellationToken);
-        await using var cmd = Command("SELECT id FROM organizations.organizations WHERE status = 'PendingDeletion' AND delete_after <= @now AND legal_hold_reason IS NULL ORDER BY delete_after");
+        await EnterScopeAsync("organization.erasure.list", cancellationToken);
+        await using var cmd = Command(
+            """
+            SELECT id, erasure_started_at, legal_hold_reason IS NOT NULL FROM organizations.organizations
+            WHERE status = 'PendingDeletion' AND (delete_after <= @now OR erasure_started_at IS NOT NULL) AND slug <> @platform ORDER BY delete_after, id
+            """);
         cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("platform", Application.Create.OrganizationCreator.PlatformSlug);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-        var ids = new List<Guid>();
+        var candidates = new List<ErasureCandidate>();
         while (await reader.ReadAsync(cancellationToken))
         {
-            ids.Add(reader.GetGuid(0));
+            candidates.Add(new ErasureCandidate(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetFieldValue<DateTimeOffset>(1), reader.GetBoolean(2)));
         }
 
-        return ids;
+        return candidates;
     }
 
     public async Task DeleteWithTombstoneAsync(Organization organization, DateTimeOffset slugReservedUntil, CancellationToken cancellationToken)

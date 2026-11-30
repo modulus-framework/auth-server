@@ -5,6 +5,7 @@ global:
 # Every rule file by name, not by pattern: the *.test.yml files beside them are not rules.
 rule_files:
   - /etc/prometheus/rules/audit-alerts.yml
+  - /etc/prometheus/rules/erasure-alerts.yml
   - /etc/prometheus/rules/password-alerts.yml
   - /etc/prometheus/rules/rate-limit-alerts.yml
   - /etc/prometheus/rules/refusal-audit-alerts.yml

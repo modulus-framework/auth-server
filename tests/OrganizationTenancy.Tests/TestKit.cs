@@ -71,8 +71,9 @@ internal sealed class InMemoryOrganizationRepository : IOrganizationRepository
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<Guid>> DueForDeletionAsync(DateTimeOffset now, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<Guid>>(Items.Values.Where(o => o.Status == OrganizationStatus.PendingDeletion && o.DeleteAfter <= now).Select(o => o.Id.Value).ToList());
+    public Task<IReadOnlyList<ErasureCandidate>> ErasureCandidatesAsync(DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ErasureCandidate>>(Items.Values.Where(o => o.Status == OrganizationStatus.PendingDeletion && o.DeleteAfter <= now)
+            .Select(o => new ErasureCandidate(o.Id.Value, o.ErasureStartedAt, o.LegalHoldReason is not null)).ToList());
 
     public Task DeleteWithTombstoneAsync(Organization organization, DateTimeOffset slugReservedUntil, CancellationToken ct)
     {

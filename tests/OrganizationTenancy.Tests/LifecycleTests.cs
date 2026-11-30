@@ -122,6 +122,7 @@ public class LifecycleTests
             services.AddScoped<OwnerRecoveryStateChange>();
             services.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
             services.AddSingleton<IErasureVerifier>(Verifier);
+            services.AddScoped<ICommandHandler<StartErasureCommand, StartedErasure>, StartErasureHandler>();
             services.AddScoped<ICommandHandler<CompleteErasureCommand, ErasureCompletion>, CompleteErasureHandler>();
             Provider = services.BuildServiceProvider();
             var provider = Provider;
@@ -314,6 +315,27 @@ public class LifecycleTests
         // The target id comes from the route (platform command); the organization context is never taken from a body (Constitution I).
         Assert.Equal(typeof(Guid), typeof(TransitionOrganizationCommand).GetProperty(nameof(TransitionOrganizationCommand.TargetOrganizationId))!.PropertyType);
         Assert.IsNotAssignableFrom<IOrganizationScopedCommand>(new TransitionOrganizationCommand(Guid.NewGuid(), OrganizationAction.Suspend, "r"));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-010")]
+    [Trait("AS", "AS-RLM-42")]
+    public async Task The_start_of_an_erasure_is_refused_for_the_platform_organization_and_before_the_grace_period_ends()
+    {
+        var h = new Harness();
+        var platform = h.Seed(OrganizationStatus.PendingDeletion, "platform"); // no command can bring it here; the start still refuses it
+        var early = h.Seed(OrganizationStatus.PendingDeletion, "early");
+
+        var tooEarly = await h.Bus.SendAsync(new StartErasureCommand(early.Id.Value));
+        h.Clock.UtcNow = h.Clock.UtcNow.AddDays(31);
+        var protectedOne = await h.Bus.SendAsync(new StartErasureCommand(platform.Id.Value));
+        var started = await h.Bus.SendAsync(new StartErasureCommand(early.Id.Value));
+
+        Assert.Equal("organization.grace_period_active", tooEarly.Error.Code);
+        Assert.Equal("organization.platform_protected", protectedOne.Error.Code);
+        Assert.Null(platform.ErasureStartedAt);
+        Assert.True(started.IsSuccess, started.IsFailure ? started.Error.Code : null);
+        Assert.Contains("organization.erasure.start", h.Journal.Audit.Select(a => a.Action));
     }
 
     // AS-RLM-07 and FR-RLM-010 (5): completing a started erasure removes the organization, leaves a tombstone, reserves the slug and announces the deletion.

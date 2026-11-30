@@ -552,17 +552,23 @@
       "synvro.host.worker": {
         "type": "Project",
         "dependencies": {
+          "Synvro.Bff": "[1.0.0, )",
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.BuildingBlocks.Observability": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Applications.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Audit.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Authorization.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.MfaTotp.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Notifications.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Infrastructure": "[1.0.0, )",
-          "Synvro.Modules.Protocol.Infrastructure": "[1.0.0, )"
+          "Synvro.Modules.Protocol.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Sessions.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Infrastructure": "[1.0.0, )"
         }
       },
       "synvro.modules.applications.api": {

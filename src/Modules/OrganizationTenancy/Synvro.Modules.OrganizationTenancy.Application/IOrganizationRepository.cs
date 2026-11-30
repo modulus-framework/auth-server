@@ -6,6 +6,9 @@ using Synvro.Modules.OrganizationTenancy.Domain;
 
 namespace Synvro.Modules.OrganizationTenancy.Application;
 
+/// <summary>An organization that is past its grace period or being erased (FR-RLM-010).</summary>
+public sealed record ErasureCandidate(Guid Id, DateTimeOffset? StartedAt, bool Held);
+
 /// <summary>Persistence port of module 001. The implementation enters PlatformScope itself, because the tenant-root tables are platform-scope (ADR-002).</summary>
 public interface IOrganizationRepository
 {
@@ -33,8 +36,11 @@ public interface IOrganizationRepository
     /// <summary>Persists the status, reason and deletion schedule after a lifecycle transition.</summary>
     Task UpdateStatusAsync(Organization organization, CancellationToken cancellationToken);
 
-    /// <summary>Ids of organizations in <c>PendingDeletion</c> whose grace period has elapsed.</summary>
-    Task<IReadOnlyList<Guid>> DueForDeletionAsync(DateTimeOffset now, CancellationToken cancellationToken);
+    /// <summary>
+    /// Organizations in <c>PendingDeletion</c> whose grace period has elapsed, held ones included, and every one whose erasure has started, oldest due first. The Platform Organization
+    /// is never among them (FR-RLM-010).
+    /// </summary>
+    Task<IReadOnlyList<ErasureCandidate>> ErasureCandidatesAsync(DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>Hard delete: removes the organization row, its domains and provisioning runs and writes the tombstone (id, slug, hostnames; slug reserved until the given time).</summary>
     Task DeleteWithTombstoneAsync(Organization organization, DateTimeOffset slugReservedUntil, CancellationToken cancellationToken);

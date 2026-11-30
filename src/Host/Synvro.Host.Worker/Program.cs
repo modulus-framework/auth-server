@@ -6,6 +6,12 @@ using Synvro.BuildingBlocks.Infrastructure.Health;
 using Synvro.BuildingBlocks.Infrastructure.Metrics;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Host.Worker;
+using Synvro.Bff;
+using Synvro.Modules.Applications.Infrastructure;
+using Synvro.Modules.Authorization.Infrastructure;
+using Synvro.Modules.MfaTotp.Infrastructure;
+using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.UsersCredentials.Infrastructure;
 using Synvro.Modules.Audit.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Notifications.Infrastructure;
@@ -58,6 +64,21 @@ builder.Services.AddSmtpChannel(builder.Configuration);
 builder.Services.AddNotificationDelivery();
 // Ends owner recoveries that ran out of time or whose organization left Active (FR-RLM-009).
 builder.Services.AddOwnerRecoveryExpiryJob();
+// The erasure of deleted organizations (FR-RLM-010), off unless the operator switches it on. Even while off, the job reports the overdue and the stalled ones.
+var switchValue = builder.Configuration[ErasureSettings.EnabledSetting];
+var erasureOn = false;
+if (!string.IsNullOrEmpty(switchValue) && !bool.TryParse(switchValue, out erasureOn))
+{
+    throw new InvalidOperationException($"Setting '{ErasureSettings.EnabledSetting}' must be true or false.");
+}
+
+// Every module's data step and the key records. A step left out stops the host when erasure is on.
+builder.Services.AddOrganizationErasureJob(
+    new ErasureSettings(erasureOn, builder.Configuration[ErasureSettings.EraserSetting]),
+    [
+        UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, BffErasure.Step, ApplicationsErasure.Step,
+        ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, CoreErasure.Step, KeyRecordsErasure.Step,
+    ]);
 builder.Services.AddHostedService<WorkerHeartbeat>();
 
 var app = builder.Build();

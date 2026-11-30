@@ -1,0 +1,31 @@
+# Alerts on the erasure of deleted organizations (FR-RLM-010). The metrics come from the worker's /metrics (port 9464).
+# Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# The job runs whether erasure is switched on or not. Organizations past their grace period are only a metric (synvro_erasure_organizations_overdue): while erasure is off they are expected.
+# Test: promtool test rules erasure-alerts.test.yml
+groups:
+  - name: synvro-erasure
+    rules:
+      # Failing, waiting for the operator, or erasure switched off again after a start.
+      - alert: ErasureStalled
+        expr: max(synvro_erasure_organizations_stalled) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: An erasure is not complete 24 hours after its start
+          description: See worker log events 81 (waiting for the operator to run erase-secrets), 82 (the final check found something) and 83 (a failure); they name the organization.
+      # No run has gone through the list for two hours: for example the eraser connection fails, so nothing is started or advanced.
+      - alert: ErasureJobStale
+        expr: time() - max(synvro_erasure_run_last_success_timestamp_seconds) > 7200
+        labels:
+          severity: high
+        annotations:
+          summary: The erasure job has not completed a run for two hours
+          description: See worker log event 84. If erasure is switched on, check Database:EraserConnectionString.
+      - alert: ErasureJobMissing
+        expr: absent(synvro_erasure_run_last_success_timestamp_seconds)
+        for: 2h
+        labels:
+          severity: high
+        annotations:
+          summary: No completed run of the erasure job is reported
+          description: The worker is down, is not scraped, or has not completed a run since it started. See worker log event 84.

@@ -154,17 +154,17 @@ public class ErasureStoreTests(PostgresFixture pg)
 
     [Fact]
     [Trait("AS", "AS-RLM-34")]
-    public async Task A_held_organization_is_not_due_for_deletion()
+    public async Task The_candidates_for_erasure_say_which_are_held()
     {
         await using var sp = Services();
         var held = await DueAsync(sp);
         var free = await DueAsync(sp);
         await ChangeAsync(sp, held, o => o.SetLegalHold("case 7", DateTimeOffset.UtcNow));
 
-        var due = await InTransactionAsync(sp, r => r.DueForDeletionAsync(DateTimeOffset.UtcNow, default));
+        var candidates = await InTransactionAsync(sp, r => r.ErasureCandidatesAsync(DateTimeOffset.UtcNow, default));
 
-        Assert.Contains(free.Value, due);
-        Assert.DoesNotContain(held.Value, due);
+        Assert.False(Assert.Single(candidates, c => c.Id == free.Value).Held);
+        Assert.True(Assert.Single(candidates, c => c.Id == held.Value).Held);
     }
 
     [Fact]

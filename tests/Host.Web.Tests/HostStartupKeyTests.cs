@@ -209,6 +209,27 @@ public sealed class HostStartupKeyTests
         }
     }
 
+    /// <summary>A switch that is neither on nor off, or on without the eraser's connection, must not be guessed at: erasing cannot be undone (FR-RLM-010).</summary>
+    [Theory]
+    [Trait("FR", "FR-RLM-010")]
+    [Trait("AS", "AS-RLM-31")]
+    [InlineData("yes", "Organizations:Erasure:Enabled")]
+    [InlineData("1", "Organizations:Erasure:Enabled")]
+    [InlineData("true", "Database:EraserConnectionString")]
+    public async Task A_worker_whose_erasure_settings_cannot_be_used_does_not_start(string enabled, string named)
+    {
+        var settings = Valid();
+        // Everything else the worker insists on, so that only erasure stops it.
+        settings["Database__ConnectionString"] = "Host=127.0.0.1;Port=1;Database=x;Username=synvro_app;Password=x";
+        settings["Database__RetentionConnectionString"] = "Host=127.0.0.1;Port=1;Database=x;Username=synvro_retention;Password=x";
+        settings["Organizations__Erasure__Enabled"] = enabled;
+
+        var (exitCode, output) = await StartAsync(Worker, settings);
+
+        Assert.True(exitCode is not null and not 0, $"the worker must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains(named, output, StringComparison.Ordinal);
+    }
+
     private static string OutputOf(string host) => Path.GetFullPath(typeof(HostStartupKeyTests).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == host).Value!);
 
