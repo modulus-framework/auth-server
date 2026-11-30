@@ -229,5 +229,10 @@ Synvro refuses a **new** password that is on your list: at first-run setup, user
 5. Apply **contract** migrations in a later release once no old instance runs.
 Rollback: redeploy the previous image; expand-only migrations keep it compatible. Destructive migrations require a restore-based rollback plan.
 
+## 6a. Deleted organizations and legal holds
+- **Deleted organizations are not erased yet** (G-36). After the 30 day grace period they stay `PendingDeletion`, with all their data and keys. Do not promise erasure.
+- A **platform owner** can put an organization under legal hold and release it, with a sign-in made in the last 5 minutes, through the admin API (`PUT /admin/v1/organizations/{id}/legal-hold`, `POST .../legal-hold:release`; any platform caller with `organization.read` can read it). It will keep erasure from starting; it blocks no other change. There is no Console screen.
+- The hold's reason is stored with the organization until release; it is in no audit record. The reason given at release is **not kept**: record it in your own case system.
+
 ## 7. Hardening checklist
 Non-root containers; read-only filesystems; no default credentials (ADR-016); OpenBao sealed on boot with documented unseal; firewall only 80/443 public; separate networks for data stores; automatic security updates for the host; log shipping off-host; time sync enabled.
