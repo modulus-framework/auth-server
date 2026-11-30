@@ -199,7 +199,7 @@ export interface paths {
         put?: never;
         /**
          * Release a legal hold
-         * @description FR-RLM-011. A platform owner only. The stored reason of the hold is removed. An organization whose grace period has elapsed is due for erasure at once. The reason of the release is required and is not stored.
+         * @description FR-RLM-011. A platform owner only. The stored reason of the hold is removed. Nothing of the organization is erased for 7 days from the release (FR-RLM-013); after that, one whose grace period has elapsed is due for erasure. The reason of the release is required and is not stored.
          */
         post: operations["releaseLegalHold"];
         delete?: never;
