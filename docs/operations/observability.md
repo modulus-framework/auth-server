@@ -59,10 +59,13 @@
 | BreachedPasswordListNotLoaded | a web instance has no breached-password list for 15 min | medium |
 | BreachedPasswordCheckFailing | a new password was refused because the list could not be searched | high |
 | BreachedPasswordMetricsMissing | no breached-password metric reported for 15 min | medium |
+| LegalHoldReleased | a legal hold was released in the last 7 days | high |
+| PlatformAdminChanged | a platform administrator was added or changed in the last 7 days | high |
+| PlatformAdminWatchStale / PlatformAdminWatchMissing | changed administrators not counted for 15 min, or no count reported | high |
 | ErasureStalled | an erasure not complete 24 h after its start | high |
 | ErasureJobStale / ErasureJobMissing | no completed run of the erasure job for 2 h, or none reported | high |
 
-As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the four rate limit rules (`rate-limit-alerts.yml`) the three breached-password rules (`password-alerts.yml`) the three refusal record rules (`refusal-audit-alerts.yml`) and the three erasure rules (`erasure-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand. `scripts/compose-alert-check.py` runs them in a real Prometheus and Alertmanager against the development stack and shows two alerts delivered by mail (`RateLimitCountersUnavailable`, `AuditChainBreak`); no other alert has been delivered, and no production monitoring is connected. The check has not been run since the erasure rules were added.
+As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the four rate limit rules (`rate-limit-alerts.yml`) the three breached-password rules (`password-alerts.yml`) the three refusal record rules (`refusal-audit-alerts.yml`) the four erasure rules (`erasure-alerts.yml`) and the three platform administrator rules (`platform-admin-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand. `scripts/compose-alert-check.py` runs them in a real Prometheus and Alertmanager against the development stack and shows three alerts delivered by mail (`PlatformAdminChanged`, `RateLimitCountersUnavailable`, `AuditChainBreak`; last run 2026-12-01 with 25 rules healthy); no other alert has been delivered, and no production monitoring is connected.
 
 ## 5. Dashboards
 Provided as JSON for optional Grafana (separate service): platform overview, per-organization activity, auth funnel, token and key health, delivery health, database and cache saturation.

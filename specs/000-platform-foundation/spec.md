@@ -3,7 +3,7 @@
 **Spec ID**: `000-platform-foundation`  
 **Release**: R1  
 **Status**: Accepted, implementation-ready  
-**BRS sources**: §6.3, §6.5, §7, §16, SEC-012  
+**BRS sources**: §6.3, §6.5, §7, §16, SEC-011, SEC-012  
 **Depends on**: none  
 **Last updated**: 2026-11-20
 
@@ -35,6 +35,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-FND-006** The pipeline shall provide behaviours: validation, authorization, organization-context, unit-of-work, audit, idempotency. ⇢ §7.2
 - **FR-FND-007** The CI shall run build, unit/integration/arch/isolation tests, license gate, vuln scan, secret scan, SBOM, OpenAPI lint and breaking-change diff. ⇢ §6.5, 13.1 *(also ⇢ SEC-010)*
 - **FR-FND-008** `docker compose up` shall start PostgreSQL, Valkey, OpenBao (dev mode only in dev profile), the web host, worker and an OTel collector, then run migrations. ⇢ §7.4
+- **FR-FND-009** *(owner decision 2026-12-01, gap G-39)* The identity the hosts use for ordinary work, including its platform role, shall hold no permission to delete accounts, e-mail addresses, password credentials, applications, application credentials, protocol clients or scopes, or consumed-event records. The database shall record in the platform's trail every platform administrator created and every change of its role, status or user, independently of the host, and recent changes shall be reported to monitoring. This does not stop that identity from reading or overwriting data (accepted risk, section 9). ⇢ SEC-011
 
 ## 4. Acceptance scenarios (Given / When / Then)
 Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
@@ -54,6 +55,10 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-FND-14 [FR-FND-008] Given a database migrated by a build whose scripts had CRLF (or LF) line ends, when a build with the other kind migrates it, then it goes on and the recorded checksums stay as they are; a script that differs in anything else is still refused.
 - AS-FND-10 [FR-FND-008] Given a clean checkout, when `docker compose up`, then PostgreSQL, Valkey, OpenBao (dev profile), web host, worker and OTel collector start and migrations complete.
 
+- AS-FND-15 [FR-FND-009] Given the hosts' database identity, in either role, when it deletes an account, an e-mail address, a password credential, an application or its credential, a protocol client or scope, or a consumed-event record, then it is refused, and no foreign key deletes any of them as a side effect; the erasing identity keeps its permission.
+- AS-FND-16 [FR-FND-009] Given the hosts' database identity, when a platform administrator is created, or its role, status or user changed, by SQL alone, then the platform's trail has a record of it and the database has stamped the time; that identity cannot write or clear the time, and a write that changes none of the three is not recorded.
+- AS-FND-17 [FR-FND-009] Given a platform administrator changed in the last 7 days, when the worker looks, then it reports the number of such administrators to monitoring, and zero once the 7 days have passed.
+
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-MAINT-001, NFR-LIC-001.
 
@@ -72,6 +77,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 ## 9. Open questions
 - **Decided 2026-11-29 (owner), line ends of migration scripts** (gap G-35): the checksum ignores line ends (CRLF counts as LF), and a recorded checksum of either form is accepted and not rewritten. A migrator built before this change still refuses a database that a newer one first migrated, if its own checkout has CRLF line ends.
 - **Decided 2026-11-27 (owner), database roles that already exist** (gap G-31): on every run the migrator tries to sign in as `synvro_app` and `synvro_retention` with the published password `change-me`, and stops, changing nothing, if one accepts it. If signing in cannot show it (the server's access rules refuse the attempt, or accept any password) it **stops too**; `Database:AcceptUncheckedRolePasswords=true` lets an operator who has checked go on, with a warning, and never covers a role seen to accept `change-me`.
+- **Decided 2026-12-01 (owner), what the hosts' database login can do** (gap G-39, `docs/requirements/proposal-database-login-limits.md`): remove the unused delete permissions and record platform administrator changes (FR-FND-009); make point-in-time recovery to storage the hosts cannot write or delete, with a recorded restore drill, a condition for production. **Accepted risk for R1:** this one login can still read and overwrite every organization's data, and ADR-002 is not changed. To be reopened before hosting organizations that do not trust the operator's hosts.
 - Otherwise none open. In-memory signing keys remain possible in Development only, behind `Keys:AllowInMemorySigningKeys` *(architect decision, 2026-11-25, delegated by the owner)*.
 
 ## 10. BRS coverage
@@ -85,3 +91,4 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | FR-FND-006 | §7.2 |
 | FR-FND-007 | §6.5, 13.1; SEC-010 |
 | FR-FND-008 | §7.4 |
+| FR-FND-009 | SEC-011 |

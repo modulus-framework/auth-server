@@ -42,6 +42,12 @@ State machines: `docs/architecture/state-machines.md`. ADRs that bind this modul
 - **Architecture tests:** NetArchTest rules for module boundaries, OpenIddict isolation, `IgnoreQueryFilters`/raw SQL allow-list, and "no static state holding organization data".
 - **CI (FR-FND-007):** build, unit, arch, integration, contract, isolation, redaction, licence, vulnerability, secret scan, SBOM, OpenAPI lint and breaking-change diff run on every pull request; the permission catalogue is checked against the OpenAPI `x-required-permission` values.
 
+## Database login limits (FR-FND-009)
+- **Permissions:** each module that owns a protected table revokes `DELETE` from `synvro_app` and `synvro_platform` in a migration of its own (core 0003, users 0012, applications 0009, protocol 0008). `synvro_eraser` keeps its own grants. A later feature that deletes from one of these tables must change the requirement first.
+- **Administrators:** migration 0003 of module 002. A trigger stamps `change_recorded_at` with the database's clock on an insert and on a change of role, status or user, and refuses a host that writes that column. A `SECURITY DEFINER` trigger writes the platform audit record `platform.admin.change_recorded` (actor system; the row's id and its role). The migrator is not bound by the refusal.
+- **Reporting:** the Worker counts every minute the rows stamped in the last 7 days (the window of the hold release alert), read only as `synvro_platform`: `synvro_platform_admins_changed_recently`; event 95 on failure; rules in `deploy/prometheus/platform-admin-alerts.yml`.
+- **Not covered:** reading and overwriting. Taking over an **existing** administrator by overwriting that user's password hash or e-mail address changes no administrator row and is not recorded. Rows in `authz.role_assignments` are not covered.
+
 ## 6. Security considerations
 Abuse cases: AB-19, AB-20. Step-up and audit requirements follow the spec; secrets handling per Constitution IV.
 

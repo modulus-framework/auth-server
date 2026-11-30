@@ -9,7 +9,7 @@
 
 ## A. Before switching erasure on
 1. Whoever handles privacy has confirmed that the audit chain may be kept indefinitely, and the tombstone's slug and hostnames (spec 001 section 9). **Not confirmed as of 2026-11-30.**
-2. Know the limit G-39: the hosts' database password cannot force an erasure early (FR-RLM-013), but it can delete or read tenant data directly, also under legal hold. Guard it accordingly.
+2. Know the limit G-39: the hosts' database password cannot force an erasure early (FR-RLM-013), but it can read and overwrite tenant data, and delete much of it (not accounts or applications, FR-FND-009), also under legal hold. Guard it accordingly.
 3. Check that backups are kept **no longer than the 30 day grace period** (see E).
 4. A platform mail server is configured and delivers (the deletion notice uses nothing else).
 5. Read `synvro_erasure_organizations_overdue` and list the organizations: `SELECT id, slug, delete_after FROM organizations.organizations WHERE status = 'PendingDeletion' ORDER BY delete_after;`. **Every overdue one that is not held starts within about a minute of switching on.**

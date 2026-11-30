@@ -14,6 +14,8 @@ Targets: **RPO ≤ 5 min, RTO ≤ 1 h** *(proposed, NFR-DR-001/002)*. Verified b
 | Audit anchors | Daily chain-anchor hash exported off-host | Daily | ≥ audit retention | — |
 | Container images and SBOMs | Registry with digest pinning | Per release | Releases kept | Signed |
 
+**Condition for production** *(owner decision 2026-12-01, gap G-39)*: the hosts' database login can overwrite any organization's data and delete much of it, so recovery is the answer. Before production: (1) base backups and continuous WAL archiving (point-in-time recovery) go to storage that the web host and Worker **cannot write, change or delete**, with credentials they do not hold; (2) one full restore drill (section 3) has passed and is recorded in `docs/operations/drill-log.md`. **Neither exists yet:** the repository configures no archiving and holds no drill record. The values in the table above stay proposed. A restore to a point in time also loses later legitimate changes, and no tool restores one organization yet.
+
 ## 2. Recovery procedures
 
 ### 2.1 Full-platform restore (RTO ≤ 1 h)

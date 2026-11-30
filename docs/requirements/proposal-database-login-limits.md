@@ -1,6 +1,6 @@
 # Proposal: limit what the hosts' database login can do (gap G-39)
 
-> **Status: draft, awaiting the owner. Nothing here is built, and no requirement is added yet.** Follows FR-RLM-013, which covers the erasure path only.
+> **Status: accepted by the owner 2026-12-01, every recommendation (Q1 to Q4).** The requirement is FR-FND-009 in spec 000 (tasks T023 to T025), which is the text that holds. Follows FR-RLM-013, which covers the erasure path only. **Found while building:** taking over an *existing* administrator by overwriting that user's password hash or e-mail address changes no administrator row, so R2 does not record it.
 
 ## 1. What was tested (2026-12-01)
 A PostgreSQL migrated by the real migrator (development stack), one organization **under legal hold** with one user, signed in as `synvro_app` (web host and worker). Each statement ran in a transaction that was rolled back.

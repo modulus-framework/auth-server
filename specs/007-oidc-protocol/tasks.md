@@ -95,3 +95,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Slice (2026-11-28): request limits (security baseline, AS-OID-16, AS-OID-17; decision in spec 007 section 9).** `RequestLimits.cs`: `ValidateTokenRequest` counts a token request once the client is authenticated (confidential: per client; public: per client and address) and before the code or refresh token is redeemed; `LimitAuthorizationRequests` runs before any step looks at an authorization request. Counted by `SharedRateLimiter`. Refusals are not audited; metric `synvro_rate_limit_refused_total`. **Open:** not load-tested, fixed windows and not a token bucket. Alert `RequestLimitRefusals` added 2026-11-29 (`deploy/prometheus/rate-limit-alerts.yml`).
 
 **Slice (2026-11-29): admin access ends 8 hours after sign-in (AS-SES-20, spec 011).** At authorize, at the token endpoint (grant refused, access token lifetime capped to the time left) and in the admin bearer check.
+
+**Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0008: the hosts delete no protocol client or scope.

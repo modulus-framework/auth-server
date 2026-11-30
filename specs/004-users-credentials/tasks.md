@@ -105,3 +105,5 @@ Open: everything else in T006–T030 (CRUD and search, registration, full passwo
 **Slice (2026-11-29): owner recovery invitation (FR-RLM-009; spec 001 tasks R006).** `users.invitation_tokens.owner_recovery_id` (migration `0009`). `EnsureRecoveryInviteeAsync` decides by what the address means in the organization; an `Active` account accepts without a password change; the organization's own invite and revoke leave a recovery link alone. Tests: `OwnerInvitationEndToEndTests.Recovery.cs`.
 
 **Slice (2026-11-29): platform administrator invitation (FR-PLT-003; spec 002 tasks).** `users.invitation_tokens.platform_admin_request_id` (migration `0010`). Redeeming such a link activates the administrator in the same transaction; the ordinary invite is refused for an administrator who has not accepted, and revoke leaves the link.
+
+**Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0012: the hosts delete no account, e-mail address or password credential.
