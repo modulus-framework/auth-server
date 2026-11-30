@@ -2,6 +2,11 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-11-30: module 001, legal hold (additive)
+- **Accepted by:** owner, 2026-11-30 (gap G-36, every recommendation of the erasure proposal; FR-RLM-011).
+- **Contract version:** `1.0.0-draft.7` to `1.0.0-draft.8`.
+- **Added:** `GET` and `PUT /admin/v1/organizations/{organizationId}/legal-hold` and `POST .../legal-hold:release`, with the schemas `LegalHold` and `LegalHoldChange`. Reading needs `organization.read` **and** a platform caller; setting and releasing need the new permission `organization.legal_hold.manage` (built-in `platform-owner` only), the `platform-owner` role itself and step-up.
+
 ## 2026-11-29: module 002, send a platform administrator's invitation again (additive)
 - **Accepted by:** owner, 2026-11-29 (gap G-38, the activation fix, which named this operation).
 - **Contract version:** `1.0.0-draft.2` to `1.0.0-draft.3`.

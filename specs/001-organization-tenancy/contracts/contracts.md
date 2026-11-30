@@ -11,6 +11,7 @@
 - PUT /admin/v1/organizations/{organizationId}/owner-invitation · POST .../owner-invitation:resend (while no owner has accepted)
 - GET|PUT /admin/v1/organizations/{organizationId}/settings
 - *(FR-RLM-009)* GET|POST .../owner-recoveries · POST .../owner-recoveries/{recoveryId}:approve (platform) · GET .../owner-recovery · POST .../owner-recovery/{recoveryId}:cancel (organization owner). The invitation is a mail with a link to `/auth/accept-invitation` or `/auth/accept-owner-recovery` on the organization's host (pages, not part of the OpenAPI contract)
+- *(FR-RLM-011)* GET|PUT .../legal-hold · POST .../legal-hold:release (platform; setting and releasing: platform owner)
 - POST /admin/v1/organizations:validate-hostname
 - POST /admin/v1/organizations/{organizationId}/config:export · POST /admin/v1/organizations:import (dry-run flag)
 - GET /admin/v1/reserved-slugs · PUT (platform owner only)

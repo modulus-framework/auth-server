@@ -74,6 +74,7 @@
 | `organization.config.import` | 001 | platform-owner, platform-admin |
 | `organization.create` | 001 | platform-owner, platform-admin |
 | `organization.delete` | 001 | platform-owner, platform-admin |
+| `organization.legal_hold.manage` | 001 | platform-owner |
 | `organization.owner_recovery.approve` | 001 | platform-owner, platform-admin |
 | `organization.owner_recovery.cancel` | 001 | organization-owner |
 | `organization.owner_recovery.request` | 001 | platform-owner, platform-admin |

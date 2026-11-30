@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft.7
+  version: 1.0.0-draft.8
   description: 'Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import,
     reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -460,6 +460,125 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerRecoveryNotice'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/legal-hold:
+    get:
+      tags:
+      - Organizations
+      operationId: getLegalHold
+      summary: "Whether an organization is under legal hold, and why"
+      description: "FR-RLM-011. For platform callers only: the permission alone is not enough, since tenant roles hold it too."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: organization.read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalHold'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+    put:
+      tags:
+      - Organizations
+      operationId: setLegalHold
+      summary: "Put an organization under legal hold"
+      description: "FR-RLM-011. A platform owner only. While the hold is set, erasure does not start; nothing else changes. Refused for the Platform Organization, once erasure has started, and when a hold is already set."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: organization.legal_hold.manage
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.legal_hold.set. The reason is not in the record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalHoldChange'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalHold'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/legal-hold:release:
+    post:
+      tags:
+      - Organizations
+      operationId: releaseLegalHold
+      summary: "Release a legal hold"
+      description: "FR-RLM-011. A platform owner only. The stored reason of the hold is removed. An organization whose grace period has elapsed is due for erasure at once. The reason of the release is required and is not stored."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: organization.legal_hold.manage
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's and the organization's trails, action organization.legal_hold.release. The reason is not in the record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalHoldChange'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalHold'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -1176,6 +1295,25 @@ components:
       properties:
         name:
           type: string
+    LegalHold:
+      type: object
+      properties:
+        held:
+          type: boolean
+        reason:
+          type: string
+          description: Present exactly when held.
+      required:
+      - held
+    LegalHoldChange:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required:
+      - reason
     StatusChange:
       type: object
       properties:
