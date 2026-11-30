@@ -72,6 +72,7 @@ CI was skipped on the owner's instruction (2026-11-25). On 2026-11-29 the workfl
 
 **Waiting for the owner:**
 - **Done, for the record:** the owner accepted `proposal-erasure-write-restriction.md` with every recommendation (2026-11-30); FR-RLM-013 is built (E010 to E012). **Left open by that decision:** G-39, direct deletion and reading of tenant data by the hosts' database login, also under legal hold; to be examined separately.
+- **Database login limits** (G-39, asked 2026-12-01): `proposal-database-login-limits.md`, Q1 to Q4. Nothing is built. Tested that day on a migrated development database: besides deleting, the hosts' login can overwrite password hashes and insert an `Active` platform owner, with no audit record. No code, contract or test change.
 - **Valkey in transit** (G-33, asked 2026-11-30, not answered): should the product support TLS to Valkey, with an operator CA bundle, or is a private network enough? No TLS requirement was found in the documents searched.
 - **Legal hold, release reason** (spec 001 section 9, found 2026-11-30): a release needs a reason, but nothing keeps it. Keep it (and where, and what happens to it at erasure), or stop asking for it?
 - **Privacy confirmation** (spec 001 section 9): that the audit chain of an erased organization may stay indefinitely, and that its tombstone's slug and hostnames may, as they can name a person.
