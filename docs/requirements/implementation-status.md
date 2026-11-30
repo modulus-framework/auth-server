@@ -1,12 +1,14 @@
 # Implementation status
 
-> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-11-29**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
+> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-11-30**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Start here
 
 Everything below is committed on `main`. At the start of the Linux session of 2026-11-29, `main` matched `origin/main` (`b96204b`). **The commits made after it are not pushed** (`git status -sb` shows how many); pushes happen only when the owner asks. The CI results have not been read (see "Version control").
 
-**Latest state (2026-11-30, Linux, rootless Podman):** Release build with 0 warnings and **1818 of 1818 .NET tests pass in 14 projects** (Isolation 643; the other 13 projects in one run, which a time limit of the session cut off during Isolation, and Isolation in a run of its own). The eight Compose check scripts pass on fresh volumes, the new `compose-owner-recovery-check.py` among them. Both licence gates and `check-all.ps1` pass. Web tests (29, 65, 4) and type checks passed after the client was regenerated. Not run: the Console browser run, the alert check, CI. Owner recovery (FR-RLM-009) is complete up to its runbook (R001 to R008); it has no Console screens and the runbook is untried.
+**Latest state (2026-11-30, second session, Linux, rootless Podman):** two fixes: the admin API answers an unusable bearer token with a problem body (G-37, closed), and the web and worker hosts refuse the published database and Valkey passwords, also inside connection strings (part of G-31). **1835 of 1835 .NET tests pass in 14 projects** (Release, one run). All eight Compose check scripts pass; both licence gates and `check-all.ps1` pass. Not run: the Console browser run, the alert check, the web tests (no web or contract change), CI.
+
+**Earlier the same day:** Release build with 0 warnings and **1818 of 1818 .NET tests pass in 14 projects** (Isolation 643; the other 13 projects in one run, which a time limit of the session cut off during Isolation, and Isolation in a run of its own). The eight Compose check scripts pass on fresh volumes, the new `compose-owner-recovery-check.py` among them. Both licence gates and `check-all.ps1` pass. Web tests (29, 65, 4) and type checks passed after the client was regenerated. Not run: the Console browser run, the alert check, CI. Owner recovery (FR-RLM-009) is complete up to its runbook (R001 to R008); it has no Console screens and the runbook is untried.
 
 **Run it** (Linux; SDK from `global.json`, Node 26, Podman or Docker; the integration tests need the container engine, with Podman: `systemctl --user start podman.socket`):
 ```
