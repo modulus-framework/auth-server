@@ -65,6 +65,18 @@ public class ErasureDomainTests
     }
 
     [Fact]
+    [Trait("FR", "FR-RLM-011")]
+    [Trait("AS", "AS-RLM-34")]
+    public void The_present_hard_delete_refuses_a_held_organization_too()
+    {
+        var organization = In(OrganizationStatus.PendingDeletion);
+        Assert.True(organization.SetLegalHold("case 7", Now).IsSuccess);
+
+        Assert.Equal("organization.legal_hold", organization.MarkDeleted(AfterGrace).Error.Code);
+        Assert.Equal(OrganizationStatus.PendingDeletion, organization.Status);
+    }
+
+    [Fact]
     [Trait("FR", "FR-RLM-010")]
     [Trait("AS", "AS-RLM-35")]
     public void A_started_erasure_cannot_be_restored_or_started_again()

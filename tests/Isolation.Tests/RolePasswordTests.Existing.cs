@@ -61,6 +61,21 @@ public sealed partial class RolePasswordTests
         Assert.Empty(_warnings);
     }
 
+    // The erasing role of FR-RLM-010 has no login until an operator gives it one, with a password; from then on it is held to the same rule.
+    [Fact]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("FR", "FR-RLM-010")]
+    public async Task The_erasing_role_is_held_to_the_same_rule_once_an_operator_lets_it_sign_in()
+    {
+        await Runner(_server, AppPassword, RetentionPassword).ApplyAsync(default);
+        await RunSqlAsync("CREATE ROLE synvro_eraser NOLOGIN");
+        Assert.Empty(await Checking(_server).ApplyAsync(default));
+
+        await RunSqlAsync("ALTER ROLE synvro_eraser LOGIN PASSWORD 'change-me'");
+
+        await RefusesAsync(_server, acceptUnchecked: true, ["synvro_eraser"], ["synvro_app", "synvro_retention"]);
+    }
+
     [Theory]
     [Trait("FR", "FR-FND-005")]
     [InlineData("host all synvro_app all reject")] // this machine may not sign in as the role

@@ -129,19 +129,24 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task<Organization?> FindAsync(OrganizationId id, CancellationToken cancellationToken)
+    private const string Columns =
+        "id, name, slug, primary_hostname, status, status_reason, pending_deletion_at, delete_after, settings_version, created_by, created_at, updated_at, row_version, legal_hold_reason, erasure_started_at";
+
+    public Task<Organization?> FindAsync(OrganizationId id, CancellationToken cancellationToken) => ReadOneAsync(id, string.Empty, cancellationToken);
+
+    public Task<Organization?> LockAsync(OrganizationId id, CancellationToken cancellationToken) => ReadOneAsync(id, " FOR UPDATE", cancellationToken);
+
+    private async Task<Organization?> ReadOneAsync(OrganizationId id, string locking, CancellationToken cancellationToken)
     {
         await EnterScopeAsync("organization.read", cancellationToken);
-        await using var cmd = Command(
-            "SELECT id, name, slug, primary_hostname, status, status_reason, pending_deletion_at, delete_after, settings_version, created_by, created_at, updated_at, row_version FROM organizations.organizations WHERE id = @id");
+        await using var cmd = Command($"SELECT {Columns} FROM organizations.organizations WHERE id = @id{locking}");
         cmd.Parameters.AddWithValue("id", id.Value);
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
-        if (!await r.ReadAsync(cancellationToken))
-        {
-            return null;
-        }
+        return await r.ReadAsync(cancellationToken) ? Read(r) : null;
+    }
 
-        return Organization.Rehydrate(
+    private static Organization Read(NpgsqlDataReader r) =>
+        Organization.Rehydrate(
             new OrganizationId(r.GetGuid(0)),
             r.GetString(1),
             r.GetString(2),
@@ -154,24 +159,34 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
             r.IsDBNull(9) ? null : r.GetGuid(9),
             r.GetFieldValue<DateTimeOffset>(10),
             r.GetFieldValue<DateTimeOffset>(11),
-            r.GetInt32(12));
+            r.GetInt32(12),
+            r.IsDBNull(13) ? null : r.GetString(13),
+            r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14));
+
+    public async Task UpdateErasureAsync(Organization organization, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+        await EnterScopeAsync("organization.erasure.update", cancellationToken);
+        await using var cmd = Command(
+            "UPDATE organizations.organizations SET legal_hold_reason = @hold, erasure_started_at = @started, updated_at = @updated, row_version = row_version + 1 WHERE id = @id");
+        cmd.Parameters.AddWithValue("id", organization.Id.Value);
+        cmd.Parameters.Add(new NpgsqlParameter("hold", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)organization.LegalHoldReason ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("started", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = (object?)organization.ErasureStartedAt ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("updated", organization.UpdatedAt);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<Organization>> ListAsync(int limit, Guid? afterId, CancellationToken cancellationToken)
     {
         await EnterScopeAsync("organization.list", cancellationToken);
-        await using var cmd = Command(
-            "SELECT id, name, slug, primary_hostname, status, status_reason, pending_deletion_at, delete_after, settings_version, created_by, created_at, updated_at, row_version FROM organizations.organizations WHERE (@after::uuid IS NULL OR id > @after::uuid) ORDER BY id LIMIT @limit");
+        await using var cmd = Command($"SELECT {Columns} FROM organizations.organizations WHERE (@after::uuid IS NULL OR id > @after::uuid) ORDER BY id LIMIT @limit");
         cmd.Parameters.AddWithValue("after", (object?)afterId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("limit", limit);
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         var items = new List<Organization>();
         while (await r.ReadAsync(cancellationToken))
         {
-            items.Add(Organization.Rehydrate(
-                new OrganizationId(r.GetGuid(0)), r.GetString(1), r.GetString(2), r.GetString(3), Enum.Parse<OrganizationStatus>(r.GetString(4)),
-                r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateTimeOffset>(6), r.IsDBNull(7) ? null : r.GetFieldValue<DateTimeOffset>(7),
-                r.GetInt32(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.GetFieldValue<DateTimeOffset>(10), r.GetFieldValue<DateTimeOffset>(11), r.GetInt32(12)));
+            items.Add(Read(r));
         }
 
         return items;
@@ -206,7 +221,7 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
     public async Task<IReadOnlyList<Guid>> DueForDeletionAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         await EnterScopeAsync("organization.purge.list", cancellationToken);
-        await using var cmd = Command("SELECT id FROM organizations.organizations WHERE status = 'PendingDeletion' AND delete_after <= @now ORDER BY delete_after");
+        await using var cmd = Command("SELECT id FROM organizations.organizations WHERE status = 'PendingDeletion' AND delete_after <= @now AND legal_hold_reason IS NULL ORDER BY delete_after");
         cmd.Parameters.AddWithValue("now", now);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         var ids = new List<Guid>();
@@ -339,7 +354,7 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
 
     private async Task RemoveRowsAsync(Organization organization, CancellationToken cancellationToken)
     {
-        foreach (var table in new[] { "owner_recoveries", "owner_invitations", "provisioning_runs", "organization_domains" })
+        foreach (var table in new[] { "erasure_steps", "owner_recoveries", "owner_invitations", "provisioning_runs", "organization_domains" })
         {
             await using var delete = Command($"DELETE FROM organizations.{table} WHERE organization_id = @id");
             delete.Parameters.AddWithValue("id", organization.Id.Value);

@@ -30,10 +30,24 @@ Tenant root.
 | `pending_deletion_at` | timestamptz | NULL (start of grace) | OPS |
 | `delete_after` | timestamptz | NULL (grace end, default +30 d *(proposed)*) | OPS |
 | `created_by` | uuid | NULL (platform admin id) | ID |
+| `legal_hold_reason` | text | NULL when not held; 1-500 characters; removed on release (FR-RLM-011) | OPS |
+| `erasure_started_at` | timestamptz | NULL until erasure starts (FR-RLM-010); a trigger lets it be set only when `PendingDeletion`, due by the database's clock and not held, and then never changed; status stays `PendingDeletion` or becomes `Deleted`, and no hold is taken | OPS |
 
 **Indexes and constraints:** unique `(slug)`, `(primary_hostname)`, `(issuer)`; `(status)`.
 
 Platform scope: not RLS. `organization.status` is cached (Valkey plus in-memory) and invalidated by pub/sub on change (FR-RLM-004).
+
+### `organizations.erasure_steps` (FR-RLM-010)
+One row per completed erasure step, written in the transaction that did the step; removed with the organization at completion.
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `organization_id` | uuid | PK part | ID |
+| `step` | text | PK part; lower-case name | OPS |
+| `items` | bigint | NOT NULL, >= 0: how many were removed | OPS |
+| `completed_at` | timestamptz | NOT NULL | OPS |
+
+RLS. The platform role reads and deletes. `synvro_eraser` reads and inserts, only for the organization in `app.organization_id` and only once its erasure has started (`organizations.erasure_started`, the only thing that role can ask about the organizations table). `synvro_eraser` is created **without login**, never bypasses row-level security, is a member of no role and has nothing on the audit schema.
 
 ### `organizations.organization_domains`
 Every hostname that resolves to an organization.
@@ -131,7 +145,7 @@ Steps `keys` and `rbac-defaults` complete when 006 and 013 publish `organization
 
 | Where | What it holds | Can delete today | Decided |
 |---|---|---|---|
-| `organizations.organizations`, `organization_domains`, `provisioning_runs`, `owner_invitations`, `owner_recoveries` | Name, hostnames, settings; **owner and recovery email addresses**, recovery reason and ticket | Yes (platform role) | Erase |
+| `organizations.organizations`, `organization_domains`, `provisioning_runs`, `owner_invitations`, `owner_recoveries`, `erasure_steps` | Name, hostnames, settings; **owner and recovery email addresses**, recovery reason and ticket | Yes (platform role) | Erase |
 | `organizations.organization_tombstones`, `reserved_slugs` | Id, slug, hostnames, dates | n/a | Keep |
 | `users.users`, `user_emails`, `password_credentials`, `known_browsers`, `password_history`, `lockout_notices` | **Personal data, password hashes** | Yes (the last three by cascade or grant) | Erase |
 | `users.password_reset_tokens`, `invitation_tokens`, `registration_tokens` | Token hashes, **email addresses** | **No.** Their foreign key to `users` does not cascade, so they also block deleting the users | Erase |

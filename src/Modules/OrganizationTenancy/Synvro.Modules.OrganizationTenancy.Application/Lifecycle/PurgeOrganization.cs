@@ -37,7 +37,7 @@ public sealed class PurgeOrganizationHandler(
     public async Task<Result<PurgeResult>> HandleAsync(PurgeOrganizationCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var organization = await repository.FindAsync(new(command.TargetOrganizationId), cancellationToken);
+        var organization = await repository.LockAsync(new(command.TargetOrganizationId), cancellationToken);
         if (organization is null)
         {
             return Result.Failure<PurgeResult>(Error.NotFound("organization.not_found", "No such organization."));

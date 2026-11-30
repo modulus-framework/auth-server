@@ -60,7 +60,8 @@ public sealed class TransitionOrganizationHandler(
     public async Task<Result<OrganizationDto>> HandleAsync(TransitionOrganizationCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var organization = await repository.FindAsync(new(command.TargetOrganizationId), cancellationToken);
+        // Locked, so that a restore cannot overtake the start of erasure (AS-RLM-35).
+        var organization = await repository.LockAsync(new(command.TargetOrganizationId), cancellationToken);
         if (organization is null)
         {
             return Result.Failure<OrganizationDto>(Error.NotFound("organization.not_found", "No such organization."));

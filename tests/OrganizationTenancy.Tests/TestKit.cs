@@ -61,6 +61,10 @@ internal sealed class InMemoryOrganizationRepository : IOrganizationRepository
 
     public Task<Organization?> FindAsync(OrganizationId id, CancellationToken ct) => Task.FromResult(Items.GetValueOrDefault(id.Value));
 
+    public Task<Organization?> LockAsync(OrganizationId id, CancellationToken ct) => FindAsync(id, ct);
+
+    public Task UpdateErasureAsync(Organization organization, CancellationToken ct) => Task.CompletedTask;
+
     public Task UpdateStatusAsync(Organization organization, CancellationToken ct)
     {
         Updates++;

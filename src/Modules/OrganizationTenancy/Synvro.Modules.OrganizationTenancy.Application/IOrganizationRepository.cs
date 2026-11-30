@@ -21,6 +21,15 @@ public interface IOrganizationRepository
 
     Task<Organization?> FindAsync(OrganizationId id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Like <see cref="FindAsync"/>, and holds the row until the transaction ends. Every decision that depends on the status, the legal hold or the start of erasure reads this way,
+    /// so that a restore, a hold and the start of erasure cannot overtake each other (FR-RLM-010, FR-RLM-011).
+    /// </summary>
+    Task<Organization?> LockAsync(OrganizationId id, CancellationToken cancellationToken);
+
+    /// <summary>Persists the legal hold and the start of erasure.</summary>
+    Task UpdateErasureAsync(Organization organization, CancellationToken cancellationToken);
+
     /// <summary>Persists the status, reason and deletion schedule after a lifecycle transition.</summary>
     Task UpdateStatusAsync(Organization organization, CancellationToken cancellationToken);
 

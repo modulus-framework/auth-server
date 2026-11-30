@@ -193,7 +193,7 @@ public sealed class MigrationRunner(string connectionString, IEnumerable<IMigrat
         }
 
         var roles = new List<string>();
-        await using (var command = new NpgsqlCommand("SELECT rolname FROM pg_roles WHERE rolname IN ('synvro_app', 'synvro_retention') AND rolcanlogin ORDER BY rolname", connection))
+        await using (var command = new NpgsqlCommand("SELECT rolname FROM pg_roles WHERE rolname IN ('synvro_app', 'synvro_retention', 'synvro_eraser') AND rolcanlogin ORDER BY rolname", connection))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
             while (await reader.ReadAsync(cancellationToken))

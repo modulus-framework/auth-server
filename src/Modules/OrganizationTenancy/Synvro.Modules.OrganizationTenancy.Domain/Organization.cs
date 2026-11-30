@@ -178,6 +178,11 @@ public sealed class Organization
             return Result.Failure(Error.Conflict("organization.grace_period_active", "The grace period has not elapsed."));
         }
 
+        if (LegalHoldReason is not null)
+        {
+            return UnderLegalHold();
+        }
+
         return Transition(OrganizationStatus.PendingDeletion, OrganizationStatus.Deleted, "grace period elapsed", now, reasonRequired: false);
     }
 
@@ -201,7 +206,7 @@ public sealed class Organization
 
         if (LegalHoldReason is not null)
         {
-            return Result.Failure(Error.Conflict("organization.legal_hold", "The organization is under legal hold."));
+            return UnderLegalHold();
         }
 
         ErasureStartedAt = UpdatedAt = now;
@@ -255,6 +260,8 @@ public sealed class Organization
 
     private static Result HoldReasonRequired() =>
         Result.Failure(Error.Validation("organization.reason_required", "A reason of at most 500 characters is required."));
+
+    private static Result UnderLegalHold() => Result.Failure(Error.Conflict("organization.legal_hold", "The organization is under legal hold."));
 
     private static Result ErasureHasStarted() =>
         Result.Failure(Error.Conflict("organization.erasure_started", "The erasure of the organization has started and cannot be undone."));
