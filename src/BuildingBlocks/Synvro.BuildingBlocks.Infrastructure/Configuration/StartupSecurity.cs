@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Extensions.Configuration;
 
 namespace Synvro.BuildingBlocks.Infrastructure.Configuration;
@@ -25,6 +26,19 @@ public static class StartupSecurity
         "dev-only-worker-secret-id",
     ];
 
+    // The development database and Valkey passwords of .env.example, and the one the first migration gives a role that was given none. Only a whole value, or a whole password inside a
+    // connection string, counts. They are not keys, so they are not compared as base64.
+    private static readonly string[] PublishedPasswords =
+    [
+        "dev-migrator-password",
+        "dev-app-password",
+        "dev-retention-password",
+        "dev-valkey-password",
+        "change-me",
+    ];
+
+    private static readonly string[] PasswordKeywords = ["Password", "Pwd"];
+
     public static void Check(IConfiguration configuration, bool development)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -32,7 +46,7 @@ public static class StartupSecurity
         {
             foreach (var (setting, value) in configuration.AsEnumerable())
             {
-                if (value is not null && IsPublished(value))
+                if (value is not null && (IsPublished(value) || IsPublishedPassword(value) || HoldsPublishedPassword(value)))
                 {
                     throw new InvalidOperationException(
                         $"Setting '{setting}' holds a value published for the development stack, so anyone can read it. Generate your own. (Only a development stack on a localhost platform host may set '{AllowPublishedKeysSetting}'.)");
@@ -64,6 +78,29 @@ public static class StartupSecurity
 
         // The same key bytes written another way (base64 decoding ignores white space) are the same published key.
         return Decode(text) is { Length: >= 16 } bytes && Published.Any(p => Decode(p) is { } known && bytes.AsSpan().SequenceEqual(known));
+    }
+
+    private static bool IsPublishedPassword(string value) => PublishedPasswords.Contains(value.Trim(), StringComparer.Ordinal);
+
+    private static bool HoldsPublishedPassword(string value)
+    {
+        if (!value.Contains('=', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parts = new DbConnectionStringBuilder();
+        try
+        {
+            parts.ConnectionString = value;
+        }
+        catch (ArgumentException)
+        {
+            // Not a connection string. Whatever reads this setting judges it.
+            return false;
+        }
+
+        return PasswordKeywords.Any(keyword => parts.TryGetValue(keyword, out var password) && password is string text && IsPublishedPassword(text));
     }
 
     private static byte[]? Decode(string value)

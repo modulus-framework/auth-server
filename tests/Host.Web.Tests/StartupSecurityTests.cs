@@ -20,7 +20,7 @@ public sealed partial class StartupSecurityTests
         return directory.FullName;
     }
 
-    [GeneratedRegex(@"^(NOTIFICATIONS_PAYLOAD_KEY|NOTIFICATIONS_RECIPIENT_SALT|APPLICATIONS_SECRET_PEPPER|MFA_SECRET_KEY|OPENBAO_DEV_TOKEN|OPENBAO_WEB_SECRET_ID|OPENBAO_WORKER_SECRET_ID)=(\S+)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^(NOTIFICATIONS_PAYLOAD_KEY|NOTIFICATIONS_RECIPIENT_SALT|APPLICATIONS_SECRET_PEPPER|MFA_SECRET_KEY|OPENBAO_DEV_TOKEN|OPENBAO_WEB_SECRET_ID|OPENBAO_WORKER_SECRET_ID|[A-Z_]*PASSWORD)=(\S+)", RegexOptions.Multiline)]
     private static partial Regex ExampleSecret();
 
     [GeneratedRegex(@"\$\{(?:OPENBAO_[A-Z_]+|CONSOLE_SESSION_KEY):-([^}]+)\}")]
@@ -32,7 +32,7 @@ public sealed partial class StartupSecurityTests
         var values = ExampleSecret().Matches(File.ReadAllText(Path.Combine(Repository, "deploy", "compose", ".env.example"))).Select(m => m.Groups[2].Value)
             .Concat(ComposeDefault().Matches(compose).Select(m => m.Groups[1].Value))
             .Distinct(StringComparer.Ordinal).ToList();
-        Assert.True(values.Count >= 8, "expected the published keys and credentials to be found");
+        Assert.True(values.Count >= 12, "expected the published keys and credentials to be found");
         return [.. values];
     }
 
@@ -92,6 +92,33 @@ public sealed partial class StartupSecurityTests
 
         Assert.Equal(starts, error is null);
     }
+
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-12")]
+    [InlineData("Database:ConnectionString", "Host=db;Username=synvro_app;Password=dev-app-password")]
+    [InlineData("Database:RetentionConnectionString", "Host=db;pwd=dev-retention-password;Username=synvro_retention")]
+    [InlineData("Database:MigratorConnectionString", "Host=db;PASSWORD = 'dev-migrator-password' ;Username=synvro_migrator")]
+    [InlineData("Database:ConnectionString", "Host=db;Password=\"change-me\";Username=synvro_app")]
+    [InlineData("ConnectionStrings:Other", "Host=db;Password=change-me")]
+    public void A_published_password_inside_a_connection_string_is_refused(string setting, string connectionString)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => StartupSecurity.Check(Settings((setting, connectionString)), development: false));
+
+        Assert.Contains(setting, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("dev-", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("change-me", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-FND-005")]
+    [Trait("AS", "AS-FND-12")]
+    [InlineData("Host=db;Username=synvro_app;Password=dev-app-password-but-longer")]
+    [InlineData("Host=dev-app-password;Username=synvro_app;Password=9f2c1e")]
+    [InlineData("Host=db;Username=synvro_app")]
+    [InlineData("not a connection string; password")]
+    public void Another_password_is_not_taken_for_a_published_one(string connectionString) =>
+        StartupSecurity.Check(Settings(("Database:ConnectionString", connectionString)), development: false);
 
     [Fact]
     [Trait("FR", "FR-FND-005")]

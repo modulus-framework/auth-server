@@ -41,7 +41,7 @@ Set `Platform:SetupTokenDirectory` on the web host to a directory that only its 
 
 ### What a host refuses
 Besides a missing or unusable key (below), a host does not start when:
-- any setting holds a key or credential published in this repository (`.env.example`, `compose.yaml`). Only a development stack may allow them, with `Security:AllowPublishedDevelopmentKeys=true` **and** a `Platform:Hostname` that is `localhost` or ends in `.localhost`. Set `Platform:Hostname` to your real name on the web host **and** the worker;
+- any setting holds a key or credential published in this repository (`.env.example`, `compose.yaml`), the development database and Valkey passwords and `change-me` included, also as the password inside a connection string. Only a development stack may allow them, with `Security:AllowPublishedDevelopmentKeys=true` **and** a `Platform:Hostname` that is `localhost` or ends in `.localhost`. Set `Platform:Hostname` to your real name on the web host **and** the worker;
 - outside Development, `OpenBao:Token` is set. Use AppRole;
 - in Development, there is no `OpenBao:Address` and `Keys:AllowInMemorySigningKeys` is not `true`. With it, signing keys live in memory and are lost on restart; no other environment can use them.
 
