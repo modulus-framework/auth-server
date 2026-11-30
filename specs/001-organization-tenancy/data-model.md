@@ -38,14 +38,14 @@ Tenant root.
 Platform scope: not RLS. `organization.status` is cached (Valkey plus in-memory) and invalidated by pub/sub on change (FR-RLM-004).
 
 ### `organizations.erasure_steps` (FR-RLM-010)
-One row per completed erasure step, written in the transaction that did the step; removed with the organization at completion.
+One row per erasure step, written with its first batch (or on completion, if it had nothing to remove). Each batch adds to `items` in its own transaction; the step is complete once `completed_at` is set. Removed with the organization at completion.
 
 | Column | Type | Constraints | Class |
 |---|---|---|---|
 | `organization_id` | uuid | PK part | ID |
 | `step` | text | PK part; lower-case name | OPS |
 | `items` | bigint | NOT NULL, >= 0: how many were removed | OPS |
-| `completed_at` | timestamptz | NOT NULL | OPS |
+| `completed_at` | timestamptz | NULL while the step is under way | OPS |
 
 RLS. The platform role reads and deletes. `synvro_eraser` reads and inserts, only for the organization in `app.organization_id` and only once its erasure has started (`organizations.erasure_started`, the only thing that role can ask about the organizations table). `synvro_eraser` is created **without login**, never bypasses row-level security, is a member of no role and has nothing on the audit schema.
 
