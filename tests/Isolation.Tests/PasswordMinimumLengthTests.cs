@@ -54,6 +54,57 @@ public sealed class PasswordMinimumLengthTests(PostgresFixture pg)
         await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).MinimumLengthAsync(organization, default));
     }
 
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-43")]
+    [InlineData("""{}""", null)]
+    [InlineData("""{"password":{"minLength":14}}""", null)]
+    [InlineData("""{"password":{"expiryDays":30}}""", 30)]
+    [InlineData("""{"password":{"expiryDays":365}}""", 365)]
+    public async Task The_expiry_in_force_is_the_organizations_setting_and_off_without_one(string settings, int? expected)
+    {
+        var organization = await SeedAsync(settings);
+
+        Assert.Equal(expected, await new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).ExpiryDaysAsync(organization, default));
+    }
+
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-44")]
+    [InlineData("""{"password":{"expiryDays":29}}""")]
+    [InlineData("""{"password":{"expiryDays":366}}""")]
+    [InlineData("""{"password":{"expiryDays":90.5}}""")]
+    [InlineData("""{"password":{"expiryDays":"90"}}""")]
+    [InlineData("""{"password":{"expiryDays":null}}""")]
+    public async Task A_stored_expiry_that_is_not_valid_fails_closed(string settings)
+    {
+        var organization = await SeedAsync(settings);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).ExpiryDaysAsync(organization, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-43")]
+    public async Task Passwords_of_the_Platform_Organization_do_not_expire_whatever_is_stored()
+    {
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        // Slugs are unique, so the row is read back by a policy that sees only committed data: use the one other tests may have made, or make it.
+        await using (var seed = new NpgsqlCommand("INSERT INTO organizations.organizations (id, slug, name, status, primary_hostname, issuer, settings_jsonb) VALUES (gen_random_uuid(), 'platform', 'Platform', 'Active', 'platform.pw.localhost', 'https://platform.pw.localhost/', '{}') ON CONFLICT DO NOTHING", connection, transaction))
+        {
+            await seed.ExecuteNonQueryAsync();
+        }
+
+        await using (var set = new NpgsqlCommand("UPDATE organizations.organizations SET settings_jsonb = '{\"password\":{\"expiryDays\":30}}' WHERE slug = 'platform' RETURNING id", connection, transaction))
+        {
+            var platform = (Guid)(await set.ExecuteScalarAsync())!;
+            await transaction.CommitAsync();
+
+            Assert.Null(await new PostgresOrganizationPasswordPolicy(pg.App, new PlatformCeilings()).ExpiryDaysAsync(platform, default));
+        }
+    }
+
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-23")]
@@ -110,6 +161,16 @@ internal sealed class TestPasswordPolicy : IOrganizationPasswordPolicy
     public int History { get; set; } = IOrganizationPasswordPolicy.HistoryFloor;
 
     public string[] Names { get; set; } = [];
+
+    /// <summary>Days for one organization only, so that a test changes nothing for the others.</summary>
+    public Dictionary<Guid, int> Expiry { get; } = [];
+
+    public HashSet<Guid> UnreadableExpiry { get; } = [];
+
+    public Task<int?> ExpiryDaysAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        UnreadableExpiry.Contains(organizationId)
+            ? Task.FromException<int?>(new InvalidOperationException("A password setting of the organization is not valid."))
+            : Task.FromResult(Expiry.TryGetValue(organizationId, out var days) ? days : (int?)null);
 
     public Task<int> MinimumLengthAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Minimum);
 

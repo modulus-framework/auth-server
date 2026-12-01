@@ -127,6 +127,13 @@ public static class SettingsValidator
             }
         }
 
+        // Optional: without it passwords do not expire.
+        if (s.Password is { } expiring && expiring.ContainsKey("expiryDays")
+            && (!TryInt(expiring, "expiryDays", out var expiry) || expiry is < IOrganizationPasswordPolicy.ExpiryMinDays or > IOrganizationPasswordPolicy.ExpiryMaxDays))
+        {
+            errors.Add(new("password.expiryDays", "settings.invalid_value", "Passwords can expire after 30 to 365 days."));
+        }
+
         if (!TryBool(s.Mfa, "required", out var mfa))
         {
             errors.Add(new("mfa.required", "settings.invalid_value"));
@@ -180,7 +187,7 @@ public static class SettingsValidator
     /// </summary>
     private static void RefuseWhatNothingEnforces(OrganizationSettingsDto s, List<ErrorDetail> errors)
     {
-        RefuseOtherNames("password", s.Password, errors, "minLength", "historyCount");
+        RefuseOtherNames("password", s.Password, errors, "minLength", "historyCount", "expiryDays");
         RefuseOtherNames("mfa", s.Mfa, errors, "required");
         RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes");
         RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "invitationLifetimeDays", "enabled");
@@ -267,7 +274,13 @@ public sealed class UpdateOrganizationSettingsHandler(
             return Result.Failure<SettingsResult>(Error.Validation("settings.invalid", "A settings document is required."));
         }
 
-        var details = SettingsValidator.Validate(command.Settings, ceilings);
+        var details = SettingsValidator.Validate(command.Settings, ceilings).ToList();
+        // The Platform Organization's passwords do not expire (FR-USR-003): the setting is refused there rather than stored and ignored (gap G-26).
+        if (context.Current.Slug == Create.OrganizationCreator.PlatformSlug && command.Settings.Password?.ContainsKey("expiryDays") == true)
+        {
+            details.Add(new("password.expiryDays", "settings.not_supported", "Passwords of the Platform Organization do not expire."));
+        }
+
         if (details.Count > 0)
         {
             return Result.Failure<SettingsResult>(Error.Validation("settings.invalid", "The settings are invalid or weaker than the platform policy.", details));

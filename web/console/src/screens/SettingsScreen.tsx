@@ -24,6 +24,8 @@ interface Loaded {
 interface Values {
   passwordMinLength: string;
   passwordHistory: string;
+  /** Empty: passwords do not expire. */
+  passwordExpiry: string;
   mfaRequired: boolean;
   sessionMinutes: string;
   selfRegistration: boolean;
@@ -41,6 +43,10 @@ const PASSWORD_MAX = 128;
 const HISTORY_MIN = 5;
 const HISTORY_MAX = 24;
 
+/** The fewest and most days after which a password may be made to expire. */
+const EXPIRY_MIN = 30;
+const EXPIRY_MAX = 365;
+
 /** The server's default when no session lifetime was ever stored, and the platform's default ceiling (30 days). A lower ceiling is reported by the server when saving. */
 const DEFAULT_SESSION_MINUTES = 720;
 const SESSION_MAX_MINUTES = 43200;
@@ -49,6 +55,7 @@ function valuesOf(document: SettingsDocument): Values {
   return {
     passwordMinLength: String(document.password["minLength"] ?? PASSWORD_MIN),
     passwordHistory: String(document.password["historyCount"] ?? HISTORY_MIN),
+    passwordExpiry: String(document.password["expiryDays"] ?? ""),
     mfaRequired: document.mfa["required"] === true,
     sessionMinutes: String(document.session["absoluteLifetimeMinutes"] ?? DEFAULT_SESSION_MINUTES),
     selfRegistration: document.registration["selfRegistration"] === true,
@@ -60,14 +67,24 @@ function changedFields(before: Values, after: Values): Partial<Values> {
   return Object.fromEntries(Object.entries(after).filter(([key, value]) => before[key as keyof Values] !== value)) as Partial<Values>;
 }
 
+/** Switching expiry off removes the setting: the API takes a number of days or nothing. */
+function withExpiry(password: Record<string, unknown>, chosen: string | undefined): Record<string, unknown> {
+  if (chosen === undefined) return password;
+  const { expiryDays: _, ...rest } = password;
+  return chosen === "" ? rest : { ...rest, expiryDays: Number(chosen) };
+}
+
 function withChanges(document: SettingsDocument, changes: Partial<Values>): SettingsDocument {
   return {
     ...document,
-    password: {
-      ...document.password,
-      ...(changes.passwordMinLength !== undefined ? { minLength: Number(changes.passwordMinLength) } : {}),
-      ...(changes.passwordHistory !== undefined ? { historyCount: Number(changes.passwordHistory) } : {}),
-    },
+    password: withExpiry(
+      {
+        ...document.password,
+        ...(changes.passwordMinLength !== undefined ? { minLength: Number(changes.passwordMinLength) } : {}),
+        ...(changes.passwordHistory !== undefined ? { historyCount: Number(changes.passwordHistory) } : {}),
+      },
+      changes.passwordExpiry,
+    ),
     mfa: { ...document.mfa, ...(changes.mfaRequired !== undefined ? { required: changes.mfaRequired } : {}) },
     session: { ...document.session, ...(changes.sessionMinutes !== undefined ? { absoluteLifetimeMinutes: Number(changes.sessionMinutes) } : {}) },
     registration: {
@@ -152,7 +169,8 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
   const passwordValid = /^\d{1,3}$/.test(values.passwordMinLength) && Number(values.passwordMinLength) >= PASSWORD_MIN && Number(values.passwordMinLength) <= PASSWORD_MAX;
   const historyValid = /^\d{1,2}$/.test(values.passwordHistory) && Number(values.passwordHistory) >= HISTORY_MIN && Number(values.passwordHistory) <= HISTORY_MAX;
   const sessionValid = /^\d{1,5}$/.test(values.sessionMinutes) && Number(values.sessionMinutes) >= 1 && Number(values.sessionMinutes) <= SESSION_MAX_MINUTES;
-  const valid = daysValid && passwordValid && historyValid && sessionValid;
+  const expiryValid = values.passwordExpiry === "" || (/^\d{2,3}$/.test(values.passwordExpiry) && Number(values.passwordExpiry) >= EXPIRY_MIN && Number(values.passwordExpiry) <= EXPIRY_MAX);
+  const valid = daysValid && passwordValid && historyValid && expiryValid && sessionValid;
   const edit = (change: Partial<Values>) => {
     setSaved(false);
     setValues({ ...values, ...change });
@@ -237,6 +255,23 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
             disabled={!canUpdate}
             onChange={(passwordHistory) => edit({ passwordHistory })}
           />
+          {!isPlatform && (
+            <NumberField
+              id="password-expiry"
+              label="Password expiry (days)"
+              min={EXPIRY_MIN}
+              max={EXPIRY_MAX}
+              value={values.passwordExpiry}
+              valid={expiryValid}
+              help={
+                expiryValid
+                  ? "Empty: passwords do not expire. From 30 to 365: a password older than this is replaced at the person's next sign-in, existing passwords included. Open sessions are not ended."
+                  : "Enter a whole number from 30 to 365, or leave it empty."
+              }
+              disabled={!canUpdate}
+              onChange={(passwordExpiry) => edit({ passwordExpiry })}
+            />
+          )}
           <NumberField
             id="session-lifetime"
             label="Sign-in session lifetime (minutes)"

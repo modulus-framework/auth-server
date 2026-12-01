@@ -25,6 +25,17 @@ public interface IOrganizationPasswordPolicy
     /// <summary>The most an organization may ask for in <c>settings.password.historyCount</c>: each one is a slow hash to compare at a reset.</summary>
     const int HistoryCeiling = 24;
 
+    /// <summary>The fewest and the most days an organization may choose in <c>settings.password.expiryDays</c>.</summary>
+    const int ExpiryMinDays = 30;
+
+    const int ExpiryMaxDays = 365;
+
+    /// <summary>
+    /// After how many days a password must be replaced at its next sign-in, or null when passwords do not expire: nothing chosen, or the Platform Organization. A stored value that is not
+    /// valid is an error, so that a sign-in is refused rather than let past the rule.
+    /// </summary>
+    Task<int?> ExpiryDaysAsync(Guid organizationId, CancellationToken cancellationToken);
+
     /// <summary>All the rules at once, for whoever is about to set a password.</summary>
     Task<OrganizationPasswordRules> RulesAsync(Guid organizationId, CancellationToken cancellationToken);
 }

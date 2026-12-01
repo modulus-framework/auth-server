@@ -55,6 +55,8 @@ public class IdentityTests
 
     private sealed class Passwords(int platformMinimum) : IOrganizationPasswordPolicy
     {
+        public Task<int?> ExpiryDaysAsync(Guid organizationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public int PlatformMinimumLength => platformMinimum;
 
         // Setup runs before the Platform Organization can be read by another connection, so its settings must not be asked for.

@@ -277,6 +277,96 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.NotNull(browser.Cookie("__Host-synvro_session"));
     }
 
+    private Task SetPasswordAgeAsync(Guid user, int days) =>
+        ExecAsync("UPDATE users.password_credentials SET changed_at = now() - make_interval(days => @d) WHERE user_id = @u", ("d", days), ("u", user));
+
+    [Theory]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-43")]
+    [InlineData(90, 91, true)]
+    [InlineData(90, 89, false)]
+    [InlineData(null, 4000, false)]
+    public async Task A_password_older_than_the_expiry_in_force_is_replaced_at_the_next_sign_in(int? expiry, int age, bool asked)
+    {
+        var username = "aged-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        await SetPasswordAgeAsync(userId, age);
+        if (expiry is { } days)
+        {
+            _passwordPolicy.Expiry[OrgA] = days;
+        }
+
+        var (browser, response, html, returnUrl) = await PasswordStepAsync(await CreateSpaAsync(OrgA), username, Pkce().Challenge);
+
+        Assert.Equal(asked ? HttpStatusCode.OK : HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(asked ? "0" : "1", await AllSessionsAsync(userId));
+        // Expiry marks nothing: it follows the setting in force at each sign-in.
+        Assert.Equal("false", await MarkedAsync(userId));
+        if (asked)
+        {
+            Assert.Contains(ForcedTitle, html, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Redirect, (await ChooseAsync(browser, html, returnUrl, Chosen)).StatusCode);
+            var (_, again) = await SignInWithAsync(await CreateSpaAsync(OrgA), username, Chosen);
+            Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        }
+    }
+
+    private async Task<(Browser Browser, HttpResponseMessage Response)> SignInWithAsync(string clientId, string username, string password)
+    {
+        var browser = new Browser(_host);
+        var authorize = await browser.GetAsync(AuthorizeUrl(clientId, Pkce().Challenge));
+        var html = await (await browser.GetAsync(authorize.Headers.Location!.OriginalString)).Content.ReadAsStringAsync();
+        var returnUrl = WebUtility.HtmlDecode(ReturnField().Match(html).Groups[1].Value);
+        return (browser, await browser.PostAsync("/auth/login", new Dictionary<string, string> { ["username"] = username, ["password"] = password, ["return_url"] = returnUrl, ["csrf"] = CsrfField().Match(html).Groups[1].Value }));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-43")]
+    public async Task Expiry_leaves_open_sessions_and_refresh_token_exchanges_alone()
+    {
+        var username = "open-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        var clientId = await CreateSpaAsync(OrgA, "offline_access");
+        var (verifier, challenge) = Pkce();
+        var browser = new Browser(_host);
+        var authorizeUrl = AuthorizeUrl(clientId, challenge).Replace("scope=openid%20profile", "scope=openid%20profile%20offline_access", StringComparison.Ordinal);
+        var login = await (await browser.GetAsync((await browser.GetAsync(authorizeUrl)).Headers.Location!.OriginalString)).Content.ReadAsStringAsync();
+        var signedIn = await browser.PostAsync("/auth/login", new Dictionary<string, string> { ["username"] = username, ["password"] = Password, ["return_url"] = WebUtility.HtmlDecode(ReturnField().Match(login).Groups[1].Value), ["csrf"] = CsrfField().Match(login).Groups[1].Value });
+        var code = Param((await browser.GetAsync(signedIn.Headers.Location!.OriginalString)).Headers.Location!, "code");
+        var exchanged = await browser.TokenAsync(new() { ["grant_type"] = "authorization_code", ["code"] = code, ["code_verifier"] = verifier, ["client_id"] = clientId, ["redirect_uri"] = Redirect });
+        var refresh = System.Text.Json.JsonDocument.Parse(await exchanged.Content.ReadAsStringAsync()).RootElement.GetProperty("refresh_token").GetString()!;
+        await SetPasswordAgeAsync(userId, 400);
+        _passwordPolicy.Expiry[OrgA] = 30;
+
+        var refreshed = await browser.TokenAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = clientId });
+
+        Assert.True(refreshed.IsSuccessStatusCode, await refreshed.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/auth/account/security")).StatusCode);
+        Assert.StartsWith(Redirect, (await browser.GetAsync(authorizeUrl)).Headers.Location!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-44")]
+    public async Task While_the_stored_expiry_is_not_valid_no_password_sign_in_gets_a_session()
+    {
+        var username = "closed-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        var clientId = await CreateSpaAsync(OrgA);
+        _passwordPolicy.UnreadableExpiry.Add(OrgA);
+
+        var attempt = await Record.ExceptionAsync(async () =>
+        {
+            var (_, response) = await SignInWithAsync(clientId, username, Password);
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        });
+
+        // The test server hands an unhandled failure to its caller; the product's host answers 500.
+        Assert.True(attempt is null or InvalidOperationException, attempt?.ToString());
+        Assert.Equal("0", await AllSessionsAsync(userId));
+    }
+
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-40")]

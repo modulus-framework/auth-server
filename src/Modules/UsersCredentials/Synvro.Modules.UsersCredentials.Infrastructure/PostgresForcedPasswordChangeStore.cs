@@ -20,12 +20,14 @@ public sealed class PostgresForcedPasswordChangeStore(NpgsqlDataSource dataSourc
         WHERE s.token_hash = @token AND s.expires_at > @now AND u.status = 'Active' AND u.row_version = s.user_version AND c.changed_at = s.password_changed_at
         """;
 
-    public async Task<bool> OpenIfMarkedAsync(Guid organizationId, Guid userId, byte[] tokenHash, IReadOnlyList<string> amr, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    public async Task<bool> OpenIfRequiredAsync(Guid organizationId, Guid userId, byte[] tokenHash, IReadOnlyList<string> amr, DateTimeOffset? setBefore, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
     {
         await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
-        await using (var marked = scope.Command("SELECT 1 FROM users.password_credentials WHERE user_id = @u AND must_change"))
+        await using (var marked = scope.Command("SELECT 1 FROM users.password_credentials WHERE user_id = @u AND (must_change OR changed_at < @before)"))
         {
             marked.Parameters.AddWithValue("u", userId);
+            // Without an expiry @before is null, which nothing is earlier than.
+            marked.Parameters.Add(new NpgsqlParameter("before", NpgsqlDbType.TimestampTz) { Value = (object?)setBefore ?? DBNull.Value });
             if (await marked.ExecuteScalarAsync(cancellationToken) is null)
             {
                 return false;
@@ -39,7 +41,7 @@ public sealed class PostgresForcedPasswordChangeStore(NpgsqlDataSource dataSourc
             await earlier.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        // The status is not asked here: a mark holds the sign-in back whatever it is, and the step is only usable while the user is Active.
+        // The status is not asked here: a mark or an expiry holds the sign-in back whatever it is, and the step is only usable while the user is Active.
         await using (var open = scope.Command(
             """
             INSERT INTO users.password_change_challenges (token_hash, organization_id, user_id, amr, password_changed_at, user_version, created_at, expires_at)

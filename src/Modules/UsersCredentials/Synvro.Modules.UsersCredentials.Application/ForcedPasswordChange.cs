@@ -12,8 +12,11 @@ public sealed record OpenForcedChange(Guid UserId, IReadOnlyList<string> Amr, st
 /// <summary>Persistence of the change a sign-in is held back for (FR-USR-003). Each call is its own transaction in one organization.</summary>
 public interface IForcedPasswordChangeStore
 {
-    /// <summary>When the user's password is marked, stores a step in place of any the user had, bound to the password and the account as they are now, and answers true.</summary>
-    Task<bool> OpenIfMarkedAsync(Guid organizationId, Guid userId, byte[] tokenHash, IReadOnlyList<string> amr, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
+    /// <summary>
+    /// When the user's password is marked, or was set before <paramref name="setBefore"/> (expiry), stores a step in place of any the user had, bound to the password and the account as
+    /// they are now, and answers true.
+    /// </summary>
+    Task<bool> OpenIfRequiredAsync(Guid organizationId, Guid userId, byte[] tokenHash, IReadOnlyList<string> amr, DateTimeOffset? setBefore, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
 
     /// <summary>The step, while it has not expired, the user is Active, and neither the password nor the account's status has changed since it began.</summary>
     Task<OpenForcedChange?> FindAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken);
@@ -25,7 +28,7 @@ public interface IForcedPasswordChangeStore
     Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string newPasswordHash, string algorithm, int historyCount, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
 }
 
-/// <summary>FR-USR-003, forced change (owner decisions 2026-12-01). It ends no session: after an administrator's request they have ended already.</summary>
+/// <summary>FR-USR-003, forced change and expiry (owner decisions 2026-12-01). It ends no session: after an administrator's request they have ended already.</summary>
 public sealed class ForcedPasswordChangeService(
     IForcedPasswordChangeStore store,
     IPasswordResetStore history,
@@ -41,7 +44,10 @@ public sealed class ForcedPasswordChangeService(
     {
         var value = KnownBrowserCookie.NewValue(); // 32 random bytes
         var now = time.GetUtcNow();
-        return await store.OpenIfMarkedAsync(organizationId, userId, KnownBrowserCookie.Hash(value), amr, now, now + IForcedPasswordChange.Lifetime, cancellationToken) ? value : null;
+        // An expiry that cannot be read throws: the sign-in is refused rather than let past the rule (AS-USR-44).
+        var expiry = await passwords.ExpiryDaysAsync(organizationId, cancellationToken);
+        DateTimeOffset? setBefore = expiry is { } days ? now.AddDays(-days) : null;
+        return await store.OpenIfRequiredAsync(organizationId, userId, KnownBrowserCookie.Hash(value), amr, setBefore, now, now + IForcedPasswordChange.Lifetime, cancellationToken) ? value : null;
     }
 
     public async Task<bool> IsOpenAsync(Guid organizationId, string? challenge, CancellationToken cancellationToken) =>

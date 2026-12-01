@@ -77,6 +77,8 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
 
     private readonly TestSessionPolicy _sessionPolicy = new();
 
+    private readonly TestPasswordPolicy _passwordPolicy = new();
+
     private sealed class Admin : ICurrentActor
     {
         public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
@@ -122,7 +124,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSynvroHttp(); // the real, per-request correlation context
                     s.AddSingleton<IClock, UtcClock>();
-                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(new TestPasswordPolicy());
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(_passwordPolicy);
                     s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
                 })
                 .Configure(app =>

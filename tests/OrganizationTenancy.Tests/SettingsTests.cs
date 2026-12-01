@@ -59,11 +59,11 @@ public class SettingsTests
         public DateTimeOffset UtcNow => new(2026, 11, 21, 12, 0, 0, TimeSpan.Zero);
     }
 
-    private sealed class Context(OrganizationId id) : IOrganizationContext, IOrganizationContextAccessor
+    private sealed class Context(OrganizationId id, string slug) : IOrganizationContext, IOrganizationContextAccessor
     {
         public OrganizationId OrganizationId => id;
 
-        public string Slug => "acme";
+        public string Slug => slug;
 
         public Uri Issuer => new("https://acme.auth.localhost/");
 
@@ -72,7 +72,7 @@ public class SettingsTests
 
     private sealed class Harness
     {
-        public Harness(PlatformCeilings? ceilings = null, bool allowed = true)
+        public Harness(PlatformCeilings? ceilings = null, bool allowed = true, string slug = "acme")
         {
             Organization = Organization.Create(OrganizationId.New(), "Acme", "acme", "acme.auth.localhost", _ => false, new Clock().UtcNow, null).Value;
             Repository.AddAsync(Organization, default).GetAwaiter().GetResult();
@@ -87,7 +87,7 @@ public class SettingsTests
             services.AddSingleton<ICurrentActor, Actor>();
             services.AddSingleton<ICorrelationContext, Correlation>();
             services.AddSingleton<IClock, Clock>();
-            services.AddSingleton<IOrganizationContextAccessor>(new Context(Organization.Id));
+            services.AddSingleton<IOrganizationContextAccessor>(new Context(Organization.Id, slug));
             services.AddSingleton(ceilings ?? new PlatformCeilings());
             services.AddScoped<ICommandHandler<UpdateOrganizationSettingsCommand, SettingsResult>, UpdateOrganizationSettingsHandler>();
             services.AddScoped<OrganizationSettingsReader>();
@@ -204,6 +204,57 @@ public class SettingsTests
         var h = new Harness();
 
         Assert.True((await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Password["historyCount"] = count), 1))).IsSuccess);
+    }
+
+    // The same validator refuses a saved and an imported document.
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-44")]
+    [InlineData("29")]
+    [InlineData("366")]
+    [InlineData("0")]
+    [InlineData("90.5")]
+    [InlineData("\"90\"")]
+    [InlineData("null")]
+    public async Task A_password_expiry_that_is_not_a_whole_number_from_30_to_365_days_is_refused(string json)
+    {
+        var h = new Harness();
+        var document = Valid(s => s.Password["expiryDays"] = System.Text.Json.Nodes.JsonNode.Parse(json));
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(document, 1));
+
+        Assert.Contains(result.Error.Details, d => d.Field == "password.expiryDays" && d.Code == "settings.invalid_value");
+        Assert.Contains(SettingsValidator.Validate(document, new PlatformCeilings()), d => d.Field == "password.expiryDays");
+        Assert.Empty(h.Repository.Settings);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-USR-44")]
+    [InlineData(30)]
+    [InlineData(365)]
+    public async Task A_password_expiry_from_30_to_365_days_is_accepted_and_none_is_the_default(int days)
+    {
+        var h = new Harness();
+
+        Assert.False(SettingsDocument.Default().Password.ContainsKey("expiryDays"));
+        Assert.True((await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Password["expiryDays"] = days), 1))).IsSuccess);
+    }
+
+    // The Platform Organization's passwords do not expire, so the setting is refused there rather than stored and ignored (G-26).
+    [Fact]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("AS", "AS-USR-44")]
+    public async Task The_Platform_Organization_cannot_set_a_password_expiry()
+    {
+        var h = new Harness(slug: "platform");
+
+        var refused = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Password["expiryDays"] = 90), 1));
+
+        Assert.Contains(refused.Error.Details, d => d is { Field: "password.expiryDays", Code: "settings.not_supported" });
+        Assert.Empty(h.Repository.Settings);
+        Assert.True((await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(), 1))).IsSuccess);
     }
 
     // AS-RLM-10: weaker than the platform ceiling → 422; stale row version → 409.

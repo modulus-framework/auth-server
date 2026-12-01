@@ -82,7 +82,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - *(owner, 2026-12-01)* A password chosen at that step sends the security email, as other password changes do; the text does not say that sessions were ended. The step ends no session: after an administrator's request they ended already, and expiry affects none (AS-USR-43). It stores the same audit record, `user.password.change`.
 
 **Optional expiry.**
-- `settings.password.expiryDays`: a whole number from 30 to 365; absent means off, the default. The Console's settings screen offers it. The Platform Organization has no settings, so its passwords do not expire.
+- `settings.password.expiryDays`: a whole number from 30 to 365; absent means off, the default. The Console's settings screen offers it. The Platform Organization has no settings, so its passwords do not expire. *(Implementation, 2026-12-01: its settings can in fact be saved, so there the setting is refused with `settings.not_supported`, ignored if stored anyway, and not offered by the Console. This keeps both this sentence and the rule that nothing unenforced is stored.)*
 - A password older than the number in force, counted from when it was last set, is treated at the **next password sign-in** like a marked one. Open sessions, refresh tokens and authorization requests that use them are not affected. Turning expiry on or shortening it applies to existing passwords at once.
 - If the setting cannot be read or is not valid, a password sign-in is refused (fails closed), as for other settings.
 - **Fix needed:** converting a stored hash at sign-in must no longer update `changed_at`. Accounts already converted carry the conversion date, so they expire later than their real age says.

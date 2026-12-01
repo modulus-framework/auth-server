@@ -64,6 +64,7 @@ const days = () => screen.getByRole("spinbutton", { name: /invitation/i }) as HT
 const passwordLength = () => screen.getByRole("spinbutton", { name: "Minimum password length" }) as HTMLInputElement;
 const history = () => screen.getByRole("spinbutton", { name: "Passwords that cannot be reused" }) as HTMLInputElement;
 const lifetime = () => screen.getByRole("spinbutton", { name: "Sign-in session lifetime (minutes)" }) as HTMLInputElement;
+const expiry = () => screen.getByRole("spinbutton", { name: "Password expiry (days)" }) as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
 const loaded = () => screen.findByRole("heading", { name: "Organization settings" });
 
@@ -78,7 +79,8 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(passwordLength().value).toBe("14");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(lifetime().value).toBe("600");
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(4);
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(5);
+    expect(expiry().value).toBe("");
     expect(history().value).toBe("5");
     expect(screen.queryByText(/origin|recovery|issuer/i)).toBeNull();
     expect(save().disabled).toBe(true);
@@ -221,6 +223,45 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(history().getAttribute("aria-invalid")).toBe("true");
   });
 
+  it("saves a password expiry as a number [AS=AS-USR-44]", async () => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.type(expiry(), "90");
+    await user.click(save());
+
+    expect(await screen.findByText("Settings saved.")).toBeDefined();
+    expect(puts[0]!.body).toEqual({ ...document(), password: { minLength: 14, expiryDays: 90 } });
+    expect(expiry().value).toBe("90");
+  });
+
+  it("switches password expiry off by removing the setting [AS=AS-USR-43]", async () => {
+    stored = { ...document(), password: { minLength: 14, expiryDays: 120 } as ReturnType<typeof document>["password"] };
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    expect(expiry().value).toBe("120");
+    await user.clear(expiry());
+    await user.click(save());
+
+    expect(await screen.findByText("Settings saved.")).toBeDefined();
+    expect(puts[0]!.body).toEqual(document());
+  });
+
+  it.each(["29", "366", "90.5", "0"])("does not save a password expiry of '%s' days [AS=AS-USR-44]", async (value) => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.type(expiry(), value);
+
+    expect(save().disabled).toBe(true);
+    expect(expiry().getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Enter a whole number from 30 to 365, or leave it empty.")).toBeDefined();
+  });
+
   it("is read-only without the update permission", async () => {
     show({ canUpdate: false });
     await loaded();
@@ -233,6 +274,13 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(lifetime().disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.getByText("You can view these settings but not change them.")).toBeDefined();
+  });
+
+  it("does not offer password expiry for the Platform Organization [AS=AS-USR-44]", async () => {
+    show({ isPlatform: true });
+    await loaded();
+
+    expect(screen.queryByRole("spinbutton", { name: "Password expiry (days)" })).toBeNull();
   });
 
   it("does not offer self-registration for the Platform Organization", async () => {
