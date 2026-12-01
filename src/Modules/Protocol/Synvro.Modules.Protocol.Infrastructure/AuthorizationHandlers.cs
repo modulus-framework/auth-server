@@ -76,6 +76,13 @@ public sealed class ValidateClientPolicy : IOpenIddictServerHandler<ValidateAuth
             return default;
         }
 
+        // AS-APP-17, in the same way: the account scope goes to the Account Portal client only, whatever is stored.
+        if (context.Request.GetScopes().Contains(AccountBearer.Scope) && !application.IsAccountPortal)
+        {
+            context.Reject(Errors.InvalidScope, "A requested scope is not allowed for this client.");
+            return default;
+        }
+
         if (!application.FirstParty)
         {
             context.Reject(Errors.AccessDenied, "User consent is required and is not available yet.");

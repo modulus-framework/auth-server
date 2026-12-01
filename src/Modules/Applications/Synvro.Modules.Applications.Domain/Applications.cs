@@ -130,6 +130,18 @@ public static class AdminAccess
         Error.Validation("application.admin_scope_reserved", "Only the platform's admin sign-in client may receive the admin scope when a person signs in. A machine client may have it.");
 }
 
+/// <summary>The scope of the account API. It belongs to the organization's Account Portal client alone: no other may have it, to sign people in or to act for itself (FR-APP-008, AS-APP-17).</summary>
+public static class AccountAccess
+{
+    public const string Scope = "account";
+
+    internal static bool IsReservedUse(IReadOnlyList<string> scopes, string? systemPurpose) =>
+        systemPurpose != SystemPurposes.AccountPortal && scopes.Contains(Scope, StringComparer.Ordinal);
+
+    internal static Error Reserved() =>
+        Error.Validation("application.account_scope_reserved", "Only the platform's Account Portal client may have the account scope.");
+}
+
 /// <summary>Why the platform itself owns a client. A client with a purpose is managed by the platform, not by the organization's administrators.</summary>
 public static class SystemPurposes
 {
@@ -263,6 +275,11 @@ public sealed class OAuthApplication
             return Result.Failure<OAuthApplication>(AdminAccess.Reserved());
         }
 
+        if (AccountAccess.IsReservedUse(scopeList, systemPurpose))
+        {
+            return Result.Failure<OAuthApplication>(AccountAccess.Reserved());
+        }
+
         return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris) { SystemPurpose = systemPurpose });
     }
 
@@ -314,6 +331,11 @@ public sealed class OAuthApplication
         if (AdminAccess.IsReservedUse(newGrants, newScopes, SystemPurpose))
         {
             return Result.Failure(AdminAccess.Reserved());
+        }
+
+        if (AccountAccess.IsReservedUse(newScopes, SystemPurpose))
+        {
+            return Result.Failure(AccountAccess.Reserved());
         }
 
         Name = newName;

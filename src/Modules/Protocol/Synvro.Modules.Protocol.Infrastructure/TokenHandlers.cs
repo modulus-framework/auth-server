@@ -113,6 +113,13 @@ public sealed class HandleTokenRequest(
         var request = handlerContext.Request!;
         if (request.IsClientCredentialsGrantType() && handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.ClientProperty) is ProtocolClient client)
         {
+            // AS-APP-17: no client acts for itself with the account scope, the Account Portal's included. The account API is for a signed-in person.
+            if (request.GetScopes().Contains(AccountBearer.Scope))
+            {
+                handlerContext.Reject(Errors.InvalidScope, "A requested scope is not allowed for this client.");
+                return;
+            }
+
             var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
             identity.SetClaim(Claims.Subject, client.ClientId);
             identity.SetScopes(request.GetScopes());
@@ -150,6 +157,13 @@ public sealed class HandleTokenRequest(
             // FR-APP-008 again at the exchange: a grant issued before this rule, or to a client that is no longer the admin sign-in client, gets no admin token.
             if (source.HasScope(AdminBearer.Scope)
                 && handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.UserClientProperty) is not ProtocolApplication { MayActAsAdministrator: true })
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
+            if (source.HasScope(AccountBearer.Scope)
+                && handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.UserClientProperty) is not ProtocolApplication { IsAccountPortal: true })
             {
                 handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
                 return;

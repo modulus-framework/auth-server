@@ -36,6 +36,12 @@ public interface ISessionService
 /// <summary>For a user who changes their own password and stays signed in where they did it (FR-USR-003).</summary>
 public interface ISessionRotation
 {
+    /// <summary>
+    /// The session by id while it is live: not ended, not idle too long and within its lifetime; null otherwise, and for one of another organization. For a token that was issued under
+    /// it (the account API). It does not count as use of the session.
+    /// </summary>
+    Task<SessionInfo?> FindLiveAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+
     /// <summary>Ends every session of the user but <paramref name="keepSessionId"/>. Returns how many were ended.</summary>
     Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken);
 

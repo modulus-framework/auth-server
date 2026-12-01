@@ -79,7 +79,7 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 
         var record = await store.FindByHashAsync(organizationId, Hash(token), cancellationToken);
         var now = time.GetUtcNow();
-        if (record is null || record.RevokedAt is not null || now - record.LastSeenAt >= policy.IdleTimeout || !await WithinLifetimeAsync(organizationId, record, now, cancellationToken))
+        if (record is null || !await IsLiveAsync(organizationId, record, now, cancellationToken))
         {
             return null;
         }
@@ -95,6 +95,15 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
     public async Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) =>
         await store.FindByIdAsync(organizationId, sessionId, cancellationToken) is { } record
         && await WithinLifetimeAsync(organizationId, record, time.GetUtcNow(), cancellationToken);
+
+    public async Task<SessionInfo?> FindLiveAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        var record = await store.FindByIdAsync(organizationId, sessionId, cancellationToken);
+        return record is not null && await IsLiveAsync(organizationId, record, time.GetUtcNow(), cancellationToken) ? ToInfo(record) : null;
+    }
+
+    private async Task<bool> IsLiveAsync(Guid organizationId, SessionRecord record, DateTimeOffset now, CancellationToken cancellationToken) =>
+        record.RevokedAt is null && now - record.LastSeenAt < policy.IdleTimeout && await WithinLifetimeAsync(organizationId, record, now, cancellationToken);
 
     public async Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken)
     {

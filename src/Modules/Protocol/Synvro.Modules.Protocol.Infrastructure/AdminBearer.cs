@@ -50,6 +50,8 @@ public static class AdminBearer
     public static IServiceCollection AddAdminBearer(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<AccountCallerHolder>();
+        services.AddScoped<IAccountCallerAccessor>(sp => sp.GetRequiredService<AccountCallerHolder>());
         services.AddScoped<AdminCallerHolder>();
         services.AddScoped<IAdminCallerAccessor>(sp => sp.GetRequiredService<AdminCallerHolder>());
         services.TryAddSingleton(TimeProvider.System);
@@ -71,7 +73,9 @@ public static class AdminBearer
     internal static IApplicationBuilder UseAdminBearerRewrite(this IApplicationBuilder app) =>
         app.Use(async (http, next) =>
         {
-            if (http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal) && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            // The account API's tokens are validated in the same way (AccountBearer).
+            if ((http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal) || http.Request.Path.StartsWithSegments(AccountBearer.Prefix, StringComparison.Ordinal))
+                && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             {
                 http.Items[OriginalPath] = http.Request.Path;
                 http.Items[OriginalMethod] = http.Request.Method;

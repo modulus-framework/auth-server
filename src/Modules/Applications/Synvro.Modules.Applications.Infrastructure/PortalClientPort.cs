@@ -36,13 +36,12 @@ public sealed class PortalClientPort(IServiceScopeFactory scopes, TimeProvider t
             }
 
             var clientId = ClientSecrets.Base64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
-            var created = OAuthApplication.Create(organizationId, clientId, name, ApplicationType.Web, null, redirectUris, ["openid", "profile", "email"], true, null);
+            var created = OAuthApplication.Create(organizationId, clientId, name, ApplicationType.Web, null, redirectUris, ["openid", "profile", "email", AccountAccess.Scope], true, null, SystemPurposes.AccountPortal);
             if (created.IsFailure)
             {
                 throw new InvalidOperationException("portal client refused: " + created.Error.Code);
             }
 
-            created.Value.MarkSystemManaged(SystemPurposes.AccountPortal);
             var now = time.GetUtcNow();
             var issued = services.GetRequiredService<ClientSecrets>().Issue(now) ?? throw new InvalidOperationException("portal client needs a configured client secret pepper");
             created.Value.AddCredential(issued.Credential);

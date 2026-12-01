@@ -5,7 +5,8 @@ public sealed record ProtocolClient(string ClientId, IReadOnlySet<string> Allowe
 
 /// <summary>
 /// A registered, active application as the protocol layer sees it (FR-APP-001/003). <c>MayActAsAdministrator</c> is true only for the platform's admin sign-in client: no other client may
-/// receive the <c>admin</c> scope when a person signs in (FR-APP-008). False unless the directory says otherwise.
+/// receive the <c>admin</c> scope when a person signs in (FR-APP-008). <c>IsAccountPortal</c> is true only for the Account Portal client: no other receives the <c>account</c> scope. Both are
+/// false unless the directory says otherwise.
 /// </summary>
 public sealed record ProtocolApplication(
     string ClientId,
@@ -18,7 +19,8 @@ public sealed record ProtocolApplication(
     string? BackchannelLogoutUri = null,
     bool MfaRequired = false,
     bool MayActAsAdministrator = false,
-    Guid? ApplicationId = null);
+    Guid? ApplicationId = null,
+    bool IsAccountPortal = false);
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,
@@ -54,6 +56,15 @@ public interface IUserTokenRevoker
 public interface IClientTokenRevoker
 {
     Task<int> RevokeForClientAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);
+}
+
+/// <summary>The person behind a usable account API token (FR-USR-003), and the live session it was issued under.</summary>
+public sealed record AccountCaller(Guid UserId, Guid SessionId, IReadOnlyList<string> Amr);
+
+/// <summary>The caller of the current account API request, or null. Filled by the account bearer middleware of module 007.</summary>
+public interface IAccountCallerAccessor
+{
+    AccountCaller? Current { get; }
 }
 
 /// <summary>The caller behind a valid admin-API bearer token (FR-API-002): a user, or (<see cref="IsClient"/>) an integration client from a client-credentials token, in which case <c>UserId</c> is the application id, <c>AuthTime</c> is the issue time and <c>Amr</c> is empty (so step-up is never satisfied).</summary>
