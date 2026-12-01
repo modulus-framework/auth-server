@@ -269,7 +269,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change own password (re-authentication required) */
+        /**
+         * Change own password (re-authentication required)
+         * @description Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live; the user is the token's subject. A user with an authenticator needs a token that passed the second step (403 `account.second_step_required`). The current password is always required: a wrong one counts towards the account's lockout, and a lock gives the same answer (422 `user.current_password_wrong`). On success the session behind the token stays; every other session and all refresh tokens end, and a security email is sent. 10 requests a minute and 30 in 10 minutes for each user.
+         */
         post: operations["changePassword"];
         delete?: never;
         options?: never;
@@ -1415,6 +1418,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
         };

@@ -2,6 +2,12 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-01: module 004, the account password operation as built (additive)
+- **Accepted by:** the owner, 2026-12-01 (`proposal-password-change.md`, Q2 and Q8).
+- **Contract version:** `1.0.0-draft.2` to `1.0.0-draft.3`.
+- **Added:** the `403` response of `changePassword`, and its description. The operation had never been implemented.
+- **Behaviour without a schema change (module 008):** the scope name `account` is reserved. An application other than an Account Portal client that already has a scope of this name can no longer use it: authorization and token requests for it are refused, and saving the application with it answers 422 `application.account_scope_reserved`.
+
 ## 2026-12-01: module 001, password expiry setting (description only)
 - **Accepted by:** the owner, 2026-12-01 (`proposal-password-change.md`, spec 004 FR-USR-003).
 - **Contract version:** `1.0.0-draft.8` to `1.0.0-draft.9`. The schema is unchanged (`password` already takes additional properties).
