@@ -97,3 +97,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Slice (2026-11-29): admin access ends 8 hours after sign-in (AS-SES-20, spec 011).** At authorize, at the token endpoint (grant refused, access token lifetime capped to the time left) and in the admin bearer check.
 
 **Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0008: the hosts delete no protocol client or scope.
+
+**Slice (2026-12-01, spec 004 FR-USR-003, password change):** the `account` scope goes only to the Account Portal client in a user sign-in, and to no service client; `AccountBearer` authenticates `/account/v1/*` and requires the token's session to be live (AS-USR-46, AS-APP-17).

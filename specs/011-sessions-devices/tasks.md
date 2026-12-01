@@ -54,3 +54,5 @@ Open: per-organization policies (FR-SES-002), concurrent-session limit with `blo
 - [ ] T034 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
 
 **Slice (2026-11-29): the administrators' limit of 8 hours (AS-SES-20, part of FR-SES-002).** A limit on admin access counted from `auth_time` (owner decision), enforced in module 007: authorize, code and refresh token exchange, the access token's lifetime, and the admin API. Tests: `AuthorizationCodeTests.AdminSessionLimit.cs` (real OpenIddict pipeline and PostgreSQL, sessions faked); each of the four checks was removed in turn and a test failed. Not run against a real stack for 8 hours. Compose smoke and tenant checks passed on Linux; the invitation, mail, MFA, registration and Console checks and the browser run passed on Windows with Docker Desktop later the same day.
+
+**Slice (2026-12-01, spec 004 FR-USR-003, password change):** `ISessionRotation.FindLiveAsync` answers whether a session is still live, for the account API; a password change keeps only the session that made it.

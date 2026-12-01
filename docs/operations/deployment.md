@@ -197,6 +197,14 @@ Attempted changes that are refused for access are stored in the audit trail, at 
 - **Not measured:** a client that keeps retrying something it may not do also raises `AuditRefusalRecordsLimited`.
 - **One unscraped instance among several is not seen**, and the alerts do not name a caller: use the web log.
 
+### Password change, forced change and expiry (upgrade, 2026-12-01)
+**Not yet tried on the Compose stack or with a migrator that is not a superuser** (spec 004 T-PWC7).
+- **Run the migrator first:** users `0013_must_change.sql`, applications `0010_account_scope.sql`.
+- **The scope name `account` is now reserved.** An application other than an Account Portal client that has a scope of this name is refused it at sign-in and token requests, and cannot be saved with it (`application.account_scope_reserved`). Before upgrading, look for such applications with a role that sees every organization: `SELECT a.organization_id, a.client_id FROM apps.applications a JOIN apps.application_scopes s ON s.application_id = a.id WHERE s.scope_name = 'account' AND a.system_purpose IS DISTINCT FROM 'account-portal';`
+- Every initial password an administrator sets from now on must be replaced at the first sign-in. Earlier ones are not marked.
+- Expiry is off by default (`settings.password.expiryDays`, 30 to 365). It applies at the next password sign-in, also to existing passwords. A stored value that is not valid refuses password sign-ins.
+- **Rollback:** an older release ignores the mark and expiry, so users who had to change their password can sign in without doing so.
+
 ### Breached-password list (web host)
 Synvro refuses a **new** password that is on your list: at first-run setup, user creation, invitation acceptance, password reset and self-registration. **No list comes with Synvro and none is configured by default**: until you add one, known breached passwords are accepted.
 

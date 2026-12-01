@@ -50,7 +50,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ### Account Portal client (owner decision, 2026-11-25)
 - Redirect URI: exactly `https://{host}/account/callback`, where `{host}` is the organization's registered canonical (primary) hostname. Exact matching; no wildcards.
-- Scopes: `openid profile email`. *(Owner, 2026-12-01: also the reserved `account` scope, which only this client gets in a user sign-in; spec 004, FR-USR-003. Not built yet.)*
+- Scopes: `openid profile email`. *(Owner, 2026-12-01: also the reserved `account` scope, which only this client gets in a user sign-in; spec 004, FR-USR-003. The platform side is built: the client has the scope and `/account/v1/password:change` accepts its tokens. The Account Portal does not call it yet.)*
 - The client secret is stored in OpenBao only. If storing it fails, no client is created (fail closed).
 - The secret is never returned by an API, logged or placed in front-end configuration. Reading it is restricted to authorized platform services.
 - Each organization has its own client, isolated from every other organization's.

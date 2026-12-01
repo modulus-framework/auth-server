@@ -115,5 +115,7 @@ Each task: tests first, then code, build and tests green, its own commit.
 - [x] T-PWC3 `must_change`: storage, sign-in step, initial passwords `[FR-USR-003]` (AS-USR-39, 40, 42).
 - [x] T-PWC4 The administrator operation, its permission and contract `[FR-USR-003]` (AS-USR-41).
 - [x] T-PWC5 Expiry setting, sign-in rule and Console field `[FR-USR-003]` (AS-USR-43, 44).
-- [ ] T-PWC6 The `account` scope and `/account/v1/password:change` `[FR-USR-003, FR-APP-008]` (AS-USR-46, AS-APP-17).
-- [ ] T-PWC7 Compose check through the stack, deployment notes, status and gap documents.
+- [x] T-PWC6 The `account` scope and `/account/v1/password:change` `[FR-USR-003, FR-APP-008]` (AS-USR-46, AS-APP-17).
+- [~] T-PWC7 Compose check through the stack, deployment notes, status and gap documents.
+
+**Slice (2026-12-01):** T-PWC1 to T-PWC6 built. Users migration `0013_must_change.sql`; applications migration `0010_account_scope.sql`. Deployment notes, the status and gap documents are updated in short form. **Open:** the Compose check (none has run since this work started), `data-model.md` (the `must_change` column and `users.password_change_challenges`), `traceability.csv` status, and a mutation check of the T-PWC6 safeguards.

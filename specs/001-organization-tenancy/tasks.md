@@ -94,3 +94,5 @@ Ordered; each starts with its failing tests. **Erasure stays off, and the presen
 - The owner's decision: the privacy confirmation (spec section 9). The write restriction is E010 to E012; what it leaves is G-39.
 - The runbook's preparation step tells the owners of organizations marked for deletion before E008.
 - **Limit:** a run works through organizations one after another, so a very large one delays the others in that run.
+
+**Slice (2026-12-01, spec 004 FR-USR-003, password change):** `settings.password.expiryDays` (30 to 365) is validated and read by `IOrganizationPasswordPolicy.ExpiryDaysAsync` (fails closed); refused for the Platform Organization.

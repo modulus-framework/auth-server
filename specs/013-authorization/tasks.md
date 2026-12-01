@@ -61,3 +61,5 @@
 **Slice (2026-11-25): owner removal counts only owners who can sign in (AS-AZ-12).** `OwnerRemovalRule` takes the ownership lock and asks module 004 which other holders are `Active`; before, a suspended second owner was enough to let the role be removed from the only usable one. `IRoleWriter.PersonHoldersAsync` replaces the count.
 
 **Slice (2026-11-29): recovered owner (FR-RLM-009; spec 001 tasks R006).** `IInvitedOwnerRolePort.GrantRecoveredAsync` grants `organization-owner` beside existing owners, audited as `organization.owner.recovered`, in the caller's transaction.
+
+**Slice (2026-12-01, spec 004 FR-USR-003, password change):** permission `user.require_password_change` for organization-owner, organization-admin and security-admin (AS-USR-41).

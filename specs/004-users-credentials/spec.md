@@ -66,7 +66,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - A refused password spends no link and changes nothing. Passwords already set keep working.
 - *Implementation choices, not owner decisions:* a form shorter than 4 characters is not checked, as for usernames. Only the hashes the number in force needs are kept (at most one fewer than it), trimmed at each change: after an organization raises the number, the longer history builds up from then on. Passwords replaced before this was built are not known. The history is compared last, after the other rules, because each entry costs a hash. A holder of a valid reset link learns whether a password they try was used recently.
 
-**Password change, forced change and expiry (owner accepted 2026-12-01; rest of FR-USR-003; `proposal-password-change.md`). Being built; see `tasks.md`.**
+**Password change, forced change and expiry (owner accepted 2026-12-01; rest of FR-USR-003; `proposal-password-change.md`). Built (T-PWC1 to T-PWC6); the stack check is open, see `tasks.md`.**
 
 **Change by the user.**
 - A signed-in, `Active` user replaces their password by giving the current one and a new one. A user with an authenticator needs a session (for the API: a token) that passed the second step.

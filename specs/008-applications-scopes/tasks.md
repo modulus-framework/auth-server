@@ -66,3 +66,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Slice (2026-11-25): admin sign-in client per organization (FR-APP-008, AS-APP-15, AS-APP-16; gap G-23).** `EnsureForTenantAsync`, created in the `console-client` provisioning step when the Console is on https; secret at `organizations/{id}/console-client`; a second factor is always required through any admin sign-in client (derived, so older rows are covered) and cannot be turned off. Tests: `AdminScopeTests`, `PortalClientProvisioningTests`, `OpenBaoPolicyTests`, `LoginFlowEndToEndTests`. **Open:** older tenants and installations without the Console (spec section 9), secret rotation.
 
 **Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0009: the hosts delete no application or client credential.
+
+**Slice (2026-12-01, spec 004 FR-USR-003, password change):** the scope name `account` is reserved for the Account Portal client; new portal clients get it and migration 0010 gives it to existing ones (AS-APP-17). Run the migrator.
