@@ -64,7 +64,7 @@ internal abstract class CommandInvoker<TResponse>
 
 /// <summary>
 /// The command pipeline (FR-FND-006), in this order: organization context, validation, authorization, step-up, idempotency,
-/// unit of work (handler, then audit in the same transaction, then commit).
+/// unit of work (handler, then audit in the same transaction, then commit), and last the work that follows a commit.
 /// </summary>
 internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResponse>
     where TCommand : ICommand<TResponse>
@@ -127,7 +127,8 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         // 5. Unit of work: handler, audit and idempotency record commit or roll back together.
         var uow = services.GetRequiredService<IUnitOfWork>();
         await uow.BeginAsync(cancellationToken);
-        Error refusal;
+        Error? refusal = null;
+        Result<TResponse>? committed = null;
         try
         {
             var handler = services.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
@@ -169,7 +170,7 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
                 }
 
                 await uow.CommitAsync(cancellationToken);
-                return result;
+                committed = result;
             }
         }
         catch
@@ -178,8 +179,19 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
             throw;
         }
 
+        // 6. Work that has to follow the commit. Outside the block above: there is nothing left to roll back.
+        if (committed is not null)
+        {
+            foreach (var after in services.GetServices<IAfterCommit<TCommand>>())
+            {
+                await after.RunAsync(typed, CancellationToken.None);
+            }
+
+            return committed;
+        }
+
         // A rule of the handler refused access. Recorded here, after the rollback, which would otherwise take the record with it.
-        return await RefusedAsync(services, typed, organization, refusal);
+        return await RefusedAsync(services, typed, organization, refusal!);
     }
 
     /// <summary>

@@ -110,6 +110,7 @@ public static class PermissionCatalogue
         ("user.export", ["organization-owner", "organization-admin"]),
         ("user.import", ["organization-owner", "organization-admin"]),
         ("user.invite", ["organization-owner", "organization-admin", "security-admin"]),
+        ("user.require_password_change", ["organization-owner", "organization-admin", "security-admin"]),
         ("user.mfa.reset", ["organization-owner", "organization-admin", "security-admin"]),
         ("user.read", ["organization-owner", "organization-admin", "security-admin", "unit-admin", "auditor"]),
         ("user.restore", ["organization-owner", "organization-admin"]),

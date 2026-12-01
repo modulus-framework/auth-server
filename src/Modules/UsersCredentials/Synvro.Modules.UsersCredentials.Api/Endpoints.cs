@@ -13,13 +13,16 @@ namespace Synvro.Modules.UsersCredentials.Api;
 /// <summary>Request body of <c>updateUser</c>; see <see cref="PatchUserCommand"/> for the merge rules. Email and phone are detected only to be refused.</summary>
 public sealed record UserPatchRequest(string? DisplayName, string? Locale, string? Timezone, IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Attributes, string? Email, string? Phone);
 
+/// <summary>Stands for the body of an operation that has none.</summary>
+public sealed record NoBody;
+
 /// <summary>Body of the lifecycle transitions (<c>Reason</c> in the contract): required, 1 to 500 characters.</summary>
 public sealed record ReasonRequest(string? Reason);
 
 public sealed record UserCreateRequest(string? Username, string? Email, string? DisplayName, string? InitialPassword, string? Locale, IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Attributes, bool? SendInvitation);
 
 /// <summary>
-/// Admin API of module 004 (<c>contracts/openapi.yaml</c>), users: create, read, patch and the lifecycle transitions. Endpoints contain no logic; a route organization other than the one of the
+/// Admin API of module 004 (<c>contracts/openapi.yaml</c>), users: create, read, patch, the lifecycle transitions and requiring a password change. Endpoints contain no logic; a route organization other than the one of the
 /// request context is 404 (AS-RLM-14).
 /// </summary>
 public static class UserEndpoints
@@ -103,6 +106,19 @@ public static class UserEndpoints
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.GetAsync(userId, ct)));
 
         MapTransition(g, "unlock", (id, reason) => new UnlockUserCommand(id, reason));
+
+        // The operation takes no body, and the one declared here is ignored. It is declared because every "{userId}:verb" route shares one place in the route table: beside a route that
+        // takes none, a request without a Content-Type would be matched against that route alone, and the other transitions would answer 404.
+        g.MapPost("/{userId:guid}:require-password-change", async (Guid organizationId, Guid userId, NoBody? ignored, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new RequirePasswordChangeCommand(userId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
 
         return app;
     }

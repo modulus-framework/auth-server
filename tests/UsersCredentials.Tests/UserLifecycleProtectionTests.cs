@@ -27,6 +27,10 @@ public class UserLifecycleProtectionTests
 
     private sealed class Store : IUserStore
     {
+        public Task<bool> HasPasswordAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> RequirePasswordChangeAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public UserStatus Status { get; set; } = UserStatus.Active;
 
         public List<UserStatus> Written { get; } = [];
@@ -123,6 +127,7 @@ public class UserLifecycleProtectionTests
     [InlineData(typeof(DeactivateUserCommand), true)]
     [InlineData(typeof(ArchiveUserCommand), true)]
     [InlineData(typeof(UnlockUserCommand), true)]
+    [InlineData(typeof(RequirePasswordChangeCommand), true)]
     [InlineData(typeof(ReactivateUserCommand), false)]
     [InlineData(typeof(RestoreUserCommand), false)]
     public void Ending_access_and_unlocking_need_a_step_up(Type command, bool needed) =>

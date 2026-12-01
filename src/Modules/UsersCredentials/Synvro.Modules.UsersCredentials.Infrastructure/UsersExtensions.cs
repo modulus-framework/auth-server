@@ -59,6 +59,8 @@ public static class UsersExtensions
         services.AddScoped<ICommandHandler<ArchiveUserCommand, UserStatusDto>, UserStatusHandlers>();
         services.AddScoped<ICommandHandler<RestoreUserCommand, UserStatusDto>, UserStatusHandlers>();
         services.AddScoped<ICommandHandler<UnlockUserCommand, UserStatusDto>, UserStatusHandlers>();
+        services.AddScoped<ICommandHandler<RequirePasswordChangeCommand, PasswordChangeRequiredDto>, RequirePasswordChangeHandler>();
+        services.AddScoped<IAfterCommit<RequirePasswordChangeCommand>, EndAccessAfterRequiringAChange>();
         services.AddScoped<ICommandHandler<ReactivateUserCommand, UserStatusDto>, UserStatusHandlers>();
         services.AddScoped<IPlatformIdentityPort, PlatformIdentityService>();
         services.AddSingleton<IUserContactStore, PostgresUserContactStore>();

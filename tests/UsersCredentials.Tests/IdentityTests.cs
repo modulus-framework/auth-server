@@ -17,6 +17,10 @@ public class IdentityTests
 
     private sealed class Store : IUserStore
     {
+        public Task<bool> HasPasswordAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> RequirePasswordChangeAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public List<NewUser> Added { get; } = [];
         public bool Taken { get; set; }
         public Task<bool> AddAsync(NewUser user, CancellationToken ct) => AddInPlatformScopeAsync(user, ct);

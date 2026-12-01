@@ -22,7 +22,7 @@ namespace Synvro.Isolation.Tests;
 
 /// <summary>The admin HTTP API of modules 004 and 010 on a real database (FR-USR-001, FR-MFA-004): isolation by organization, suspension, and the MFA reset.</summary>
 [Collection("postgres")]
-public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
+public sealed partial class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
 {
     private static readonly Guid OrgA = Guid.CreateVersion7();
     private static readonly Guid OrgB = Guid.CreateVersion7();
@@ -32,10 +32,18 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
 
     private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
     {
-        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(true);
+        public HashSet<string> Denied { get; } = [];
 
-        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
+        public bool SteppedUp { get; set; } = true;
+
+        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(!Denied.Contains(permission));
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(SteppedUp);
     }
+
+    private readonly Allow _access = new();
+
+    private readonly EndedAccess _ended = new();
 
     private sealed class Admin : ICurrentActor
     {
@@ -72,7 +80,9 @@ public sealed class UsersApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<Synvro.Modules.UsersCredentials.Application.IBreachedPasswords>(_breached);
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
-                    var allow = new Allow();
+                    var allow = _access;
+                    s.AddSingleton<Synvro.Modules.Sessions.Contracts.ISessionService>(_ended);
+                    s.AddSingleton<Synvro.Modules.Protocol.Contracts.IUserTokenRevoker>(_ended);
                     s.AddSingleton<IPermissionAuthorizer>(allow);
                     s.AddSingleton<IStepUpVerifier>(allow);
                     s.AddSingleton<ICurrentActor, Admin>();

@@ -129,6 +129,28 @@ public class RbacDomainTests
 
     [Fact]
     [Trait("FR", "FR-AZ-002")]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-41")]
+    public void Requiring_a_password_change_is_its_own_permission_held_by_three_built_in_roles_only()
+    {
+        var set = RoleSet.WithBuiltIns([]);
+
+        foreach (var role in new[] { "organization-owner", "organization-admin", "security-admin" })
+        {
+            Assert.Contains("user.require_password_change", set.EffectivePermissions([role]));
+        }
+
+        foreach (var role in new[] { "auditor", "unit-admin", "app-admin", "platform-owner" })
+        {
+            Assert.DoesNotContain("user.require_password_change", set.EffectivePermissions([role]));
+        }
+
+        var custom = RoleSet.WithBuiltIns([new RoleDefinition("editor", "auditor", new HashSet<string> { "user.update" }, false)]);
+        Assert.DoesNotContain("user.require_password_change", custom.EffectivePermissions(["editor"]));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AZ-002")]
     [Trait("FR", "FR-USR-002")]
     public void Inviting_a_user_is_its_own_permission_held_by_three_built_in_roles_only()
     {

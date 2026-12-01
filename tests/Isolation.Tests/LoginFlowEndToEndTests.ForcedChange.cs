@@ -99,6 +99,38 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.NotNull(again.Cookie("__Host-synvro_session"));
     }
 
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-41")]
+    public async Task When_an_administrator_requires_a_change_open_access_ends_and_the_next_sign_in_asks_for_it()
+    {
+        var username = "ordered-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        var clientId = await CreateSpaAsync(OrgA);
+        var (verifier, challenge) = Pkce();
+        var (code, browser) = await SignInAsync(clientId, username, challenge);
+        Assert.True((await browser.TokenAsync(new() { ["grant_type"] = "authorization_code", ["code"] = code, ["code_verifier"] = verifier, ["client_id"] = clientId, ["redirect_uri"] = Redirect })).IsSuccessStatusCode);
+        var validTokens = "SELECT count(*) FROM protocol.oidc_tokens WHERE organization_id = @o AND subject = @u AND status = 'valid'";
+        Assert.NotEqual("0", await ScalarAsync(validTokens, ("o", OrgA), ("u", userId.ToString())));
+
+        await using (var scope = _host.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(OrgA), "a", new Uri("https://a.auth.localhost/")));
+            var required = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new RequirePasswordChangeCommand(userId));
+            Assert.True(required.IsSuccess, required.IsFailure ? required.Error.Code : null);
+        }
+
+        Assert.Equal("0", await LiveSessionsAsync(userId));
+        Assert.Equal("0", await ScalarAsync(validTokens, ("o", OrgA), ("u", userId.ToString())));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/auth/account/security")).StatusCode);
+
+        var (next, response, html, _) = await PasswordStepAsync(clientId, username, Pkce().Challenge);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(ForcedTitle, html, StringComparison.Ordinal);
+        Assert.Null(next.Cookie("__Host-synvro_session"));
+    }
+
     [Theory]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-39")]

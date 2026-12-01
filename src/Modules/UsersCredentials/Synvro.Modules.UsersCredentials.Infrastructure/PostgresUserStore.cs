@@ -60,6 +60,20 @@ public sealed class PostgresUserStore(IDbSession session, PlatformScope platform
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task<bool> HasPasswordAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT 1 FROM users.password_credentials WHERE user_id = @id");
+        cmd.Parameters.AddWithValue("id", userId);
+        return await cmd.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
+    public async Task<bool> RequirePasswordChangeAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("UPDATE users.password_credentials SET must_change = true WHERE user_id = @id");
+        cmd.Parameters.AddWithValue("id", userId);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
     private async Task<bool> InsertAsync(NewUser user, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);

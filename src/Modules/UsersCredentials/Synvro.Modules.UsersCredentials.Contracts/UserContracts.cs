@@ -61,11 +61,14 @@ public sealed record UserLocked(Guid UserId, string Lock);
 public sealed record UserUpdated(Guid UserId, string Status, IReadOnlyList<string>? Fields = null);
 
 /// <summary>A user as the admin API shows it (FR-USR-001). Never a credential.</summary>
-public sealed record UserDto(Guid Id, string Username, string Status, string? Email, bool EmailVerified, string? DisplayName, string? Locale, string? Timezone, DateTimeOffset CreatedAt, IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Attributes = null, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0);
+public sealed record UserDto(Guid Id, string Username, string Status, string? Email, bool EmailVerified, string? DisplayName, string? Locale, string? Timezone, DateTimeOffset CreatedAt, IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Attributes = null, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0, bool MustChangePassword = false);
 
 public sealed record UserPage(IReadOnlyList<UserDto> Items, string? NextCursor);
 
 public sealed record UserStatusDto(Guid UserId, string Status);
+
+/// <summary>The answer of requiring a password change: the HTTP operation has no body.</summary>
+public sealed record PasswordChangeRequiredDto(Guid UserId);
 
 public sealed record AuthenticatedUser(Guid UserId, string Username, string? DisplayName);
 

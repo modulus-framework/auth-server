@@ -111,6 +111,7 @@
 | `user.export` | 004 | organization-owner, organization-admin |
 | `user.import` | 004 | organization-owner, organization-admin |
 | `user.invite` | 004 | organization-owner, organization-admin, security-admin |
+| `user.require_password_change` | 004 | organization-owner, organization-admin, security-admin |
 | `user.mfa.reset` | 010 | organization-owner, organization-admin, security-admin |
 | `user.read` | 004 | organization-owner, organization-admin, security-admin, unit-admin, auditor |
 | `user.restore` | 004 | organization-owner, organization-admin |

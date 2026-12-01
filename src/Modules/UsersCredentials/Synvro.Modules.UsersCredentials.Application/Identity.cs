@@ -51,6 +51,11 @@ public interface IUserStore
 
     /// <summary>Replaces the profile fields when the row still has <paramref name="expectedVersion"/> (and bumps it); false when it changed meanwhile.</summary>
     Task<bool> UpdateProfileAsync(Guid userId, int expectedVersion, string? displayName, string? locale, string? timezone, string attributesJson, CancellationToken cancellationToken);
+
+    Task<bool> HasPasswordAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Marks the password for replacement at the next sign-in; true also when it is marked already, false without a password.</summary>
+    Task<bool> RequirePasswordChangeAsync(Guid userId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -284,7 +289,7 @@ public sealed class CreateUserHandler(
         await outbox.EnqueueAsync(
             EventEnvelope.Create(UserEventTypes.UserCreated, new OrganizationId(organization), correlation.Id, actor.Actor, new UserCreated(user.Value.Id, user.Value.Status.ToString()), clock),
             cancellationToken);
-        return Result.Success(new UserDto(user.Value.Id, user.Value.Username, user.Value.Status.ToString(), email?.Value.Value, false, user.Value.DisplayName, locale.Value, null, clock.UtcNow, CreateUserHandler.ParseAttributes(attributes.Value)));
+        return Result.Success(new UserDto(user.Value.Id, user.Value.Username, user.Value.Status.ToString(), email?.Value.Value, false, user.Value.DisplayName, locale.Value, null, clock.UtcNow, CreateUserHandler.ParseAttributes(attributes.Value), MustChangePassword: hasPassword));
     }
 
     internal static IReadOnlyDictionary<string, System.Text.Json.JsonElement> ParseAttributes(string json) =>

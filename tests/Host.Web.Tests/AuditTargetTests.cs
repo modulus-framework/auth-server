@@ -102,6 +102,7 @@ public sealed class AuditTargetTests
         yield return Of(new ArchiveUserCommand(Id, "r"), new UserStatusDto(Id, "Archived"), "user", Id);
         yield return Of(new RestoreUserCommand(Id, "r"), new UserStatusDto(Id, "Inactive"), "user", Id);
         yield return Of(new UnlockUserCommand(Id, "r"), new UserStatusDto(Id, "Active"), "user", Id);
+        yield return Of(new RequirePasswordChangeCommand(Id), new PasswordChangeRequiredDto(Id), "user", Id);
         yield return Of(new ResetUserMfaCommand(Id), new MfaResetDto(Id), "user", Id);
 
         // Applications

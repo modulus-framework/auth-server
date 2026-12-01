@@ -177,6 +177,16 @@ public class CommandPipelineTests
         }
     }
 
+    private sealed class ThingAfterCommit(Recorder r) : IAfterCommit<CreateThing>
+    {
+        public Task RunAsync(CreateThing command, CancellationToken cancellationToken)
+        {
+            Assert.False(cancellationToken.CanBeCanceled);
+            r.Events.Add("after-commit");
+            return Task.CompletedTask;
+        }
+    }
+
     private static (ICommandBus Bus, Recorder Rec) Build(
         bool allow = true,
         bool withOrganization = true,
@@ -204,6 +214,7 @@ public class CommandPipelineTests
         }
 
         services.AddSingleton<IValidator<CreateThing>>(new NameValidator(rec));
+        services.AddSingleton<IAfterCommit<CreateThing>>(new ThingAfterCommit(rec));
         services.AddSingleton<ICommandHandler<CreateThing, Guid>>(new CreateThingHandler(rec, handlerBehaviour));
         services.AddSingleton<ICommandHandler<Idem, string>>(new IdemHandler(rec));
         return (services.BuildServiceProvider().GetRequiredService<ICommandBus>(), rec);
@@ -253,7 +264,7 @@ public class CommandPipelineTests
         var result = await bus.SendAsync(new CreateThing("ok"));
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(["validate", "begin", "handler", "commit"], rec.Events);
+        Assert.Equal(["validate", "begin", "handler", "commit", "after-commit"], rec.Events);
         var audit = Assert.Single(rec.PersistedAudit);
         Assert.Equal("thing.created", audit.Action);
         Assert.Equal("corr-12345678", audit.CorrelationId);
@@ -287,6 +298,24 @@ public class CommandPipelineTests
 
         Assert.Equal(0, rec.Commits);
         Assert.Equal(1, rec.Rollbacks);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-FND-006")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Work_after_the_commit_does_not_run_when_nothing_was_committed(bool refusedByRule, bool auditFails)
+    {
+        var (bus, rec) = Build(handlerBehaviour: refusedByRule ? () => Result.Failure<Guid>(Error.Conflict("thing.exists", "no")) : () => throw new InvalidOperationException("boom"), auditFails: auditFails);
+        if (auditFails)
+        {
+            (bus, rec) = Build(auditFails: true);
+        }
+
+        await Record.ExceptionAsync(() => bus.SendAsync(new CreateThing("ok")));
+
+        Assert.DoesNotContain("after-commit", rec.Events);
     }
 
     // ---- authorization: deny by default -------------------------------------------------------------------------

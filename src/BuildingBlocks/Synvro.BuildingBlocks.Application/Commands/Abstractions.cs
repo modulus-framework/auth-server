@@ -270,3 +270,12 @@ public interface IOrganizationErasureStep
 }
 
 public sealed record OrganizationErasureStep(string Name, IReadOnlyList<ErasureTable> Tables) : IOrganizationErasureStep;
+
+/// <summary>
+/// Runs once a command's transaction has committed, without the caller's cancellation: for what has to be done in other modules after they can see the change, and done again after it was
+/// done before. A failure reaches the caller although the command committed, so sending the command again must be safe.
+/// </summary>
+public interface IAfterCommit<in TCommand>
+{
+    Task RunAsync(TCommand command, CancellationToken cancellationToken);
+}

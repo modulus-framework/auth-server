@@ -10,8 +10,8 @@ namespace Synvro.Modules.UsersCredentials.Infrastructure;
 public sealed class PostgresUserReader(IDbSession session) : IUserReader
 {
     private const string Select =
-        "SELECT u.id, u.username, u.status, e.email, (e.verified_at IS NOT NULL), u.display_name, u.locale, u.timezone, u.created_at, u.attributes_jsonb::text, u.row_version " +
-        "FROM users.users u LEFT JOIN users.user_emails e ON e.user_id = u.id AND e.is_primary ";
+        "SELECT u.id, u.username, u.status, e.email, (e.verified_at IS NOT NULL), u.display_name, u.locale, u.timezone, u.created_at, u.attributes_jsonb::text, u.row_version, COALESCE(c.must_change, false) " +
+        "FROM users.users u LEFT JOIN users.user_emails e ON e.user_id = u.id AND e.is_primary LEFT JOIN users.password_credentials c ON c.user_id = u.id ";
 
     public async Task<UserDto?> GetAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -37,5 +37,5 @@ public sealed class PostgresUserReader(IDbSession session) : IUserReader
     }
 
     private static UserDto Map(NpgsqlDataReader r) =>
-        new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetBoolean(4), r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetFieldValue<DateTimeOffset>(8), System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(r.GetString(9)), r.GetInt32(10));
+        new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetBoolean(4), r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetFieldValue<DateTimeOffset>(8), System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(r.GetString(9)), r.GetInt32(10), r.GetBoolean(11));
 }
