@@ -295,14 +295,7 @@ public static class AuthFlowsEndpoints
         }
 
         var created = await sessions.CreateAsync(organizationId, userId, amr, http.RequestAborted);
-        http.Response.Cookies.Append(SessionCookies.Name, created.Token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Lax,
-            Path = "/",
-            IsEssential = true,
-        });
+        SetSessionCookie(http, created.Token);
         // Every step has succeeded, so from now on this browser has its own count of wrong passwords for this account (AS-USR-24). Never on the password alone.
         if (http.RequestServices.GetService(typeof(IKnownBrowsers)) is IKnownBrowsers browsers)
         {
@@ -319,6 +312,16 @@ public static class AuthFlowsEndpoints
 
         http.Response.Cookies.Delete(CsrfCookie, new CookieOptions { Secure = true, Path = "/" });
     }
+
+    internal static void SetSessionCookie(HttpContext http, string token) =>
+        http.Response.Cookies.Append(SessionCookies.Name, token, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Lax,
+            Path = "/",
+            IsEssential = true,
+        });
 
     private static async Task<IResult> Logout(HttpContext http, IOrganizationContextAccessor organization, ISessionService sessions)
     {

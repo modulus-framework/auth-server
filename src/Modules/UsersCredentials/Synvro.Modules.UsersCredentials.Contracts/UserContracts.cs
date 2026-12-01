@@ -6,7 +6,12 @@ public static class UserEventTypes
     public const string UserUpdated = "user.updated";
 
     public const string UserLocked = "user.locked";
+
+    public const string PasswordChanged = "user.password_changed";
 }
+
+/// <summary>A signed-in user changed their own password. The id only.</summary>
+public sealed record UserPasswordChanged(Guid UserId);
 
 /// <summary>Event data carries ids and the status only; never the email, name or any credential (Constitution IV).</summary>
 public sealed record UserCreated(Guid UserId, string Status);
@@ -76,6 +81,17 @@ public interface IPasswordResetPort
     Task RequestAsync(Guid organizationId, Uri organizationBaseUri, string? email, CancellationToken cancellationToken);
 
     Task<Synvro.BuildingBlocks.Domain.Result> CompleteAsync(Guid organizationId, string? token, string? newPassword, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// A signed-in user changes their own password (FR-USR-003), for module 009's account page. A wrong current password, a lock and an account that may not sign in are all
+/// <c>user.current_password_wrong</c>; a new password that breaks a rule gives a policy error (message safe to show). The caller decides whether the session is strong enough.
+/// </summary>
+public interface IPasswordChangePort
+{
+    /// <param name="keepSessionId">The session making the change: every other one ends, and all refresh tokens.</param>
+    /// <param name="browser">The cookie of <see cref="IKnownBrowsers"/> as the browser sent it, if it sent one.</param>
+    Task<Synvro.BuildingBlocks.Domain.Result> ChangeAsync(Guid organizationId, Guid userId, Guid keepSessionId, string? currentPassword, string? newPassword, string? browser, CancellationToken cancellationToken);
 }
 
 /// <summary>Lifecycle of the newest invitation of a user (not the delivery of its email, which is a notification delivery with its own status).</summary>

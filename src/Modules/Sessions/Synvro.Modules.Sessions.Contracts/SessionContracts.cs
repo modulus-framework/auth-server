@@ -33,6 +33,16 @@ public interface ISessionService
     Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 }
 
+/// <summary>For a user who changes their own password and stays signed in where they did it (FR-USR-003).</summary>
+public interface ISessionRotation
+{
+    /// <summary>Ends every session of the user but <paramref name="keepSessionId"/>. Returns how many were ended.</summary>
+    Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken);
+
+    /// <summary>Gives a live session a new token; the old one stops working. The session keeps its id, times and methods. Null when it is unknown or ended.</summary>
+    Task<string?> RotateAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+}
+
 public static class SessionCookies
 {
     /// <summary>The SSO session cookie. <c>__Host-</c> forces Secure, no Domain and Path=/ (AS-AUT-11).</summary>

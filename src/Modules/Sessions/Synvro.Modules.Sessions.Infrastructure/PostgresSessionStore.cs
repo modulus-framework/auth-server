@@ -86,12 +86,26 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
     public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
         EndAsync(organizationId, "user_id = @key", userId, SessionEnd.BySystem, now, cancellationToken);
 
+    public Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        EndAsync(organizationId, "user_id = @key AND id <> @keep", userId, SessionEnd.BySystem, now, cancellationToken, keepSessionId);
+
+    public async Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        await ExecuteAsync(
+            organizationId,
+            "UPDATE sessions.sessions SET token_hash = @hash WHERE id = @id AND revoked_at IS NULL",
+            c =>
+            {
+                c.Parameters.Add(new NpgsqlParameter("hash", NpgsqlDbType.Bytea) { Value = tokenHash });
+                c.Parameters.AddWithValue("id", sessionId);
+            },
+            cancellationToken) == 1;
+
     /// <summary>
     /// Ends the sessions and audits each one in the same transaction. Whoever presented the session's token ended it (logout, or a new sign-in replacing it), so the actor is its user.
     /// Otherwise the actor is the system: the command that caused it (suspension, password reset, token reuse) is audited with its own actor under the same correlation id.
-    /// <paramref name="condition"/> is one of the two constants above, never input.
+    /// <paramref name="condition"/> is one of the constants above, never input.
     /// </summary>
-    private async Task<int> EndAsync(Guid organizationId, string condition, Guid key, SessionEnd how, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<int> EndAsync(Guid organizationId, string condition, Guid key, SessionEnd how, DateTimeOffset now, CancellationToken cancellationToken, Guid? keep = null)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -101,6 +115,11 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
         {
             update.Parameters.AddWithValue("now", now);
             update.Parameters.AddWithValue("key", key);
+            if (keep is { } kept)
+            {
+                update.Parameters.AddWithValue("keep", kept);
+            }
+
             await using var r = await update.ExecuteReaderAsync(cancellationToken);
             while (await r.ReadAsync(cancellationToken))
             {

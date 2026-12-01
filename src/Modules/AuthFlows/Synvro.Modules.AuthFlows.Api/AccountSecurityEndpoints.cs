@@ -23,6 +23,7 @@ internal static class AccountSecurityEndpoints
         endpoints.MapPost("/auth/account/security/confirm", Confirm).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapPost("/auth/account/security/remove", Remove).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapPost("/auth/account/security/recovery-codes", Regenerate).ExcludeFromDescription().DisableAntiforgery();
+        endpoints.MapPost("/auth/account/security/password", ChangePassword).ExcludeFromDescription().DisableAntiforgery().Limited();
         return endpoints;
     }
 
@@ -180,17 +181,94 @@ internal static class AccountSecurityEndpoints
         };
     }
 
-    private static async Task<IResult> OverviewAsync(HttpContext http, Caller caller, string? error)
+    /// <summary>FR-USR-003: the user changes their own password. This session stays, under a new cookie value; every other one ends.</summary>
+    private static async Task<IResult> ChangePassword(HttpContext http, IOrganizationContextAccessor organization, ISessionService sessions)
+    {
+        var (caller, failure) = await RequireAsync(http, organization, sessions);
+        if (caller is null)
+        {
+            return failure!;
+        }
+
+        var form = await FormAsync(http);
+        var current = form?["current"].ToString();
+        var password = form?["password"].ToString();
+        if (form is null || current!.Length > AuthFlowsEndpoints.MaxPasswordLength || password!.Length > AuthFlowsEndpoints.MaxPasswordLength)
+        {
+            return Results.BadRequest();
+        }
+
+        if (http.RequestServices.GetService(typeof(IPasswordChangePort)) is not IPasswordChangePort passwords
+            || http.RequestServices.GetService(typeof(ISessionRotation)) is not ISessionRotation rotation)
+        {
+            return Results.NotFound();
+        }
+
+        if (!string.Equals(password, form["confirm"].ToString(), StringComparison.Ordinal))
+        {
+            return await OverviewAsync(http, caller, "The two new passwords do not match.");
+        }
+
+        // A user with an authenticator proves more than the password they are about to replace (AS-USR-38).
+        if (!caller.Session.Amr.Contains("mfa") && await caller.Mfa.HasActiveTotpAsync(caller.OrganizationId, caller.Session.UserId, http.RequestAborted))
+        {
+            return await OverviewAsync(http, caller, "Sign in again with your authenticator to change your password.");
+        }
+
+        var result = await passwords.ChangeAsync(
+            caller.OrganizationId, caller.Session.UserId, caller.Session.SessionId, current, password, http.Request.Cookies[AuthFlowsEndpoints.BrowserCookie], http.RequestAborted);
+        if (result.IsFailure)
+        {
+            return await OverviewAsync(http, caller, result.Error.Message);
+        }
+
+        // The password is saved: a new cookie value, so that a copy of the old one is worth nothing.
+        if (await rotation.RotateAsync(caller.OrganizationId, caller.Session.SessionId, CancellationToken.None) is not { } token)
+        {
+            return Message(http, "Password changed", "Your password was changed. This session has ended: sign in through an application again.", StatusCodes.Status200OK);
+        }
+
+        AuthFlowsEndpoints.SetSessionCookie(http, token);
+        return await OverviewAsync(http, caller, null, "Your password was changed. You are signed out everywhere else.");
+    }
+
+    private static async Task<string> PasswordFormAsync(HttpContext http, Caller caller, string csrf)
+    {
+        if (http.RequestServices.GetService(typeof(IPasswordChangePort)) is null)
+        {
+            return string.Empty;
+        }
+
+        var minimum = await AuthFlowsEndpoints.PasswordMinimumAsync(http, caller.OrganizationId);
+        return $"""
+            <form method="post" action="/auth/account/security/password">
+            <input type="hidden" name="csrf" value="{csrf}">
+            <label for="current">Current password</label>
+            <input id="current" name="current" type="password" autocomplete="current-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" required>
+            <label for="password">New password (at least {minimum} characters)</label>
+            <input id="password" name="password" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" minlength="{minimum}" required>
+            <label for="confirm">Repeat the new password</label>
+            <input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="{AuthFlowsEndpoints.MaxPasswordLength}" required>
+            <button type="submit">Change password</button>
+            </form>
+            """;
+    }
+
+    private static async Task<IResult> OverviewAsync(HttpContext http, Caller caller, string? error, string? done = null)
     {
         var csrf = AuthFlowsEndpoints.NewCsrf(http);
         var active = await caller.Mfa.HasActiveTotpAsync(caller.OrganizationId, caller.Session.UserId, http.RequestAborted);
-        var banner = error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>";
+        var banner = error is not null ? $"<p class=\"error\" role=\"alert\">{E(error)}</p>"
+            : done is not null ? $"<p class=\"note\" role=\"status\">{E(done)}</p>"
+            : string.Empty;
+        var passwordForm = await PasswordFormAsync(http, caller, csrf);
         if (!active)
         {
             return AuthFlowsEndpoints.Page(http, "Account security", $"""
                 {banner}
                 <p>Two-step verification is <strong>off</strong>. An authenticator app adds a second step to your sign-in.</p>
                 <form method="post" action="/auth/account/security/enroll"><input type="hidden" name="csrf" value="{csrf}"><button type="submit">Set up an authenticator</button></form>
+                {passwordForm}
                 """);
         }
 
@@ -206,6 +284,7 @@ internal static class AccountSecurityEndpoints
             <input id="remove-code" name="code" type="text" autocomplete="one-time-code" maxlength="32" required>
             <button type="submit">Remove authenticator</button>
             </form>
+            {passwordForm}
             """);
     }
 

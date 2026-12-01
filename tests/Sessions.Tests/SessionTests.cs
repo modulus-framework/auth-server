@@ -48,6 +48,20 @@ public class SessionTests
             }
             return Task.FromResult(n);
         }
+
+        public Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, DateTimeOffset now, CancellationToken ct)
+        {
+            var others = Rows.Keys.Where(k => k.Org == organizationId && k.Id != keepSessionId && Rows[k].UserId == userId && Rows[k].RevokedAt is null).ToList();
+            others.ForEach(key => Rows[key] = Rows[key] with { RevokedAt = now });
+            return Task.FromResult(others.Count);
+        }
+
+        public Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken ct)
+        {
+            if (!Rows.TryGetValue((organizationId, sessionId), out var row) || row.RevokedAt is not null) { return Task.FromResult(false); }
+            Rows[(organizationId, sessionId)] = row with { TokenHash = tokenHash };
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class Clock : TimeProvider

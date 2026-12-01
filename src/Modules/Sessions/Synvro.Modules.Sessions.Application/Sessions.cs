@@ -48,16 +48,21 @@ public interface ISessionStore
     Task<bool> RevokeAsync(Guid organizationId, Guid sessionId, SessionEnd how, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>False when the session is unknown or ended.</summary>
+    Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken cancellationToken);
 }
 
-public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService
+public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
     public async Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(amr);
-        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var token = NewToken();
         var now = time.GetUtcNow();
         var lifetime = await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
         var record = new SessionRecord(Guid.CreateVersion7(), userId, Hash(token), now, now, now, now + lifetime, [.. amr], null);
@@ -107,6 +112,17 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 
     public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
         store.RevokeAllForUserAsync(organizationId, userId, time.GetUtcNow(), cancellationToken);
+
+    public Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken) =>
+        store.RevokeOthersForUserAsync(organizationId, userId, keepSessionId, time.GetUtcNow(), cancellationToken);
+
+    public async Task<string?> RotateAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        var token = NewToken();
+        return await store.ReplaceTokenHashAsync(organizationId, sessionId, Hash(token), cancellationToken) ? token : null;
+    }
+
+    private static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <summary>
     /// AS-SES-18: the earlier of the end fixed at sign-in (so a lengthened setting extends nothing) and sign-in plus the organization's lifetime of now (so a shortened one applies at once).

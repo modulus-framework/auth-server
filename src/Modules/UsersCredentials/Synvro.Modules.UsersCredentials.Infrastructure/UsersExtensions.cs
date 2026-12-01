@@ -35,6 +35,8 @@ public static class UsersExtensions
         services.AddSingleton<IPasswordResetStore, PostgresPasswordResetStore>();
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IPasswordResetPort>(sp => sp.GetRequiredService<PasswordResetService>());
+        services.AddSingleton<IPasswordChangeStore, PostgresPasswordChangeStore>();
+        services.AddScoped<IPasswordChangePort, PasswordChangeService>();
         services.AddSingleton<IRegistrationStore, PostgresRegistrationStore>();
         services.AddScoped<Synvro.Modules.UsersCredentials.Contracts.IRegistrationPort, RegistrationService>();
         services.AddSingleton<IInvitationStore, PostgresInvitationStore>();
@@ -69,6 +71,7 @@ public static class UsersExtensions
         services.AddSingleton<ILockoutNoticeStore, PostgresLockoutNoticeStore>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PasswordLockNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, SecondStepLockNoticeConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PasswordChangedNoticeConsumer>();
         return services;
     }
 }

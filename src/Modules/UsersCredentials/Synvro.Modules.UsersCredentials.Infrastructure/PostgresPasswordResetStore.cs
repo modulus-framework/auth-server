@@ -98,30 +98,11 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
             userId = found;
         }
 
-        // The password being replaced joins the history; what the rule no longer needs is deleted. FOR UPDATE: it must be the one the statement below replaces.
-        await using (var keep = scope.Command("INSERT INTO users.password_history (id, organization_id, user_id, hash, replaced_at) SELECT @id, organization_id, user_id, hash, @now FROM users.password_credentials WHERE user_id = @u FOR UPDATE"))
+        await PasswordReplacement.SetAsync(scope, organizationId, userId, newPasswordHash, algorithm, historyCount, now, cancellationToken);
+        await using (var counter = scope.Command("UPDATE users.password_credentials SET failed_attempts = 0, last_failed_at = NULL WHERE user_id = @u"))
         {
-            keep.Parameters.AddWithValue("id", Guid.CreateVersion7());
-            keep.Parameters.AddWithValue("u", userId);
-            keep.Parameters.AddWithValue("now", now);
-            await keep.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (var trim = scope.Command("DELETE FROM users.password_history WHERE user_id = @u AND id NOT IN (SELECT id FROM users.password_history WHERE user_id = @u ORDER BY replaced_at DESC, id DESC LIMIT @earlier)"))
-        {
-            trim.Parameters.AddWithValue("u", userId);
-            trim.Parameters.AddWithValue("earlier", Math.Max(0, historyCount - 1));
-            await trim.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (var set = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, needs_rehash, changed_at, failed_attempts) VALUES (@u, @o, @hash, @alg, false, @now, 0) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, changed_at = @now, failed_attempts = 0, last_failed_at = NULL"))
-        {
-            set.Parameters.AddWithValue("u", userId);
-            set.Parameters.AddWithValue("o", organizationId);
-            set.Parameters.AddWithValue("hash", newPasswordHash);
-            set.Parameters.AddWithValue("alg", algorithm);
-            set.Parameters.AddWithValue("now", now);
-            await set.ExecuteNonQueryAsync(cancellationToken);
+            counter.Parameters.AddWithValue("u", userId);
+            await counter.ExecuteNonQueryAsync(cancellationToken);
         }
 
         // The reset proves control of the verified mailbox, so it ends a current password lockout (AS-USR-20). A second factor and its own lockout are untouched.
@@ -132,19 +113,8 @@ public sealed class PostgresPasswordResetStore(NpgsqlDataSource dataSource) : IP
             await unlock.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        // Whoever held the old password may have made a browser known with it: after a reset every browser is a stranger again (AS-USR-26).
-        await using (var forget = scope.Command("DELETE FROM users.known_browsers WHERE user_id = @u"))
-        {
-            forget.Parameters.AddWithValue("u", userId);
-            await forget.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (var others = scope.Command("UPDATE users.password_reset_tokens SET used_at = @now WHERE user_id = @u AND used_at IS NULL"))
-        {
-            others.Parameters.AddWithValue("now", now);
-            others.Parameters.AddWithValue("u", userId);
-            await others.ExecuteNonQueryAsync(cancellationToken);
-        }
+        // Whoever held the old password may have made a browser known with it, or asked for a link (AS-USR-26).
+        await PasswordReplacement.ForgetAsync(scope, userId, now, cancellationToken);
 
         // Audit in the same transaction (Constitution V): action, actor and ids only. The user acts on their own account.
         await AuditOutbox.InsertAsync(scope.Connection, scope.Transaction, AuditOutbox.Recorded, organizationId,

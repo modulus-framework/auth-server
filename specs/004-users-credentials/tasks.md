@@ -111,7 +111,7 @@ Open: everything else in T006–T030 (CRUD and search, registration, full passwo
 ## Password change, forced change and expiry (accepted 2026-12-01)
 Each task: tests first, then code, build and tests green, its own commit.
 - [x] T-PWC1 Converting a stored hash keeps the time the password was set `[FR-USR-003]` (AS-USR-45).
-- [ ] T-PWC2 Change by the user: service and the account security page `[FR-USR-003]` (AS-USR-35 to 38).
+- [x] T-PWC2 Change by the user: service and the account security page `[FR-USR-003]` (AS-USR-35 to 38).
 - [ ] T-PWC3 `must_change`: storage, sign-in step, initial passwords `[FR-USR-003]` (AS-USR-39, 40, 42).
 - [ ] T-PWC4 The administrator operation, its permission and contract `[FR-USR-003]` (AS-USR-41).
 - [ ] T-PWC5 Expiry setting, sign-in rule and Console field `[FR-USR-003]` (AS-USR-43, 44).

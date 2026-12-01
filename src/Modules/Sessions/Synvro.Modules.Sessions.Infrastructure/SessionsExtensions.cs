@@ -17,6 +17,7 @@ public static class SessionsExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ISessionStore, PostgresSessionStore>(); // scoped: each audit record carries the request's correlation id
         services.AddScoped<ISessionService, SessionService>();
+        services.AddScoped<ISessionRotation>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
         return services;
     }
 }
