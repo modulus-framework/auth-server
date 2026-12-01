@@ -157,8 +157,7 @@ public sealed class PostgresLoginStore(NpgsqlDataSource dataSource, ICorrelation
                 last_failed_at = CASE WHEN EXISTS (SELECT 1 FROM users.users u WHERE u.id = @id AND u.locked_until > @now) THEN last_failed_at END,
                 hash = CASE WHEN hash = @previous THEN @hash ELSE hash END,
                 algorithm = CASE WHEN hash = @previous THEN @algorithm ELSE algorithm END,
-                needs_rehash = false,
-                changed_at = CASE WHEN hash = @previous THEN @now ELSE changed_at END
+                needs_rehash = false
             WHERE user_id = @id
             """))
         {

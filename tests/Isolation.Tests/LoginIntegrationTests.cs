@@ -157,6 +157,24 @@ public partial class LoginIntegrationTests(PostgresFixture pg)
         Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
     }
 
+    // Expiry counts from when the password was set; converting its stored hash sets no password.
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-45")]
+    public async Task Converting_a_stored_hash_keeps_the_time_the_password_was_set()
+    {
+        var org = Guid.CreateVersion7();
+        var username = "uma-" + Guid.NewGuid().ToString("N")[..6];
+        var id = await SeedUserAsync(org, username);
+        await ExecAsync("UPDATE users.password_credentials SET changed_at = now() - interval '100 days' WHERE user_id = @id", ("id", id));
+        var before = await ScalarAsync("SELECT changed_at::text FROM users.password_credentials WHERE user_id = @id", ("id", id));
+
+        Assert.True((await Authenticator(new Pbkdf2Options(2000)).AuthenticateAsync(org, username, Password, null, default)).IsSuccess);
+
+        Assert.StartsWith("$pbkdf2-sha256$i=2000$", await ScalarAsync("SELECT hash FROM users.password_credentials WHERE user_id = @id", ("id", id)), StringComparison.Ordinal);
+        Assert.Equal(before, await ScalarAsync("SELECT changed_at::text FROM users.password_credentials WHERE user_id = @id", ("id", id)));
+    }
+
     // FR-USR-003, ADR-004: a PBKDF2 password stored before Argon2id still signs in, and that sign-in replaces it.
     [Fact]
     [Trait("FR", "FR-USR-003")]
