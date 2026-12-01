@@ -10,8 +10,39 @@ public static class UserEventTypes
     public const string PasswordChanged = "user.password_changed";
 }
 
-/// <summary>A signed-in user changed their own password. The id only.</summary>
-public sealed record UserPasswordChanged(Guid UserId);
+/// <summary>A user chose a new password while signed in (<c>AtSignIn</c> false), or before a sign-in could complete. The id and that only.</summary>
+public sealed record UserPasswordChanged(Guid UserId, bool AtSignIn = false);
+
+public static class ForcedPasswordChangeErrors
+{
+    /// <summary>The step cannot be used: sign in again.</summary>
+    public const string Over = "user.password_change_over";
+}
+
+/// <summary>The sign-in that was held back, once the new password is saved: whose it is and how they authenticated.</summary>
+public sealed record ForcedPasswordChanged(Guid UserId, IReadOnlyList<string> Amr);
+
+/// <summary>
+/// A password that must be replaced before a sign-in completes (FR-USR-003, "forced change"), for module 009. Call <see cref="BeginAsync"/> after every other step of a password sign-in
+/// and before any session exists.
+/// </summary>
+public interface IForcedPasswordChange
+{
+    /// <summary>How long the step stays open.</summary>
+    static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Null when the sign-in may complete. Otherwise the one-time value the browser keeps while it chooses a new password: no session may be created. The value is a secret: set it
+    /// HttpOnly and Secure, and never log it.
+    /// </summary>
+    Task<string?> BeginAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken);
+
+    /// <summary>Whether the value still opens a step in this organization.</summary>
+    Task<bool> IsOpenAsync(Guid organizationId, string? challenge, CancellationToken cancellationToken);
+
+    /// <summary>Saves the new password and ends the step. <see cref="ForcedPasswordChangeErrors.Over"/> when the step cannot be used; a policy error (message safe to show) keeps it open.</summary>
+    Task<Synvro.BuildingBlocks.Domain.Result<ForcedPasswordChanged>> CompleteAsync(Guid organizationId, string? challenge, string? newPassword, CancellationToken cancellationToken);
+}
 
 /// <summary>Event data carries ids and the status only; never the email, name or any credential (Constitution IV).</summary>
 public sealed record UserCreated(Guid UserId, string Status);

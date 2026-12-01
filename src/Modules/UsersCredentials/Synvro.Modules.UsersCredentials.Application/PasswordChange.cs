@@ -124,6 +124,11 @@ public sealed class PasswordChangedNoticeConsumer(IUserContactStore contacts, IN
         "The password of your account was changed by someone who was signed in to it, and your other sessions were ended. If you did not do this, reset your password from the sign-in page now " +
         "and tell your administrator. The password was changed";
 
+    /// <summary>The forced change ends no session itself, so its text does not say that sessions ended (owner decision 2026-12-01).</summary>
+    private const string AtSignInText =
+        "A new password was set for your account during a sign-in that required one. If you did not do this, reset your password from the sign-in page now and tell your administrator. " +
+        "The password was changed";
+
     public string Consumer => "users.password-changed-notice";
 
     public string EventType => UserEventTypes.PasswordChanged;
@@ -142,7 +147,7 @@ public sealed class PasswordChangedNoticeConsumer(IUserContactStore contacts, IN
         await notifications.EnqueueAsync(
             new NotificationRequest(organization, TemplateKeys.SecurityAlert, contact.Locale ?? "en", contact.Email, "password-changed:" + message.Id.ToString("N"), new Dictionary<string, string>
             {
-                ["event"] = Text,
+                ["event"] = data.AtSignIn ? AtSignInText : Text,
                 ["time"] = message.OccurredAt.ToString("u", CultureInfo.InvariantCulture),
             }),
             cancellationToken);

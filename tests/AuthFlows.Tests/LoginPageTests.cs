@@ -61,6 +61,16 @@ public sealed partial class LoginPageTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Stands in for module 004: no password here has to be replaced.</summary>
+    private sealed class NothingForced : IForcedPasswordChange
+    {
+        public Task<string?> BeginAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<bool> IsOpenAsync(Guid organizationId, string? challenge, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<Result<ForcedPasswordChanged>> CompleteAsync(Guid organizationId, string? challenge, string? newPassword, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class Sessions : ISessionService
     {
         public List<(string Token, IReadOnlyList<string> Amr)> Created { get; } = [];
@@ -100,6 +110,7 @@ public sealed partial class LoginPageTests : IAsyncLifetime
                     s.AddScoped<IOrganizationContextAccessor, Accessor>();
                     s.AddSingleton<IPasswordAuthenticator>(_authenticator);
                     s.AddSingleton<ISessionService>(_sessions);
+                    s.AddSingleton<IForcedPasswordChange>(new NothingForced());
                 })
                 .Configure(app =>
                 {

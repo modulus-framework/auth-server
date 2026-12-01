@@ -13,6 +13,7 @@ public static class UsersErasure
         new("users.known_browsers", ["user_id"]),
         new("users.lockout_notices", ["user_id"]),
         new("users.password_history", ["id"]),
+        new("users.password_change_challenges", ["token_hash"]),
         new("users.password_credentials", ["user_id"]),
         new("users.user_emails", ["id"]),
         new("users.users", ["id"]),

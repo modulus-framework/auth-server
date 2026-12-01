@@ -85,7 +85,8 @@ public sealed class PostgresUserStore(IDbSession session, PlatformScope platform
 
         if (user.PasswordHash is not null)
         {
-            await using var cmd = Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm) VALUES (@user, @org, @hash, @algorithm)");
+            await using var cmd = Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, must_change) VALUES (@user, @org, @hash, @algorithm, @must)");
+            cmd.Parameters.AddWithValue("must", user.MustChangePassword);
             cmd.Parameters.AddWithValue("user", user.User.Id);
             cmd.Parameters.AddWithValue("org", user.User.OrganizationId);
             cmd.Parameters.AddWithValue("hash", user.PasswordHash);

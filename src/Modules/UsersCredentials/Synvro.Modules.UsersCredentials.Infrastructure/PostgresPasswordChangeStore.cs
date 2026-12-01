@@ -31,7 +31,7 @@ internal static class PasswordReplacement
             await trim.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        await using var set = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, needs_rehash, changed_at) VALUES (@u, @o, @hash, @alg, false, @now) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, changed_at = @now");
+        await using var set = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, needs_rehash, changed_at) VALUES (@u, @o, @hash, @alg, false, @now) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, must_change = false, changed_at = @now");
         set.Parameters.AddWithValue("u", userId);
         set.Parameters.AddWithValue("o", organizationId);
         set.Parameters.AddWithValue("hash", hash);

@@ -156,7 +156,7 @@ public sealed class PostgresRegistrationStore(NpgsqlDataSource dataSource) : IRe
             }
         }
 
-        await using (var password = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, changed_at) VALUES (@u, @o, @hash, @alg, @now) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, changed_at = @now, failed_attempts = 0, last_failed_at = NULL"))
+        await using (var password = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, changed_at) VALUES (@u, @o, @hash, @alg, @now) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, must_change = false, changed_at = @now, failed_attempts = 0, last_failed_at = NULL"))
         {
             password.Parameters.AddWithValue("u", userId);
             password.Parameters.AddWithValue("o", organizationId);

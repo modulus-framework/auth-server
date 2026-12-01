@@ -460,6 +460,22 @@ public class PasswordResetTests(PostgresFixture pg)
 
     [Fact]
     [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-42")]
+    public async Task A_reset_removes_the_mark_that_asked_for_a_new_password()
+    {
+        var (service, notifier, _, _, _) = Build();
+        var org = Guid.CreateVersion7();
+        var (user, email) = await SeedAsync(org, "marked");
+        await ExecAsync("UPDATE users.password_credentials SET must_change = true WHERE user_id = @id", ("id", user));
+        await service.RequestAsync(org, Base, email, default);
+
+        Assert.True((await service.CompleteAsync(org, TokenOf(notifier.Sent[0]), NewPassword, default)).IsSuccess);
+
+        Assert.False(await ScalarAsync<bool>("SELECT must_change FROM users.password_credentials WHERE user_id = @id", ("id", user)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-06")]
     public async Task A_weak_password_is_refused_with_the_reason_and_does_not_use_up_the_link()
     {

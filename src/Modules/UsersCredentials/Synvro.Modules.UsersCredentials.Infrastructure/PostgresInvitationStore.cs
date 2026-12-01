@@ -347,7 +347,7 @@ public sealed class PostgresInvitationStore(
 
             await VerifyAddressAsync(scope, userId, email, now, cancellationToken);
 
-            await using (var set = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, needs_rehash, changed_at, failed_attempts) VALUES (@u, @o, @hash, @alg, false, @now, 0) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, changed_at = @now, failed_attempts = 0, last_failed_at = NULL"))
+            await using (var set = scope.Command("INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm, needs_rehash, changed_at, failed_attempts) VALUES (@u, @o, @hash, @alg, false, @now, 0) ON CONFLICT (user_id) DO UPDATE SET hash = @hash, algorithm = @alg, needs_rehash = false, must_change = false, changed_at = @now, failed_attempts = 0, last_failed_at = NULL"))
             {
                 set.Parameters.AddWithValue("u", userId);
                 set.Parameters.AddWithValue("o", organizationId);

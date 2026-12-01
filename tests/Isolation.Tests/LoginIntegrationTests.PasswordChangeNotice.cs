@@ -25,6 +25,14 @@ public partial class LoginIntegrationTests
         var mail = Assert.Single(sender.Sent);
         Assert.Equal($"{username}@mail.example", mail.Recipient);
         Assert.Contains("The password of your account was changed", mail.Variables["event"], StringComparison.Ordinal);
+        Assert.Contains("your other sessions were ended", mail.Variables["event"], StringComparison.Ordinal);
+
+        // The change a sign-in required ended no session, so its email does not say so.
+        await consumer.HandleAsync(message with { Id = Guid.CreateVersion7(), Data = JsonSerializer.SerializeToElement(new UserPasswordChanged(id, AtSignIn: true), JsonSerializerOptions.Web) }, default);
+
+        var atSignIn = Assert.Single(sender.Sent, m => m != mail).Variables["event"];
+        Assert.Contains("during a sign-in that required one", atSignIn, StringComparison.Ordinal);
+        Assert.DoesNotContain("sessions", atSignIn, StringComparison.Ordinal);
         var registered = new ServiceCollection().AddUsersModule(new BreachedPasswordOptions(null)).Where(d => d.ServiceType == typeof(IIntegrationEventConsumer)).Select(d => d.ImplementationType);
         Assert.Contains(typeof(PasswordChangedNoticeConsumer), registered);
     }

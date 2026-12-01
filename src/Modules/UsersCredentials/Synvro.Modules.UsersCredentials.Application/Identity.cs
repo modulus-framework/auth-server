@@ -30,7 +30,7 @@ public interface IPasswordHasher
 }
 
 /// <summary><c>Email</c> and <c>EmailNormalized</c> are null for an account without an email address (username only).</summary>
-public sealed record NewUser(User User, string? Email, string? EmailNormalized, bool EmailVerified, string? PasswordHash, string? PasswordAlgorithm, string? Locale = null, string AttributesJson = "{}");
+public sealed record NewUser(User User, string? Email, string? EmailNormalized, bool EmailVerified, string? PasswordHash, string? PasswordAlgorithm, string? Locale = null, string AttributesJson = "{}", bool MustChangePassword = false);
 
 /// <summary>Persistence port of module 004 (grows with the module).</summary>
 public interface IUserStore
@@ -206,7 +206,8 @@ public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher has
 
 
 /// <summary>
-/// FR-USR-001: an administrator creates a user. With <c>InitialPassword</c> (checked against the password policy) the user is <c>Active</c>; without one, <c>Pending</c>. The email is not
+/// FR-USR-001: an administrator creates a user. With <c>InitialPassword</c> (checked against the password policy) the user is <c>Active</c>; without one, <c>Pending</c>. That password
+/// is marked: the user replaces it at the first sign-in (FR-USR-003). The email is not
 /// verified. The password is never part of the idempotency fingerprint, the audit event or the response.
 /// </summary>
 public sealed record CreateUserCommand(
@@ -274,7 +275,7 @@ public sealed class CreateUserHandler(
             return Result.Failure<UserDto>(weak.Error);
         }
 
-        var added = await store.AddAsync(new NewUser(user.Value, email?.Value.Value, email?.Value.Normalized, EmailVerified: false, hasPassword ? await hasher.HashAsync(command.InitialPassword!, cancellationToken) : null, hasPassword ? hasher.Algorithm : null, locale.Value, attributes.Value), cancellationToken);
+        var added = await store.AddAsync(new NewUser(user.Value, email?.Value.Value, email?.Value.Normalized, EmailVerified: false, hasPassword ? await hasher.HashAsync(command.InitialPassword!, cancellationToken) : null, hasPassword ? hasher.Algorithm : null, locale.Value, attributes.Value, MustChangePassword: hasPassword), cancellationToken);
         if (!added)
         {
             return Result.Failure<UserDto>(Error.Conflict("user.already_exists", "A user with this username or email already exists."));

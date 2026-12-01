@@ -40,6 +40,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapPost("/auth/login", SubmitLogin).ExcludeFromDescription().DisableAntiforgery().Limited();
         endpoints.MapPost("/auth/login/enroll", SubmitEnrollment).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapPost("/auth/login/mfa", SubmitMfa).ExcludeFromDescription().DisableAntiforgery();
+        endpoints.MapForcedPasswordEndpoints();
         endpoints.MapAccountSecurityEndpoints();
         endpoints.MapPasswordResetEndpoints();
         endpoints.MapInvitationEndpoints();
@@ -234,11 +235,21 @@ public static class AuthFlowsEndpoints
 
         var codes = await mfa.RegenerateRecoveryCodesAsync(organizationId, userId, http.RequestAborted) ?? [];
         http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
-        await StartSessionAsync(http, sessions, organizationId, userId, ["pwd", "otp", "mfa"]);
+        // The codes are shown first either way. With a password to replace there is no session yet, and the link leads to that step (AS-USR-40).
+        var next = returnUrl;
+        if (await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, ["pwd", "otp", "mfa"]))
+        {
+            next = ForcedPasswordPages.Path + "?return_url=" + Uri.EscapeDataString(returnUrl);
+        }
+        else
+        {
+            await StartSessionAsync(http, sessions, organizationId, userId, ["pwd", "otp", "mfa"]);
+        }
+
         return Page(http, "Recovery codes", $"""
             <p class="note">Save these codes somewhere safe. Each works once, and they are not shown again.</p>
             <pre>{string.Join("\n", codes.Select(WebUtility.HtmlEncode))}</pre>
-            <p><a href="{WebUtility.HtmlEncode(returnUrl)}">Continue</a></p>
+            <p><a href="{WebUtility.HtmlEncode(next)}">Continue</a></p>
             """);
     }
 
@@ -282,12 +293,17 @@ public static class AuthFlowsEndpoints
 
     private static async Task<IResult> CompleteAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr, string returnUrl)
     {
+        if (await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, amr))
+        {
+            return await ForcedPasswordPages.FormAsync(http, organizationId, returnUrl, error: null);
+        }
+
         await StartSessionAsync(http, sessions, organizationId, userId, amr);
         return Results.Redirect(returnUrl);
     }
 
     /// <summary>Ends any session the browser has, creates the new one and sets its cookie (no fixation, AS-AUT-11).</summary>
-    private static async Task StartSessionAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr)
+    internal static async Task StartSessionAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr)
     {
         if (http.Request.Cookies[SessionCookies.Name] is { Length: > 0 } existing)
         {
