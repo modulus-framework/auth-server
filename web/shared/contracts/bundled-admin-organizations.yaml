@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft.8
+  version: 1.0.0-draft.9
   description: |-
     Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import, reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -1322,7 +1322,7 @@ components:
         password:
           type: object
           additionalProperties: true
-          description: '`minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform''s higher minimum) to 128. Optional `historyCount` (integer 5 to 24, default 5): how many of a user''s latest passwords, the current one included, a password reset refuses.'
+          description: '`minLength` (required integer): the minimum length of passwords chosen from now on, from 12 (or the platform''s higher minimum) to 128. Optional `historyCount` (integer 5 to 24, default 5): how many of a user''s latest passwords, the current one included, a new password may not be. Optional `expiryDays` (integer 30 to 365; absent: passwords do not expire): a password set longer ago than this is replaced at its next password sign-in. Refused for the Platform Organization.'
         mfa:
           type: object
           additionalProperties: true

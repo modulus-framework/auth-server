@@ -2,6 +2,11 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-01: module 001, password expiry setting (description only)
+- **Accepted by:** the owner, 2026-12-01 (`proposal-password-change.md`, spec 004 FR-USR-003).
+- **Contract version:** `1.0.0-draft.8` to `1.0.0-draft.9`. The schema is unchanged (`password` already takes additional properties).
+- **Behaviour without a schema change:** `settings.password.expiryDays` is accepted (30 to 365) and enforced at password sign-in; it was refused as unknown before. The Platform Organization is refused with `settings.not_supported`. A stored value that is not valid refuses password sign-ins.
+
 ## 2026-12-01: module 004, require a password change (additive)
 - **Accepted by:** the owner, 2026-12-01 (`proposal-password-change.md`, spec 004 FR-USR-003).
 - **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`.
