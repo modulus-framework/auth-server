@@ -107,3 +107,13 @@ Open: everything else in T006–T030 (CRUD and search, registration, full passwo
 **Slice (2026-11-29): platform administrator invitation (FR-PLT-003; spec 002 tasks).** `users.invitation_tokens.platform_admin_request_id` (migration `0010`). Redeeming such a link activates the administrator in the same transaction; the ordinary invite is refused for an administrator who has not accepted, and revoke leaves the link.
 
 **Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0012: the hosts delete no account, e-mail address or password credential.
+
+## Password change, forced change and expiry (accepted 2026-12-01)
+Each task: tests first, then code, build and tests green, its own commit.
+- [ ] T-PWC1 Converting a stored hash keeps the time the password was set `[FR-USR-003]` (AS-USR-45).
+- [ ] T-PWC2 Change by the user: service and the account security page `[FR-USR-003]` (AS-USR-35 to 38).
+- [ ] T-PWC3 `must_change`: storage, sign-in step, initial passwords `[FR-USR-003]` (AS-USR-39, 40, 42).
+- [ ] T-PWC4 The administrator operation, its permission and contract `[FR-USR-003]` (AS-USR-41).
+- [ ] T-PWC5 Expiry setting, sign-in rule and Console field `[FR-USR-003]` (AS-USR-43, 44).
+- [ ] T-PWC6 The `account` scope and `/account/v1/password:change` `[FR-USR-003, FR-APP-008]` (AS-USR-46, AS-APP-17).
+- [ ] T-PWC7 Compose check through the stack, deployment notes, status and gap documents.

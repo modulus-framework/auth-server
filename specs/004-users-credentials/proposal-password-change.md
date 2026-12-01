@@ -1,6 +1,6 @@
 # Proposal: password change, forced change and expiry (rest of FR-USR-003)
 
-> **Status: DRAFT, not accepted.** Nothing here is built. When accepted, the text of sections 2 and 3 goes into `spec.md`, which then holds. Written 2026-12-01.
+> **Status: accepted by the owner 2026-12-01 as written (Q1 to Q8, D1 to D6).** The requirement is in `spec.md` (FR-USR-003), which is the text that holds; progress is in `tasks.md`.
 
 ## 1. Decided by the owner (2026-12-01)
 | # | Question | Decision |
