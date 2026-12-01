@@ -137,6 +137,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/users/{userId}:require-password-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Require a user to choose a new password
+         * @description Marks the password, so that the user chooses a new one before the next sign-in completes, and ends all of the user's sessions and refresh tokens, before and after the mark is saved. Answers 204 also when the password is marked already (access ends again). Access tokens already issued work until they expire. No email is sent. No request body.
+         */
+        post: operations["userRequirePasswordChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/users/{userId}:restore": {
         parameters: {
             query?: never;
@@ -400,6 +420,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** @description The password must be replaced before the next sign-in completes. Expiry is not part of it. */
+            readonly mustChangePassword?: boolean;
         };
         UserCreate: {
             username: string;
@@ -1071,6 +1093,37 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    userRequirePasswordChange: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The password is marked and access has ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
         };

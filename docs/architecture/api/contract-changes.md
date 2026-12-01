@@ -2,6 +2,12 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-01: module 004, require a password change (additive)
+- **Accepted by:** the owner, 2026-12-01 (`proposal-password-change.md`, spec 004 FR-USR-003).
+- **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`.
+- **Added:** `POST .../users/{userId}:require-password-change` (`user.require_password_change`, step-up; 204, 409 `user.no_password`) and the read-only `User.mustChangePassword`.
+- **Behaviour without a schema change:** an initial password given at user creation is marked, so the user replaces it at the first sign-in. A client that signs in as such a user with the initial password alone no longer gets a session.
+
 ## 2026-11-30: module 001, legal hold (additive)
 - **Accepted by:** owner, 2026-11-30 (gap G-36, every recommendation of the erasure proposal; FR-RLM-011).
 - **Contract version:** `1.0.0-draft.7` to `1.0.0-draft.8`.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Users and credentials API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: |-
     User lifecycle, attributes, import/export, bulk operations, self-service password, registration, verification, recovery and account deletion.
 
@@ -576,6 +576,43 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/users/{userId}:require-password-change:
+    post:
+      tags:
+        - Users
+      operationId: userRequirePasswordChange
+      summary: Require a user to choose a new password
+      description: Marks the password, so that the user chooses a new one before the next sign-in completes, and ends all of the user's sessions and refresh tokens, before and after the mark is saved. Answers 204 also when the password is marked already (access ends again). Access tokens already issued work until they expire. No email is sent. No request body.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: user.require_password_change
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: The password is marked and access has ended
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}/users/{userId}:restore:
     post:
       tags:
@@ -1130,6 +1167,10 @@ components:
         updatedAt:
           type: string
           format: date-time
+        mustChangePassword:
+          type: boolean
+          readOnly: true
+          description: The password must be replaced before the next sign-in completes. Expiry is not part of it.
       required:
         - id
         - username
