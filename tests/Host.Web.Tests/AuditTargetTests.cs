@@ -96,6 +96,7 @@ public sealed class AuditTargetTests
         // Users
         yield return Of(new CreateUserCommand("someone", "someone@example.com", null, null, null), User(), "user", Id);
         yield return Of(new PatchUserCommand(Id, 1, null, null, null, null, false), User(), "user", Id);
+        yield return Of(new UpdateOwnProfileCommand(Id, null, null, null), User(), "user", Id);
         yield return Of(new SuspendUserCommand(Id, "r"), new UserStatusDto(Id, "Suspended"), "user", Id);
         yield return Of(new ReactivateUserCommand(Id, "r"), new UserStatusDto(Id, "Active"), "user", Id);
         yield return Of(new DeactivateUserCommand(Id, "r"), new UserStatusDto(Id, "Inactive"), "user", Id);

@@ -43,6 +43,12 @@ internal static class BearerActorExtensions
                 services.GetRequiredService<RequestActor>().Actor = new EventActor(type, caller.UserId);
             }
 
+            // A person acting through the Account Portal's token is a user in the organization of the host; the account bearer already proved who and which session.
+            if (services.GetRequiredService<IAccountCallerAccessor>().Current is { } account)
+            {
+                services.GetRequiredService<RequestActor>().Actor = new EventActor("user", account.UserId);
+            }
+
             await next(http);
         });
 }

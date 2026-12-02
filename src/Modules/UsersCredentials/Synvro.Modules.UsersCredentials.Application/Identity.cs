@@ -318,6 +318,59 @@ public sealed record PatchUserCommand(
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
 }
 
+/// <summary>
+/// A person edits their own display name, locale and time zone (FR-ACC-001). There is no permission: the user is the caller, set by the endpoint from the token and never from the request.
+/// Audited as the person (<c>user.profile.update</c>).
+/// </summary>
+public sealed record UpdateOwnProfileCommand(Guid UserId, string? DisplayName, string? Locale, string? Timezone) : ICommand<UserDto>, IOrganizationScopedCommand, IAuditedCommand<UserDto>
+{
+    string IAuditedCommand.AuditAction => "user.profile.update";
+
+    AuditDetails IAuditedCommand<UserDto>.Audit(UserDto response, OrganizationId? organization) => AuditDetails.On("user", UserId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("user", UserId);
+}
+
+/// <summary>Runs the administrator's profile update on the caller's own row, with the version just read, so a concurrent change gives <c>user.stale_version</c>.</summary>
+public sealed class UpdateOwnProfileHandler(IUserReader reader, PatchUserHandler patch) : ICommandHandler<UpdateOwnProfileCommand, UserDto>
+{
+    public async Task<Result<UserDto>> HandleAsync(UpdateOwnProfileCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await reader.GetAsync(command.UserId, cancellationToken) is not { } current)
+        {
+            return Result.Failure<UserDto>(Error.NotFound("user.not_found", "No such user."));
+        }
+
+        return await patch.HandleAsync(new PatchUserCommand(command.UserId, current.RowVersion, command.DisplayName, command.Locale, command.Timezone, null, false), cancellationToken);
+    }
+}
+
+/// <summary>The profile port of the Account Portal's backend: the read and the command above.</summary>
+public sealed class OwnProfileService(IUserReader reader, ICommandBus commands, IUnitOfWork unitOfWork) : IOwnProfilePort
+{
+    private static OwnProfile Of(UserDto user) => new(user.Username, user.DisplayName, user.Locale, user.Timezone, user.Email, user.EmailVerified);
+
+    public async Task<OwnProfile?> GetAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            return await reader.GetAsync(userId, cancellationToken) is { } user ? Of(user) : null;
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    public async Task<Result<OwnProfile>> UpdateAsync(Guid userId, string? displayName, string? locale, string? timezone, CancellationToken cancellationToken)
+    {
+        var result = await commands.SendAsync(new UpdateOwnProfileCommand(userId, displayName, locale, timezone), cancellationToken);
+        return result.IsFailure ? Result.Failure<OwnProfile>(result.Error) : Result.Success(Of(result.Value));
+    }
+}
+
 public sealed class PatchUserHandler(
     IUserReader reader,
     IUserStore store,

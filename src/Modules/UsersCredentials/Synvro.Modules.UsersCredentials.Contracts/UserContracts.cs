@@ -106,6 +106,21 @@ public interface IUserProfileReader
     Task<UserProfile?> FindAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 }
 
+/// <summary>A person's own profile as the Account Portal shows it. The username and the email address are shown and cannot be changed here.</summary>
+public sealed record OwnProfile(string Username, string? DisplayName, string? Locale, string? Timezone, string? Email, bool EmailVerified);
+
+/// <summary>
+/// A signed-in user reads and edits their own profile (FR-ACC-001): display name, locale and time zone only. Both calls name no user other than the caller, who is the one the token says;
+/// the organization comes from the request's context. Editing is audited as the person, in the transaction that saves it.
+/// </summary>
+public interface IOwnProfilePort
+{
+    Task<OwnProfile?> GetAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>A null field stays as it is; an empty one clears it. A value that breaks a rule gives <c>user.locale_invalid</c> or <c>user.timezone_invalid</c>.</summary>
+    Task<Synvro.BuildingBlocks.Domain.Result<OwnProfile>> UpdateAsync(Guid userId, string? displayName, string? locale, string? timezone, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Password reset for module 009's pages (FR-USR-003). <c>RequestAsync</c> reveals nothing about which addresses exist (AB-09); <c>CompleteAsync</c> gives <c>password_reset.invalid_token</c> for every token
 /// that cannot be used and a policy error (message safe to show) for a weak password.

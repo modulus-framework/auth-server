@@ -53,7 +53,10 @@ public static class UsersExtensions
         services.AddSingleton<Synvro.Modules.UsersCredentials.Contracts.IActiveUserDirectory, PostgresActiveUserDirectory>();
         services.AddScoped<LastOwnerGuard>();
         services.AddScoped<ICommandHandler<CreateUserCommand, UserDto>, CreateUserHandler>();
-        services.AddScoped<ICommandHandler<PatchUserCommand, UserDto>, PatchUserHandler>();
+        services.AddScoped<PatchUserHandler>();
+        services.AddScoped<ICommandHandler<PatchUserCommand, UserDto>>(sp => sp.GetRequiredService<PatchUserHandler>());
+        services.AddScoped<ICommandHandler<UpdateOwnProfileCommand, UserDto>, UpdateOwnProfileHandler>();
+        services.AddScoped<IOwnProfilePort, OwnProfileService>();
         services.AddScoped<ICommandHandler<SuspendUserCommand, UserStatusDto>, UserStatusHandlers>();
         services.AddScoped<ICommandHandler<DeactivateUserCommand, UserStatusDto>, UserStatusHandlers>();
         services.AddScoped<ICommandHandler<ArchiveUserCommand, UserStatusDto>, UserStatusHandlers>();
