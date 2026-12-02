@@ -1,7 +1,7 @@
 // Account API access: the SPA talks only to /account/bff/api/* on its own origin; the BFF forwards that to
 // /account/v1/* with the access token it keeps. The generated client (from the module's contract) uses the
 // /account/v1/... paths, so the prefix is rewritten at fetch time. No hand-written request or response types.
-import { createAdminUsersClient, createMfaClient, createSessionsClient, rebuildRequest } from "@synvro/shared/api";
+import { createAdminUsersClient, createAuditClient, createMfaClient, createSessionsClient, rebuildRequest } from "@synvro/shared/api";
 
 const API = "/account/v1";
 const BFF_API = "/account/bff/api";
@@ -32,4 +32,9 @@ export function createAccountSessionsApi(getCsrfToken: () => string | null) {
 /** The person's own authenticator (FR-MFA-001), from the MFA module's contract. */
 export function createAccountMfaApi(getCsrfToken: () => string | null) {
   return createMfaClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff(globalThis.fetch.bind(globalThis)) });
+}
+
+/** The person's own sign-ins (FR-ACC-001), from the audit module's contract. */
+export function createAccountAuditApi(getCsrfToken: () => string | null) {
+  return createAuditClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff(globalThis.fetch.bind(globalThis)) });
 }

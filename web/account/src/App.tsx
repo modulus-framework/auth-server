@@ -3,6 +3,7 @@
 import { createTranslator, getCatalog } from "@synvro/shared/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.js";
+import { LoginHistoryScreen } from "./LoginHistoryScreen.js";
 import { MfaScreen } from "./MfaScreen.js";
 import { ProfileScreen } from "./ProfileScreen.js";
 import { SessionsScreen } from "./SessionsScreen.js";
@@ -80,6 +81,8 @@ export function App(): ReactNode {
           <ProfileScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "password" ? (
           <PasswordScreen getCsrfToken={session.getCsrfToken} />
+        ) : active === "login-history" ? (
+          <LoginHistoryScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "mfa" ? (
           <MfaScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "sessions" ? (
