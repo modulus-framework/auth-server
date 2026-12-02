@@ -103,4 +103,28 @@ public sealed class BreachedPasswordMetricsTests : IDisposable
         Assert.DoesNotContain("a-perfectly-good-password", error.Message, StringComparison.Ordinal);
         Assert.Contains(host.Services.GetServices<IHostedService>(), h => ReferenceEquals(h, report));
     }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-17")]
+    public async Task Without_a_list_the_breached_check_is_skipped_and_the_other_rules_apply_and_with_a_list_a_listed_password_is_refused()
+    {
+        const string Listed = "correct horse battery staple";
+        var rules = new Synvro.Modules.OrganizationTenancy.Contracts.OrganizationPasswordRules(12, 5, []);
+        // SHA-1 of the password above, as the list format wants it.
+        await File.WriteAllTextAsync(_list, "ABF7AAD6438836DBE526AA231ABDE2D0EEF74D42:7\n");
+        var without = new NewPasswordPolicy(new NoBreachedPasswords());
+        var with = new NewPasswordPolicy(BreachedPasswordList.Open(_list));
+
+        // No list: a password that would be listed passes; length and the username still refuse.
+        Assert.True((await without.CheckAsync(Listed, "ada@example.test", rules, default)).IsSuccess);
+        Assert.True((await without.CheckAsync("short", "ada@example.test", rules, default)).IsFailure);
+        Assert.True((await without.CheckAsync("ada@example.test", "ada@example.test", rules, default)).IsFailure);
+
+        // A loaded list: the same password is refused with the breached code, another one is not.
+        var refused = await with.CheckAsync(Listed, "ada@example.test", rules, default);
+        Assert.True(refused.IsFailure);
+        Assert.Equal("user.password_breached", refused.Error.Code);
+        Assert.True((await with.CheckAsync("a different long passphrase", "ada@example.test", rules, default)).IsSuccess);
+    }
 }
