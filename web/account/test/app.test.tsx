@@ -37,7 +37,7 @@ describe("Account shell [FR=FR-ACC-001]", () => {
   });
 
   it("says that a section without an API is not available yet", async () => {
-    fakeLocation("#consents");
+    fakeLocation("#devices");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture()), { status: 200 })));
     render(<App />);
     await screen.findByRole("navigation");
