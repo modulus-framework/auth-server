@@ -142,3 +142,7 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 ## 2026-11-30: module 001, what a hold release does (description and behaviour)
 - **Accepted by:** the owner, 2026-11-30 (FR-RLM-013).
 - **Described:** after `releaseLegalHold`, nothing of the organization is erased for 7 days (it said: due at once). No path, field or status changed; the OpenAPI diff gate passes.
+
+## 2026-12-02: module 011, the person's own sessions through the Account Portal (additive)
+- **Accepted by:** the owner chose sessions as the next portal section on 2026-12-02 (FR-SES-003, AS-SES-04); the 422 `session.current` rule is **proposed, not yet confirmed**.
+- **Described:** `listMySessions`, `revokeMySession` and `revokeMyOtherSessions` accept the Account Portal's token (as `changePassword` does). **Added:** 422 `session.current` on `revokeMySession` (the session behind the token cannot be ended there; signing out does that). `device`, `browser`, `location` and `unusual` are not given yet: the module does not store a user agent or address.

@@ -27,6 +27,7 @@ paths:
       - Sessions
       operationId: listMySessions
       summary: My sessions
+      description: "Accepts only the Account Portal's token (see `revokeMySession`). Lists the caller's live sessions, newest first, with the one behind the token marked `current`. `device`, `browser`, `location` and `unusual` are given only when the module stores them (not yet; no location without an operator's offline GeoIP database, AS-SES-05)."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
@@ -50,6 +51,7 @@ paths:
       - Sessions
       operationId: revokeMySession
       summary: Revoke one of my sessions
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Ends one of the caller's own other sessions, its token families and refresh tokens, and queues its back-channel logouts. A session that is unknown, already ended or someone else's is 404. The session behind the token cannot be ended here (422 `session.current`): signing out does that."
       parameters:
       - name: sessionId
         in: path
@@ -66,6 +68,8 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
         '404':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /account/v1/sessions:revoke-all:
@@ -74,6 +78,7 @@ paths:
       - Sessions
       operationId: revokeMyOtherSessions
       summary: Revoke all my other sessions
+      description: "Accepts only the Account Portal's token. Ends every other live session of the caller, with their token families, as `revokeMySession` does; the session behind the token stays."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
