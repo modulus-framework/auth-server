@@ -6,7 +6,7 @@ using Synvro.Modules.KeyLifecycle.Infrastructure;
 namespace Synvro.Host.Web;
 
 /// <summary>
-/// Reads each organization's Account Portal client from OpenBao with the web host's own role (spec 018 section 7; the web policy may read <c>organizations/+/account-portal-client</c>), and keeps
+/// Reads each organization's Account Portal client from OpenBao with the web host's own role (spec 018 section 7, proposal D5; the web policy reads <c>organizations/+/account-portal-client</c> since 2026-12-02), and keeps
 /// it in memory until a sign-in there is refused. The secret is never logged, returned by an API or put in front-end configuration.
 /// </summary>
 internal sealed partial class VaultAccountPortalClients(ISecretResolver secrets, OpenBaoOptions openBao, ILogger<VaultAccountPortalClients> logger) : IAccountPortalClients

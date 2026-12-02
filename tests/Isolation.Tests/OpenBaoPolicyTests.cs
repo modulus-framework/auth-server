@@ -90,7 +90,7 @@ public sealed class OpenBaoPolicyTests(PostgresFixture pg) : IAsyncLifetime
 
     [Fact]
     [Trait("FR", "FR-KEY-001")]
-    public async Task The_web_role_can_do_what_the_web_host_does_and_cannot_read_a_secret_back()
+    public async Task The_web_role_can_do_what_the_web_host_does_and_reads_back_only_its_own_clients_secrets()
     {
         var web = Web();
         var signing = KeyName();
@@ -104,7 +104,8 @@ public sealed class OpenBaoPolicyTests(PostgresFixture pg) : IAsyncLifetime
         await web.Vault.PutAsync(PortalPath(organization), Secret(), default);
         await web.Vault.PutAsync(PortalPath(organization), Secret(), default); // a retried provisioning step writes again
 
-        await AssertForbiddenAsync(() => web.Secrets.ResolveAsync($"bao://secret/{PortalPath(organization)}#client_secret", default));
+        // Its portal backend reads the portal client's secret (spec 018 proposal D5); nothing else it can write is readable.
+        Assert.Equal("portal-secret-value", await web.Secrets.ResolveAsync($"bao://secret/{PortalPath(organization)}#client_secret", default));
         var smtp = await SeedSmtpPasswordAsync(organization);
         await AssertForbiddenAsync(() => web.Secrets.ResolveAsync(smtp, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => web.Vault.PutAsync($"synvro/organizations/{organization:D}/smtp", Secret(), default));
