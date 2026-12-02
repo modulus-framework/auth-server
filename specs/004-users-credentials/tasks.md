@@ -116,6 +116,6 @@ Each task: tests first, then code, build and tests green, its own commit.
 - [x] T-PWC4 The administrator operation, its permission and contract `[FR-USR-003]` (AS-USR-41).
 - [x] T-PWC5 Expiry setting, sign-in rule and Console field `[FR-USR-003]` (AS-USR-43, 44).
 - [x] T-PWC6 The `account` scope and `/account/v1/password:change` `[FR-USR-003, FR-APP-008]` (AS-USR-46, AS-APP-17).
-- [~] T-PWC7 Compose check through the stack, deployment notes, status and gap documents.
+- [x] T-PWC7 Compose check through the stack, deployment notes, status and gap documents.
 
-**Slice (2026-12-01):** T-PWC1 to T-PWC6 built. Users migration `0013_must_change.sql`; applications migration `0010_account_scope.sql`. Deployment notes, the status and gap documents are updated in short form. **Open:** the Compose check (none has run since this work started), `data-model.md` (the `must_change` column and `users.password_change_challenges`), `traceability.csv` status, and a mutation check of the T-PWC6 safeguards.
+**Slice (2026-12-01):** T-PWC1 to T-PWC6 built. Users migration `0013_must_change.sql`; applications migration `0010_account_scope.sql`. Deployment notes, the status and gap documents are updated in short form. **T-PWC7 (2026-12-02):** `scripts/compose-password-check.py` passed on rootless Podman, with all ten other Compose checks (each re-run the same day); it is a step of the CI compose job. `data-model.md` now describes `must_change` and `users.password_change_challenges`. **Open:** a mutation check of the T-PWC6 safeguards (scope, portal-client-only, live session, second step, rate limit); the dotnet tests and the browser run were not repeated in this session; `traceability.csv` status unchanged (AS-USR-17 has no tagged test).
