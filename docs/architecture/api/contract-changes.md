@@ -143,6 +143,13 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Accepted by:** the owner, 2026-11-30 (FR-RLM-013).
 - **Described:** after `releaseLegalHold`, nothing of the organization is erased for 7 days (it said: due at once). No path, field or status changed; the OpenAPI diff gate passes.
 
+## 2026-12-02: module 010, the person's own authenticator through the Account Portal (additive)
+- **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-MFA-001, FR-MFA-003, FR-MFA-004); the shape below is **proposed, not yet confirmed**.
+- **Added:** `GET /account/v1/mfa` (`getMyMfa`: `totpEnabled`, `recoveryCodesRemaining`, `secondStepPassed`) and `POST /account/v1/mfa/totp:activate` (`activateTotp`: confirm with a code and receive the first ten recovery codes, once). `TotpBegin` also carries `secret` (the key, shown once; the service has no QR library on the approved list yet, so `qrSvg` is not given).
+- **Described:** the five existing operations accept the Account Portal's token. `removeTotp` takes the code in an optional body (without one: 422 `mfa.code_invalid`); 403 `account.second_step_required` on remove and regenerate when the session has not passed the second step; 409 `mfa.not_enrolled` on regenerate; 409 `mfa.already_enrolled` on begin.
+- **Not as drawn in the draft:** `enrollmentId` is not issued (there is one pending enrolment per person) and so is not required. The first draft response of `confirmTotp` stays 204; the recovery codes come from `activateTotp`, because changing it to 200 is a breaking change.
+- The OpenAPI diff gate reports OK.
+
 ## 2026-12-02: module 011, the person's own sessions through the Account Portal (additive)
 - **Accepted by:** the owner chose sessions as the next portal section on 2026-12-02 (FR-SES-003, AS-SES-04); the 422 `session.current` rule is **proposed, not yet confirmed**.
 - **Described:** `listMySessions`, `revokeMySession` and `revokeMyOtherSessions` accept the Account Portal's token (as `changePassword` does). **Added:** 422 `session.current` on `revokeMySession` (the session behind the token cannot be ended there; signing out does that). `device`, `browser`, `location` and `unusual` are not given yet: the module does not store a user agent or address.

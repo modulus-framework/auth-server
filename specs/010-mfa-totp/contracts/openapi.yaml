@@ -21,12 +21,35 @@ tags:
 - name: Account
 - name: Admin
 paths:
+  /account/v1/mfa:
+    get:
+      tags:
+      - Account
+      operationId: getMyMfa
+      summary: Whether I have an authenticator, and how many recovery codes are left
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyMfa'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /account/v1/mfa/totp:begin:
     post:
       tags:
       - Account
       operationId: beginTotp
-      summary: Begin TOTP enrollment (requires recent re-authentication)
+      summary: Begin TOTP enrollment
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Starts, or restarts while still unconfirmed, the enrolment; the key is shown here and never again. 409 `mfa.already_enrolled` when an authenticator is active: removal comes first."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
@@ -50,6 +73,7 @@ paths:
       - Account
       operationId: confirmTotp
       summary: Confirm with a valid code; factor becomes Active
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Makes no recovery codes: `activateTotp` confirms and makes the first set in one step. A wrong, replayed or locked code is 422 `mfa.code_invalid`."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
@@ -71,21 +95,64 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+  /account/v1/mfa/totp:activate:
+    post:
+      tags:
+      - Account
+      operationId: activateTotp
+      summary: Confirm with a valid code and receive the first ten recovery codes, once
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Does what `confirmTotp` does and, in the same call, makes the first set of recovery codes, so the person is never left with only the app. A wrong, replayed or locked code is 422 `mfa.code_invalid`."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '400':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /account/v1/mfa/totp:
     delete:
       tags:
       - Account
       operationId: removeTotp
-      summary: Remove TOTP (requires recent re-authentication)
+      summary: Remove TOTP (the session must have passed the second step; a current code is presented now)
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. 403 `account.second_step_required` when the session has not passed the second step. The body carries a current app code or an unused recovery code; without one the answer is 422 `mfa.code_invalid`."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
       - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
       responses:
         '204':
           description: No content
         '401':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '409':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
         '429':
@@ -96,6 +163,7 @@ paths:
       - Account
       operationId: regenerateRecoveryCodes
       summary: Regenerate 10 single-use codes (old ones invalidated; shown once)
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. 403 `account.second_step_required` when the session has not passed the second step; 409 `mfa.not_enrolled` without an authenticator."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
@@ -109,6 +177,10 @@ paths:
                 $ref: '#/components/schemas/RecoveryCodes'
         '401':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /auth/mfa:
@@ -320,6 +392,8 @@ components:
       properties:
         secretUri:
           type: string
+        secret:
+          type: string
         qrSvg:
           type: string
         enrollmentId:
@@ -327,7 +401,7 @@ components:
           format: uuid
       required:
       - secretUri
-      - enrollmentId
+      - secret
     TotpConfirm:
       type: object
       properties:
@@ -337,8 +411,20 @@ components:
         code:
           type: string
       required:
-      - enrollmentId
       - code
+    MyMfa:
+      type: object
+      properties:
+        totpEnabled:
+          type: boolean
+        recoveryCodesRemaining:
+          type: integer
+        secondStepPassed:
+          type: boolean
+      required:
+      - totpEnabled
+      - recoveryCodesRemaining
+      - secondStepPassed
     RecoveryCodes:
       type: object
       properties:
