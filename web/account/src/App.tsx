@@ -1,11 +1,22 @@
-// FR-ACC-001 shell: session via /bff/user, section navigation.
-import { useEffect, type ReactNode } from "react";
+// FR-ACC-001 shell: the session from /account/bff/user, section navigation. Only the password section has an API so far;
+// the others say they are not available yet and are added with their APIs (spec 018 proposal, section 2).
+import { createTranslator, getCatalog } from "@synvro/shared/i18n";
+import { useEffect, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.js";
+import { PasswordScreen } from "./PasswordScreen.js";
 import { accountSections } from "./sections.js";
 import { redirectToLogin, useSession } from "./session.js";
 
+const t = createTranslator(getCatalog("en"));
+
+function currentSectionId(): string {
+  const hash = window.location.hash.replace(/^#/, "");
+  return accountSections.some((s) => s.id === hash) ? hash : "profile";
+}
+
 export function App(): ReactNode {
   const session = useSession();
+  const [active, setActive] = useState(currentSectionId);
 
   useEffect(() => {
     if (session.status === "unauthenticated") {
@@ -13,11 +24,17 @@ export function App(): ReactNode {
     }
   }, [session.status]);
 
+  useEffect(() => {
+    const onHash = (): void => setActive(currentSectionId());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   if (session.status === "loading") {
-    return <p aria-busy="true">Loading…</p>;
+    return <p aria-busy="true">{t("account.loading")}</p>;
   }
   if (session.status === "unauthenticated") {
-    return <p>Redirecting to sign-in…</p>;
+    return <p>{t("account.redirecting")}</p>;
   }
   if (session.status === "error") {
     const p = session.problem!;
@@ -26,7 +43,7 @@ export function App(): ReactNode {
         <p>{p.title}</p>
         {p.correlationId !== undefined && (
           <p>
-            Error reference: <code>{p.correlationId}</code>
+            {t("common.error.correlationId")}: <code>{p.correlationId}</code>
           </p>
         )}
       </div>
@@ -34,27 +51,30 @@ export function App(): ReactNode {
   }
 
   const user = session.user!;
-  const activeId = currentSectionId();
-
   return (
     <ErrorBoundary>
-      <nav aria-label="Account sections">
+      <a href="#main" className="skip-link">
+        {t("account.skipToContent")}
+      </a>
+      <header>
+        <h1>{t("account.title")}</h1>
+        <p>{t("account.signedInAs").replace("{name}", user.displayName)}</p>
+        <a href="/account/bff/logout">{t("account.signOut")}</a>
+      </header>
+      <nav aria-label={t("account.nav")}>
         <ul>
           {accountSections.map((s) => (
-            <li key={s.id} aria-current={s.id === activeId ? "page" : undefined}>
-              <a href={s.id === "profile" ? "/account/" : `/account/#${s.id}`}>{s.labelKey}</a>
+            <li key={s.id}>
+              <a href={s.id === "profile" ? "#profile" : `#${s.id}`} aria-current={s.id === active ? "page" : undefined}>
+                {t(s.labelKey)}
+              </a>
             </li>
           ))}
         </ul>
       </nav>
       <main id="main">
-        <p>Signed in as {user.displayName}. Sections arrive with the backend milestones.</p>
+        {active === "password" ? <PasswordScreen getCsrfToken={session.getCsrfToken} /> : <p>{t("account.sectionUnavailable")}</p>}
       </main>
     </ErrorBoundary>
   );
-}
-
-function currentSectionId(): string {
-  const hash = window.location.hash.replace(/^#/, "");
-  return hash.length > 0 ? hash : "profile";
 }

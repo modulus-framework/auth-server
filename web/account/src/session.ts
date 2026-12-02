@@ -1,14 +1,13 @@
-// FR-CON-001: the Console holds no tokens. GET /bff/user returns the display name,
-// organization context and a CSRF token; the CSRF token is kept in memory only (never in
-// browser storage, never logged). On unauthenticated, redirect to /bff/login.
+// FR-ACC-002: the Account Portal holds no tokens. GET /account/bff/user returns the display name, the
+// organization id and a CSRF token; the CSRF token is kept in memory only (never in browser storage,
+// never logged). On unauthenticated, redirect to /account/bff/login.
 import { parseProblem, type Problem } from "@synvro/shared/problem-details";
 import { useEffect, useRef, useState } from "react";
 
 export interface BffUser {
   authenticated: boolean;
   displayName: string;
-  organization: { id: string; name: string };
-  capabilities: string[];
+  organization: string;
 }
 
 interface BffUserResponse extends BffUser {
@@ -25,7 +24,7 @@ export interface Session {
   status: SessionState["status"];
   user: BffUser | null;
   problem: Problem | null;
-  /** CSRF token from /bff/user, memory only. Refetched after login/privilege change. */
+  /** CSRF token from /account/bff/user, memory only. Refetched after login/privilege change. */
   getCsrfToken: () => string | null;
 }
 
@@ -37,7 +36,7 @@ export function useSession(): Session {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/bff/user", { credentials: "same-origin" });
+        const res = await fetch("/account/bff/user", { credentials: "same-origin" });
         if (!res.ok) {
           const problem = parseProblem(await res.json().catch(() => null), res.status, res.headers.get("retry-after") ?? undefined);
           if (!cancelled) setState({ status: "error", problem });
@@ -70,7 +69,11 @@ export function useSession(): Session {
   };
 }
 
-/** Redirect the browser to BFF login preserving the current location. */
-export function redirectToLogin(): void {
-  window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}`);
+/**
+ * Redirect the browser to the BFF's sign-in, returning to the same place. `reauthenticate` asks the sign-in page for the password
+ * (and the second step) again, for an action that needs recent proof.
+ */
+export function redirectToLogin(reauthenticate = false): void {
+  const returnTo = encodeURIComponent(window.location.pathname + window.location.hash);
+  window.location.assign(`/account/bff/login?returnTo=${returnTo}${reauthenticate ? "&reauthenticate=true" : ""}`);
 }
