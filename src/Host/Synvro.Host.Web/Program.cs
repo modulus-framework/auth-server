@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.Bff;
 using Synvro.Modules.Audit.Api;
 using Synvro.Modules.Audit.Infrastructure;
@@ -135,6 +136,21 @@ if (consoleEnabled)
     builder.Services.AddSynvroBff(console);
 }
 
+// The Account Portal's backend-for-frontend (FR-ACC-002, spec 018): off unless AccountPortal:Enabled. It reads each organization's portal client from OpenBao.
+var accountEnabled = builder.Configuration.GetValue("AccountPortal:Enabled", false);
+if (accountEnabled)
+{
+    if (string.IsNullOrWhiteSpace(openBao.Address))
+    {
+        throw new InvalidOperationException("Setting 'OpenBao:Address' is required with 'AccountPortal:Enabled': each organization's portal client secret lives in OpenBao.");
+    }
+
+    builder.Services.TryAddSingleton<IBffOrganization, PlatformBffOrganization>();
+    builder.Services.AddSingleton<IAccountPortalClients, Synvro.Host.Web.VaultAccountPortalClients>();
+    builder.Services.AddSynvroAccountBff(BffOptions.Create(
+        builder.Configuration["AccountPortal:PublicOrigin"], builder.Configuration["AccountPortal:BackchannelAddress"], builder.Configuration["AccountPortal:SessionKey"], "account-portal", "AccountPortal"));
+}
+
 var app = builder.Build();
 app.UseSynvroHttp();
 app.UseOrganizationResolution(); // first after correlation and error handling: unknown host 421, non-Active organization 403 (health and metrics bypass)
@@ -146,6 +162,11 @@ if (consoleEnabled)
     }
 
     app.UseSynvroBffProxy(); // before routing and bearer validation: /bff/api/* becomes an ordinary admin API request
+}
+
+if (accountEnabled)
+{
+    app.UseSynvroAccountBffProxy(); // /account/bff/api/* becomes an ordinary account API request
 }
 
 app.UseRouting(); // explicit, so that it sees the path the proxy rewrote
@@ -170,6 +191,11 @@ app.MapAuditApi();
 if (consoleEnabled)
 {
     app.MapSynvroBff();
+}
+
+if (accountEnabled)
+{
+    app.MapSynvroAccountBff();
 }
 
 app.MapProtocolEndpoints(); // /connect/authorize (OpenIddict passthrough)

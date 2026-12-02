@@ -45,24 +45,24 @@ public sealed class BffOptions
     }
 
     /// <summary>Builds the options or stops the host, naming the setting and never a value (FR-FND-005). Plain http is accepted for a localhost origin only.</summary>
-    public static BffOptions Create(string? publicOrigin, string? backchannel, string? sessionKey, string clientId)
+    public static BffOptions Create(string? publicOrigin, string? backchannel, string? sessionKey, string clientId, string section = "Console")
     {
-        var origin = Origin_(publicOrigin, "Console:PublicOrigin");
+        var origin = Origin_(publicOrigin, section + ":PublicOrigin");
         if (origin.Scheme == Uri.UriSchemeHttp && !IsLocalhost(origin.Host))
         {
-            throw new InvalidOperationException("Setting 'Console:PublicOrigin' must use https (http is accepted for localhost only).");
+            throw new InvalidOperationException($"Setting '{section}:PublicOrigin' must use https (http is accepted for localhost only).");
         }
 
-        var back = string.IsNullOrWhiteSpace(backchannel) ? origin : Origin_(backchannel, "Console:BackchannelAddress");
+        var back = string.IsNullOrWhiteSpace(backchannel) ? origin : Origin_(backchannel, section + ":BackchannelAddress");
         if (back.Scheme == Uri.UriSchemeHttp && !back.IsLoopback)
         {
-            throw new InvalidOperationException("Setting 'Console:BackchannelAddress' must use https, or http on a loopback address.");
+            throw new InvalidOperationException($"Setting '{section}:BackchannelAddress' must use https, or http on a loopback address.");
         }
 
         var key = new byte[(sessionKey ?? string.Empty).Length];
         if (string.IsNullOrWhiteSpace(sessionKey) || !Convert.TryFromBase64String(sessionKey, key, out var written) || written != KeySize)
         {
-            throw new InvalidOperationException($"Setting 'Console:SessionKey' is required: base64 of exactly {KeySize} random bytes.");
+            throw new InvalidOperationException($"Setting '{section}:SessionKey' is required: base64 of exactly {KeySize} random bytes.");
         }
 
         return new BffOptions(origin, back, clientId, key[..KeySize]);
