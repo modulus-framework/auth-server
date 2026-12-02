@@ -75,6 +75,8 @@ jobs:
         run: python3 scripts/compose-mfa-check.py
       - name: Self-registration and lockout mail
         run: python3 scripts/compose-registration-check.py
+      - name: Password change, forced change and expiry
+        run: python3 scripts/compose-password-check.py
       - name: Identity Console over HTTP
         run: python3 scripts/compose-console-check.py
       - name: Platform administrators and owner recovery

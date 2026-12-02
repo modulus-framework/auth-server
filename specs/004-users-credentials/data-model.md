@@ -74,11 +74,28 @@ Current password hash.
 | `hash` | text | NOT NULL (self-describing Argon2id/PBKDF2/bcrypt string) | SECRET |
 | `algorithm` | text | NOT NULL | OPS |
 | `needs_rehash` | boolean | NOT NULL DEFAULT false | OPS |
-| `changed_at` | timestamptz | NOT NULL | OPS |
+| `changed_at` | timestamptz | NOT NULL; when the password was set (converting a stored hash keeps it, AS-USR-45); expiry counts from it | OPS |
+| `must_change` | boolean | NOT NULL DEFAULT false; the password is replaced before the next password sign-in completes (migration 0013) | OPS |
 | `failed_attempts` | integer | NOT NULL DEFAULT 0 | OPS |
 | `last_failed_at` | timestamptz | NULL | OPS |
 
 Lockout counters are also kept in Valkey (ADR-009); PostgreSQL is authoritative for `locked_until`.
+
+### `users.password_change_challenges`
+The step between a completed sign-in and its session when the password must be replaced (FR-USR-003, AS-USR-39, 40; migration 0013).
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `token_hash` | bytea | PK; SHA-256 of the browser's one-time value | SECRET |
+| `organization_id` | uuid | NOT NULL | ID |
+| `user_id` | uuid | NOT NULL; FK, deleted with the user | ID |
+| `amr` | text[] | NOT NULL; how the person authenticated before the step | OPS |
+| `password_changed_at` | timestamptz | NOT NULL; the password's `changed_at` when the step began, the step is void if it differs | OPS |
+| `user_version` | integer | NOT NULL; the user's version when the step began, the step is void if it differs | OPS |
+| `created_at` | timestamptz | NOT NULL | OPS |
+| `expires_at` | timestamptz | NOT NULL (`created_at` + 5 minutes) | OPS |
+
+**Indexes:** `(user_id)`. A new step replaces the user's earlier one, and completing a step removes it. Row-level security as the other tables; no platform-scope access; erased with the organization.
 
 ### `users.known_browsers`
 Browsers that completed a sign-in to an account (FR-USR-004, AS-USR-24 to 26).
