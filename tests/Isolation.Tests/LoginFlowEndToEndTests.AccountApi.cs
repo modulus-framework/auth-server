@@ -168,6 +168,8 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.True(again.Status == HttpStatusCode.UnprocessableEntity, again.Status + " " + again.Body);
         Assert.Contains("user.password_reused", again.Body, StringComparison.Ordinal);
         Assert.False((await mine.Browser.TokenAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken, ["client_id"] = offline })).IsSuccessStatusCode);
+        // Signing out needs the ID token as the hint, so the session's own ID token stays valid too.
+        Assert.NotEqual("0", await ScalarAsync("SELECT count(*) FROM protocol.oidc_tokens WHERE organization_id = @o AND subject = @u AND status = 'valid' AND type = 'urn:ietf:params:oauth:token-type:id_token'", ("o", OrgA), ("u", userId.ToString())));
         // Another session of the person is over, token and all.
         Assert.Equal(HttpStatusCode.Unauthorized, (await CallAsync(elsewhere.AccessToken, Change())).Status);
         Assert.Equal("1", await LiveSessionsAsync(userId));

@@ -123,10 +123,11 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
             var text = family.Id.ToString();
             if (family.SessionId == keepSessionId)
             {
-                // The family stays, so that its access tokens still pass the authorization check; everything else it holds (refresh tokens, codes) ends.
+                // The family stays, so that its access tokens still pass the authorization check; what could make new tokens (refresh tokens, codes) ends.
                 await foreach (var token in tokens.FindByAuthorizationIdAsync(text, cancellationToken))
                 {
-                    if (await tokens.GetTypeAsync(token, cancellationToken) != OpenIddictConstants.TokenTypeIdentifiers.AccessToken)
+                    // The ID token stays too: signing out needs it as the hint, and it can make nothing new.
+                    if (await tokens.GetTypeAsync(token, cancellationToken) is not (OpenIddictConstants.TokenTypeIdentifiers.AccessToken or OpenIddictConstants.TokenTypeIdentifiers.IdentityToken))
                     {
                         await tokens.TryRevokeAsync(token, cancellationToken);
                     }
