@@ -43,6 +43,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapForcedPasswordEndpoints();
         endpoints.MapAccountPasswordApi();
         endpoints.MapAccountSessionsApi();
+        endpoints.MapAccountMfaApi();
         endpoints.MapAccountSecurityEndpoints();
         endpoints.MapPasswordResetEndpoints();
         endpoints.MapInvitationEndpoints();
