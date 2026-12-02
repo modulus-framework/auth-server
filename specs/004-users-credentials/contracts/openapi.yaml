@@ -921,6 +921,59 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /account/v1/profile:
+    get:
+      tags:
+      - Account
+      operationId: getMyProfile
+      summary: Read my own profile
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. The username and the email address are shown and cannot be changed here."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnProfile'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+    patch:
+      tags:
+      - Account
+      operationId: updateMyProfile
+      summary: Edit my display name, locale and time zone
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Only `displayName`, `locale` and `timezone` can be edited; any other field is 422 `user.field_unsupported`, so a typo is not silently ignored. An empty value clears the field; a field that is left out stays. Audited as the person (`user.profile.update`)."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnProfilePatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnProfile'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /account/v1/password:change:
     post:
       tags:
@@ -1207,6 +1260,41 @@ components:
           description: "Creates the user and then issues an invitation as a separate step (needs `user.invite` and an email; the user is Pending only without `initialPassword`). The user is kept whatever happens to the invitation; the response has an `invitation` object (an Invitation, or `{error}`)."
       required:
       - username
+    OwnProfile:
+      type: object
+      properties:
+        username:
+          type: string
+        displayName:
+          type: string
+          nullable: true
+        locale:
+          type: string
+          nullable: true
+        timezone:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        emailVerified:
+          type: boolean
+      required:
+      - username
+      - emailVerified
+    OwnProfilePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName:
+          type: string
+          maxLength: 200
+        locale:
+          type: string
+          maxLength: 200
+        timezone:
+          type: string
+          maxLength: 200
     UserPatch:
       type: object
       properties:

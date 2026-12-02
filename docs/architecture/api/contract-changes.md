@@ -143,6 +143,12 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Accepted by:** the owner, 2026-11-30 (FR-RLM-013).
 - **Described:** after `releaseLegalHold`, nothing of the organization is erased for 7 days (it said: due at once). No path, field or status changed; the OpenAPI diff gate passes.
 
+## 2026-12-02: module 004, the person's own profile through the Account Portal (additive)
+- **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-ACC-001, AS-ACC-01); which fields a person may edit is **proposed, not yet confirmed**.
+- **Added:** `GET /account/v1/profile` (`getMyProfile`) and `PATCH /account/v1/profile` (`updateMyProfile`), with the schemas `OwnProfile` and `OwnProfilePatch`.
+- **Proposed rule:** a person edits `displayName`, `locale` and `timezone` only. The username and the email address are shown, not editable: changing an address needs a verification flow the spec does not describe. Any other field is 422 `user.field_unsupported`. No `If-Match`: the service reads the current version and a concurrent change gives 409 `user.stale_version`.
+- The OpenAPI diff gate reports OK.
+
 ## 2026-12-02: module 010, the person's own authenticator through the Account Portal (additive)
 - **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-MFA-001, FR-MFA-003, FR-MFA-004); the shape below is **proposed, not yet confirmed**.
 - **Added:** `GET /account/v1/mfa` (`getMyMfa`: `totpEnabled`, `recoveryCodesRemaining`, `secondStepPassed`) and `POST /account/v1/mfa/totp:activate` (`activateTotp`: confirm with a code and receive the first ten recovery codes, once). `TotpBegin` also carries `secret` (the key, shown once; the service has no QR library on the approved list yet, so `qrSvg` is not given).
