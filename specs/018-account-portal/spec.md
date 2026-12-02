@@ -50,12 +50,12 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ### Account Portal client (owner decision, 2026-11-25)
 - Redirect URI: exactly `https://{host}/account/callback`, where `{host}` is the organization's registered canonical (primary) hostname. Exact matching; no wildcards.
-- Scopes: `openid profile email`. *(Owner, 2026-12-01: also the reserved `account` scope, which only this client gets in a user sign-in; spec 004, FR-USR-003. The platform side is built: the client has the scope and `/account/v1/password:change` accepts its tokens. The Account Portal does not call it yet.)*
+- Scopes: `openid profile email`. *(Owner, 2026-12-01: also the reserved `account` scope, which only this client gets in a user sign-in; spec 004, FR-USR-003. The platform side is built: the client has the scope and `/account/v1/password:change` accepts its tokens. The Account Portal calls it since 2026-12-02: its password screen, through the BFF.)*
 - The client secret is stored in OpenBao only. If storing it fails, no client is created (fail closed).
 - The secret is never returned by an API, logged or placed in front-end configuration. Reading it is restricted to authorized platform services.
 - Each organization has its own client, isolated from every other organization's.
 - The client is managed by the platform (`system_purpose = account-portal`). Organization administrators cannot issue, rotate or revoke its secret through the applications API, or change its name, URIs, grants, scopes or consent setting (409 `application.system_managed`). They can deactivate and reactivate it and require MFA for it: both only restrict access.
-- Open (tasks): reading the secret by the portal BFF under a least-privilege OpenBao policy, and platform-driven rotation. Until rotation exists the secret cannot be replaced; the response to a leak is to deactivate the client.
+- *(2026-12-02, proposal D5)* The portal BFF runs in the web host and reads the secret with the web role, which has `read` on `organizations/+/account-portal-client` for this. Open: platform-driven rotation. Until rotation exists the secret cannot be replaced; the response to a leak is to deactivate the client.
 
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.

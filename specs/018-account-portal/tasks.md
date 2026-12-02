@@ -3,15 +3,25 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create the `web/account` React + TypeScript + Vite project and its BFF endpoint group in `Synvro.Host.Web` (no module .NET projects; boundary per ADR-007). *Done-check:* `dotnet build`, `dotnet test tests/Architecture.Tests` and the SPA build pass.
-- [ ] T002 [P] Generate the typed API client in `web/shared` from the account OpenAPI. *Done-check:* build and client regeneration is deterministic in CI.
-- [ ] T003 [P] Test: AS-ACC-01 `[FR-ACC-001]`. *Done-check:* tests exist, tagged `FR=FR-ACC-001`, and fail for the right reason
-- [ ] T004 Implement `FR-ACC-001`: Profile view/edit, change password, MFA management, sessions list/revoke, consents list/revoke, login histo... *Done-check:* `dotnet test --filter "FR=FR-ACC-001"` green
-- [ ] T005 [P] Test: AS-ACC-02 `[FR-ACC-002]`. *Done-check:* tests exist, tagged `FR=FR-ACC-002`, and fail for the right reason
-- [ ] T006 Implement `FR-ACC-002`: Same BFF and CSP posture as the Console, served on the organization host under `/account`. Sensitive actions requi... *Done-check:* `dotnet test --filter "FR=FR-ACC-002"` green
+- [x] T001 Create the `web/account` React + TypeScript + Vite project and its BFF endpoint group in `Synvro.Host.Web` (no module .NET projects; boundary per ADR-007). *Done-check:* `dotnet build`, `dotnet test tests/Architecture.Tests` and the SPA build pass.
+- [x] T002 [P] Generate the typed API client in `web/shared` from the account OpenAPI. *Done-check:* build and client regeneration is deterministic in CI.
+- [~] T003 [P] Test: AS-ACC-01 `[FR-ACC-001]`. *Done-check:* tests exist, tagged `FR=FR-ACC-001`, and fail for the right reason
+- [~] T004 Implement `FR-ACC-001`: Profile view/edit, change password, MFA management, sessions list/revoke, consents list/revoke, login histo... *Done-check:* `dotnet test --filter "FR=FR-ACC-001"` green
+- [x] T005 [P] Test: AS-ACC-02 `[FR-ACC-002]`. *Done-check:* tests exist, tagged `FR=FR-ACC-002`, and fail for the right reason
+- [~] T006 Implement `FR-ACC-002`: Same BFF and CSP posture as the Console, served on the organization host under `/account`. Sensitive actions requi... *Done-check:* `dotnet test --filter "FR=FR-ACC-002"` green
 
 ## Final phase — Hardening and checkpoint
 - [ ] T007 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T008 Extend redaction canary corpus; verify audit and metrics for every privileged command
 - [ ] T009 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T010 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+## Slice (2026-12-02): the portal's backend, shell and password screen (proposal `proposal-account-bff.md`, accepted D1 to D9)
+- [x] T-ACC1 One BFF (`src/Bff`) with a Console and an Account **profile** (cookie, paths, API target, scopes, client lookup); the Console's 59 BFF tests pass unchanged. Migration `bff 0004_profile.sql`; the sealed session is also bound to its profile.
+- [x] T-ACC2 The account profile: `/account/bff/login`, `/account/callback`, `/account/bff/user`, `/account/bff/logout`, `/account/bff/api/*` to `/account/v1/*`. Off unless `AccountPortal:Enabled`. Reads each organization's portal client from OpenBao (`VaultAccountPortalClients`). `AccountBffTests` (12) and `BffSessionStoreTests`.
+- [x] T-ACC3 Serves `web/account` under `/account/` with the Console's policy, on organization hosts only; the callback, BFF and API paths stay with the backend.
+- [x] T-ACC4 The shell and the password screen (`web/account`, 15 tests), on the generated client through `/account/bff/api`. Other sections say they are not available: they have no API.
+- [x] T-ACC5 `scripts/compose-account-check.py` (with `compose.console.yaml` and `compose.account.yaml`) passed on rootless Podman on 2026-12-02; it is a CI step.
+- [x] T-ACC6 Documents: `deployment.md`, the Compose README, status, gaps.
+**Found by building it, all fixed:** the portal client was registered without the port the backend uses (`AccountPortalOptions`); the web role could not read the portal secret (policy now grants `read`, owner decision 2026-12-02); a password change revoked the access and ID token of the session it was made from, so the portal was signed out and could not sign out (spec 004 says that session stays).
+**Open:** D7 (`max_age` for the password screen) is **not built**; the password change asks for the current password anyway. The other nine sections of FR-ACC-001 need `/account/v1` APIs (profile, MFA, sessions, devices, consents, login history, linked accounts, export, deletion) that are not specified in detail; consent (012) and federation (014) are not built. The browser run (Chromium) and axe were not done for the portal; the screens are unstyled. No portal secret rotation (G-07). The portal client of an organization created before this has no port in its redirect address (works on 443 only). Localization: English only.

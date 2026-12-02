@@ -7,7 +7,7 @@
 ### Handover (2026-11-30): read this first
 **Where things stand.** Not production-ready. All work is committed on `main`; on 2026-12-01 the local `origin/main` ref matched it up to `e7efeda` (the remote itself was not queried). The newest work is the erasure of deleted organizations (G-36): spec 001 FR-RLM-010 to FR-RLM-012, **E001 to E012 done**. Nothing is erased unless the operator switches erasure on (do not yet: see "Waiting for the owner" and runbook `organization-erasure.md`, section A); a legal hold can be set through the API. Last verification: the first "Latest state" paragraph below.
 
-**Newest (2026-12-01):** password change, forced change and expiry (rest of FR-USR-003, AS-USR-35 to 46, AS-APP-17) are built: T-PWC1 to T-PWC6 of spec 004. **T-PWC7 is done (2026-12-02):** `compose-password-check.py` passed on rootless Podman, as did the ten other Compose checks; the T-PWC6 safeguards were mutation-checked the same day (two survived, two tests added; all five now fail a test when removed). Upgrading needs the migrator and a check for the now reserved scope name `account` (`deployment.md`).
+**Newest (2026-12-02):** the Account Portal backend, shell and password screen (spec 018, T-ACC1 to T-ACC6); a password change now keeps the access and ID token of the session it was made from (found by the Compose check). **Before that (2026-12-01):** password change, forced change and expiry (rest of FR-USR-003, AS-USR-35 to 46, AS-APP-17) are built: T-PWC1 to T-PWC6 of spec 004. **T-PWC7 is done (2026-12-02):** `compose-password-check.py` passed on rootless Podman, as did the ten other Compose checks; the T-PWC6 safeguards were mutation-checked the same day (two survived, two tests added; all five now fail a test when removed). Upgrading needs the migrator and a check for the now reserved scope name `account` (`deployment.md`).
 
 **Before that:** spec 000 FR-FND-009 (T023 to T025) limits the hosts' database login; the rest of G-39 is an accepted risk. **Before production** (owner decision): point-in-time recovery the hosts cannot delete, and a recorded restore drill.
 
@@ -176,7 +176,8 @@ CI was skipped on the owner's instruction (2026-11-25). On 2026-11-29 the workfl
 | 015 audit-security-events | R1 | see `tasks.md` slices | Started | Append-only hash-chained store, filled by a deferred database trigger from every module's audit records; chain check as a database function. Sign-in, second-step failure and session-end events; targets of records (every audited command declares one); client address, erasable, deleted after 90 days (30 to 365), and trusted proxies; `audit:verify`, daily anchors, and the Worker's hourly check with metrics and alert rules. client token revocation; attempted changes refused for access (limited per caller); search of an organization's own trail; alert rules for the chain, address deletion and refusal records. Open: token issuance, refused reads and refusals before a command, user-agent hash, the erasure workflow, a screen, export, retention, security events, reading the platform chain (G-28) |
 | 016 management-api | R1 | see `tasks.md` | Started | Bearer authentication of `/admin/*`, client-credentials callers; the rest is open |
 | 017 identity-console | R1 | see `tasks.md` slices | Started | BFF, Console on platform and tenant hosts, dashboard (statistics not built), organizations (list, suspend), users (list), organization settings with conflict handling |
-| 018 to 021 | R1 / R1.1 | 0 | Not started | Account portal (web shell only, no backend), branding, reporting, operations |
+| 018 | R1 | 27 | Partial | Account Portal: backend (BFF account profile), shell and password screen built, Compose-checked 2026-12-02; other sections need APIs (G-40) |
+| 019 to 021 | R1.1 | 0 | Not started | Branding, reporting, operations |
 | 022 and 100 to 204 | R1.1 to R3 | n/a | Outline specs only | |
 
 ## Technical decisions taken by the architect (confirmed 2026-11-25 by delegation, row 13 below)
@@ -235,7 +236,7 @@ No new major feature starts before the gaps in `security-integration-gaps.md` ar
 **Owner decisions, 2026-11-26 (session lifetime):** a shortened lifetime ends older open sessions at once, and a lengthened one extends none; reaching the lifetime also ends code and refresh token exchanges (AS-SES-18, AS-SES-19).
 
 **Owner decisions, 2026-11-25:**
-- Account Portal client settings (spec 018 section 7): implemented, except reading and rotating the secret.
+- Account Portal client settings (spec 018 section 7): implemented, except rotating the secret. The portal BFF reads the secret (web role has `read`, owner decision 2026-12-02).
 - Module 001 and 003 contract changes (`docs/architecture/api/contract-changes.md`): accepted.
 - Private CA support for SMTP (spec 003): implemented.
 - First owner with both roles, `ownerEmail` ownership, secrets out of logs, mandatory keys (specs 000, 001, 002): accepted; see the order above for what is built. Owner invitation follow-ups (2026-11-25): step-up for address replacement only; the contract shapes, including `ownerEmail` on import, accepted; tenants created earlier wait for the upgrade (step 6, G-14).
