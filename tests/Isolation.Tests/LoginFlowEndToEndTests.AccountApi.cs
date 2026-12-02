@@ -152,6 +152,45 @@ public sealed partial class LoginFlowEndToEndTests
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-46")]
+    public async Task A_token_that_carries_the_scope_is_refused_when_its_client_is_not_the_account_portal()
+    {
+        var (userId, username) = await AccountUserAsync();
+        var mine = await SignInThroughPortalAsync(username);
+        var hash = await StoredHashAsync(userId);
+
+        // The scope is only ever issued to the portal; here the token already has it and the client stops being the portal, so the refusal is the bearer's own check of the client.
+        await ExecAsync("UPDATE apps.applications SET system_purpose = NULL WHERE organization_id = @o AND system_purpose = 'account-portal'", ("o", OrgA));
+
+        var refused = await CallAsync(mine.AccessToken, Change());
+        Assert.True(refused.Status == HttpStatusCode.Forbidden, refused.Status + " " + refused.Body);
+        Assert.Contains("account.forbidden", refused.Body, StringComparison.Ordinal);
+        Assert.Equal(hash, await StoredHashAsync(userId));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-46")]
+    public async Task A_token_whose_session_is_another_persons_changes_nothing()
+    {
+        var (userId, username) = await AccountUserAsync();
+        var (otherId, otherName) = await AccountUserAsync();
+        var mine = await SignInThroughPortalAsync(username);
+        await SignInAsync(await CreateSpaAsync(OrgA), otherName, Pkce().Challenge);
+        var hash = await StoredHashAsync(userId);
+        var othersHash = await StoredHashAsync(otherId);
+
+        // Not reachable through the protocol: the session of the grant is the signer's own. Here the grant is pointed at a live session of someone else, and the bearer must still refuse.
+        await ExecAsync("UPDATE protocol.oidc_authorizations SET session_id = (SELECT id FROM sessions.sessions WHERE organization_id = @o AND user_id = @u AND revoked_at IS NULL LIMIT 1) WHERE organization_id = @o AND subject = @s", ("o", OrgA), ("u", otherId), ("s", userId.ToString()));
+
+        var refused = await CallAsync(mine.AccessToken, Change());
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.Status);
+        Assert.Equal(hash, await StoredHashAsync(userId));
+        Assert.Equal(othersHash, await StoredHashAsync(otherId));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-46")]
     public async Task A_token_of_an_ended_session_or_presented_to_another_organization_is_refused()
     {
         var (userId, username) = await AccountUserAsync();
