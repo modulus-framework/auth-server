@@ -4,6 +4,7 @@ import { createTranslator, getCatalog } from "@synvro/shared/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { MfaScreen } from "./MfaScreen.js";
+import { ProfileScreen } from "./ProfileScreen.js";
 import { SessionsScreen } from "./SessionsScreen.js";
 import { PasswordScreen } from "./PasswordScreen.js";
 import { accountSections } from "./sections.js";
@@ -75,7 +76,9 @@ export function App(): ReactNode {
         </ul>
       </nav>
       <main id="main">
-        {active === "password" ? (
+        {active === "profile" ? (
+          <ProfileScreen getCsrfToken={session.getCsrfToken} />
+        ) : active === "password" ? (
           <PasswordScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "mfa" ? (
           <MfaScreen getCsrfToken={session.getCsrfToken} />

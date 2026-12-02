@@ -260,6 +260,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/account/v1/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read my own profile
+         * @description Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. The username and the email address are shown and cannot be changed here.
+         */
+        get: operations["getMyProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit my display name, locale and time zone
+         * @description Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Only `displayName`, `locale` and `timezone` can be edited; any other field is 422 `user.field_unsupported`, so a typo is not silently ignored. An empty value clears the field; a field that is left out stays. Audited as the person (`user.profile.update`).
+         */
+        patch: operations["updateMyProfile"];
+        trace?: never;
+    };
     "/account/v1/password:change": {
         parameters: {
             query?: never;
@@ -438,6 +462,19 @@ export interface components {
             initialPassword?: string;
             /** @description Creates the user and then issues an invitation as a separate step (needs `user.invite` and an email; the user is Pending only without `initialPassword`). The user is kept whatever happens to the invitation; the response has an `invitation` object (an Invitation, or `{error}`). */
             sendInvitation?: boolean;
+        };
+        OwnProfile: {
+            username: string;
+            displayName?: string | null;
+            locale?: string | null;
+            timezone?: string | null;
+            email?: string | null;
+            emailVerified: boolean;
+        };
+        OwnProfilePatch: {
+            displayName?: string;
+            locale?: string;
+            timezone?: string;
         };
         UserPatch: {
             displayName?: string;
@@ -1391,6 +1428,62 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getMyProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnProfile"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    updateMyProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnProfilePatch"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnProfile"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     changePassword: {
