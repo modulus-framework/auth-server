@@ -46,18 +46,21 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
     {
         public ConcurrentDictionary<string, (Guid Organization, byte[] Payload, DateTimeOffset Expires)> Rows { get; } = new();
 
-        public Task AddAsync(Guid organizationId, byte[] idHash, byte[] payload, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+        // A row belongs to one profile, as in the database.
+        private static string Key(string profile, byte[] idHash) => profile + ":" + Convert.ToHexString(idHash);
+
+        public Task AddAsync(string profile, Guid organizationId, byte[] idHash, byte[] payload, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
         {
-            Rows[Convert.ToHexString(idHash)] = (organizationId, payload, expiresAt);
+            Rows[Key(profile, idHash)] = (organizationId, payload, expiresAt);
             return Task.CompletedTask;
         }
 
-        public Task<byte[]?> FindAsync(Guid organizationId, byte[] idHash, DateTimeOffset now, CancellationToken cancellationToken) =>
-            Task.FromResult(Rows.TryGetValue(Convert.ToHexString(idHash), out var row) && row.Organization == organizationId && row.Expires > now ? row.Payload : null);
+        public Task<byte[]?> FindAsync(string profile, Guid organizationId, byte[] idHash, DateTimeOffset now, CancellationToken cancellationToken) =>
+            Task.FromResult(Rows.TryGetValue(Key(profile, idHash), out var row) && row.Organization == organizationId && row.Expires > now ? row.Payload : null);
 
-        public Task RemoveAsync(Guid organizationId, byte[] idHash, CancellationToken cancellationToken)
+        public Task RemoveAsync(string profile, Guid organizationId, byte[] idHash, CancellationToken cancellationToken)
         {
-            Rows.TryRemove(Convert.ToHexString(idHash), out _);
+            Rows.TryRemove(Key(profile, idHash), out _);
             return Task.CompletedTask;
         }
     }

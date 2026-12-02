@@ -51,8 +51,6 @@ internal static class Seal
 
 internal static class BffRequest
 {
-    public const string SessionCookie = "__Host-synvro_console";
-    public const string SignInCookie = "__Host-synvro_console_signin";
     public const string CsrfHeader = "X-CSRF-Token";
 
     public static string Random() => Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -69,9 +67,10 @@ internal static class BffRequest
 
     public static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
-    public static byte[] SessionContext(Guid organizationId, byte[] idHash) => [.. "session"u8, .. organizationId.ToByteArray(), .. idHash];
+    /// <summary>The profile's tag is part of what is authenticated, so a sealed session of one profile never opens as another's, whatever cookie it is presented in.</summary>
+    public static byte[] SessionContext(BffProfile profile, Guid organizationId, byte[] idHash) => [.. Encoding.ASCII.GetBytes(profile.SessionTag), .. organizationId.ToByteArray(), .. idHash];
 
-    public static byte[] SignInContext(Guid organizationId) => [.. "signin"u8, .. organizationId.ToByteArray()];
+    public static byte[] SignInContext(BffProfile profile, Guid organizationId) => [.. Encoding.ASCII.GetBytes(profile.SignInTag), .. organizationId.ToByteArray()];
 
     public static bool Same(string? left, string right) =>
         left is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(left), Encoding.UTF8.GetBytes(right));
@@ -89,12 +88,12 @@ internal static class BffRequest
         return origin.Length == 0 || string.Equals(origin, tenant.OriginText, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Where to go after sign-in: a path inside the Console only, so the sign-in can never be used to send a browser elsewhere.</summary>
-    public static string SafeReturnTo(string? value) =>
-        value is { Length: > 0 and <= 1024 } && value.StartsWith("/console/", StringComparison.Ordinal)
+    /// <summary>Where to go after sign-in: a path inside the profile's own application only, so the sign-in can never be used to send a browser elsewhere.</summary>
+    public static string SafeReturnTo(BffProfile profile, string? value) =>
+        value is { Length: > 0 and <= 1024 } && value.StartsWith(profile.ReturnRoot, StringComparison.Ordinal)
         && !value.Contains('\\', StringComparison.Ordinal) && !value.Contains("..", StringComparison.Ordinal) && !value.Contains('%', StringComparison.Ordinal) && !value.Any(char.IsControl)
             ? value
-            : "/console/";
+            : profile.ReturnRoot;
 
     public static CookieOptions Cookie(TimeSpan lifetime, SameSiteMode sameSite) => new() { Secure = true, HttpOnly = true, Path = "/", SameSite = sameSite, MaxAge = lifetime, IsEssential = true };
 }

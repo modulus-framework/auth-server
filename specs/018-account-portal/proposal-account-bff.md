@@ -1,6 +1,6 @@
 # Proposal: the Account Portal's BFF and first screens (FR-ACC-001, FR-ACC-002)
 
-> **Status: DRAFT for the owner, 2026-12-02. Nothing here is built.** The accepted requirement is `spec.md`; this proposal fills what `plan.md` leaves open so the build can start. Where it changes the spec, it says so.
+> **Status: accepted by the owner 2026-12-02 as written (D1 to D9). Nothing is built yet.** The accepted requirement is `spec.md`; this proposal fills what `plan.md` leaves open so the build can start. Where it changes the spec, it says so.
 
 ## 1. Starting point (checked in the repository, 2026-12-02)
 - The Console BFF (`src/Bff/Synvro.Bff`, 784 lines) is tied to the Console: paths `/bff/*`, the Console's cookie, one configured client id, `/admin/v1` as the proxied API, sessions in `bff.sessions`, the secret read for the organization's admin sign-in client.

@@ -44,7 +44,7 @@ public static class ConsoleAssets
                 return;
             }
 
-            if (await BffEndpoints.TenantAsync(http) is null)
+            if (await BffEndpoints.TenantAsync(http, BffProfile.Console) is null)
             {
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
