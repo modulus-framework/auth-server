@@ -36,7 +36,7 @@ internal static class AccountConsentsApi
         var names = await http.RequestServices.GetRequiredService<IApplicationNames>().NamesAsync([.. items.Select(i => i.ApplicationId)], http.RequestAborted);
         return Results.Ok(new
         {
-            items = items.Select(i => new { applicationId = i.ApplicationId, applicationName = names.GetValueOrDefault(i.ApplicationId), scopes = i.Scopes, grantedAt = i.GrantedAt, expiresAt = i.ExpiresAt }),
+            items = items.Select(i => new { id = i.Id, applicationId = i.ApplicationId, applicationName = names.GetValueOrDefault(i.ApplicationId) ?? "Unknown application", grantedScopes = i.Scopes, grantedAt = i.GrantedAt, expiresAt = i.ExpiresAt }),
             nextCursor = (string?)null,
         });
     }

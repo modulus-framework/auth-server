@@ -1,7 +1,7 @@
 namespace Synvro.Modules.Consent.Contracts;
 
 /// <summary>What a person granted to an application: the granted scopes, distinct from the requested ones (FR-CNS-001). Ids only; the application's name is looked up where it is shown.</summary>
-public sealed record OwnConsent(Guid ApplicationId, IReadOnlyList<string> Scopes, DateTimeOffset GrantedAt, DateTimeOffset? ExpiresAt);
+public sealed record OwnConsent(Guid Id, Guid ApplicationId, IReadOnlyList<string> Scopes, DateTimeOffset GrantedAt, DateTimeOffset? ExpiresAt);
 
 /// <summary>
 /// A person's own consents (FR-CNS-003). The user is the caller, never taken from a request; every call is scoped to one organization. Revoking ends the consent and what depends on it

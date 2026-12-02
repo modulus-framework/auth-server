@@ -36,7 +36,9 @@ public sealed partial class LoginFlowEndToEndTests
         var items = JsonDocument.Parse(read.Body).RootElement.GetProperty("items").EnumerateArray().ToList();
         var item = Assert.Single(items);
         Assert.Equal(app.ToString(), item.GetProperty("applicationId").GetString());
-        Assert.Equal(["openid", "profile"], item.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()));
+        Assert.Equal(["openid", "profile"], item.GetProperty("grantedScopes").EnumerateArray().Select(s => s.GetString()));
+        Assert.False(string.IsNullOrEmpty(item.GetProperty("applicationName").GetString()));
+        Assert.True(item.TryGetProperty("id", out _));
         Assert.Equal(HttpStatusCode.Unauthorized, (await MfaCallAsync(null, HttpMethod.Get, "/account/v1/consents")).Status);
     }
 

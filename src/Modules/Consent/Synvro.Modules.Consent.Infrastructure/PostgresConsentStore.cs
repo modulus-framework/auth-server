@@ -47,7 +47,7 @@ public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelati
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "SELECT application_id, granted_scopes, granted_at, expires_at FROM consent.user_consents WHERE user_id = @user AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > @now) ORDER BY granted_at DESC, id DESC LIMIT 100",
+            "SELECT id, application_id, granted_scopes, granted_at, expires_at FROM consent.user_consents WHERE user_id = @user AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > @now) ORDER BY granted_at DESC, id DESC LIMIT 100",
             connection,
             transaction);
         cmd.Parameters.AddWithValue("user", userId);
@@ -56,7 +56,7 @@ public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelati
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
-            items.Add(new OwnConsent(r.GetGuid(0), r.GetFieldValue<string[]>(1), r.GetFieldValue<DateTimeOffset>(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateTimeOffset>(3)));
+            items.Add(new OwnConsent(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<string[]>(2), r.GetFieldValue<DateTimeOffset>(3), r.IsDBNull(4) ? null : r.GetFieldValue<DateTimeOffset>(4)));
         }
 
         return items;
