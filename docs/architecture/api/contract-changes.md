@@ -143,6 +143,12 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Accepted by:** the owner, 2026-11-30 (FR-RLM-013).
 - **Described:** after `releaseLegalHold`, nothing of the organization is erased for 7 days (it said: due at once). No path, field or status changed; the OpenAPI diff gate passes.
 
+## 2026-12-02: module 015, the person's own login history through the Account Portal (additive)
+- **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-ACC-001, AS-ACC-01); what is shown is **proposed, not yet confirmed**.
+- **Added:** `GET /account/v1/login-history` (`listMyLoginHistory`) with `OwnSignIn` and `PageOwnSignIn`: the caller's own `user.sign_in` records, newest first, at most 50, no cursor yet.
+- **Proposed rule:** time, outcome, authentication methods and, for a refusal, the fixed reason code. **No client address and no device or place:** the address is personal data with its own retention (module 015) and showing it to the person is a privacy decision the owner has not made.
+- The OpenAPI diff gate reports OK.
+
 ## 2026-12-02: module 004, the person's own profile through the Account Portal (additive)
 - **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-ACC-001, AS-ACC-01); which fields a person may edit is **proposed, not yet confirmed**.
 - **Added:** `GET /account/v1/profile` (`getMyProfile`) and `PATCH /account/v1/profile` (`updateMyProfile`), with the schemas `OwnProfile` and `OwnProfilePatch`.

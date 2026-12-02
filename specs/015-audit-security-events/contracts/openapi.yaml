@@ -23,6 +23,28 @@ tags:
 - name: Security events
 - name: Retention
 paths:
+  /account/v1/login-history:
+    get:
+      tags:
+      - Audit
+      operationId: listMyLoginHistory
+      summary: My recent sign-ins and refused attempts
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. The caller's own `user.sign_in` records, newest first, at most 50: a successful sign-in with the authentication methods used, and an attempt refused for the caller with a fixed reason code. No client address and no device are given."
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOwnSignIn'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
   /admin/v1/organizations/{organizationId}/audit-events:
     get:
       tags:
@@ -344,6 +366,40 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
 components:
   schemas:
+    OwnSignIn:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum:
+          - success
+          - failure
+        methods:
+          type: array
+          items:
+            type: string
+        failure:
+          type: string
+          nullable: true
+      required:
+      - at
+      - outcome
+      - methods
+    PageOwnSignIn:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OwnSignIn'
+        nextCursor:
+          type: string
+          nullable: true
+      required:
+      - items
     AuditEvent:
       type: object
       properties:
