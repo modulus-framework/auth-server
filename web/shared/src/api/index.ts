@@ -10,6 +10,7 @@ import type { paths as adminOrganizationsPaths } from "./schema-admin-organizati
 import type { paths as adminPlatformPaths } from "./schema-admin-platform.js";
 import type { paths as adminUsersPaths } from "./schema-admin-users.js";
 import type { paths as sessionsPaths } from "./schema-sessions.js";
+import type { paths as mfaPaths } from "./schema-mfa.js";
 
 export type ConsolePaths = consolePaths;
 export type AccountPaths = accountPaths;
@@ -17,6 +18,7 @@ export type AdminOrganizationsPaths = adminOrganizationsPaths;
 export type AdminPlatformPaths = adminPlatformPaths;
 export type AdminUsersPaths = adminUsersPaths;
 export type SessionsPaths = sessionsPaths;
+export type MfaPaths = mfaPaths;
 
 export function createAdminOrganizationsClient(options: BffClientOptions) {
   return createBffClient<adminOrganizationsPaths>(options);
@@ -29,6 +31,9 @@ export function createAdminUsersClient(options: BffClientOptions) {
 }
 export function createSessionsClient(options: BffClientOptions) {
   return createBffClient<sessionsPaths>(options);
+}
+export function createMfaClient(options: BffClientOptions) {
+  return createBffClient<mfaPaths>(options);
 }
 
 /** Returns the in-memory CSRF token from GET /bff/user, or null when unauthenticated. */
