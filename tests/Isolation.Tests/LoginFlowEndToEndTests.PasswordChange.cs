@@ -64,7 +64,9 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await mine.GetAsync("/auth/account/security")).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await other.GetAsync("/auth/account/security")).StatusCode);
         Assert.Equal("1", await LiveSessionsAsync(userId));
-        Assert.Equal("0", await ScalarAsync(validTokens, ("o", OrgA), ("u", userId.ToString())));
+        // What the session that made the change holds stays good until it expires (its access and ID token); nothing that could make new tokens does, and nothing of any other session.
+        Assert.Equal("0", await ScalarAsync(validTokens + " AND type NOT IN ('urn:ietf:params:oauth:token-type:access_token', 'urn:ietf:params:oauth:token-type:id_token')", ("o", OrgA), ("u", userId.ToString())));
+        Assert.NotEqual("0", await ScalarAsync(validTokens, ("o", OrgA), ("u", userId.ToString())));
         Assert.Equal("0", await OfUserAsync("SELECT count(*) FROM users.password_reset_tokens WHERE organization_id = @o AND user_id = @u AND used_at IS NULL", userId));
         Assert.Equal("0", await OfUserAsync("SELECT count(*) FROM users.known_browsers WHERE organization_id = @o AND user_id = @u", userId));
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'user.password.change' AND actor_id = @u AND target_id = @t", ("o", OrgA), ("u", userId), ("t", userId.ToString())));

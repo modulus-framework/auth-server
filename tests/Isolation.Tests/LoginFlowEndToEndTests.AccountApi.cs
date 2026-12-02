@@ -152,6 +152,30 @@ public sealed partial class LoginFlowEndToEndTests
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-46")]
+    public async Task The_token_behind_a_change_keeps_working_until_it_expires_while_its_sessions_refresh_tokens_and_every_other_token_end()
+    {
+        var (userId, username) = await AccountUserAsync();
+        var mine = await SignInThroughPortalAsync(username);
+        var elsewhere = await SignInThroughPortalAsync(username);
+        var offline = await CreateSpaAsync(OrgA, "offline_access");
+        var refreshToken = await OfflineRefreshTokenAsync(mine.Browser, offline);
+
+        var done = await CallAsync(mine.AccessToken, new { currentPassword = Password, newPassword = Chosen });
+        Assert.True(done.Status == HttpStatusCode.NoContent, done.Status + " " + done.Body);
+
+        // The session behind the change stays: its access token is still good (the rule answers, not the bearer), and its refresh token is gone.
+        var again = await CallAsync(mine.AccessToken, new { currentPassword = Chosen, newPassword = Password });
+        Assert.True(again.Status == HttpStatusCode.UnprocessableEntity, again.Status + " " + again.Body);
+        Assert.Contains("user.password_reused", again.Body, StringComparison.Ordinal);
+        Assert.False((await mine.Browser.TokenAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken, ["client_id"] = offline })).IsSuccessStatusCode);
+        // Another session of the person is over, token and all.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await CallAsync(elsewhere.AccessToken, Change())).Status);
+        Assert.Equal("1", await LiveSessionsAsync(userId));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-46")]
     public async Task A_token_that_carries_the_scope_is_refused_when_its_client_is_not_the_account_portal()
     {
         var (userId, username) = await AccountUserAsync();

@@ -112,7 +112,7 @@ public sealed class PasswordChangeService(
     private async Task EndOthersAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken)
     {
         await sessions.RevokeOthersForUserAsync(organizationId, userId, keepSessionId, cancellationToken);
-        await tokens.RevokeForUserAsync(organizationId, userId, cancellationToken);
+        await tokens.RevokeForUserExceptSessionAsync(organizationId, userId, keepSessionId, cancellationToken);
     }
 }
 

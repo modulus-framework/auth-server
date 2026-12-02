@@ -51,6 +51,12 @@ public interface IUserTokenRevoker
 {
     /// <summary>Revokes every token family and token of one user in one organization (suspension, BR-012). Returns how many families were revoked.</summary>
     Task<int> RevokeForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends what a change of password ends (FR-USR-003): every family and token of the user, except that the session the change was made from keeps its families and its access tokens, which work until
+    /// they expire (so the Account Portal behind it is not signed out); that session's refresh tokens end too. Without an override it ends everything, which is never less.
+    /// </summary>
+    Task<int> RevokeForUserExceptSessionAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken) => RevokeForUserAsync(organizationId, userId, cancellationToken);
 }
 
 public interface IClientTokenRevoker

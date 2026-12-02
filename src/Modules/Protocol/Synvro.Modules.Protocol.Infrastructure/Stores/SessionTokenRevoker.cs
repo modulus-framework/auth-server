@@ -107,6 +107,51 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
         return families.Count;
     }
 
+    public async Task<int> RevokeForUserExceptSessionAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken)
+    {
+        if (context.Current is not { } current || current.OrganizationId.Value != organizationId)
+        {
+            throw new OrganizationContextMissingException();
+        }
+
+        var subject = userId.ToString();
+        var families = await db.Set<OidcAuthorization>().Where(a => a.Subject == subject && a.Status == OpenIddictConstants.Statuses.Valid)
+            .Select(a => new { a.Id, a.SessionId, ClientId = a.Application!.ClientId }).ToListAsync(cancellationToken);
+        var ended = families.Where(f => f.SessionId != keepSessionId).ToList();
+        foreach (var family in families)
+        {
+            var text = family.Id.ToString();
+            if (family.SessionId == keepSessionId)
+            {
+                // The family stays, so that its access tokens still pass the authorization check; everything else it holds (refresh tokens, codes) ends.
+                await foreach (var token in tokens.FindByAuthorizationIdAsync(text, cancellationToken))
+                {
+                    if (await tokens.GetTypeAsync(token, cancellationToken) != OpenIddictConstants.TokenTypeIdentifiers.AccessToken)
+                    {
+                        await tokens.TryRevokeAsync(token, cancellationToken);
+                    }
+                }
+
+                continue;
+            }
+
+            if (await authorizations.FindByIdAsync(text, cancellationToken) is { } authorization)
+            {
+                await authorizations.TryRevokeAsync(authorization, cancellationToken);
+            }
+
+            await tokens.RevokeByAuthorizationIdAsync(text, cancellationToken);
+        }
+
+        // The applications of each ended session are told, as when a session is ended any other way (FR-AUT-004).
+        foreach (var session in ended.Where(f => f.SessionId is not null && f.ClientId is not null).GroupBy(f => f.SessionId!.Value))
+        {
+            await QueueBackchannelLogoutsAsync(current, session.Key, session.Select(f => (f.ClientId!, subject)).Distinct().ToList(), cancellationToken);
+        }
+
+        return ended.Count;
+    }
+
     public async Task<int> RevokeForClientAsync(Guid organizationId, string clientId, CancellationToken cancellationToken)
     {
         if (context.Current is not { } current || current.OrganizationId.Value != organizationId)
