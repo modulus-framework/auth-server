@@ -143,6 +143,12 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Accepted by:** the owner, 2026-11-30 (FR-RLM-013).
 - **Described:** after `releaseLegalHold`, nothing of the organization is erased for 7 days (it said: due at once). No path, field or status changed; the OpenAPI diff gate passes.
 
+## 2026-12-02: module 012, the person's own consents through the Account Portal (descriptions only)
+- **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-CNS-003, AS-CNS-04).
+- **Described:** `listMyConsents` and `revokeMyConsent` accept the Account Portal's token. No path, field or status changed. Revoking also ends the application's token families and tokens for that person.
+- **Not built:** recording consents from the authorization flow (the consent screen, FR-CNS-001/002), so the list is empty until that slice exists; the admin operations and the report (FR-CNS-003 admin part, FR-CNS-004). Third-party applications are still refused at authorization until then.
+- The OpenAPI diff gate reports OK.
+
 ## 2026-12-02: module 015, the person's own login history through the Account Portal (additive)
 - **Accepted by:** the owner asked for all remaining portal sections on 2026-12-02 (FR-ACC-001, AS-ACC-01); what is shown is **proposed, not yet confirmed**.
 - **Added:** `GET /account/v1/login-history` (`listMyLoginHistory`) with `OwnSignIn` and `PageOwnSignIn`: the caller's own `user.sign_in` records, newest first, at most 50, no cursor yet.

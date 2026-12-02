@@ -69,6 +69,7 @@ paths:
       - Consent
       operationId: listMyConsents
       summary: My consents
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. The caller's own consents that are neither revoked nor expired, newest first, at most 100 (no cursor yet). `applicationName` is the application's current name."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
@@ -92,6 +93,7 @@ paths:
       - Consent
       operationId: revokeMyConsent
       summary: Revoke my consent for an application
+      description: "Accepts only a person's access token with the `account` scope that was issued to this organization's Account Portal client, while the session behind it is live. Ends the caller's live consent for the application and, in the same request, the application's token families and tokens for the caller (BR-022); nothing of other applications or of other people is touched. No consent, or an id that is not an application id, is 404 `consent.not_found`."
       parameters:
       - name: appId
         in: path
