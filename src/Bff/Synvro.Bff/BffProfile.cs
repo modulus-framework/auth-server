@@ -37,6 +37,12 @@ public sealed record BffProfile
 
     public required string SignedOutPath { get; init; }
 
+    /// <summary>Paths under <see cref="ReturnRoot"/> that belong to the backend (the callback, the BFF and the API), never to the single page app.</summary>
+    public required IReadOnlyList<string> BackendPaths { get; init; }
+
+    /// <summary>The setting that names the built application.</summary>
+    public required string AssetsSetting { get; init; }
+
     public required string Scope { get; init; }
 
     /// <summary>True when each organization has its own client, found in the vault (the Account Portal); false for the one configured sign-in client of the Console.</summary>
@@ -61,6 +67,8 @@ public sealed record BffProfile
         ApiTarget = "/admin/v1",
         ReturnRoot = "/console/",
         SignedOutPath = "/console/signed-out",
+        BackendPaths = [],
+        AssetsSetting = "Console:AssetsPath",
         Scope = "openid profile admin",
         ClientPerOrganization = false,
         ServesPlatform = true,
@@ -79,6 +87,8 @@ public sealed record BffProfile
         ApiTarget = "/account/v1",
         ReturnRoot = "/account/",
         SignedOutPath = "/account/signed-out",
+        BackendPaths = ["/account/bff", "/account/callback", "/account/v1"],
+        AssetsSetting = "AccountPortal:AssetsPath",
         Scope = "openid profile email account",
         ClientPerOrganization = true,
         ServesPlatform = false,

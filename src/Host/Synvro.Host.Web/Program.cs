@@ -166,6 +166,11 @@ if (consoleEnabled)
 
 if (accountEnabled)
 {
+    if (builder.Configuration["AccountPortal:AssetsPath"] is { Length: > 0 } accountAssets)
+    {
+        app.UseSynvroAccountAssets(accountAssets);
+    }
+
     app.UseSynvroAccountBffProxy(); // /account/bff/api/* becomes an ordinary account API request
 }
 

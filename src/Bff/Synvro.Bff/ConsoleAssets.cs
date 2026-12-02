@@ -8,8 +8,6 @@ namespace Synvro.Bff;
 
 public static class ConsoleAssets
 {
-    private const string Prefix = "/console";
-
     private const string NoncePlaceholder = "__CSP_NONCE__";
 
     /// <summary>
@@ -24,13 +22,19 @@ public static class ConsoleAssets
     /// Serves the built Console under <c>/console/</c> on the hosts that have a Console, with a fall back to <c>index.html</c> for the app's own paths. <paramref name="directory"/> is the
     /// build output; a host configured with one that has no <c>index.html</c> does not start.
     /// </summary>
-    public static IApplicationBuilder UseSynvroConsoleAssets(this IApplicationBuilder app, string directory)
+    public static IApplicationBuilder UseSynvroConsoleAssets(this IApplicationBuilder app, string directory) => app.UseAssets(directory, BffProfile.Console);
+
+    /// <summary>The same for the Account Portal under <c>/account/</c>, on organization hosts only; its callback, BFF and API paths are left to the backend. Same policy, same headers.</summary>
+    public static IApplicationBuilder UseSynvroAccountAssets(this IApplicationBuilder app, string directory) => app.UseAssets(directory, BffProfile.Account);
+
+    private static IApplicationBuilder UseAssets(this IApplicationBuilder app, string directory, BffProfile profile)
     {
+        var prefix = profile.ReturnRoot.TrimEnd('/');
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         var root = Path.GetFullPath(directory);
         if (!File.Exists(Path.Combine(root, "index.html")))
         {
-            throw new InvalidOperationException("Setting 'Console:AssetsPath' must name the built Console (a directory with index.html).");
+            throw new InvalidOperationException($"Setting '{profile.AssetsSetting}' must name the built application (a directory with index.html).");
         }
 
         var files = new PhysicalFileProvider(root); // refuses paths that leave the directory
@@ -38,13 +42,14 @@ public static class ConsoleAssets
         var types = new FileExtensionContentTypeProvider();
         return app.Use(async (http, next) =>
         {
-            if (!(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)) || !http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal, out var rest))
+            if (!(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)) || !http.Request.Path.StartsWithSegments(prefix, StringComparison.Ordinal, out var rest)
+                || profile.BackendPaths.Any(p => http.Request.Path.StartsWithSegments(p, StringComparison.Ordinal)))
             {
                 await next(http);
                 return;
             }
 
-            if (await BffEndpoints.TenantAsync(http, BffProfile.Console) is null)
+            if (await BffEndpoints.TenantAsync(http, profile) is null)
             {
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
@@ -52,7 +57,7 @@ public static class ConsoleAssets
 
             if (!rest.HasValue)
             {
-                http.Response.Redirect(Prefix + "/");
+                http.Response.Redirect(prefix + "/");
                 return;
             }
 

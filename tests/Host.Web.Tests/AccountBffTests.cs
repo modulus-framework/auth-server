@@ -34,6 +34,7 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
     private readonly TokenEndpoint _tokens = new();
     private readonly Clients _clients = new();
     private IHost _host = null!;
+    private string _assets = null!;
 
     private sealed class MemoryStore : IBffSessionStore
     {
@@ -115,6 +116,10 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
 
     public async Task InitializeAsync()
     {
+        _assets = Directory.CreateTempSubdirectory("synvro-account-").FullName;
+        Directory.CreateDirectory(Path.Combine(_assets, "assets"));
+        await File.WriteAllTextAsync(Path.Combine(_assets, "index.html"), "<!doctype html><meta name=\"csp-nonce\" content=\"__CSP_NONCE__\"><title>account</title>");
+        await File.WriteAllTextAsync(Path.Combine(_assets, "assets", "app-abc.js"), "export {};");
         var key = Convert.ToBase64String(Enumerable.Repeat((byte)9, 32).ToArray());
         // The same key for both: what keeps a sealed session of one profile from opening as the other's must not be the key.
         var account = BffOptions.Create("https://platform.example.test", null, key, "unused");
@@ -152,6 +157,7 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
                     http.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(id), "o", new Uri("https://" + host + "/")));
                     await next();
                 });
+                app.UseSynvroAccountAssets(_assets);
                 app.UseSynvroBffProxy();
                 app.UseSynvroAccountBffProxy();
                 app.UseRouting();
@@ -180,6 +186,7 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
     {
         await _host.StopAsync();
         _host.Dispose();
+        Directory.Delete(_assets, recursive: true);
     }
 
     private sealed class Browser(HttpClient client, string host)
@@ -362,7 +369,13 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
             Assert.Equal("csrf.invalid", Field(foreignBody, "code"));
         }
 
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.SendAsync(HttpMethod.Get, "/account/bff/api/../../admin/v1/users")).Response.StatusCode);
+        // Nothing but the account API: the bare prefix reaches nothing, and the admin API is not on offer.
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.SendAsync(HttpMethod.Get, "/account/bff/api")).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.SendAsync(HttpMethod.Get, "/account/bff/api/")).Response.StatusCode);
+        var (viaAccount, viaAccountBody) = await browser.SendAsync(HttpMethod.Get, "/account/bff/api/users");
+        Assert.Equal("/account/v1/users", Field(viaAccountBody, "path"));
+        Assert.DoesNotContain("admin", viaAccountBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.OK, viaAccount.StatusCode);
     }
 
     [Fact]
@@ -456,5 +469,49 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
         Assert.Equal(csrf, Field(user, "csrfToken"));
         Assert.DoesNotContain("SECRET-ACCESS", string.Join(' ', browser.Cookies.Values), StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET-ACCESS", Encoding.UTF8.GetString(Assert.Single(_store.Rows).Value.Payload), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ACC-002")]
+    [Trait("AS", "AS-ACC-02")]
+    public async Task The_portal_is_served_under_account_with_the_consoles_policy_and_only_on_an_organizations_host()
+    {
+        var browser = On(HostA);
+
+        var (page, body) = await browser.SendAsync(HttpMethod.Get, "/account/");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var csp = page.Headers.GetValues("Content-Security-Policy").Single();
+        var nonce = System.Text.RegularExpressions.Regex.Match(body, "content=\"([^\"]+)\"").Groups[1].Value;
+        Assert.NotEqual("__CSP_NONCE__", nonce);
+        Assert.Equal(ConsoleAssets.Policy(nonce), csp);
+        Assert.Contains("default-src 'none'", csp, StringComparison.Ordinal);
+        Assert.Contains("frame-ancestors 'none'", csp, StringComparison.Ordinal);
+        Assert.Equal("no-store", page.Headers.CacheControl!.ToString());
+        Assert.Equal("nosniff", page.Headers.GetValues("X-Content-Type-Options").Single());
+
+        // The app's own paths fall back to the page; a missing file does not.
+        Assert.Equal(HttpStatusCode.OK, (await browser.SendAsync(HttpMethod.Get, "/account/password")).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.SendAsync(HttpMethod.Get, "/account/missing.js")).Response.StatusCode);
+        var (script, _) = await browser.SendAsync(HttpMethod.Get, "/account/assets/app-abc.js");
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+        Assert.Contains("immutable", script.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.SendAsync(HttpMethod.Get, "/account")).Response.StatusCode);
+
+        // The Platform Organization has no portal.
+        Assert.Equal(HttpStatusCode.NotFound, (await On(Platform).SendAsync(HttpMethod.Get, "/account/")).Response.StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ACC-002")]
+    [Trait("AS", "AS-ACC-02")]
+    public async Task The_pages_files_never_answer_for_the_callback_the_bff_or_the_api()
+    {
+        var browser = On(HostA);
+
+        var (callback, callbackBody) = await browser.SendAsync(HttpMethod.Get, "/account/callback");
+        Assert.NotEqual("text/html", callback.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("bff.sign_in_invalid", callbackBody, StringComparison.Ordinal);
+        Assert.Equal("application/json", (await browser.SendAsync(HttpMethod.Get, "/account/bff/user")).Response.Content.Headers.ContentType?.MediaType);
+        Assert.NotEqual("text/html", (await browser.SendAsync(HttpMethod.Get, "/account/v1/anything")).Response.Content.Headers.ContentType?.MediaType);
     }
 }
