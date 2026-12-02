@@ -1,0 +1,13 @@
+# Adds the Account Portal to the development stack, on top of the Console's (it needs HTTPS and the same certificate):
+#   ../../scripts/dev-cert.sh
+#   podman compose -f compose.yaml -f compose.console.yaml -f compose.account.yaml up --build      (or docker compose)
+# Each tenant's portal is then at https://{its hostname}:18443/account/ . The Platform Organization has none. Start on new volumes: the portal client's redirect address is fixed when an organization is created.
+# The portal reads each organization's client secret from OpenBao with the web host's role.
+services:
+  web:
+    environment:
+      SYNVRO_AccountPortal__Enabled: "true"
+      SYNVRO_AccountPortal__PublicOrigin: https://platform.auth.localhost:${SYNVRO_TLS_PORT:-18443}
+      SYNVRO_AccountPortal__BackchannelAddress: https://127.0.0.1:8443
+      SYNVRO_AccountPortal__SessionKey: ${ACCOUNT_SESSION_KEY:-ZGV2LW9ubHktYWNjb3VudC1zZXNzaW9uLWtleS0wMSE=}
+      SYNVRO_AccountPortal__AssetsPath: /app/account

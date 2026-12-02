@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Compose Account Portal checkpoint (FR-ACC-001, FR-ACC-002, FR-USR-003; AS-ACC-02, AS-USR-46; spec 018 T-ACC5): the portal's backend-for-frontend against the real authorization server and account API.
+
+The stack runs with compose.console.yaml and compose.account.yaml (HTTPS, a development certificate from scripts/dev-cert.sh). The platform owner creates a tenant; the tenant's owner accepts the invitation
+and then, on the tenant's own host, uses the portal: the page is served under a strict policy, the sign-in goes through /account/bff/login with the tenant's own portal client (its secret read from
+OpenBao by the web host), the person changes the password through /account/bff/api/password:change, and signs out. Checked along the way: the Platform Organization has no portal; the portal's cookie
+and the Console's never open each other's sessions; a change needs the antiforgery token and a request from the portal itself; the password really changed and the session behind the change stays while
+another one ends; no token or secret reaches the browser, the logs or the database in clear.
+
+Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
+"""
+import importlib.util, json, os, re, secrets, shlex, shutil, ssl, subprocess, sys, tempfile, urllib.request
+from pathlib import Path
+
+import compose_owner
+from compose_owner import OWNER, OWNER_PASSWORD, Browser, Failed, check, field, totp
+
+# The Console's check holds the helpers for a platform owner and a tenant; this check reuses them.
+_spec = importlib.util.spec_from_file_location("console_check", Path(__file__).with_name("compose-console-check.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
+
+DIRECTORY = cc.DIRECTORY
+COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml", "-f", "compose.account.yaml"]
+CLI = COMPOSE[0]
+ACCOUNT, CONSOLE = "__Host-synvro_account", "__Host-synvro_console"
+SSO = "__Host-synvro_session"
+ACCEPTED, CHANGED, WRONG = "chosen-with-the-invitation-17", "changed-through-the-portal-28-violet", "not-the-current-password-99"
+JWT = re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.")
+
+
+def portal_secret(tenant):
+    """Read with the development root token, which no host holds."""
+    token_line = next(line for line in (DIRECTORY / ".env").read_text().splitlines() if line.startswith("OPENBAO_DEV_TOKEN="))
+    stored = cc.run(CLI, "exec", cc.container("openbao"), "wget", "-qO-", "--header", "X-Vault-Token: " + token_line.split("=", 1)[1], f"http://127.0.0.1:8200/v1/secret/data/organizations/{tenant}/account-portal-client").stdout
+    return json.loads(stored)["data"]["data"]
+
+
+def sign_in_platform_owner(base):
+    """The first owner, through the Console's BFF (an authenticator is set up on the way). Returns the browser and its antiforgery token."""
+    browser = cc.Recorder(base)
+    cc.wait("the stack", lambda: '"status":"up"' in browser.request("/health/ready")[2], 180)
+    setup = cc.wait("the setup token", lambda: cc.run(CLI, "exec", cc.container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
+    status, _, body = browser.request("/setup/owner", body={"setupToken": setup, "email": OWNER, "displayName": "Owner", "password": OWNER_PASSWORD})
+    check(status == 201, f"setup answered {status}: {body}")
+    cc.wait("an Active platform organization", lambda: cc.sql("select status from organizations.organizations where slug='platform'") == "Active")
+    page = cc.login_page(browser)
+    return_url = field(page, "return_url")
+    status, _, page = browser.request("/auth/login", {"username": OWNER, "password": OWNER_PASSWORD, "return_url": return_url, "csrf": field(page, "csrf")})
+    key = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", page)
+    check(status == 200 and key, f"the owner must be made to enrol ({status}): {page[-500:]}")
+    status, _, answer = browser.request("/auth/login/enroll", {"code": totp(key.group(1).replace(" ", "")), "return_url": return_url, "csrf": field(page, "csrf")})
+    check(status == 200 and SSO in browser.cookies, f"enrolment answered {status}: {answer[-500:]}")
+    cc.finish(browser, return_url)
+    return browser, cc.user_of(browser)["csrfToken"]
+
+
+def create_tenant(base, platform, token):
+    slug = "acc" + secrets.token_hex(4)
+    host, email = f"{slug}.auth.localhost", f"owner-{slug}@mail.example"
+    origin = cc.browser_origin
+    status, _, body = platform.request("/bff/api/organizations", body={"name": "Tenant Portal", "slug": slug, "primaryHostname": host, "ownerEmail": email}, method="POST",
+                                       headers={"X-CSRF-Token": token, "Origin": origin, "Idempotency-Key": "acc-" + slug})
+    check(status == 202, f"creating the tenant answered {status}: {body}")
+    cc.wait("an Active tenant", lambda: cc.sql(f"select status from organizations.organizations where slug='{slug}'") == "Active")
+    tenant = cc.sql(f"select id from organizations.organizations where slug='{slug}'")
+    # The portal client is registered with the address the portal's backend uses, port included.
+    check(cc.sql(f"select string_agg(uri, ',') from apps.redirect_uris r join apps.applications a on a.id = r.application_id where a.organization_id='{tenant}' and a.system_purpose='account-portal'")
+          == f"https://{host}:{cc.tls_port}/account/callback", "the portal client must return to the portal backend's own address")
+    mail = cc.wait("the owner invitation", lambda: cc.mails_to(email))[0]
+    link = re.search(rf"https://{re.escape(host)}(?::\d+)?/auth/accept-invitation\?token=([A-Za-z0-9_-]+)", (mail.get("Text") or "") + (mail.get("HTML") or ""))
+    check(link, "no invitation link on the tenant's host")
+    return slug, host, email, tenant, link.group(1)
+
+
+def go(browser, path, expect=(302, 303), headers=None):
+    return cc.go(browser, path, expect, headers)
+
+
+def sign_in_portal(browser, email, password, return_to="/account/", origin=None):
+    """Through /account/bff/login, the authorization server and the callback. Returns where the browser lands."""
+    location, _ = go(browser, "/account/bff/login?returnTo=" + return_to)
+    check(location.startswith(origin + "/connect/authorize?"), f"the portal must send the browser to authorize, got {location}")
+    location, _ = go(browser, cc.local(location))
+    check("auth/login" in location, f"authorize must ask for a sign-in, got {location}")
+    _, page = go(browser, cc.local(location), expect=(200,))
+    return_url = field(page, "return_url")
+    status, _, answer = browser.request("/auth/login", {"username": email, "password": password, "return_url": return_url, "csrf": field(page, "csrf")})
+    check(status in (302, 303) and SSO in browser.cookies, f"signing in answered {status}: {answer[-500:]}")
+    location, _ = go(browser, return_url)
+    check(location.startswith(origin + "/account/callback?"), f"authorize must return to the portal's callback, got {location.split('?')[0]}")
+    location, _ = go(browser, cc.local(location))
+    check(ACCOUNT in browser.cookies, "the callback must create the portal's session")
+    return location
+
+
+def portal_user(browser):
+    status, headers, body = browser.request("/account/bff/user")
+    check(status == 200 and headers.get("Cache-Control") == "no-store", f"/account/bff/user answered {status}: {body}")
+    return json.loads(body)
+
+
+def scenario(base):
+    platform, platform_token = sign_in_platform_owner(base)
+    slug, host, email, tenant, invitation = create_tenant(base, platform, platform_token)
+    origin = f"https://{host}:{cc.tls_port}"
+    secret = portal_secret(tenant)
+
+    # The Platform Organization has no portal (spec 018 section 7: it has a Console, no people's account pages).
+    check(platform.request("/account/")[0] == 404 and platform.request("/account/bff/login")[0] == 404 and platform.request("/account/bff/user")[0] == 404, "the Platform Organization must have no Account Portal")
+
+    platform_host, platform_origin = compose_owner.HOST, cc.browser_origin
+    compose_owner.HOST, cc.browser_origin = f"{host}:{cc.tls_port}", origin
+    try:
+        person = cc.Recorder(base)
+        _, _, page = cc.wait("the tenant's host", lambda: (lambda answer: answer if answer[0] == 200 else None)(person.request("/auth/accept-invitation?token=" + invitation)))
+        status, _, answer = person.request("/auth/accept-invitation", {"csrf": field(page, "csrf"), "token": invitation, "password": ACCEPTED, "confirm": ACCEPTED})
+        check("Account ready" in answer, f"accepting the invitation answered {status}: {answer[-400:]}")
+        user = cc.sql(f"select id from users.users where organization_id = '{tenant}'")
+        stored = lambda: cc.sql(f"select hash from users.password_credentials where user_id = '{user}'")
+
+        # 1. The page: its files under the Console's policy, no session yet, nothing reachable without one.
+        status, headers, page = person.request("/account/")
+        check(status == 200 and '<div id="root">' in page, f"/account/ answered {status}")
+        policy = headers.get("Content-Security-Policy", "")
+        check("script-src 'self'" in policy and "default-src 'none'" in policy and "frame-ancestors 'none'" in policy and "unsafe" not in policy, f"unexpected policy: {policy}")
+        script = re.search(r'src="(/account/assets/[^"]+\.js)"', page)
+        check(script and person.request(script.group(1))[0] == 200, "the portal's script must be served")
+        check(person.request("/account/mockServiceWorker.js")[0] == 404, "the development mock worker must not be shipped")
+        check(portal_user(person) == {"authenticated": False}, "no session before sign-in")
+        check(person.request("/account/bff/api/password:change", body={"currentPassword": ACCEPTED, "newPassword": CHANGED}, method="POST",
+                             headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"})[0] == 401, "a change without a session is refused")
+        check(person.request("/account/v1/password:change", body={"currentPassword": ACCEPTED, "newPassword": CHANGED}, method="POST")[0] == 401, "the account API itself needs a bearer token, not a cookie")
+
+        # 2. Sign in through the portal's backend; the return address stays inside the portal.
+        landing = sign_in_portal(person, email, ACCEPTED, "/account/", origin)
+        check(landing == "/account/", f"sign-in must return to the page asked for, got {landing}")
+        me = portal_user(person)
+        check(me["authenticated"] and me["organization"] == tenant and me["csrfToken"], f"unexpected user: {me}")
+        token = me["csrfToken"]
+        check(CONSOLE not in person.cookies, "the portal must not create a Console session")
+        check(cc.sql(f"select string_agg(distinct profile, ',') from bff.sessions where organization_id = '{tenant}'") == "account", "the stored session must be the portal's")
+
+        # 3. The two cookies never open each other's sessions.
+        crossed = Browser(base)
+        crossed.cookies[CONSOLE] = person.cookies[ACCOUNT]
+        check(json.loads(crossed.request("/bff/user")[2]) == {"authenticated": False} and crossed.request("/bff/api/organizations")[0] == 401, "the portal's cookie must not open the Console")
+        elsewhere_host = Browser(base)
+        elsewhere_host.cookies[ACCOUNT] = person.cookies[ACCOUNT]
+        compose_owner.HOST = platform_host
+        check(elsewhere_host.request("/account/bff/user")[0] == 404, "the platform's host serves no portal")
+        compose_owner.HOST = f"{host}:{cc.tls_port}"
+
+        # 4. A change needs this session's antiforgery token and a request from the portal itself. Every refusal changes nothing.
+        own = {"X-CSRF-Token": token, "Origin": origin, "Sec-Fetch-Site": "same-origin"}
+        before = stored()
+        for headers in ({"Origin": origin}, {"X-CSRF-Token": "wrong", "Origin": origin}, {"X-CSRF-Token": token, "Origin": "https://evil.example"}, {"X-CSRF-Token": token, "Sec-Fetch-Site": "cross-site"}):
+            status, _, body = person.request("/account/bff/api/password:change", body={"currentPassword": ACCEPTED, "newPassword": CHANGED}, headers=headers, method="POST")
+            check(status == 403 and cc.code_of(body) == "csrf.invalid", f"a change with {sorted(headers)} answered {status}: {body}")
+        status, _, body = person.request("/account/bff/api/password:change", body={"currentPassword": WRONG, "newPassword": CHANGED}, headers=own, method="POST")
+        check(status == 422 and cc.code_of(body) == "user.current_password_wrong" and WRONG not in body, f"a wrong current password answered {status}: {body}")
+        status, _, body = person.request("/account/bff/api/password:change", body={"currentPassword": ACCEPTED, "newPassword": ACCEPTED}, headers=own, method="POST")
+        check(status == 422 and cc.code_of(body) == "user.password_reused", f"the current password as the new one answered {status}: {body}")
+        check(stored() == before, "a refusal must change nothing")
+        # Nothing but the account API: an unknown account path is the API's 404, the bare prefix and a doubled slash reach nothing, and no admin answer comes back (the server itself folds "..").
+        unknown, bare, doubled = (person.request(path)[0] for path in ("/account/bff/api/users", "/account/bff/api", "/account/bff/api//users"))
+        check((unknown, bare, doubled) == (404, 404, 404), f"the portal must reach nothing but the account API (unknown path {unknown}, bare prefix {bare}, doubled slash {doubled})")
+        check(person.request("/admin/v1/users")[0] == 401, "the portal's cookie must open nothing on the admin API")
+
+        # 5. A second session of the same person; the change ends it and keeps the one behind the portal.
+        second = cc.Recorder(base)
+        sign_in_portal(second, email, ACCEPTED, "/account/", origin)
+        check(portal_user(second)["authenticated"], "the second session must work")
+        status, _, body = person.request("/account/bff/api/password:change", body={"currentPassword": ACCEPTED, "newPassword": CHANGED}, headers=own, method="POST")
+        check(status == 204, f"the change answered {status}: {body}")
+        check(stored() != before, "the stored password must have changed")
+        check(cc.wait("the security email", lambda: cc.mails_to(email) and any("password was changed" in ((m.get("Text") or "") + (m.get("HTML") or "")).lower() for m in cc.mails_to(email))), "no security email")
+        status, _, body = person.request("/account/bff/api/password:change", body={"currentPassword": CHANGED, "newPassword": ACCEPTED}, headers=own, method="POST")
+        check(status == 422 and cc.code_of(body) == "user.password_reused", f"the session behind the change must still work, and the old password is in the history: {status} {body}")
+        status, _, body = second.request("/account/bff/api/password:change", body={"currentPassword": CHANGED, "newPassword": "another-valid-password-55"}, headers={"X-CSRF-Token": portal_user(second)["csrfToken"], "Origin": origin, "Sec-Fetch-Site": "same-origin"}, method="POST")
+        check(status == 401, f"the other session must have ended, got {status}: {body}")
+        check(portal_user(second) == {"authenticated": False}, "a portal session whose token is refused is over")
+
+        # 6. The old password no longer signs in; the new one does.
+        old = Browser(base)
+        location, _ = go(old, "/account/bff/login?returnTo=/account/")
+        location, _ = go(old, cc.local(location))
+        _, page = go(old, cc.local(location), expect=(200,))
+        status, _, answer = old.request("/auth/login", {"username": email, "password": ACCEPTED, "return_url": field(page, "return_url"), "csrf": field(page, "csrf")})
+        check(SSO not in old.cookies, f"the old password must not sign in ({status})")
+        fresh = cc.Recorder(base)
+        sign_in_portal(fresh, email, CHANGED, "/account/", origin)
+        check(portal_user(fresh)["authenticated"], "the new password must sign in through the portal")
+
+        # 7. Sign out: only the portal itself can ask; the session and the sign-in session end.
+        status, _, _ = person.request("/account/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})
+        check(status == 403 and portal_user(person)["authenticated"], "a sign-out from elsewhere must be refused")
+        location, _ = go(person, "/account/bff/logout", headers={"Sec-Fetch-Site": "same-origin"})
+        check(location.startswith(origin + "/connect/logout?") and "id_token_hint=" in location, "sign-out must end the sign-in session too")
+        go(person, cc.local(location), expect=(200, 302, 303))
+        check(portal_user(person) == {"authenticated": False} and ACCOUNT not in person.cookies, "the portal's session must be gone")
+        check(cc.sql(f"select count(*) from bff.sessions where organization_id = '{tenant}' and profile = 'account'") == "1", "only the fresh session is left")
+
+        # 8. Nothing secret is in clear in the browser, the logs, the events or the database.
+        for name, browser in (("the person's", person), ("the second", second), ("the fresh", fresh)):
+            # The sign-out redirect carries the ID token as the logout hint, as OpenID Connect says; no other token may be there.
+            received = [re.sub(r"id_token_hint=[^&\s\"]+", "id_token_hint=", seen) for seen in browser.received]
+            check(not any(JWT.search(seen) or secret["client_secret"] in seen or CHANGED in seen for seen in received), f"a token, the client secret or a password reached {name} browser")
+        for name in ("web", "worker"):
+            result = cc.run(CLI, "logs", cc.container(name))
+            for value in (secret["client_secret"], ACCEPTED, CHANGED):
+                check(value not in result.stdout + result.stderr, f"a secret or a password is in the {name} log")
+        for value in (secret["client_secret"], CHANGED):
+            check(cc.sql(f"select count(*) from core.outbox_messages where position('{value}' in payload::text) > 0") == "0", "a secret or a password is in an event")
+        check(cc.sql(f"select count(*) from bff.sessions where position('{secret['client_secret']}'::bytea in payload) > 0") == "0", "a secret is in a stored session")
+    finally:
+        compose_owner.HOST, cc.browser_origin = platform_host, platform_origin
+
+
+def main():
+    subprocess.run([shutil.which("bash") or "bash", (Path(__file__).resolve().parent / "dev-cert.sh").as_posix()], check=True)
+    context = ssl.create_default_context(cafile=str(DIRECTORY / "certs" / "dev.crt"))
+    compose_owner.OPENER = urllib.request.build_opener(compose_owner.NoRedirect, urllib.request.HTTPSHandler(context=context))
+    environment = DIRECTORY / ".env"
+    if not environment.exists():
+        environment.write_text((DIRECTORY / ".env.example").read_text())
+    settings = dict(line.split("=", 1) for line in environment.read_text().splitlines() if "=" in line and not line.startswith("#"))
+    port = settings.get("SYNVRO_TLS_PORT", "18443")
+    cc.tls_port = port
+    cc.worker_metrics_port = settings.get("SYNVRO_WORKER_METRICS_PORT", "19465")
+    cc.web_metrics_port = settings.get("SYNVRO_METRICS_PORT", "19464")
+    compose_owner.HOST = f"platform.auth.localhost:{port}"
+    cc.browser_origin = f"https://platform.auth.localhost:{port}"
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as override:
+        override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{cc.MAILPIT_PORT}:8025"\n')
+    compose = [*COMPOSE, "-f", override.name]
+    try:
+        subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
+        scenario(f"https://127.0.0.1:{port}")
+        print("OK: a tenant's owner signs in through the Account Portal's backend with the tenant's own client, changes the password through it with the antiforgery token, another session ends and the portal's stays; "
+              "the Platform Organization has no portal; the portal's and the Console's sessions never cross; no token or secret reaches the browser, the logs or the database in clear")
+        return 0
+    except Failed as failure:
+        print("FAIL:", failure)
+        return 1
+    finally:
+        if os.environ.get("KEEP") != "1":
+            subprocess.run([*compose, "down", "-v"], cwd=DIRECTORY, capture_output=True)
+        os.unlink(override.name)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
