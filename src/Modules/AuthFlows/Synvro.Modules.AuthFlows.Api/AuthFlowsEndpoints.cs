@@ -45,6 +45,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapAccountSessionsApi();
         endpoints.MapAccountMfaApi();
         endpoints.MapAccountProfileApi();
+        endpoints.MapAccountLoginHistoryApi();
         endpoints.MapAccountSecurityEndpoints();
         endpoints.MapPasswordResetEndpoints();
         endpoints.MapInvitationEndpoints();

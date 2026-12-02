@@ -24,6 +24,12 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.mfatotp.contracts": {
         "type": "Project",
         "dependencies": {

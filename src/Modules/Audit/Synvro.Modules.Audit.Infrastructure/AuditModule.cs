@@ -33,6 +33,7 @@ public static class AuditExtensions
         services.AddScoped<ICommandHandler<VerifyAuditChainCommand, VerifyResultDto>, VerifyAuditChainHandler>();
         services.AddScoped<IAuditEventReader>(sp => new PostgresAuditEventReader(sp.GetRequiredService<IDbSession>()));
         services.AddScoped<AuditEventQueries>();
+        services.AddScoped<IOwnSignInHistory, OwnSignInHistory>();
         return services;
     }
 

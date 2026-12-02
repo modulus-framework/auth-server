@@ -108,6 +108,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();
+                    Synvro.Modules.Audit.Infrastructure.AuditExtensions.AddAuditModule(s, new Synvro.Modules.Audit.Infrastructure.AuditAnchorOptions(Path.Combine(Path.GetTempPath(), "synvro-anchors-" + Guid.NewGuid().ToString("N"))));
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationSessionPolicy>(_sessionPolicy);
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(MfaKey));
                     // Signing in OpenBao Transit and codes and refresh tokens encrypted with the Transit-wrapped data key: the whole sign-in runs on module 006.

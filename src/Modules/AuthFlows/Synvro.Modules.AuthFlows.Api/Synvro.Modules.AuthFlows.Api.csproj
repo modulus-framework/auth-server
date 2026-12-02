@@ -7,6 +7,7 @@
     <ProjectReference Include="..\..\Protocol\Synvro.Modules.Protocol.Contracts\Synvro.Modules.Protocol.Contracts.csproj" />
     <ProjectReference Include="..\..\MfaTotp\Synvro.Modules.MfaTotp.Contracts\Synvro.Modules.MfaTotp.Contracts.csproj" />
     <ProjectReference Include="..\..\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
+    <ProjectReference Include="..\..\Audit\Synvro.Modules.Audit.Contracts\Synvro.Modules.Audit.Contracts.csproj" />
     <ProjectReference Include="..\..\Sessions\Synvro.Modules.Sessions.Contracts\Synvro.Modules.Sessions.Contracts.csproj" />
     <ProjectReference Include="..\..\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Contracts\Synvro.Modules.PlatformBootstrap.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
