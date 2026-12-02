@@ -171,6 +171,15 @@ def scenario(base):
         second = cc.Recorder(base)
         sign_in_portal(second, email, ACCEPTED, "/account/", origin)
         check(portal_user(second)["authenticated"], "the second session must work")
+        # The person's own sessions through the portal (FR-SES-003): both are listed, the one behind the cookie is marked, and the antiforgery and the current-session rules hold.
+        status, _, body = person.request("/account/bff/api/sessions")
+        listed = json.loads(body).get("items", []) if status == 200 else []
+        check(status == 200 and len(listed) == 2 and sum(1 for i in listed if i.get("current")) == 1, f"the sessions list answered {status}: {body}")
+        mine = next(i["id"] for i in listed if i.get("current"))
+        status, _, body = person.request(f"/account/bff/api/sessions/{mine}", headers={"Origin": origin}, method="DELETE")
+        check(status == 403 and cc.code_of(body) == "csrf.invalid", f"ending a session without the antiforgery token answered {status}: {body}")
+        status, _, body = person.request(f"/account/bff/api/sessions/{mine}", headers=own, method="DELETE")
+        check(status == 422 and cc.code_of(body) == "session.current", f"ending the current session answered {status}: {body}")
         status, _, body = person.request("/account/bff/api/password:change", body={"currentPassword": ACCEPTED, "newPassword": CHANGED}, headers=own, method="POST")
         check(status == 204, f"the change answered {status}: {body}")
         check(stored() != before, "the stored password must have changed")

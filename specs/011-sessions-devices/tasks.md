@@ -16,8 +16,8 @@
 - [~] T007 (first slice done, see below) Implement `FR-SES-001`: Server-side sessions in PostgreSQL with a Valkey cache. Created at authentication, rotated on privilege cha... *Done-check:* `dotnet test --filter "FR=FR-SES-001"` green
 - [~] T008 (first slice done, see below) [P] Test: AS-SES-02, AS-SES-03 `[FR-SES-002]`. *Done-check:* tests exist, tagged `FR=FR-SES-002`, and fail for the right reason
 - [~] T009 (first slice done, see below) Implement `FR-SES-002`: Organization policies: idle timeout, absolute lifetime, concurrent-session limit with strategy (`block|evict-oldes... *Done-check:* `dotnet test --filter "FR=FR-SES-002"` green
-- [ ] T010 [P] Test: AS-SES-04, AS-SES-05 `[FR-SES-003]`. *Done-check:* tests exist, tagged `FR=FR-SES-003`, and fail for the right reason
-- [ ] T011 Implement `FR-SES-003`: List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when... *Done-check:* `dotnet test --filter "FR=FR-SES-003"` green
+- [~] T010 [P] Test: AS-SES-04, AS-SES-05 `[FR-SES-003]`. *Done-check:* tests exist, tagged `FR=FR-SES-003`, and fail for the right reason
+- [~] T011 Implement `FR-SES-003`: List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when... *Done-check:* `dotnet test --filter "FR=FR-SES-003"` green
 - [ ] T012 [P] Test: AS-SES-06 `[FR-SES-004]`. *Done-check:* tests exist, tagged `FR=FR-SES-004`, and fail for the right reason
 - [ ] T013 Implement `FR-SES-004`: Unusual-session flag (new device fingerprint hash + IP network + UA) and new-login notification. *Done-check:* `dotnet test --filter "FR=FR-SES-004"` green
 - [ ] T014 [P] Test: AS-SES-07 `[FR-SES-005]`. *Done-check:* tests exist, tagged `FR=FR-SES-005`, and fail for the right reason
@@ -56,3 +56,6 @@ Open: per-organization policies (FR-SES-002), concurrent-session limit with `blo
 **Slice (2026-11-29): the administrators' limit of 8 hours (AS-SES-20, part of FR-SES-002).** A limit on admin access counted from `auth_time` (owner decision), enforced in module 007: authorize, code and refresh token exchange, the access token's lifetime, and the admin API. Tests: `AuthorizationCodeTests.AdminSessionLimit.cs` (real OpenIddict pipeline and PostgreSQL, sessions faked); each of the four checks was removed in turn and a test failed. Not run against a real stack for 8 hours. Compose smoke and tenant checks passed on Linux; the invitation, mail, MFA, registration and Console checks and the browser run passed on Windows with Docker Desktop later the same day.
 
 **Slice (2026-12-01, spec 004 FR-USR-003, password change):** `ISessionRotation.FindLiveAsync` answers whether a session is still live, for the account API; a password change keeps only the session that made it.
+
+## Slice (2026-12-02): the person's own sessions through the Account Portal (T010, T011 partial)
+`IAccountSessions` (list, end one, end others; ended as the person, audited `session.end`), `GET/DELETE /account/v1/sessions`, `POST /account/v1/sessions:revoke-all` for the portal's token; ended sessions lose their token families and queue back-channel logouts. Tests: `LoginFlowEndToEndTests.AccountSessions.cs` (3). **Not built:** device/browser from the User-Agent, location (GeoIP), `unusual`, cursor paging (first 100 are returned), admin listing, "logout everywhere" for the current session, AS-SES-05 test (nothing shows a location because none is stored).
