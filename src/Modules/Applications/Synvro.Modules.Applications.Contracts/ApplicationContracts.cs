@@ -63,6 +63,15 @@ public sealed record AdminSignInOptions(bool Confidential, Uri? ConsoleAddress =
 }
 
 /// <summary>
+/// Where the Account Portal is served (<c>AccountPortal:PublicOrigin</c>): the redirect address of an organization's portal client is <c>/account/callback</c> on its registered hostname with this
+/// origin's port, which is the address the portal's backend sends the browser back to. Without it the address has no port, as when the portal is served on 443.
+/// </summary>
+public sealed record AccountPortalOptions(Uri PublicOrigin)
+{
+    public string RedirectUri(string hostname) => new UriBuilder("https", hostname, PublicOrigin.Port, "/account/callback").Uri.AbsoluteUri;
+}
+
+/// <summary>
 /// The admin sign-in client of an organization (FR-PLT-002, FR-APP-008): authorization code with PKCE (public, or confidential with the Console: <see cref="AdminSignInOptions"/>), the only client through which a person may receive the admin scope.
 /// Found by its stored purpose, so a repeat is safe. Not an HTTP operation and not a command: only platform provisioning may call it.
 /// </summary>

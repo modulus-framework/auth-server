@@ -62,7 +62,7 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
             path.EndsWith(suffix, StringComparison.Ordinal) ? throw new InvalidOperationException("vault down") : inner.PutAsync(path, values, cancellationToken);
     }
 
-    private ServiceProvider Services(bool failingVault, string? console = null, string? failingSuffix = null)
+    private ServiceProvider Services(bool failingVault, string? console = null, string? failingSuffix = null, string? portal = null)
     {
         var s = new ServiceCollection();
         s.AddLogging();
@@ -88,6 +88,11 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
         if (console is not null)
         {
             s.AddSingleton(new Synvro.Modules.Applications.Contracts.AdminSignInOptions(Confidential: true, ConsoleAddress: new Uri(console)));
+        }
+
+        if (portal is not null)
+        {
+            s.AddSingleton(new Synvro.Modules.Applications.Contracts.AccountPortalOptions(new Uri(portal)));
         }
 
         s.AddPortalClientProvisioning();
@@ -165,6 +170,22 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
 
         Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM apps.applications WHERE organization_id = @o", ("o", organization)));
         Assert.Equal("Provisioning", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", ("o", organization)));
+    }
+
+    [Theory]
+    [Trait("FR", "FR-ACC-002")]
+    [Trait("AS", "AS-ACC-02")]
+    [InlineData("https://platform.auth.localhost:18443/", ":18443")]
+    [InlineData("https://platform.auth.localhost/", "")]
+    [InlineData("https://platform.auth.localhost:443/", "")]
+    public async Task The_portal_clients_redirect_address_is_the_one_the_portal_backend_uses_with_its_port(string portal, string port)
+    {
+        await using var sp = Services(failingVault: false, portal: portal);
+        var slug = "tenant-" + Guid.NewGuid().ToString("N")[..10];
+        var organization = await CreateOrganizationAsync(sp, slug);
+        await RunAsync(sp, 6);
+
+        Assert.Equal($"https://{slug}.auth.localhost{port}/account/callback", await ScalarAsync("SELECT string_agg(uri, ',') FROM apps.redirect_uris r JOIN apps.applications a ON a.id = r.application_id WHERE a.organization_id = @o AND a.system_purpose = 'account-portal'", ("o", organization)));
     }
 
     private const string AdminClients = "SELECT count(*) FROM apps.applications WHERE organization_id = @o AND system_purpose = 'admin-sign-in'";

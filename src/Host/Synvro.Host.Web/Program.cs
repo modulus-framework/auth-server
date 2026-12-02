@@ -147,8 +147,11 @@ if (accountEnabled)
 
     builder.Services.TryAddSingleton<IBffOrganization, PlatformBffOrganization>();
     builder.Services.AddSingleton<IAccountPortalClients, Synvro.Host.Web.VaultAccountPortalClients>();
-    builder.Services.AddSynvroAccountBff(BffOptions.Create(
-        builder.Configuration["AccountPortal:PublicOrigin"], builder.Configuration["AccountPortal:BackchannelAddress"], builder.Configuration["AccountPortal:SessionKey"], "account-portal", "AccountPortal"));
+    var portal = BffOptions.Create(
+        builder.Configuration["AccountPortal:PublicOrigin"], builder.Configuration["AccountPortal:BackchannelAddress"], builder.Configuration["AccountPortal:SessionKey"], "account-portal", "AccountPortal");
+    // The portal client of each new organization is then registered with the address this backend uses (port included).
+    builder.Services.AddSingleton(new Synvro.Modules.Applications.Contracts.AccountPortalOptions(portal.PublicOrigin));
+    builder.Services.AddSynvroAccountBff(portal);
 }
 
 var app = builder.Build();

@@ -20,7 +20,8 @@ public sealed class PortalClientProvisioningConsumer(
     ISecretVault vault,
     IOrganizationEventPublisher publisher,
     IClock clock,
-    AdminSignInOptions? adminSignIn = null) : IIntegrationEventConsumer
+    AdminSignInOptions? adminSignIn = null,
+    AccountPortalOptions? accountPortal = null) : IIntegrationEventConsumer
 {
     public const string ClientName = "Account Portal";
 
@@ -40,7 +41,7 @@ public sealed class PortalClientProvisioningConsumer(
         }
 
         var organization = created.OrganizationId;
-        var redirect = $"https://{created.PrimaryHostname}/account/callback";
+        var redirect = accountPortal?.RedirectUri(created.PrimaryHostname) ?? $"https://{created.PrimaryHostname}/account/callback";
         await clients.EnsurePortalClientAsync(
             organization,
             ClientName,
