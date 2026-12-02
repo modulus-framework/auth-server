@@ -18,6 +18,7 @@ public static class SessionsExtensions
         services.AddScoped<ISessionStore, PostgresSessionStore>(); // scoped: each audit record carries the request's correlation id
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<ISessionRotation>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
+        services.AddScoped<IAccountSessions>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
         return services;
     }
 }

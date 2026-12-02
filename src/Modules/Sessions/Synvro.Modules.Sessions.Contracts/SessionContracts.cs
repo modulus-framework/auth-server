@@ -49,6 +49,22 @@ public interface ISessionRotation
     Task<string?> RotateAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
 }
 
+/// <summary>One of a person's own live sessions (FR-SES-003). Nothing about the device or the place is stored yet, so none is given.</summary>
+public sealed record OwnSession(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, bool Current);
+
+/// <summary>A person's own sessions, for the account API (FR-SES-003). Every call names the person: a session of anyone else is never listed or ended.</summary>
+public interface IAccountSessions
+{
+    /// <summary>The person's live sessions, newest first; the one with <paramref name="currentSessionId"/> is marked.</summary>
+    Task<IReadOnlyList<OwnSession>> ListAsync(Guid organizationId, Guid userId, Guid currentSessionId, CancellationToken cancellationToken);
+
+    /// <summary>Ends one of the person's own live sessions, as them. False when it is unknown, ended, of someone else or of another organization.</summary>
+    Task<bool> EndAsync(Guid organizationId, Guid userId, Guid sessionId, CancellationToken cancellationToken);
+
+    /// <summary>Ends every live session of the person but <paramref name="keepSessionId"/>, as them; returns the ids ended.</summary>
+    Task<IReadOnlyList<Guid>> EndOthersAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken);
+}
+
 public static class SessionCookies
 {
     /// <summary>The SSO session cookie. <c>__Host-</c> forces Secure, no Domain and Path=/ (AS-AUT-11).</summary>

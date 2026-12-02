@@ -51,11 +51,14 @@ public interface ISessionStore
 
     Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, DateTimeOffset now, CancellationToken cancellationToken);
 
+    /// <summary>The user's sessions that are not ended and not past their end of life, newest first. Idle expiry is judged by the caller.</summary>
+    Task<IReadOnlyList<SessionRecord>> ListOpenForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>False when the session is unknown or ended.</summary>
     Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken cancellationToken);
 }
 
-public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation
+public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation, IAccountSessions
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
@@ -124,6 +127,41 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 
     public Task<int> RevokeOthersForUserAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken) =>
         store.RevokeOthersForUserAsync(organizationId, userId, keepSessionId, time.GetUtcNow(), cancellationToken);
+
+    public async Task<IReadOnlyList<OwnSession>> ListAsync(Guid organizationId, Guid userId, Guid currentSessionId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var live = new List<OwnSession>();
+        foreach (var record in await store.ListOpenForUserAsync(organizationId, userId, now, cancellationToken))
+        {
+            if (await IsLiveAsync(organizationId, record, now, cancellationToken))
+            {
+                live.Add(new OwnSession(record.Id, record.CreatedAt, record.LastSeenAt, record.LastSeenAt + policy.IdleTimeout, record.AbsoluteExpiresAt, record.Id == currentSessionId));
+            }
+        }
+
+        return live;
+    }
+
+    public async Task<bool> EndAsync(Guid organizationId, Guid userId, Guid sessionId, CancellationToken cancellationToken) =>
+        await store.FindByIdAsync(organizationId, sessionId, cancellationToken) is { } record
+        && record.UserId == userId
+        && await IsLiveAsync(organizationId, record, time.GetUtcNow(), cancellationToken)
+        && await store.RevokeAsync(organizationId, sessionId, SessionEnd.ByHolder, time.GetUtcNow(), cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> EndOthersAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken)
+    {
+        var ended = new List<Guid>();
+        foreach (var record in await store.ListOpenForUserAsync(organizationId, userId, time.GetUtcNow(), cancellationToken))
+        {
+            if (record.Id != keepSessionId && await store.RevokeAsync(organizationId, record.Id, SessionEnd.ByHolder, time.GetUtcNow(), cancellationToken))
+            {
+                ended.Add(record.Id);
+            }
+        }
+
+        return ended;
+    }
 
     public async Task<string?> RotateAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken)
     {

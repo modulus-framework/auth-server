@@ -42,6 +42,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapPost("/auth/login/mfa", SubmitMfa).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapForcedPasswordEndpoints();
         endpoints.MapAccountPasswordApi();
+        endpoints.MapAccountSessionsApi();
         endpoints.MapAccountSecurityEndpoints();
         endpoints.MapPasswordResetEndpoints();
         endpoints.MapInvitationEndpoints();

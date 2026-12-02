@@ -56,6 +56,9 @@ public class SessionTests
             return Task.FromResult(others.Count);
         }
 
+        public Task<IReadOnlyList<SessionRecord>> ListOpenForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SessionRecord>>([.. Rows.Where(r => r.Key.Item1 == organizationId && r.Value.UserId == userId && r.Value.RevokedAt is null && r.Value.AbsoluteExpiresAt > now).Select(r => r.Value).OrderByDescending(r => r.CreatedAt)]);
+
         public Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken ct)
         {
             if (!Rows.TryGetValue((organizationId, sessionId), out var row) || row.RevokedAt is not null) { return Task.FromResult(false); }
