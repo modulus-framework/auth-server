@@ -59,6 +59,13 @@ public interface IUserTokenRevoker
     Task<int> RevokeForUserExceptSessionAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken) => RevokeForUserAsync(organizationId, userId, cancellationToken);
 }
 
+/// <summary>Ends what one application holds for one person (FR-CNS-003, BR-022): every token family and token of that person issued to that application. Nothing of the person's other applications or of anyone else is touched.</summary>
+public interface IUserApplicationTokenRevoker
+{
+    /// <summary>Returns how many families were revoked. The application is the id its module (008) gave it.</summary>
+    Task<int> RevokeForUserAndApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken);
+}
+
 public interface IClientTokenRevoker
 {
     Task<int> RevokeForClientAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);

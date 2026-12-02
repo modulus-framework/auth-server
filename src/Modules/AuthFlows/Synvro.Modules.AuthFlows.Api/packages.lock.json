@@ -24,7 +24,19 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.applications.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.consent.contracts": {
         "type": "Project",
         "dependencies": {
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"

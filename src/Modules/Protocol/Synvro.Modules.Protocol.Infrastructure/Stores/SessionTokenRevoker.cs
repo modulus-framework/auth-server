@@ -8,7 +8,7 @@ using Synvro.Modules.Protocol.Contracts;
 namespace Synvro.Modules.Protocol.Infrastructure.Stores;
 
 /// <summary>Revokes every valid authorization created under a session and its tokens. The organization comes from the request context and must match the argument (fails closed).</summary>
-public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, IOrganizationContextAccessor context, IProtocolClientDirectory directory, LogoutTokenFactory logoutTokens, TimeProvider time, ILogger<SessionTokenRevoker> logger) : ISessionTokenRevoker, IClientTokenRevoker, IUserTokenRevoker
+public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, IOrganizationContextAccessor context, IProtocolClientDirectory directory, LogoutTokenFactory logoutTokens, TimeProvider time, ILogger<SessionTokenRevoker> logger) : ISessionTokenRevoker, IClientTokenRevoker, IUserTokenRevoker, IUserApplicationTokenRevoker
 {
     public async Task<int> RevokeForSessionAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken)
     {
@@ -102,6 +102,30 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
         foreach (var session in families.Where(f => f.SessionId is not null && f.ClientId is not null).GroupBy(f => f.SessionId!.Value))
         {
             await QueueBackchannelLogoutsAsync(current, session.Key, session.Select(f => (f.ClientId!, subject)).Distinct().ToList(), cancellationToken);
+        }
+
+        return families.Count;
+    }
+
+    public async Task<int> RevokeForUserAndApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken)
+    {
+        if (context.Current is not { } current || current.OrganizationId.Value != organizationId)
+        {
+            throw new OrganizationContextMissingException();
+        }
+
+        var subject = userId.ToString();
+        var families = await db.Set<OidcAuthorization>().Where(a => a.Subject == subject && a.Application!.Id == applicationId && a.Status == OpenIddictConstants.Statuses.Valid)
+            .Select(a => a.Id).ToListAsync(cancellationToken);
+        foreach (var family in families)
+        {
+            var text = family.ToString();
+            if (await authorizations.FindByIdAsync(text, cancellationToken) is { } authorization)
+            {
+                await authorizations.TryRevokeAsync(authorization, cancellationToken);
+            }
+
+            await tokens.RevokeByAuthorizationIdAsync(text, cancellationToken);
         }
 
         return families.Count;

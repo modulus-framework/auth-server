@@ -25,6 +25,7 @@ using Synvro.Modules.MfaTotp.Contracts;
 using Synvro.Modules.MfaTotp.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Protocol.Infrastructure;
+using Synvro.Modules.Consent.Infrastructure;
 using Synvro.Modules.Sessions.Infrastructure;
 using Synvro.Modules.UsersCredentials.Infrastructure;
 
@@ -108,6 +109,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();
+                    s.AddConsentModule();
                     Synvro.Modules.Audit.Infrastructure.AuditExtensions.AddAuditModule(s, new Synvro.Modules.Audit.Infrastructure.AuditAnchorOptions(Path.Combine(Path.GetTempPath(), "synvro-anchors-" + Guid.NewGuid().ToString("N"))));
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationSessionPolicy>(_sessionPolicy);
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(MfaKey));

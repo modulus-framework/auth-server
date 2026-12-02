@@ -71,6 +71,7 @@ public static class ApplicationsExtensions
         services.AddSingleton<ClientSecrets>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IApplicationStore, PostgresApplicationStore>();
+        services.AddScoped<IApplicationNames, ApplicationNameLookup>();
         services.AddSingleton<IAdminSignInClientPort, AdminSignInClientPort>();
         services.RemoveAll<IProtocolClientDirectory>();
         services.AddSingleton<IProtocolClientDirectory, PostgresClientDirectory>();
