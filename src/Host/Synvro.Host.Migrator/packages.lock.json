@@ -763,6 +763,31 @@
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )"
         }
       },
+      "synvro.modules.consent.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.Modules.Consent.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.consent.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.consent.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Consent.Application": "[1.0.0, )",
+          "Synvro.Modules.Consent.Contracts": "[1.0.0, )"
+        }
+      },
       "synvro.modules.keylifecycle.application": {
         "type": "Project",
         "dependencies": {

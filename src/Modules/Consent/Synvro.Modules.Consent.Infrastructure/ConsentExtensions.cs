@@ -1,0 +1,23 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.Modules.Consent.Application;
+using Synvro.Modules.Consent.Contracts;
+
+namespace Synvro.Modules.Consent.Infrastructure;
+
+public static class ConsentExtensions
+{
+    /// <summary>Registers module 012 (requires <c>AddSynvroPersistence</c>, which provides the data source).</summary>
+    public static IServiceCollection AddConsentModule(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(ConsentMigrations.Source);
+        services.AddSingleton(ConsentErasure.Step);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IConsentStore, PostgresConsentStore>(); // scoped: each audit record carries the request's correlation id
+        services.AddScoped<ConsentService>();
+        services.AddScoped<IAccountConsents>(sp => sp.GetRequiredService<ConsentService>());
+        services.AddScoped<IConsentGrants>(sp => sp.GetRequiredService<ConsentService>());
+        return services;
+    }
+}

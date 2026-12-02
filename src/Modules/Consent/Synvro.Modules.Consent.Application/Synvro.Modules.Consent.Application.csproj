@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Synvro.Modules.Consent.Contracts\Synvro.Modules.Consent.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
+  </ItemGroup>
+</Project>

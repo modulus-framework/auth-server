@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\Modules\Applications\Synvro.Modules.Applications.Infrastructure\Synvro.Modules.Applications.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Notifications\Synvro.Modules.Notifications.Infrastructure\Synvro.Modules.Notifications.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Audit\Synvro.Modules.Audit.Infrastructure\Synvro.Modules.Audit.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Consent\Synvro.Modules.Consent.Infrastructure\Synvro.Modules.Consent.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Infrastructure\Synvro.Modules.MfaTotp.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Protocol\Synvro.Modules.Protocol.Infrastructure\Synvro.Modules.Protocol.Infrastructure.csproj" />

@@ -9,6 +9,7 @@ using Synvro.Modules.Applications.Infrastructure;
 using Synvro.Modules.MfaTotp.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Notifications.Infrastructure;
+using Synvro.Modules.Consent.Infrastructure;
 using Synvro.Modules.Sessions.Infrastructure;
 using Synvro.Modules.Protocol.Infrastructure;
 using Synvro.Modules.PlatformBootstrap.Infrastructure;
@@ -33,7 +34,7 @@ if (string.IsNullOrWhiteSpace(settings.MigratorConnectionString))
 
 var runner = new MigrationRunner(
     settings.MigratorConnectionString,
-    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source],
+    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, ConsentMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source],
     new RolePasswords(settings.AppPassword, settings.RetentionPassword, settings.AcceptUncheckedRolePasswords),
     Console.Error.WriteLine);
 

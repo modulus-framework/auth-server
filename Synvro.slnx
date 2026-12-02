@@ -55,6 +55,11 @@
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Contracts/Synvro.Modules.Sessions.Contracts.csproj" />
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Synvro.Modules.Sessions.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Consent/">
+    <Project Path="src/Modules/Consent/Synvro.Modules.Consent.Application/Synvro.Modules.Consent.Application.csproj" />
+    <Project Path="src/Modules/Consent/Synvro.Modules.Consent.Contracts/Synvro.Modules.Consent.Contracts.csproj" />
+    <Project Path="src/Modules/Consent/Synvro.Modules.Consent.Infrastructure/Synvro.Modules.Consent.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/MfaTotp/">
     <Project Path="src/Modules/MfaTotp/Synvro.Modules.MfaTotp.Application/Synvro.Modules.MfaTotp.Application.csproj" />
     <Project Path="src/Modules/MfaTotp/Synvro.Modules.MfaTotp.Contracts/Synvro.Modules.MfaTotp.Contracts.csproj" />

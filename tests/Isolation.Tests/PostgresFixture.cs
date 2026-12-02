@@ -45,7 +45,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         var admin = Environment.GetEnvironmentVariable("SYNVRO_TEST_PG") ?? await StartContainerAsync();
-        var runner = new MigrationRunner(admin, [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, Synvro.Modules.Notifications.Infrastructure.NotificationsMigrations.Source, Synvro.Modules.MfaTotp.Infrastructure.MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source], new RolePasswords(AppPassword, RetentionPassword));
+        var runner = new MigrationRunner(admin, [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, Synvro.Modules.Consent.Infrastructure.ConsentMigrations.Source, Synvro.Modules.Notifications.Infrastructure.NotificationsMigrations.Source, Synvro.Modules.MfaTotp.Infrastructure.MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source], new RolePasswords(AppPassword, RetentionPassword));
         await runner.ApplyAsync(CancellationToken.None);
         AdminConnectionString = admin;
         Migrator = NpgsqlDataSource.Create(admin);
