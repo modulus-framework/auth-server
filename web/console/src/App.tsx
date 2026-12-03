@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./ErrorBoundary.js";
 import { visibleRoutes } from "./nav.js";
 import { OrganizationBanner } from "./OrganizationBanner.js";
 import { redirectToLogin, useSession, type BffUser, type Session } from "./session.js";
+import { ApplicationsScreen } from "./screens/ApplicationsScreen.js";
 import { DashboardScreen } from "./screens/DashboardScreen.js";
 import { OrganizationsScreen } from "./screens/OrganizationsScreen.js";
 import { SettingsScreen } from "./screens/SettingsScreen.js";
@@ -85,6 +86,17 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           organizationId={user.organization.id}
           canUpdate={user.capabilities.includes("organization.settings.update")}
           isPlatform={user.platformCapabilities.length > 0}
+        />
+      );
+    case "applications":
+      return (
+        <ApplicationsScreen
+          getCsrfToken={getCsrfToken}
+          refreshSession={refreshSession}
+          organizationId={user.organization.id}
+          canCreate={user.capabilities.includes("app.create")}
+          canUpdate={user.capabilities.includes("app.update")}
+          canRotate={user.capabilities.includes("app.secret.rotate")}
         />
       );
     case "users":

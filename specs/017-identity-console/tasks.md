@@ -40,3 +40,5 @@
 **Slice (2026-11-29): password history in the settings screen (AS-CON-11, AS-USR-33).** The screen offers `password.historyCount` (5 to 24), shows 5 when none is stored and does not write the value unless it is changed. Tests: `settings-screen.test.tsx` (failed before the field existed). The browser run passes with the field on the screen but does not edit it.
 
 **Slice (2026-12-01, spec 004 FR-USR-003, password change):** the settings screen offers password expiry in days, empty meaning off; not offered for the Platform Organization (AS-USR-43). Not run in a browser.
+
+**Slice (2026-12-03): applications screen (FR-CON-004).** List with "show more", register, secret shown once, activate, deactivate (typed name), new secret (typed name, step-up). Tests: `applications-screen.test.tsx`, browser check. **Open:** editing an application, credentials list and revoke; system clients are not marked (the API does not say which they are).
