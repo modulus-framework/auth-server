@@ -5,7 +5,7 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 ## 2026-12-03: modules 013 and 001, role and reserved-slug saves name the version read (breaking)
 - **Accepted by:** the owner, 2026-12-03 ("Required", gap G-41).
 - **013** `draft.1` to `draft.2`, **001** `draft.9` to `draft.10`: `If-Match` is required on `PUT role-assignments` and `PUT reserved-slugs` (422 without, 412 when stale); read and save return `ETag`. An empty role set is allowed with `subjectId` in the query.
-- **Breaking** for every caller of the two operations. **The diff gate answered OK:** it does not see a required header added by `$ref` (gap G-43).
+- **Breaking** for every caller of the two operations. The diff gate answered OK at the time (it missed a header added by `$ref`; fixed as G-43 the same day) and reports it now.
 
 ## 2026-12-03: module 008, an application says its sign-out settings (additive)
 - **Accepted by:** the owner, 2026-12-03 (gap G-42, "implement first").

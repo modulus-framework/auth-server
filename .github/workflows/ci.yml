@@ -25,7 +25,7 @@ jobs:
       - name: OpenAPI breaking-change diff against the base branch
         if: github.event_name == 'pull_request'
         run: |
-          mkdir -p /tmp/base && git archive origin/${{ github.base_ref }} specs | tar -x -C /tmp/base
+          mkdir -p /tmp/base && git archive origin/${{ github.base_ref }} specs docs/architecture/api | tar -x -C /tmp/base
           dotnet run --project tools/Synvro.Gates --configuration Release -- openapi-diff-dir /tmp/base/specs specs
       - name: SBOM (CycloneDX)
         run: |

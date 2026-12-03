@@ -35,12 +35,12 @@ G-11 to G-14 follow the owner's implementation order of 2026-11-25.
 | G-19 | **Closed for link templates, 2026-11-25** (AS-NTF-10, see Closed). **Left:** other organization templates are not restricted or sanitized, and the preview returns their HTML as written. | The future console must not render a preview in its own origin (AB-12). | When the console is built: render previews in a sandboxed frame, or sanitize. |
 | G-09 | Invitation delivery against a real mail server. | Queueing, SMTP delivery to Mailpit and acceptance are verified in Compose (2026-11-25, Docker Desktop and Podman). TLS delivery is tested in-process only. |
 | G-10 | Private CA: no Compose run with a mounted bundle; a successful revocation check against a reachable CRL is untested. | Add to the mail Compose check. |
-| G-43 | **The OpenAPI breaking-change gate misses a new required header** (found 2026-12-03: `If-Match` added by `$ref` to two operations answered OK). | A breaking change can pass CI unnoticed. | Make the gate resolve parameter references and report a new required one; add a test. |
 
 ## P2: remaining MFA scope (MFA is **not** complete)
 Group-based enforcement; trusted browsers; email one-time codes (R1.1); MFA audit history (AS-MFA-10); the common authenticator interface (AS-MFA-09); JSON management endpoints; QR-code enrolment (needs a dependency inventory entry first). Details in `specs/010-mfa-totp/tasks.md`.
 
 ## Other
+- **Closed on 2026-12-03, G-43:** the breaking-change gate follows parameter references into other files, reads parameters declared on a path, and reports a reference it cannot follow; CI copies `docs/architecture/api` from the base branch too (not yet run in CI). **Left:** references to bodies, responses and schemas in other files are still not followed.
 - **Closed on 2026-12-03, G-41 (owner decision: required):** `PUT role-assignments` and `PUT reserved-slugs` require `If-Match` (422 without, 412 stale), under a transaction lock; a user's last role can be removed, an organization's last owner cannot. The version is a fingerprint of the set, so a change undone in between passes. Saves arriving truly together were not tested concurrently.
 - **Closed on 2026-12-03, G-42:** an application returns its post-logout addresses and back-channel session flag (AS-APP-18), and the Console shows them before saving. Contract 008 draft.4.
 - **Closed on 2026-12-03, template saves:** `PUT templates` now requires `If-Match` as contract 003 says (AS-NTF-11): 422 without it, 412 when stale, `ETag` on read and save. Tested on real PostgreSQL; two saves from one version are decided by one SQL statement (not tested concurrently).

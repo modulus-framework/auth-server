@@ -8,7 +8,9 @@ public static class OpenApiDiff
     private static readonly string[] Methods = ["get", "put", "post", "delete", "patch", "head", "options"];
     private const int MaxDepth = 10;
 
-    public static IReadOnlyList<string> FindBreakingChanges(string oldYaml, string newYaml)
+    /// <param name="oldFiles">The text of a file a reference of the old document names, relative to that document; null when there is none.</param>
+    /// <param name="newFiles">The same for the new document.</param>
+    public static IReadOnlyList<string> FindBreakingChanges(string oldYaml, string newYaml, Func<string, string?>? oldFiles = null, Func<string, string?>? newFiles = null)
     {
         ArgumentNullException.ThrowIfNull(oldYaml);
         ArgumentNullException.ThrowIfNull(newYaml);
@@ -38,7 +40,10 @@ public static class OpenApiDiff
                     continue;
                 }
 
-                CompareOperation(label, (Dictionary<string, object?>)oldItem[method]!, (Dictionary<string, object?>)newOp!, oldDoc, newDoc, issues);
+                var oldOperation = (Dictionary<string, object?>)oldItem[method]!;
+                var newOperation = (Dictionary<string, object?>)newOp!;
+                CompareParameters(label, Parameters(label, [oldItem, oldOperation], oldDoc, oldFiles, issues), Parameters(label, [newItem, newOperation], newDoc, newFiles, issues), issues);
+                CompareOperation(label, oldOperation, newOperation, oldDoc, newDoc, issues);
             }
         }
 
@@ -47,22 +52,6 @@ public static class OpenApiDiff
 
     private static void CompareOperation(string label, Dictionary<string, object?> oldOp, Dictionary<string, object?> newOp, Dictionary<string, object?> oldDoc, Dictionary<string, object?> newDoc, List<string> issues)
     {
-        var oldParams = Parameters(oldOp);
-        foreach (var (key, required) in Parameters(newOp))
-        {
-            if (!oldParams.TryGetValue(key, out var wasRequired))
-            {
-                if (required)
-                {
-                    issues.Add($"{label}: new required parameter '{key.Name}' ({key.In}).");
-                }
-            }
-            else if (required && !wasRequired)
-            {
-                issues.Add($"{label}: parameter '{key.Name}' ({key.In}) became required.");
-            }
-        }
-
         var oldBody = BodySchema(Dict(oldOp, "requestBody"));
         var newBody = BodySchema(Dict(newOp, "requestBody"));
         if (oldBody is not null && newBody is not null)
@@ -85,6 +74,24 @@ public static class OpenApiDiff
             if (oldSchema is not null && newSchema is not null)
             {
                 CompareResponse($"{label} response {status}", oldSchema, newSchema, oldDoc, newDoc, issues, 0);
+            }
+        }
+    }
+
+    private static void CompareParameters(string label, Dictionary<(string Name, string In), bool> oldParams, Dictionary<(string Name, string In), bool> newParams, List<string> issues)
+    {
+        foreach (var (key, required) in newParams)
+        {
+            if (!oldParams.TryGetValue(key, out var wasRequired))
+            {
+                if (required)
+                {
+                    issues.Add($"{label}: new required parameter '{key.Name}' ({key.In}).");
+                }
+            }
+            else if (required && !wasRequired)
+            {
+                issues.Add($"{label}: parameter '{key.Name}' ({key.In}) became required.");
             }
         }
     }
@@ -159,15 +166,45 @@ public static class OpenApiDiff
         }
     }
 
-    private static Dictionary<(string Name, string In), bool> Parameters(Dictionary<string, object?> op)
+    /// <summary>The parameters of a path item and its operation, references followed into the same or another file. A reference that cannot be followed is itself reported.</summary>
+    private static Dictionary<(string Name, string In), bool> Parameters(string label, IReadOnlyList<Dictionary<string, object?>> holders, Dictionary<string, object?> doc, Func<string, string?>? files, List<string> issues)
     {
         var result = new Dictionary<(string, string), bool>();
-        if (op.TryGetValue("parameters", out var list) && list is List<object?> items)
+        foreach (var holder in holders)
         {
-            foreach (var item in items.OfType<Dictionary<string, object?>>().Where(i => i.ContainsKey("name")))
+            if (!holder.TryGetValue("parameters", out var list) || list is not List<object?> items)
             {
-                result[(item["name"]!.ToString()!, item.GetValueOrDefault("in")?.ToString() ?? string.Empty)] =
-                    string.Equals(item.GetValueOrDefault("required")?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            foreach (var listed in items.OfType<Dictionary<string, object?>>())
+            {
+                var item = listed;
+                if (listed.TryGetValue("$ref", out var reference))
+                {
+                    var target = reference?.ToString() ?? string.Empty;
+                    var hash = target.IndexOf('#', StringComparison.Ordinal);
+                    var holding = hash == 0 ? doc : hash > 0 && files?.Invoke(target[..hash]) is { } text ? Load(text) : null;
+                    object? node = holding;
+                    foreach (var part in hash >= 0 && holding is not null ? target[(hash + 1)..].Split('/', StringSplitOptions.RemoveEmptyEntries) : [])
+                    {
+                        node = (node as Dictionary<string, object?>)?.GetValueOrDefault(part);
+                    }
+
+                    if (node is not Dictionary<string, object?> found || !found.ContainsKey("name"))
+                    {
+                        issues.Add($"{label}: parameter reference '{target}' cannot be resolved.");
+                        continue;
+                    }
+
+                    item = found;
+                }
+
+                if (item.TryGetValue("name", out var name))
+                {
+                    result[(name!.ToString()!, item.GetValueOrDefault("in")?.ToString() ?? string.Empty)] =
+                        string.Equals(item.GetValueOrDefault("required")?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+                }
             }
         }
 

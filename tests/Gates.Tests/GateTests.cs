@@ -106,6 +106,51 @@ public class OpenApiDiffTests
         """;
 
     // --- AS-FND-09: a PR that removes a field from an OpenAPI response fails the breaking-change check.
+    private const string Common = """
+        components:
+          parameters:
+            IfMatch: { name: If-Match, in: header, required: true, schema: { type: string } }
+            Trace: { name: X-Trace, in: header, required: false, schema: { type: string } }
+        """;
+
+    private const string NoParameters = """
+        paths:
+          /things:
+            put:
+              responses: {}
+        """;
+
+    private static string With(string reference, bool onPath = false) => onPath
+        ? $"paths:\n  /things:\n    parameters:\n      - $ref: '{reference}'\n    put:\n      responses: {{}}\n"
+        : $"paths:\n  /things:\n    put:\n      parameters:\n        - $ref: '{reference}'\n      responses: {{}}\n";
+
+    private static string? Shared(string file) => file == "../common.yaml" ? Common : null;
+
+    [Theory]
+    [Trait("FR", "FR-FND-007")]
+    [Trait("AS", "AS-FND-09")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_new_required_parameter_from_a_shared_file_is_breaking(bool onPath)
+    {
+        var found = OpenApiDiff.FindBreakingChanges(NoParameters, With("../common.yaml#/components/parameters/IfMatch", onPath), Shared, Shared);
+        Assert.Contains(found, b => b.Contains("If-Match", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-007")]
+    [Trait("AS", "AS-FND-09")]
+    public void An_optional_shared_parameter_is_not_breaking_and_one_that_cannot_be_read_is_reported()
+    {
+        Assert.Empty(OpenApiDiff.FindBreakingChanges(NoParameters, With("../common.yaml#/components/parameters/Trace"), Shared, Shared));
+
+        // Fails closed: a reference the gate cannot follow could hide anything.
+        foreach (var reference in new[] { "../missing.yaml#/components/parameters/IfMatch", "../common.yaml#/components/parameters/Nothing" })
+        {
+            Assert.Contains(OpenApiDiff.FindBreakingChanges(NoParameters, With(reference), Shared, Shared), b => b.Contains("cannot be resolved", StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     [Trait("FR", "FR-FND-007")]
     [Trait("AS", "AS-FND-09")]

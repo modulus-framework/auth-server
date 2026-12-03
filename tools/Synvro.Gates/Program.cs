@@ -6,6 +6,18 @@ using Synvro.Gates;
 //   dotnet run --project tools/Synvro.Gates -- openapi-diff <oldFile> <newFile>
 //   dotnet run --project tools/Synvro.Gates -- openapi-diff-dir <oldDir> <newDir>   (every specs/*/contracts/openapi.yaml)
 // Exit code 1 means the gate failed.
+// A reference to another file is read next to the document that names it.
+static IReadOnlyList<string> Diff(string oldFile, string newFile)
+{
+    static Func<string, string?> Beside(string file) => reference =>
+    {
+        var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, reference);
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    };
+
+    return OpenApiDiff.FindBreakingChanges(File.ReadAllText(oldFile), File.ReadAllText(newFile), Beside(oldFile), Beside(newFile));
+}
+
 var command = args.Length > 0 ? args[0] : string.Empty;
 IReadOnlyList<string> violations;
 
@@ -21,7 +33,7 @@ switch (command)
         violations = LicenseGate.CheckNpm(File.ReadAllText(npmLock), LicenseGate.DefaultAllowList);
         break;
     case "openapi-diff" when args.Length == 3:
-        violations = OpenApiDiff.FindBreakingChanges(File.ReadAllText(args[1]), File.ReadAllText(args[2]));
+        violations = Diff(args[1], args[2]);
         break;
     case "openapi-diff-dir" when args.Length == 3:
         var all = new List<string>();
@@ -35,7 +47,7 @@ switch (command)
                 continue;
             }
 
-            all.AddRange(OpenApiDiff.FindBreakingChanges(File.ReadAllText(oldFile), File.ReadAllText(newFile)).Select(v => $"{relative}: {v}"));
+            all.AddRange(Diff(oldFile, newFile).Select(v => $"{relative}: {v}"));
         }
 
         violations = all;
