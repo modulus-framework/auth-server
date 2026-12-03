@@ -44,6 +44,7 @@ const server = setupServer(
   http.delete(`${base}/u2/invitation`, ok({ status: "revoked", issuedAt: "2026-12-03T00:00:00Z", expiresAt: "2026-12-10T00:00:00Z" })),
   http.post(`${base}/u1\\:suspend`, ok({ userId: "u1", status: "Suspended" })),
   http.post(`${base}/u1\\:require-password-change`, ok(null, 204)),
+  http.post(`${base}/u1/mfa\\:reset`, ok(null, 204)),
 );
 
 beforeAll(() => server.listen());
@@ -56,7 +57,7 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-const all = ["user.create", "user.invite", "user.update", "user.suspend", "user.activate", "user.deactivate", "user.archive", "user.restore", "user.unlock", "user.require_password_change"];
+const all = ["user.create", "user.invite", "user.update", "user.suspend", "user.activate", "user.deactivate", "user.archive", "user.restore", "user.unlock", "user.require_password_change", "user.mfa.reset"];
 
 function show(capabilities: string[] = all, reauthenticate = vi.fn(async () => undefined)) {
   const view = render(<UsersScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={capabilities} reauthenticate={reauthenticate} />);
@@ -123,6 +124,16 @@ describe("user management [FR=FR-CON-004]", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Require password change" }));
     await confirm("jane", "Require password change");
     await vi.waitFor(() => expect(reauthenticate).toHaveBeenCalled());
+  });
+
+  it("resets two-step verification only after the username is typed, sending no body", async () => {
+    show();
+    await manage("jane");
+    await userEvent.click(screen.getByRole("button", { name: "Reset two-step verification" }));
+    expect(calls).toHaveLength(0);
+    await confirm("jane", "Reset two-step verification");
+    expect(await screen.findByText("Reset two-step verification: done.")).toBeTruthy();
+    expect(calls[0]).toMatchObject({ path: "/u1/mfa:reset", body: null });
   });
 
   it("edits the display name against the version it read", async () => {

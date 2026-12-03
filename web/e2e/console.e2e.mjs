@@ -121,6 +121,11 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("alertdialog").waitFor({ state: "detached" });
 
+  step = "platform administrators screen";
+  await page.getByRole("link", { name: "Platform administrators" }).click();
+  await page.getByRole("cell", { name: OWNER }).first().waitFor();
+  await snapshot("5b-platform-admins");
+
   step = "users screen";
   await page.getByRole("link", { name: "nav.users" }).or(page.getByRole("link", { name: "Users" })).first().click();
   await page.getByRole("cell", { name: OWNER }).first().waitFor();

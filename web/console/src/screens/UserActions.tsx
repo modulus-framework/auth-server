@@ -1,6 +1,6 @@
-// Actions on users (FR-CON-004, spec 004): create and invite, edit the name, lifecycle changes with a reason, require a password change. MFA reset is not offered: its contract takes a reason that the server does not read or audit.
+// Actions on users (FR-CON-004, spec 004): create and invite, edit the name, lifecycle changes with a reason, require a password change, reset MFA.
 // What is offered follows the caller's permissions and the state machine; the server decides (FR-CON-002).
-import { createAdminRolesClient, createAdminUsersClient, type CsrfProvider, type Role } from "@synvro/shared/api";
+import { createAdminRolesClient, createAdminUsersClient, createMfaClient, type CsrfProvider, type Role } from "@synvro/shared/api";
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -30,7 +30,7 @@ type Failure = { title: string; correlationId?: string };
 function useUserApi({ getCsrfToken, reauthenticate, refreshSession }: UserActionContext) {
   const clients = useMemo(() => {
     const options = { getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) };
-    return { users: createAdminUsersClient(options), roles: createAdminRolesClient(options) };
+    return { users: createAdminUsersClient(options), roles: createAdminRolesClient(options), mfa: createMfaClient(options) };
   }, [getCsrfToken]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -219,7 +219,7 @@ function UserRoles({ userId, ...context }: UserActionContext & { userId: string 
 }
 
 type Transition = "suspend" | "activate" | "deactivate" | "unlock" | "archive" | "restore";
-type Dangerous = Transition | "require-password-change";
+type Dangerous = Transition | "require-password-change" | "reset-mfa";
 
 /** docs/architecture/state-machines.md, as the server applies it. */
 const ACTIONS: { id: Dangerous; label: string; permission: string; from: (status: string) => boolean; consequence: string }[] = [
@@ -230,22 +230,24 @@ const ACTIONS: { id: Dangerous; label: string; permission: string; from: (status
   { id: "archive", label: "Archive", permission: "user.archive", from: (s) => s !== "Archived" && s !== "Deleted", consequence: "The account is closed until it is restored." },
   { id: "restore", label: "Restore", permission: "user.restore", from: (s) => s === "Archived", consequence: "The account returns as Inactive." },
   { id: "require-password-change", label: "Require password change", permission: "user.require_password_change", from: (s) => s === "Active", consequence: "They must choose a new password at the next sign-in." },
+  { id: "reset-mfa", label: "Reset two-step verification", permission: "user.mfa.reset", from: (s) => s === "Active" || s === "Locked", consequence: "Their authenticator and recovery codes stop working. Check who is asking first." },
 ];
 
 export function ManageUser({ user, close, ...context }: UserActionContext & { user: ManagedUser; close: () => void }): ReactNode {
   const { organizationId, capabilities, changed } = context;
-  const { users, send, setNotice, busy, messages } = useUserApi(context);
+  const { users, mfa, send, setNotice, busy, messages } = useUserApi(context);
   const [pending, setPending] = useState<(typeof ACTIONS)[number] | null>(null);
   const [reason, setReason] = useState("");
   const [displayName, setDisplayName] = useState(user.displayName ?? "");
   const [status, setStatus] = useState(user.status);
   const params = { path: { organizationId, userId: user.id } };
-  const needsReason = (id: Dangerous): id is Transition => id !== "require-password-change";
+  const needsReason = (id: Dangerous): id is Transition => id !== "require-password-change" && id !== "reset-mfa";
 
   async function run(action: (typeof ACTIONS)[number]): Promise<void> {
     const { id } = action;
     const done = await send<unknown>(() => {
       if (id === "require-password-change") return users.POST("/admin/v1/organizations/{organizationId}/users/{userId}:require-password-change", { params });
+      if (id === "reset-mfa") return mfa.POST("/admin/v1/organizations/{organizationId}/users/{userId}/mfa:reset", { params });
       return users.POST(`/admin/v1/organizations/{organizationId}/users/{userId}:${id}`, { params, body: { reason } });
     });
     if (done === null) return;

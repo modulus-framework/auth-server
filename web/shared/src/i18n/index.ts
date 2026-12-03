@@ -23,6 +23,7 @@ export const en: Catalog = {
   "nav.dashboard": "Dashboard",
   "nav.organizations": "Organizations",
   "nav.users": "Users",
+  "nav.platformAdmins": "Platform administrators",
   "nav.settings": "Settings",
   "nav.units": "Units",
   "nav.applications": "Applications",
