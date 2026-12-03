@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: module 010, `mfa:reset` takes no body
+- **Accepted by:** the owner, 2026-12-03. The declared `reason` was never read by the server, and the audit chain holds ids only, so it is not collected.
+- `draft` to `draft.1`; request body removed. Gate: OK. No server change.
+
 ## 2026-12-03: modules 004 and 013 describe what the server returns; 013 gains reading role assignments
 - **Accepted by:** the owner, 2026-12-03 ("yes to all": correct the users and roles contracts, add the read endpoint).
 - **004** (`draft.3` to `draft.4`): `User` has no `phone` or `updatedAt`; `email`, `displayName`, `locale`, `timezone`, `attributes` may be null; suspend, activate, deactivate, unlock, restore and archive answer `UserStatus` (`userId`, `status`). Gate: 100 violations, all of these three kinds, not suppressed.

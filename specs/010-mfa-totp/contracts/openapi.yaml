@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro MFA, TOTP and recovery codes API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.1
   description: 'TOTP enrollment and verification, recovery codes, MFA policy and admin reset. The authenticator
     contract (IAuthenticator, FR-MFA-008) is an in-process contract documented in contracts.md, not an HTTP API.
 
@@ -230,12 +230,6 @@ paths:
       x-step-up:
         max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Reason'
       responses:
         '204':
           description: No content
