@@ -127,6 +127,12 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.applications.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.audit.contracts": {
         "type": "Project",
         "dependencies": {
@@ -140,13 +146,21 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.BuildingBlocks.Web": "[1.0.0, )",
+          "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
           "Synvro.Modules.Audit.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Consent.Contracts": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
           "Synvro.Modules.Sessions.Contracts": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.consent.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
       "synvro.modules.mfatotp.contracts": {

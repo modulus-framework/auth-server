@@ -976,6 +976,7 @@
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.BuildingBlocks.Web": "[1.0.0, )",
+          "Synvro.Modules.Consent.Contracts": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",

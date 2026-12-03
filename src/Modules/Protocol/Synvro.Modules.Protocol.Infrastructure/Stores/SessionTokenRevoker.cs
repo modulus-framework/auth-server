@@ -114,8 +114,14 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
             throw new OrganizationContextMissingException();
         }
 
+        // The id is module 008's; the families point at the protocol layer's mirror row, which only the client id links to it.
+        if (await directory.ClientIdOfAsync(organizationId, applicationId, cancellationToken) is not { } clientId)
+        {
+            return 0;
+        }
+
         var subject = userId.ToString();
-        var families = await db.Set<OidcAuthorization>().Where(a => a.Subject == subject && a.Application!.Id == applicationId && a.Status == OpenIddictConstants.Statuses.Valid)
+        var families = await db.Set<OidcAuthorization>().Where(a => a.Subject == subject && a.Application!.ClientId == clientId && a.Status == OpenIddictConstants.Statuses.Valid)
             .Select(a => a.Id).ToListAsync(cancellationToken);
         foreach (var family in families)
         {

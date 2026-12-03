@@ -29,7 +29,11 @@ public sealed record ClientSecretRevoked(Guid ApplicationId, Guid CredentialId);
 /// <summary>A credential as the admin API lists it: state and dates only, never the secret or its hash. A credential past its expiry shows as Expired.</summary>
 public sealed record CredentialInfoDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt);
 
-public sealed record ApplicationDto(Guid Id, string ClientId, string Name, string Type, string Status, IReadOnlyList<string> GrantTypes, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes, bool FirstParty = false, string? BackchannelLogoutUri = null, bool MfaRequired = false, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0);
+public sealed record ApplicationDto(Guid Id, string ClientId, string Name, string Type, string Status, IReadOnlyList<string> GrantTypes, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes, bool FirstParty = false, string? BackchannelLogoutUri = null, bool MfaRequired = false, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0)
+{
+    /// <summary>implicit, required or explicit-every-time (FR-CNS-002).</summary>
+    public string ConsentMode { get; init; } = "required";
+}
 
 public sealed record ApplicationPage(IReadOnlyList<ApplicationDto> Items, string? NextCursor);
 

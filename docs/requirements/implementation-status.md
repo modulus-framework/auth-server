@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Newest (2026-12-03): consent in the authorization flow** (spec 012, FR-CNS-001 and FR-CNS-002). Third-party applications now reach a consent screen instead of being refused. Fixed a security defect: revoking a consent in the portal had not ended the application's tokens (since 2026-12-02). Upgrading needs the migrator. Results: **2143 .NET tests pass in 14 projects** (Isolation 870), web tests (29, 72, 32) and type checks, the contract gate for 008 and 012. Compose (rootless Podman): account (now with a third-party application through the screen), console, smoke, tenant and erasure pass; the erasure check had expected 12 steps instead of 13 since the consent module arrived and was fixed. Not built and limits: spec 012 tasks. Not run: licence gates (no new package), browser run, alert checks, CI.
+
 ### Handover (2026-11-30): read this first
 **Where things stand.** Not production-ready. All work is committed on `main`; on 2026-12-01 the local `origin/main` ref matched it up to `e7efeda` (the remote itself was not queried). The newest work is the erasure of deleted organizations (G-36): spec 001 FR-RLM-010 to FR-RLM-012, **E001 to E012 done**. Nothing is erased unless the operator switches erasure on (do not yet: see "Waiting for the owner" and runbook `organization-erasure.md`, section A); a legal hold can be set through the API. Last verification: the first "Latest state" paragraph below.
 

@@ -6,10 +6,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.Modules.Consent.Contracts;
 using Synvro.Modules.Sessions.Contracts;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -21,6 +23,8 @@ public static class ProtocolEndpoints
     public const string SessionCookie = Synvro.Modules.Sessions.Contracts.SessionCookies.Name;
 
     public const string LoginPath = "/auth/login";
+
+    public const string ConsentPath = "/auth/consent";
 
     public static IEndpointRouteBuilder MapProtocolEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -87,8 +91,8 @@ public static class ProtocolEndpoints
         // Admin access is not given on a sign-in older than the administrators' limit (AS-SES-20); the same session still serves requests without the admin scope.
         var tooOldForAdmin = session is not null && request.GetScopes().Contains(AdminBearer.Scope) && AdminBearer.TimeLeft(session.AuthTime, time.GetUtcNow()) <= TimeSpan.Zero;
         // An application that requires MFA (FR-MFA-004) does not accept a session that did not pass a second factor: the user goes back through the login, where an enrolled user is challenged and others enrol.
-        var needsMfa = session is not null && !session.Amr.Contains("mfa") && request.ClientId is { } clientId
-            && (await directory.FindAsync(current.OrganizationId.Value, clientId, http.RequestAborted))?.MfaRequired == true;
+        var client = request.ClientId is { } clientId ? await directory.FindAsync(current.OrganizationId.Value, clientId, http.RequestAborted) : null;
+        var needsMfa = session is not null && !session.Amr.Contains("mfa") && client?.MfaRequired == true;
         var mustLogin = session is null || request.HasPromptValue(PromptValues.Login) || tooOld || tooOldForAdmin || needsMfa;
         if (mustLogin)
         {
@@ -106,6 +110,38 @@ public static class ProtocolEndpoints
             return Results.Redirect($"{LoginPath}?return_url={Uri.EscapeDataString(ReturnUrl(http))}");
         }
 
+        // Consent (FR-CNS-001, FR-CNS-002). The platform's own sign-in clients are never asked about and never recorded.
+        IReadOnlyList<string> granted = [.. request.GetScopes()];
+        if (client is null || (!client.MayActAsAdministrator && !client.IsAccountPortal))
+        {
+            if (http.RequestServices.GetService<IAuthorizationConsent>() is { } consent && client?.ApplicationId is { } applicationId)
+            {
+                var returnUrl = ReturnUrl(http);
+                var answer = await consent.EvaluateAsync(
+                    new ConsentRequest(current.OrganizationId.Value, session!.UserId, session.SessionId, applicationId, client.ConsentMode, granted, returnUrl, request.HasPromptValue(PromptValues.Consent)),
+                    http.Request.Cookies[IAuthorizationConsent.DecisionCookie],
+                    http.RequestAborted);
+                if (answer.Outcome == ConsentOutcome.Ask && !request.HasPromptValue(PromptValues.None))
+                {
+                    return Results.Redirect($"{ConsentPath}?return_url={Uri.EscapeDataString(returnUrl)}");
+                }
+
+                if (answer.Outcome != ConsentOutcome.Granted)
+                {
+                    return answer.Outcome == ConsentOutcome.Ask
+                        ? Refuse(Errors.ConsentRequired, "The user must give consent.")
+                        : Refuse(Errors.AccessDenied, "The user did not give consent.");
+                }
+
+                http.Response.Cookies.Delete(IAuthorizationConsent.DecisionCookie, new CookieOptions { Secure = true, Path = "/", SameSite = SameSiteMode.Strict, HttpOnly = true });
+                granted = answer.Scopes;
+            }
+            else if (client?.FirstParty != true)
+            {
+                return Refuse(Errors.AccessDenied, "User consent is required and is not available.");
+            }
+        }
+
         var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
         identity.AddClaim(new Claim(Claims.Subject, session!.UserId.ToString()).SetDestinations(Destinations.AccessToken, Destinations.IdentityToken));
         identity.AddClaim(new Claim(Claims.AuthenticationTime, session.AuthTime.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64).SetDestinations(Destinations.AccessToken, Destinations.IdentityToken));
@@ -116,7 +152,7 @@ public static class ProtocolEndpoints
         }
 
         var principal = new ClaimsPrincipal(identity);
-        principal.SetScopes(request.GetScopes());
+        principal.SetScopes(granted);
 
         // One authorization per sign-in is the token family: every code and refresh token of it carries its id, and reuse revokes it (AS-OID-04).
         var application = await applications.FindByClientIdAsync(request.ClientId!, http.RequestAborted) ?? throw new InvalidOperationException("The application mirror is missing.");
@@ -190,6 +226,14 @@ public static class ProtocolEndpoints
         http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'none'";
         return Results.Content("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Signed out</title></head><body><p>You have been signed out.</p></body></html>", "text/html");
     }
+
+    private static IResult Refuse(string error, string description) => Results.Forbid(
+        new AuthenticationProperties(new Dictionary<string, string?>
+        {
+            [OpenIddictServerAspNetCoreConstants.Properties.Error] = error,
+            [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = description,
+        }),
+        [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
     /// <summary>The authorize request as a relative GET URL for the login page to return to; <c>prompt=login</c> is dropped so the user does not loop.</summary>
     private static string ReturnUrl(HttpContext http)

@@ -8,5 +8,6 @@ public static class ConsentErasure
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("consent",
     [
         new("consent.user_consents", ["id"]),
+        new("consent.decisions", ["id"]),
     ]);
 }

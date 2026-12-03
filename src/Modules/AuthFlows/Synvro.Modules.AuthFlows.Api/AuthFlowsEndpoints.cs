@@ -41,6 +41,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapPost("/auth/login/enroll", SubmitEnrollment).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapPost("/auth/login/mfa", SubmitMfa).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapForcedPasswordEndpoints();
+        endpoints.MapConsentEndpoints();
         endpoints.MapAccountPasswordApi();
         endpoints.MapAccountSessionsApi();
         endpoints.MapAccountMfaApi();
@@ -467,6 +468,7 @@ public static class AuthFlowsEndpoints
             input{width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #6b7280;border-radius:.25rem;font-size:1rem}
             input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
             button{margin-top:1.5rem;width:100%;padding:.7rem;border:0;border-radius:.25rem;background:#1d4ed8;color:#fff;font-size:1rem;cursor:pointer}
+            input[type=checkbox]{width:auto;margin-right:.5rem}
             .error{margin-top:1rem;padding:.6rem;background:#fde8e8;color:#8a1c1c;border-radius:.25rem}
             .note{margin-top:1rem;padding:.6rem;background:#eef2ff;border-radius:.25rem}
             code,pre{font-family:ui-monospace,monospace;word-break:break-all;white-space:pre-wrap}

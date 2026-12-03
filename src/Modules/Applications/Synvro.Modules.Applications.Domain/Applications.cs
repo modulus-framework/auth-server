@@ -152,6 +152,21 @@ public static class SystemPurposes
     public const string AdminSignIn = "admin-sign-in";
 }
 
+/// <summary>When the person is asked for consent (FR-CNS-002).</summary>
+public static class ConsentModes
+{
+    public const string Implicit = "implicit";
+    public const string Required = "required";
+    public const string EveryTime = "explicit-every-time";
+
+    public static string Default(bool firstParty) => firstParty ? Implicit : Required;
+
+    /// <summary><c>implicit</c> is for first-party applications only.</summary>
+    public static bool IsValid(string mode, bool firstParty) => mode is Required or EveryTime || (mode == Implicit && firstParty);
+
+    public static Error Invalid() => Error.Validation("application.consent_mode_invalid", "The consent mode is implicit (first-party applications only), required or explicit-every-time.");
+}
+
 /// <summary>An OAuth client of one organization (FR-APP-001..003).</summary>
 public sealed class OAuthApplication
 {
@@ -178,6 +193,7 @@ public sealed class OAuthApplication
         _credentials = [.. credentials];
         RowVersion = rowVersion;
         FirstParty = firstParty;
+        ConsentMode = ConsentModes.Default(firstParty);
     }
 
     public Guid Id { get; }
@@ -221,11 +237,18 @@ public sealed class OAuthApplication
     /// </summary>
     public string? SystemPurpose { get; private set; }
 
-    /// <summary>A first-party application skips the consent screen. Until module 012 exists, only first-party applications can use the authorization endpoint.</summary>
+    /// <summary>The organization's own application. It may be given the <c>implicit</c> consent mode.</summary>
     public bool FirstParty { get; private set; }
 
-    public static Result<OAuthApplication> Create(Guid organizationId, string clientId, string? name, ApplicationType type, IReadOnlyList<string>? grants, IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? scopes, bool firstParty = false, IReadOnlyList<string>? postLogoutUris = null, string? systemPurpose = null)
+    public string ConsentMode { get; private set; }
+
+    public static Result<OAuthApplication> Create(Guid organizationId, string clientId, string? name, ApplicationType type, IReadOnlyList<string>? grants, IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? scopes, bool firstParty = false, IReadOnlyList<string>? postLogoutUris = null, string? systemPurpose = null, string? consentMode = null)
     {
+        if (consentMode is not null && !ConsentModes.IsValid(consentMode, firstParty))
+        {
+            return Result.Failure<OAuthApplication>(ConsentModes.Invalid());
+        }
+
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 100)
         {
@@ -280,7 +303,7 @@ public sealed class OAuthApplication
             return Result.Failure<OAuthApplication>(AccountAccess.Reserved());
         }
 
-        return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris) { SystemPurpose = systemPurpose });
+        return Result.Success(new OAuthApplication(Guid.CreateVersion7(), organizationId, clientId, trimmed, type, ApplicationStatus.Active, grantList, uris, scopeList, [], 1, firstParty, logoutUris) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty) });
     }
 
     /// <summary>Marks a new client as managed by the platform. Only provisioning calls this, before the client is first stored.</summary>
@@ -293,11 +316,11 @@ public sealed class OAuthApplication
     private static Error SystemManaged() =>
         Error.Conflict("application.system_managed", "The platform manages this application; its secret, addresses and permissions cannot be changed here. It can be deactivated.");
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired) { SystemPurpose = systemPurpose };
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty) };
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
-    public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty)
+    public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty, string? consentMode = null)
     {
         if (SystemPurpose is not null)
         {
@@ -338,6 +361,15 @@ public sealed class OAuthApplication
             return Result.Failure(AccountAccess.Reserved());
         }
 
+        // A change of the first-party flag moves a default mode with it; "ask every time" is kept.
+        var newFirstParty = firstParty ?? FirstParty;
+        var newMode = consentMode ?? (newFirstParty == FirstParty || ConsentMode == ConsentModes.EveryTime ? ConsentMode : ConsentModes.Default(newFirstParty));
+        if (!ConsentModes.IsValid(newMode, newFirstParty))
+        {
+            return Result.Failure(ConsentModes.Invalid());
+        }
+
+        ConsentMode = newMode;
         Name = newName;
         GrantTypes = newGrants;
         AllowedScopes = newScopes;

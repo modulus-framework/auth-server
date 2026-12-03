@@ -46,6 +46,19 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
             : null;
     }
 
+    public async Task<string?> ClientIdOfAsync(Guid organizationId, Guid applicationId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+        {
+            setup.Parameters.AddWithValue("org", organizationId.ToString());
+            await setup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return (await ApplicationReader.FindAsync(connection, transaction, "id = @key", ("key", applicationId), cancellationToken))?.ClientId;
+    }
+
     public async Task<ProtocolApplication?> FindAsync(Guid organizationId, string clientId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(clientId))
@@ -75,7 +88,8 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
                 application.MfaRequired,
                 application.SystemPurpose == SystemPurposes.AdminSignIn,
                 application.Id,
-                application.SystemPurpose == SystemPurposes.AccountPortal)
+                application.SystemPurpose == SystemPurposes.AccountPortal,
+                application.ConsentMode)
             : null;
     }
 }

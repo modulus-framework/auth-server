@@ -180,7 +180,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
 
         public void SetCookie(string name, string value) => _cookies[name] = value;
 
-        public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, Dictionary<string, string>? form = null)
+        public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, IEnumerable<KeyValuePair<string, string>>? form = null)
         {
             var request = new HttpRequestMessage(method, url);
             if (form is not null) { request.Content = new FormUrlEncodedContent(form); }

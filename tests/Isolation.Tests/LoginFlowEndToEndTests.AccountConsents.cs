@@ -50,7 +50,7 @@ public sealed partial class LoginFlowEndToEndTests
         var (userId, username) = await AccountUserAsync();
         var (_, neighbourName) = await AccountUserAsync();
         var portal = await PortalAsync();
-        var portalApplication = Guid.Parse(await ScalarAsync("SELECT id::text FROM protocol.oidc_applications WHERE client_id = @c", ("c", portal.ClientId)));
+        var portalApplication = Guid.Parse(await ScalarAsync("SELECT id::text FROM apps.applications WHERE client_id = @c", ("c", portal.ClientId)));
         var other = Guid.CreateVersion7();
         var mine = await SignInThroughPortalAsync(username);
         var neighbour = await SignInThroughPortalAsync(neighbourName);

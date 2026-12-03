@@ -15,6 +15,8 @@ public static class ConsentExtensions
         services.AddSingleton(ConsentErasure.Step);
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IConsentStore, PostgresConsentStore>(); // scoped: each audit record carries the request's correlation id
+        services.AddScoped<IConsentDecisionStore>(sp => (PostgresConsentStore)sp.GetRequiredService<IConsentStore>());
+        services.AddScoped<IAuthorizationConsent, AuthorizationConsentService>();
         services.AddScoped<ConsentService>();
         services.AddScoped<IAccountConsents>(sp => sp.GetRequiredService<ConsentService>());
         services.AddScoped<IConsentGrants>(sp => sp.GetRequiredService<ConsentService>());

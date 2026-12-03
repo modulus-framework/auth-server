@@ -207,6 +207,12 @@ Attempted changes that are refused for access are stored in the audit trail, at 
 - Expiry is off by default (`settings.password.expiryDays`, 30 to 365). It applies at the next password sign-in, also to existing passwords. A stored value that is not valid refuses password sign-ins.
 - **Rollback:** an older release ignores the mark and expiry, so users who had to change their password can sign in without doing so.
 
+### Consent screen (upgrade, 2026-12-03)
+- **Run the migrator first:** consent `0002_decisions.sql`.
+- **Third-party applications are no longer refused** at authorization: their users now see a consent screen. Before upgrading, review the applications that are not first-party: `SELECT organization_id, client_id, name FROM apps.applications WHERE NOT first_party AND status = 'Active';`
+- First-party applications (except the platform's two sign-in clients) now get a consent record at sign-in, which people see in the Account Portal.
+- **Earlier consent revocations did not end tokens** (a defect, fixed here). If one was revoked on an installation, suspend or sign out the affected person, or disable the application.
+
 ### Breached-password list (web host)
 Synvro refuses a **new** password that is on your list: at first-run setup, user creation, invitation acceptance, password reset and self-registration. **No list comes with Synvro and none is configured by default**: until you add one, known breached passwords are accepted.
 

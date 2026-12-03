@@ -20,7 +20,8 @@ public sealed record ProtocolApplication(
     bool MfaRequired = false,
     bool MayActAsAdministrator = false,
     Guid? ApplicationId = null,
-    bool IsAccountPortal = false);
+    bool IsAccountPortal = false,
+    string ConsentMode = "required");
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,
@@ -32,6 +33,9 @@ public interface IProtocolClientDirectory
 
     /// <summary>The <b>active</b> application of this organization with that client id, or null (unknown or disabled).</summary>
     Task<ProtocolApplication?> FindAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);
+
+    /// <summary>The client id of the application with module 008's id, whatever its status; null when this organization has none.</summary>
+    Task<string?> ClientIdOfAsync(Guid organizationId, Guid applicationId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 }
 
 /// <summary>

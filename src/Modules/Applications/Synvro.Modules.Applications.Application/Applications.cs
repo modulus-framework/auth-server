@@ -91,7 +91,7 @@ public interface IApplicationStore
 internal static class AppMapper
 {
     public static ApplicationDto ToDto(OAuthApplication a) =>
-        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion);
+        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode };
 
     public static Guid Org(IOrganizationContextAccessor context) => (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
 
@@ -102,7 +102,7 @@ internal static class AppMapper
 }
 
 /// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
-public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null)
+public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null)
     : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "app.create";
@@ -138,7 +138,7 @@ public sealed class CreateApplicationHandler(
 
         var organization = AppMapper.Org(context);
         var clientId = ClientSecrets.Base64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
-        var created = OAuthApplication.Create(organization, clientId, command.Name, type, command.GrantTypes, command.RedirectUris, command.AllowedScopes, command.FirstParty, command.PostLogoutUris);
+        var created = OAuthApplication.Create(organization, clientId, command.Name, type, command.GrantTypes, command.RedirectUris, command.AllowedScopes, command.FirstParty, command.PostLogoutUris, consentMode: command.ConsentMode);
         if (created.IsFailure)
         {
             return Result.Failure<CreatedApplicationDto>(created.Error);
@@ -414,7 +414,7 @@ public sealed class SetApplicationMfaPolicyHandler(
 }
 
 /// <summary>FR-APP-001: change an application (merge semantics: an absent field is unchanged). Last write wins; the application type cannot change.</summary>
-public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null)
+public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null, string? ConsentMode = null)
     : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ApplicationDto>
 {
     string IPermissionGuarded.Permission => "app.update";
@@ -447,7 +447,7 @@ public sealed class PatchApplicationHandler(
             return Result.Failure<ApplicationDto>(Error.Validation("application.if_match_required", "An If-Match header with the ETag you read is required."));
         }
 
-        if (command.Name is null && command.GrantTypes is null && command.Scopes is null && command.FirstParty is null)
+        if (command.Name is null && command.GrantTypes is null && command.Scopes is null && command.FirstParty is null && command.ConsentMode is null)
         {
             return Result.Failure<ApplicationDto>(Error.Validation("application.patch_empty", "At least one field to change is required."));
         }
@@ -457,7 +457,7 @@ public sealed class PatchApplicationHandler(
             return Result.Failure<ApplicationDto>(Error.Conflict("application.stale_version", "The application was changed by someone else; reload and retry."));
         }
 
-        var changed = application.Update(command.Name, command.GrantTypes, command.Scopes, command.FirstParty);
+        var changed = application.Update(command.Name, command.GrantTypes, command.Scopes, command.FirstParty, command.ConsentMode);
         if (changed.IsFailure)
         {
             return Result.Failure<ApplicationDto>(changed.Error);
@@ -473,6 +473,7 @@ public sealed class PatchApplicationHandler(
         if (command.GrantTypes is not null) { fields.Add("grantTypes"); }
         if (command.Scopes is not null) { fields.Add("scopes"); }
         if (command.FirstParty is not null) { fields.Add("firstParty"); }
+        if (command.ConsentMode is not null) { fields.Add("consentMode"); }
         await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), fields), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
         return Result.Success(AppMapper.ToDto(application) with { RowVersion = expected + 1 });
     }

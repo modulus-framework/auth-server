@@ -1,5 +1,6 @@
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
+using Synvro.Modules.Consent.Contracts;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.Protocol.Contracts;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -49,10 +50,10 @@ public sealed class ValidateClientAndRedirectUri(IOrganizationContextAccessor co
 }
 
 /// <summary>
-/// Authorization request, part 2: the requested scopes must be allowed for the application, and until the consent module (012) exists only first-party applications may receive a code
-/// (a third-party application would need the user's consent, so it fails closed with <c>access_denied</c>).
+/// Authorization request, part 2: the requested scopes must be allowed for the application. A third-party application needs the person's consent (module 012); without that module it fails closed
+/// with <c>access_denied</c>.
 /// </summary>
-public sealed class ValidateClientPolicy : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
+public sealed class ValidateClientPolicy(IEnumerable<IAuthorizationConsent> consent) : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
 {
     public ValueTask HandleAsync(ValidateAuthorizationRequestContext context)
     {
@@ -83,7 +84,7 @@ public sealed class ValidateClientPolicy : IOpenIddictServerHandler<ValidateAuth
             return default;
         }
 
-        if (!application.FirstParty)
+        if (!application.FirstParty && !consent.Any())
         {
             context.Reject(Errors.AccessDenied, "User consent is required and is not available yet.");
         }
