@@ -48,8 +48,9 @@ public static class PlatformRoles
 /// </summary>
 public sealed class PlatformAdmin
 {
-    private PlatformAdmin(Guid id, Guid userRef, PlatformRole role, PlatformAdminStatus status, Guid? invitedBy, int rowVersion)
+    private PlatformAdmin(Guid id, Guid userRef, PlatformRole role, PlatformAdminStatus status, Guid? invitedBy, int rowVersion, DateTimeOffset? createdAt = null)
     {
+        CreatedAt = createdAt;
         Id = id;
         UserRef = userRef;
         Role = role;
@@ -70,6 +71,9 @@ public sealed class PlatformAdmin
 
     public int RowVersion { get; }
 
+    /// <summary>When it was stored; null on one not read from storage.</summary>
+    public DateTimeOffset? CreatedAt { get; }
+
     public bool IsActiveOwner => Status == PlatformAdminStatus.Active && Role == PlatformRole.PlatformOwner;
 
     public static PlatformAdmin Invite(Guid userRef, PlatformRole role, Guid? invitedBy) =>
@@ -79,8 +83,8 @@ public sealed class PlatformAdmin
     public static PlatformAdmin FirstOwner(Guid userRef) =>
         new(Guid.CreateVersion7(), userRef, PlatformRole.PlatformOwner, PlatformAdminStatus.Active, null, 1);
 
-    public static PlatformAdmin Rehydrate(Guid id, Guid userRef, PlatformRole role, PlatformAdminStatus status, Guid? invitedBy, int rowVersion) =>
-        new(id, userRef, role, status, invitedBy, rowVersion);
+    public static PlatformAdmin Rehydrate(Guid id, Guid userRef, PlatformRole role, PlatformAdminStatus status, Guid? invitedBy, int rowVersion, DateTimeOffset? createdAt = null) =>
+        new(id, userRef, role, status, invitedBy, rowVersion, createdAt);
 
     public Result Activate() => Status == PlatformAdminStatus.Invited
         ? Do(() => Status = PlatformAdminStatus.Active)

@@ -32,6 +32,9 @@ public partial class PlatformBootstrapIntegrationTests(PostgresFixture pg)
             return Task.FromResult(Result.Success(Guid.CreateVersion7()));
         }
 
+        public Task<IReadOnlyDictionary<Guid, string>> EmailsAsync(IReadOnlyList<Guid> userRefs, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(userRefs.ToDictionary(u => u, u => $"{u:N}@example.com"));
+
         public Task<Result<Guid>> InviteAsync(Guid platformOrganizationId, string email, CancellationToken ct) => Task.FromResult(Result.Success(Guid.CreateVersion7()));
     }
 

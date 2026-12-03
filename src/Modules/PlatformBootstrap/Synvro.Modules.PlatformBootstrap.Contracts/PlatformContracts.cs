@@ -45,7 +45,8 @@ public sealed record SetupOwnerRequest(string SetupToken, string Email, string D
 
 public sealed record SetupResult(Guid PlatformOrganizationId);
 
-public sealed record PlatformAdminDto(Guid Id, Guid UserRef, string Role, string Status);
+/// <summary><c>Version</c> is what <c>If-Match</c> of a change names. The address and the creation time are given in the list only.</summary>
+public sealed record PlatformAdminDto(Guid Id, Guid UserRef, string Role, string Status, int Version = 0, string? Email = null, DateTimeOffset? CreatedAt = null);
 
 public sealed record PlatformAdminCreate(string Email, string Role);
 
@@ -62,6 +63,9 @@ public interface IPlatformIdentityPort
 
     /// <summary>Creates an invited (not yet active) user and sends the invitation. Returns the user id.</summary>
     Task<Result<Guid>> InviteAsync(Guid platformOrganizationId, string email, CancellationToken cancellationToken);
+
+    /// <summary>The addresses of these users of the current organization, which is the Platform Organization. Runs in the caller's unit of work; a user without one is absent.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> EmailsAsync(IReadOnlyList<Guid> userRefs, CancellationToken cancellationToken);
 }
 
 /// <summary>

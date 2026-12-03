@@ -551,7 +551,9 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
-        var keys = JsonDocument.Parse(body).RootElement;
+        var page = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("nextCursor").ValueKind);
+        var keys = page.GetProperty("items");
         Assert.Contains(keys.EnumerateArray(), k => k.GetProperty("state").GetString() == "Active");
         Assert.DoesNotContain("vault", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("jwk", body, StringComparison.OrdinalIgnoreCase);

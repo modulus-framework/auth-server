@@ -64,6 +64,7 @@ public interface IUserStore
 /// </summary>
 public sealed class PlatformIdentityService(
     IUserStore store,
+    IUserReader reader,
     IPasswordHasher hasher,
     IOrganizationPasswordPolicy passwords,
     NewPasswordPolicy newPasswords,
@@ -90,6 +91,21 @@ public sealed class PlatformIdentityService(
 
         var user = User.CreateActive(platformOrganizationId, parsed.Value, displayName);
         return await AddAsync(new NewUser(user, parsed.Value.Value, parsed.Value.Normalized, EmailVerified: true, await hasher.HashAsync(password, cancellationToken), hasher.Algorithm), cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> EmailsAsync(IReadOnlyList<Guid> userRefs, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(userRefs);
+        var emails = new Dictionary<Guid, string>();
+        foreach (var id in userRefs)
+        {
+            if (await reader.GetAsync(id, cancellationToken) is { Email: { } email })
+            {
+                emails[id] = email;
+            }
+        }
+
+        return emails;
     }
 
     public async Task<Result<Guid>> InviteAsync(Guid platformOrganizationId, string email, CancellationToken cancellationToken)

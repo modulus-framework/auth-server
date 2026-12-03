@@ -71,7 +71,7 @@ public class IdentityTests
     {
         var store = new Store();
         var outbox = new Outbox();
-        return (new PlatformIdentityService(store, new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)), new Passwords(platformMinimum), new NewPasswordPolicy(breached ?? new Synvro.Modules.UsersCredentials.Infrastructure.NoBreachedPasswords()), outbox, new Clock(), new SystemActor(), new Corr()), store, outbox);
+        return (new PlatformIdentityService(store, null! /* only the address lookup reads */, new Pbkdf2PasswordHasher(new Pbkdf2Options(1000)), new Passwords(platformMinimum), new NewPasswordPolicy(breached ?? new Synvro.Modules.UsersCredentials.Infrastructure.NoBreachedPasswords()), outbox, new Clock(), new SystemActor(), new Corr()), store, outbox);
     }
 
     // FR-USR-003: hashes are self-describing, salted and never the plain password.

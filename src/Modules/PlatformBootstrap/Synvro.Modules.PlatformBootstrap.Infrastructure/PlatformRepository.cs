@@ -8,7 +8,7 @@ namespace Synvro.Modules.PlatformBootstrap.Infrastructure;
 /// <summary>PostgreSQL implementation of the platform port. Enters PlatformScope once per unit of work (audited).</summary>
 public sealed class PlatformRepository(IDbSession session, PlatformScope platformScope) : IPlatformRepository
 {
-    private const string AdminColumns = "id, user_ref, role, status, invited_by, row_version";
+    private const string AdminColumns = "id, user_ref, role, status, invited_by, row_version, created_at";
 
     private Guid? _scopeEnteredIn;
 
@@ -135,7 +135,7 @@ public sealed class PlatformRepository(IDbSession session, PlatformScope platfor
             throw new InvalidOperationException("Unknown platform role in storage.");
         }
 
-        return PlatformAdmin.Rehydrate(r.GetGuid(0), r.GetGuid(1), role, Enum.Parse<PlatformAdminStatus>(r.GetString(3)), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetInt32(5));
+        return PlatformAdmin.Rehydrate(r.GetGuid(0), r.GetGuid(1), role, Enum.Parse<PlatformAdminStatus>(r.GetString(3)), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetInt32(5), r.GetFieldValue<DateTimeOffset>(6));
     }
 
     private async Task EnterAsync(string reason, CancellationToken cancellationToken)

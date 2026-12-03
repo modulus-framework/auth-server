@@ -11,7 +11,7 @@ namespace Synvro.Modules.PlatformBootstrap.Application.Admins;
 
 internal static class AdminMapper
 {
-    public static PlatformAdminDto ToDto(PlatformAdmin a) => new(a.Id, a.UserRef, PlatformRoles.ToWire(a.Role), a.Status.ToString());
+    public static PlatformAdminDto ToDto(PlatformAdmin a) => new(a.Id, a.UserRef, PlatformRoles.ToWire(a.Role), a.Status.ToString(), a.RowVersion, CreatedAt: a.CreatedAt);
 }
 
 /// <summary>FR-PLT-003: invite a platform administrator. Needs <c>platform.admin.manage</c>, step-up, is audited and idempotent.</summary>
@@ -242,7 +242,7 @@ internal static class Publish
 /// Read side: platform administrators (<c>platform.admin.read</c>, platform callers only). The list belongs to the whole installation, and a tenant can assign built-in roles that carry the
 /// permission (<c>auditor</c>), so the permission alone never opens it (AS-PLT-07).
 /// </summary>
-public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermissionAuthorizer authorizer, IPlatformCaller platform, IUnitOfWork unitOfWork)
+public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermissionAuthorizer authorizer, IPlatformCaller platform, IUnitOfWork unitOfWork, IEnumerable<IPlatformIdentityPort> identity)
 {
     public async Task<Result<IReadOnlyList<PlatformAdminDto>>> ListAsync(int? limit, CancellationToken cancellationToken)
     {
@@ -251,11 +251,28 @@ public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermis
             return Result.Failure<IReadOnlyList<PlatformAdminDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
         }
 
+        IReadOnlyList<PlatformAdminDto> admins;
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            var admins = await repository.ListAdminsAsync(Math.Clamp(limit ?? 50, 1, 100), null, cancellationToken);
-            return Result.Success<IReadOnlyList<PlatformAdminDto>>(admins.Select(AdminMapper.ToDto).ToList());
+            admins = [.. (await repository.ListAdminsAsync(Math.Clamp(limit ?? 50, 1, 100), null, cancellationToken)).Select(AdminMapper.ToDto)];
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+
+        if (identity.FirstOrDefault() is not { } directory)
+        {
+            return Result.Success(admins);
+        }
+
+        // A second transaction: the first one is in platform scope, and the users are read as the organization of the request.
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var emails = await directory.EmailsAsync([.. admins.Select(a => a.UserRef)], cancellationToken);
+            return Result.Success<IReadOnlyList<PlatformAdminDto>>([.. admins.Select(a => a with { Email = emails.GetValueOrDefault(a.UserRef) })]);
         }
         finally
         {

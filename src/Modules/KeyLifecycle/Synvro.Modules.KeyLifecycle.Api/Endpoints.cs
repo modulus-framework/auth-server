@@ -17,7 +17,16 @@ public static class KeyEndpoints
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}");
 
         g.MapGet("/keys", async (Guid organizationId, IOrganizationContextAccessor ctx, KeyQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(ct)));
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            // The contract's page; an organization has few key versions, so there is only one.
+            var result = await queries.ListAsync(ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
+        });
 
         g.MapPost("/keys:rotate", async (Guid organizationId, RotateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RotateKeysCommand(body?.Reason, body?.Purpose, body?.Algorithm), ct)));

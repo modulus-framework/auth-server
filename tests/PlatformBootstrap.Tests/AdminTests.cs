@@ -159,6 +159,19 @@ public class AdminTests
 
     [Fact]
     [Trait("FR", "FR-PLT-003")]
+    public async Task The_list_gives_what_a_change_needs_the_version_and_the_address()
+    {
+        var harness = new Harness();
+        var owner = harness.SeedOwner();
+
+        var listed = Assert.Single((await harness.Queries.ListAsync(null, default)).Value);
+
+        Assert.Equal(1, listed.Version);
+        Assert.Equal($"{owner.UserRef:N}@example.com", listed.Email);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-PLT-003")]
     [Trait("AS", "AS-PLT-07")]
     public async Task Listing_needs_the_read_permission_and_a_platform_caller()
     {
