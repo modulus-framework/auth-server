@@ -3,6 +3,7 @@
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { OrganizationSafeguards } from "./OrganizationSafeguards.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
 import type { CsrfProvider } from "@synvro/shared/api";
@@ -30,9 +31,12 @@ export interface OrganizationsScreenProps {
   reauthenticate?: () => Promise<void>;
   /** Re-fetch the session (new CSRF token) after csrf.invalid. */
   refreshSession?: () => Promise<void>;
+  /** The caller's platform permissions. */
+  capabilities?: readonly string[];
 }
 
-export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReauthenticate, refreshSession = async () => undefined }: OrganizationsScreenProps): ReactNode {
+export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReauthenticate, refreshSession = async () => undefined, capabilities = [] }: OrganizationsScreenProps): ReactNode {
+  const [safeguards, setSafeguards] = useState<Organization | null>(null);
   const [page, setPage] = useState<OrganizationsPage | null>(null);
   const [confirmOrganization, setConfirmOrganization] = useState<Organization | null>(null);
   const [reason, setReason] = useState("");
@@ -157,6 +161,11 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
               <td>{organization.primaryHostname}</td>
               <td>{organization.status}</td>
               <td>
+                {organization.slug !== "platform" && capabilities.some((c) => c === "organization.legal_hold.manage" || c.startsWith("organization.owner_recovery.")) && (
+                  <button type="button" aria-label={`Hold and recovery for ${organization.name}`} onClick={() => setSafeguards(organization)}>
+                    Hold and recovery
+                  </button>
+                )}
                 {organization.status === "Active" && organization.slug !== "platform" && (
                   <button
                     type="button"
@@ -185,6 +194,17 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
           confirmLabel="Suspend"
           extraField={{ label: "Reason", value: reason, onValueChange: setReason, required: true }}
           onConfirm={() => suspendOrganization(confirmOrganization)}
+        />
+      )}
+      {safeguards !== null && (
+        <OrganizationSafeguards
+          key={safeguards.id}
+          organization={safeguards}
+          capabilities={capabilities}
+          getCsrfToken={getCsrfToken}
+          reauthenticate={reauthenticate}
+          refreshSession={refreshSession}
+          close={() => setSafeguards(null)}
         />
       )}
       <nav aria-label="Pagination">

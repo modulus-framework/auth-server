@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Console legal hold and owner recovery (2026-12-03):** on the organizations screen; owners see and cancel an open recovery on the settings screen. Web tests (console 115) and the browser check (hold only; recovery is covered by unit tests) pass. Every admin API found with a server now has a Console screen, apart from what each slice lists as open. **No server, so no screen:** units and groups, policies, identity providers, devices and linked accounts, security events, audit export and retention, platform statistics, data export, account deletion.
+
 **Console email (2026-12-03):** mail server settings, templates (preview shown as text), deliveries. Web tests (console 110) and the browser check pass. **Found:** `PUT templates` requires `If-Match` in contract 003 and the server ignores it, so a later save silently wins.
 
 **Console signing keys and administrator changes (2026-12-03):** keys list, rotate, revoke; platform administrator role change and disable (the server now gives the version). The two items listed below as open for the owner are closed.

@@ -9,6 +9,7 @@ import { RolesScreen } from "./screens/RolesScreen.js";
 import { PlatformAdminsScreen } from "./screens/PlatformAdminsScreen.js";
 import { KeysScreen } from "./screens/KeysScreen.js";
 import { NotificationsScreen } from "./screens/NotificationsScreen.js";
+import { OwnerRecoveryNotice } from "./screens/OrganizationSafeguards.js";
 import { AuditScreen } from "./screens/AuditScreen.js";
 import { ApplicationsScreen } from "./screens/ApplicationsScreen.js";
 import { DashboardScreen } from "./screens/DashboardScreen.js";
@@ -82,16 +83,21 @@ export function App() {
 function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSession }: Session) {
   switch (routeId) {
     case "organizations":
-      return <OrganizationsScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} />;
+      return <OrganizationsScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} capabilities={user.platformCapabilities} />;
     case "settings":
       return (
-        <SettingsScreen
-          getCsrfToken={getCsrfToken}
-          refreshSession={refreshSession}
-          organizationId={user.organization.id}
-          canUpdate={user.capabilities.includes("organization.settings.update")}
-          isPlatform={user.platformCapabilities.length > 0}
-        />
+        <>
+          {user.capabilities.includes("organization.owner_recovery.cancel") && user.platformCapabilities.length === 0 && (
+            <OwnerRecoveryNotice getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} />
+          )}
+          <SettingsScreen
+            getCsrfToken={getCsrfToken}
+            refreshSession={refreshSession}
+            organizationId={user.organization.id}
+            canUpdate={user.capabilities.includes("organization.settings.update")}
+            isPlatform={user.platformCapabilities.length > 0}
+          />
+        </>
       );
     case "roles":
       return <RolesScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} canManage={user.capabilities.includes("role.manage")} />;

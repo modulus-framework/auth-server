@@ -120,6 +120,14 @@ try {
   await snapshot("5-confirm-dialog");
   await page.keyboard.press("Escape");
   await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Hold and recovery for Acme" }).click();
+  await page.getByText("No legal hold.").waitFor();
+  await page.getByLabel("Reason for the hold change").fill("browser check");
+  await page.getByRole("button", { name: "Place legal hold" }).click();
+  await page.getByRole("alertdialog").getByRole("textbox").fill("acme-browser");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Place hold" }).click();
+  await page.getByText("Legal hold: browser check").waitFor();
+  await snapshot("5a-safeguards");
 
   step = "platform administrators screen";
   await page.getByRole("link", { name: "Platform administrators" }).click();
@@ -317,7 +325,7 @@ try {
   await page.getByText("You have been signed out.").waitFor();
 
   // Platform statistics (module 002) are not built; the dashboard says so. No other request may be missing.
-  assert.deepEqual([...new Set(notFound)].filter((p) => !p.endsWith("/notifications/email")), ["/bff/api/platform/stats", "/auth/register"], "only the known missing endpoint and the registration page while it was closed");
+  assert.deepEqual([...new Set(notFound)].filter((p) => !p.endsWith("/notifications/email") && !p.endsWith("/owner-recovery")), ["/bff/api/platform/stats", "/auth/register"], "only the known missing endpoint and the registration page while it was closed");
   // The browser logs every failed request: the missing statistics (404) and the one refused suspension this script asked for (409).
   assert.equal(problems.filter((p) => p.includes("status of 409")).length, 2, "only the deliberate refusal and the deliberate conflict");
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
