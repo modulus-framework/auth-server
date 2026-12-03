@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Applications, scopes and resources API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: |-
     OAuth client registration and credentials, redirect/logout URIs and origins (exact match, no wildcards), per-application policy, scopes and resources (audiences).
 
@@ -326,6 +326,38 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}/applications/{appId}/credentials:
+    get:
+      tags:
+        - Applications
+      operationId: listCredentials
+      summary: List credentials, without any secret
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: app.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CredentialInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     post:
       tags:
         - Applications
@@ -1371,6 +1403,34 @@ components:
           minimum: 0
           maximum: 168
           description: How long the earlier secret keeps working; 24 when absent, 0 ends it at once.
+    CredentialInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        state:
+          type: string
+          enum:
+            - Active
+            - Expiring
+            - Expired
+            - Revoked
+        expiresAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - kind
+        - state
+        - createdAt
     Credential:
       type: object
       properties:

@@ -1,6 +1,6 @@
 // Editing an application (FR-CON-004, spec 008): details against the version read, addresses, back-channel sign-out and the MFA requirement.
 import axe from "axe-core";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -15,6 +15,9 @@ const record = async ({ request }: { request: Request }) => {
   return HttpResponse.json(app, { headers: { ETag: '"8"' } });
 };
 const server = setupServer(
+  http.get(`${root}/credentials`, () => HttpResponse.json([{ id: "c-1", kind: "secret", state: "Active", createdAt: "2026-12-01T00:00:00Z", expiresAt: null }])),
+  http.post(`${root}/credentials/c-1\\:rotate`, async () => HttpResponse.json({ id: "c-2", kind: "secret", state: "Active", secret: "shown-once" })),
+  http.post(`${root}/credentials/c-1\\:revoke`, () => HttpResponse.json({ id: "c-1", kind: "secret", state: "Revoked" })),
   http.get(root, () => HttpResponse.json(app, { headers: { ETag: '"7"' } })),
   http.patch(root, record),
   http.put(`${root}/redirect-uris`, record),
@@ -59,5 +62,17 @@ describe("editing an application [FR=FR-CON-004]", () => {
     await screen.findByDisplayValue("Orders");
     await userEvent.click(screen.getByRole("button", { name: "Replace post-logout URIs" }));
     expect(calls).toEqual([]);
+  });
+
+  it("lists credentials, shows a rotated secret once and revokes after confirmation", async () => {
+    const secrets: string[] = [];
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} canRotate onSecret={(v) => secrets.push(v)} saved={() => undefined} close={() => undefined} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rotate credential created 2026-12-01" }));
+    await expect.poll(() => secrets).toEqual(["shown-once"]);
+    await userEvent.click(screen.getByRole("button", { name: "Revoke credential created 2026-12-01" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox"), "Orders");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    expect(await screen.findByText("Credential revoked.")).toBeTruthy();
   });
 });

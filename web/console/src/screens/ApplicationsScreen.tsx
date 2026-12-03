@@ -235,6 +235,11 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
           key={editing}
           organizationId={organizationId}
           appId={editing}
+          canRotate={canRotate}
+          onSecret={(value) => {
+            const app = items?.find((a) => a.id === editing);
+            if (app) setSecret({ name: app.name, clientId: app.clientId, value });
+          }}
           getCsrfToken={getCsrfToken}
           reauthenticate={reauthenticate}
           refreshSession={refreshSession}

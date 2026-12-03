@@ -18,6 +18,13 @@ import { OrganizationsScreen } from "./screens/OrganizationsScreen.js";
 import { SettingsScreen } from "./screens/SettingsScreen.js";
 import { UsersScreen } from "./screens/UsersScreen.js";
 
+const NAV_GROUPS: [string, string[]][] = [
+  ["Platform", ["dashboard", "organizations", "admins"]],
+  ["Identity", ["users", "roles"]],
+  ["Access", ["applications", "keys"]],
+  ["Organization", ["settings", "notifications", "audit"]],
+];
+
 export function App() {
   const session = useSession();
   const [hash, setHash] = useState(() => window.location.hash);
@@ -67,13 +74,22 @@ export function App() {
     <ErrorBoundary>
       <OrganizationBanner user={user} />
       <nav aria-label="Primary">
-        <ul>
-          {routes.map((r) => (
-            <li key={r.id} aria-current={r.id === routeId ? "page" : undefined}>
-              <a href={r.id === "dashboard" ? "/console/" : `/console/#${r.path.slice(1)}`}>{t(r.labelKey)}</a>
-            </li>
-          ))}
-        </ul>
+        <p className="brand">Synvro Identity</p>
+        {NAV_GROUPS.map(([title, ids]) => {
+          const group = routes.filter((r) => ids.includes(r.id));
+          return group.length === 0 ? null : (
+            <div key={title}>
+              <p className="nav-group">{title}</p>
+              <ul>
+                {group.map((r) => (
+                  <li key={r.id} aria-current={r.id === routeId ? "page" : undefined}>
+                    <a href={r.id === "dashboard" ? "/console/" : `/console/#${r.path.slice(1)}`}>{t(r.labelKey)}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
       <main id="main">{routeId === undefined ? <p>This account has no administrative access.</p> : renderScreen(routeId, user, session)}</main>
     </ErrorBoundary>

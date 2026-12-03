@@ -5,10 +5,14 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../adminClient.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
 
 export interface ApplicationEditorProps {
   organizationId: string;
   appId: string;
+  canRotate?: boolean;
+  /** A new secret, to be shown once by the screen. */
+  onSecret?: (value: string) => void;
   getCsrfToken: CsrfProvider;
   saved: () => void;
   close: () => void;
@@ -22,7 +26,7 @@ async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-export function ApplicationEditor({ organizationId, appId, getCsrfToken, saved, close, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationEditorProps): ReactNode {
+export function ApplicationEditor({ canRotate = false, onSecret = () => undefined, organizationId, appId, getCsrfToken, saved, close, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationEditorProps): ReactNode {
   const client = useMemo(
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -32,6 +36,32 @@ export function ApplicationEditor({ organizationId, appId, getCsrfToken, saved, 
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const params = { path: { organizationId, appId } };
+  const [credentials, setCredentials] = useState<{ id: string; kind: string; state: string; createdAt: string; expiresAt?: string | null }[]>([]);
+  const [revoking, setRevoking] = useState<string | null>(null);
+  const loadCredentials = async (): Promise<void> => {
+    const { data } = await client.GET("/admin/v1/organizations/{organizationId}/applications/{appId}/credentials", { params });
+    setCredentials(data ?? []);
+  };
+
+  async function rotateCredential(credentialId: string): Promise<void> {
+    let secret: string | undefined;
+    const done = await send(async () => {
+      const answer = await client.POST("/admin/v1/organizations/{organizationId}/applications/{appId}/credentials/{credentialId}:rotate", { params: { path: { organizationId, appId, credentialId } } });
+      secret = answer.data?.secret;
+      return answer;
+    }, "Credential rotated.");
+    if (done === null) return;
+    if (secret !== undefined) onSecret(secret);
+    await loadCredentials();
+  }
+
+  async function revokeCredential(credentialId: string): Promise<void> {
+    const done = await send(
+      () => client.POST("/admin/v1/organizations/{organizationId}/applications/{appId}/credentials/{credentialId}:revoke", { params: { path: { organizationId, appId, credentialId } } }),
+      "Credential revoked.",
+    );
+    if (done !== null) await loadCredentials();
+  }
 
   const fail = (error: unknown, status: number): void => {
     const p = parseProblem(error, status);
@@ -55,6 +85,7 @@ export function ApplicationEditor({ organizationId, appId, getCsrfToken, saved, 
           sessionRequired: false,
           mfa: data.mfaRequired,
         });
+        await loadCredentials();
       } catch {
         fail(null, 0);
       }
@@ -188,6 +219,47 @@ export function ApplicationEditor({ organizationId, appId, getCsrfToken, saved, 
         />
         Require multi-factor authentication
       </label>
+      {credentials.length > 0 && (
+        <>
+          <h4>Credentials</h4>
+          <ul>
+            {credentials.map((c) => {
+              const when = c.createdAt.slice(0, 10);
+              return (
+                <li key={c.id}>
+                  {c.kind}, {c.state}, created {when}
+                  {c.expiresAt ? `, ends ${c.expiresAt.slice(0, 10)}` : ""}{" "}
+                  {canRotate && c.state === "Active" && (
+                    <button type="button" aria-label={`Rotate credential created ${when}`} onClick={() => void rotateCredential(c.id)}>
+                      Rotate
+                    </button>
+                  )}
+                  {canRotate && (c.state === "Active" || c.state === "Expiring") && (
+                    <button type="button" aria-label={`Revoke credential created ${when}`} onClick={() => setRevoking(c.id)}>
+                      Revoke
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {revoking !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRevoking(null);
+          }}
+          title="Revoke this credential?"
+          body="It stops working at once. Tokens already issued are not touched."
+          confirmationText={form.name}
+          confirmLabel="Revoke"
+          onConfirm={() => {
+            void revokeCredential(revoking);
+          }}
+        />
+      )}
       <button type="button" onClick={close}>
         Close
       </button>

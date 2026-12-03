@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Console credentials and layout (2026-12-03):** credential list, rotate, revoke (contract 008 draft.3, owner accepted; closes the question in the next note). Console has a grouped dark side navigation, compact tables and wider forms. Web tests console 124, account 32, shared 29; browser check passes. Credential rotate and revoke are not driven in a browser.
+
 **Console application editing and invitation status (2026-12-03):** web tests (console 123) and the browser check pass. **Awaiting owner:** the server has `GET .../applications/{appId}/credentials` but contract 008 does not, so credential list, rotate and revoke have no screen; the server returns neither post-logout URIs nor the back-channel `sessionRequired` flag, so both can only be overwritten.
 
 **Console organization administration (2026-12-03):** create, lifecycle, owner invitation, import, reserved slugs, rename, export. Corrects the earlier note that every admin API had a screen: it had not. Web tests (console 121) and the browser check (create, reserved slugs, export) pass. `PUT reserved-slugs` replaces the list with no version check.
