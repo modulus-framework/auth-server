@@ -281,14 +281,22 @@ export interface components {
             id: string;
             /** Format: uuid */
             userRef: string;
-            /** Format: email */
-            email: string;
+            /**
+             * Format: email
+             * @description In the list only.
+             */
+            email?: string;
             /** @enum {string} */
             role: "platform-owner" | "platform-admin" | "platform-security" | "platform-auditor";
             /** @enum {string} */
             status: "Active" | "Disabled" | "Invited";
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description In the list only.
+             */
             createdAt: string;
+            /** @description What If-Match of a change names. */
+            version: number;
         };
         PlatformAdminCreate: {
             /** Format: email */

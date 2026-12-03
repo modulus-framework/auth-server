@@ -1,4 +1,4 @@
-// Platform administrators (FR-CON-004, spec 002): list with names from the users API, invite, resend an invitation. Role and status changes are not offered: no response gives the version they need.
+// Platform administrators (FR-CON-004, spec 002): list, invite, resend, change a role and disable against the version listed.
 import axe from "axe-core";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,9 +15,13 @@ const record = (status: number) => async ({ request }: { request: Request }) => 
 };
 
 const server = setupServer(
-  http.get(base, () => HttpResponse.json({ items: [{ id: "p1", userRef: "u1", role: "platform-owner", status: "Active" }, { id: "p2", userRef: "u2", role: "platform-admin", status: "Invited" }], nextCursor: null })),
-  http.get("*/bff/api/organizations/t-1/users/u1", () => HttpResponse.json({ id: "u1", username: "owner@example.com", status: "Active", emailVerified: true })),
-  http.get("*/bff/api/organizations/t-1/users/u2", () => HttpResponse.json({ status: 403, code: "authz.denied", title: "Not allowed" }, { status: 403 })),
+  http.get(base, () =>
+    HttpResponse.json({ items: [{ id: "p1", userRef: "u1", role: "platform-owner", status: "Active", version: 4, email: "owner@example.com" }, { id: "p2", userRef: "u2", role: "platform-admin", status: "Invited", version: 1 }], nextCursor: null }),
+  ),
+  http.patch(`${base}/p1`, async ({ request }) => {
+    calls.push({ path: `/p1 ${request.headers.get("if-match")}`, body: await request.json() });
+    return HttpResponse.json({ id: "p1", userRef: "u1", role: "platform-admin", status: "Active", version: 5 });
+  }),
   http.post(base, record(201)),
   http.post(`${base}/p2/invitation\\:resend`, record(200)),
 );
@@ -33,12 +37,12 @@ afterEach(() => {
 afterAll(() => server.close());
 
 const show = (canManage = true, reauthenticate = vi.fn(async () => undefined)) => {
-  const view = render(<PlatformAdminsScreen organizationId="t-1" getCsrfToken={() => "tok"} canManage={canManage} reauthenticate={reauthenticate} />);
+  const view = render(<PlatformAdminsScreen getCsrfToken={() => "tok"} canManage={canManage} reauthenticate={reauthenticate} />);
   return { view, reauthenticate };
 };
 
 describe("platform administrators [FR=FR-CON-004]", () => {
-  it("lists them by name, or by id when the name cannot be read, and passes axe", async () => {
+  it("lists them by address, or by id without one, and passes axe", async () => {
     const { view } = show();
     expect(await screen.findByText("owner@example.com")).toBeTruthy();
     expect(screen.getByText("u2")).toBeTruthy();
@@ -68,9 +72,27 @@ describe("platform administrators [FR=FR-CON-004]", () => {
     await vi.waitFor(() => expect(reauthenticate).toHaveBeenCalled());
   });
 
+  it("changes a role and disables only after the address is typed, naming the version", async () => {
+    show();
+    for (const [act, label, body] of [
+      [async () => userEvent.selectOptions(await screen.findByLabelText("Role of owner@example.com"), "platform-admin"), "Change role", { role: "platform-admin" }],
+      [async () => userEvent.click(screen.getByRole("button", { name: "Disable owner@example.com" })), "Disable", { status: "Disabled" }],
+    ] as const) {
+      calls.length = 0;
+      await act();
+      const dialog = await screen.findByRole("alertdialog");
+      expect(calls).toHaveLength(0);
+      await userEvent.type(within(dialog).getByRole("textbox"), "owner@example.com");
+      await userEvent.click(within(dialog).getByRole("button", { name: label }));
+      await vi.waitFor(() => expect(calls[0]).toEqual({ path: '/p1 "4"', body }));
+      await screen.findByRole("status");
+    }
+  });
+
   it("offers no change without the permission", async () => {
     show(false);
     await screen.findByText("owner@example.com");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 });

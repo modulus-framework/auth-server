@@ -49,6 +49,8 @@
 
 **Slice (2026-12-03): roles (FR-CON-004).** List, create, change, delete custom roles. Tests: `roles-screen.test.tsx`, browser check. **Open:** assignment (no read of current assignments), parent role.
 
+**Slice (2026-12-03): signing keys; administrator role change and disable.** Tests: `keys-screen.test.tsx`, `platform-admins-screen.test.tsx`, browser check.
+
 **Slice (2026-12-03): MFA reset and platform administrators.** Tests: `user-management.test.tsx`, `platform-admins-screen.test.tsx`, browser check. **Open:** admin role and status change (no version in any response).
 
 **Slice (2026-12-03): role assignment.** Roles of a user on the users screen (needs `role.read` and `role.assign`). Tests: `user-management.test.tsx`, browser check.

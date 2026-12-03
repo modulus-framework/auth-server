@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Platform bootstrap and administration API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   description: |-
     First-run setup (one-time token), platform administrators, global settings, maintenance mode, feature flags, health, statistics and break-glass.
 
@@ -801,6 +801,7 @@ components:
           type: string
           format: uuid
         email:
+          description: In the list only.
           type: string
           format: email
         role:
@@ -817,15 +818,19 @@ components:
             - Disabled
             - Invited
         createdAt:
+          description: In the list only.
           type: string
           format: date-time
+        version:
+          type: integer
+          description: What If-Match of a change names.
       required:
         - id
         - userRef
-        - email
         - role
         - status
         - createdAt
+        - version
     PlatformAdminCreate:
       type: object
       properties:

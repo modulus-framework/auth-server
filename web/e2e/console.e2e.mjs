@@ -126,6 +126,15 @@ try {
   await page.getByRole("cell", { name: OWNER }).first().waitFor();
   await snapshot("5b-platform-admins");
 
+  step = "signing keys screen";
+  await page.getByRole("link", { name: /key/i }).click();
+  await page.getByRole("cell", { name: "Active" }).first().waitFor();
+  await page.getByRole("button", { name: "Rotate signing key" }).click();
+  await page.getByRole("alertdialog").getByRole("textbox").fill("rotate");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rotate" }).click();
+  await page.getByText("A new signing key is active.").waitFor();
+  await snapshot("5c-keys");
+
   step = "users screen";
   await page.getByRole("link", { name: "nav.users" }).or(page.getByRole("link", { name: "Users" })).first().click();
   await page.getByRole("cell", { name: OWNER }).first().waitFor();
