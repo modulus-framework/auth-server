@@ -48,3 +48,5 @@
 **Slice (2026-12-03): audit log (FR-CON-004).** Search with filters, details, integrity check that never presents an unanchored result as confirmed. Tests: `audit-screen.test.tsx`, browser check. **Open:** platform chain check.
 
 **Slice (2026-12-03): roles (FR-CON-004).** List, create, change, delete custom roles. Tests: `roles-screen.test.tsx`, browser check. **Open:** assignment (no read of current assignments), parent role.
+
+**Slice (2026-12-03): role assignment.** Roles of a user on the users screen (needs `role.read` and `role.assign`). Tests: `user-management.test.tsx`, browser check.

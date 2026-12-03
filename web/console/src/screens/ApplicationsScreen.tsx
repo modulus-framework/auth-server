@@ -268,7 +268,7 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
             if (!open) setPending(null);
           }}
           title={pending.kind === "deactivate" ? `Deactivate ${pending.application.name}?` : `New secret for ${pending.application.name}?`}
-          body={pending.kind === "deactivate" ? "Nobody can sign in through it and its tokens stop working. If it is the sign-in client of this Console or of the Account Portal, people lose access to that." : "The current secret keeps working for 24 hours, then only the new one."}
+          body={pending.kind === "deactivate" ? "Nobody can sign in through it and its tokens stop working. Deactivating the Account Portal's client closes the portal; the server refuses to deactivate the Console's own sign-in client." : "The current secret keeps working for 24 hours, then only the new one."}
           confirmationText={pending.application.name}
           confirmLabel={pending.kind === "deactivate" ? "Deactivate" : "Create new secret"}
           onConfirm={() => {

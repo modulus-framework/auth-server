@@ -72,6 +72,32 @@ public sealed class RoleQueries(IRoleReader reader, IPermissionAuthorizer author
         }
     }
 
+    /// <summary>The organization-scope roles one user or client holds directly, which is the set <c>putRoleAssignments</c> replaces. An unknown subject, or another organization's, holds none.</summary>
+    public async Task<Result<IReadOnlyList<RoleAssignmentDto>>> AssignmentsOfAsync(string? subjectType, string? subjectId, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("role.read", cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Denied());
+        }
+
+        var type = subjectType ?? "user";
+        if (type is not ("user" or "client") || !Guid.TryParse(subjectId, out var subject) || subject == Guid.Empty)
+        {
+            return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Validation("role.assignment_invalid", "Name one user or client."));
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var roles = await reader.RolesOfAsync(type, subject, cancellationToken);
+            return Result.Success<IReadOnlyList<RoleAssignmentDto>>([.. roles.Order(StringComparer.Ordinal).Select(r => new RoleAssignmentDto(subject, r))]);
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
     private static string Encode(string text) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static bool TryDecode(string cursor, out string text)

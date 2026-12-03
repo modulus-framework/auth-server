@@ -1,5 +1,5 @@
 // Roles (FR-CON-004, spec 013). Built-in roles cannot change. The permissions offered are those the organization's roles already carry, since the server has no permission list;
-// the server decides what the caller may grant. Assigning roles is not here: the server cannot say which roles a user holds, and an assignment replaces them all.
+// the server decides what the caller may grant. Roles are given to users on the users screen.
 import { createAdminRolesClient, type CsrfProvider, type Role } from "@synvro/shared/api";
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";

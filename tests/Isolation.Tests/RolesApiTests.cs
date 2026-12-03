@@ -155,6 +155,33 @@ public sealed class RolesApiTests(PostgresFixture pg) : IAsyncLifetime
 
     [Fact]
     [Trait("FR", "FR-AZ-001")]
+    [Trait("AS", "AS-AZ-01")]
+    [Trait("Category", "Isolation")]
+    public async Task The_roles_a_subject_holds_are_read_only_inside_their_own_organization_and_with_role_read()
+    {
+        var a = Client("a");
+        var user = Guid.CreateVersion7();
+        var other = Guid.CreateVersion7();
+        await SeedAsync(OrgA, user, "auditor");
+        await SeedAsync(OrgB, other, "auditor");
+
+        async Task<string[]> RolesAsync(string query) =>
+            [.. (await JsonAsync(await a.GetAsync(Url(OrgA, "/role-assignments?" + query)))).GetProperty("assignments").EnumerateArray().Select(x => x.GetProperty("roleRef").GetString()!)];
+
+        Assert.Equal(["auditor"], await RolesAsync($"subjectId={user}"));
+        Assert.Equal(["auditor"], await RolesAsync($"subjectType=user&subjectId={user}"));
+        Assert.Empty(await RolesAsync($"subjectType=client&subjectId={user}"));
+        Assert.Empty(await RolesAsync($"subjectId={other}"));
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await a.GetAsync(Url(OrgA, "/role-assignments"))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await a.GetAsync(Url(OrgA, "/role-assignments?subjectId=x"))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await a.GetAsync(Url(OrgA, $"/role-assignments?subjectType=group&subjectId={user}"))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await a.GetAsync(Url(OrgB, $"/role-assignments?subjectId={other}"))).StatusCode);
+        // The caller holds nothing in organization B.
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await Client("b").GetAsync(Url(OrgB, $"/role-assignments?subjectId={other}"))).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AZ-001")]
     [Trait("AS", "AS-AZ-02")]
     public async Task Role_assignments_are_replaced_as_a_set_and_the_last_owner_stays()
     {

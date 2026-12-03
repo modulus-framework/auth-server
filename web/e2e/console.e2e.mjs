@@ -240,6 +240,9 @@ try {
   await page.getByRole("button", { name: "Create user" }).click();
   await page.getByText("User clerk created. The invitation is queued for delivery.").waitFor();
   await page.getByRole("button", { name: "Manage clerk" }).click();
+  await page.getByRole("checkbox", { name: /auditor/i }).check();
+  await page.getByRole("button", { name: "Save roles" }).click();
+  await page.getByText("Roles saved.").waitFor();
   await snapshot("11b-user");
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("textbox", { name: /to confirm/ }).fill("clerk");

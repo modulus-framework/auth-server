@@ -82,6 +82,17 @@ public static class AuthorizationEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
+        g.MapGet("/role-assignments", async (Guid organizationId, string? subjectType, string? subjectId, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.AssignmentsOfAsync(subjectType, subjectId, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { assignments = result.Value });
+        });
+
         g.MapPut("/role-assignments", async (Guid organizationId, RoleAssignmentsRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))

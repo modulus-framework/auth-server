@@ -1,9 +1,9 @@
 // Actions on users (FR-CON-004, spec 004): create and invite, edit the name, lifecycle changes with a reason, require a password change. MFA reset is not offered: its contract takes a reason that the server does not read or audit.
 // What is offered follows the caller's permissions and the state machine; the server decides (FR-CON-002).
-import { createAdminUsersClient, type CsrfProvider } from "@synvro/shared/api";
+import { createAdminRolesClient, createAdminUsersClient, type CsrfProvider, type Role } from "@synvro/shared/api";
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../adminClient.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 
@@ -30,7 +30,7 @@ type Failure = { title: string; correlationId?: string };
 function useUserApi({ getCsrfToken, reauthenticate, refreshSession }: UserActionContext) {
   const clients = useMemo(() => {
     const options = { getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) };
-    return { users: createAdminUsersClient(options) };
+    return { users: createAdminUsersClient(options), roles: createAdminRolesClient(options) };
   }, [getCsrfToken]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -151,6 +151,73 @@ export function CreateUserForm(context: UserActionContext): ReactNode {
   );
 }
 
+/**
+ * The organization roles of one user. `putRoleAssignments` replaces the whole set, so the form appears only once the current set and every role are read, and keeps what is checked.
+ */
+function UserRoles({ userId, ...context }: UserActionContext & { userId: string }): ReactNode {
+  const { organizationId } = context;
+  const { roles, send, setNotice, busy, messages } = useUserApi(context);
+  const [offered, setOffered] = useState<Role[] | null>(null);
+  const [held, setHeld] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const current = await send(() => roles.GET("/admin/v1/organizations/{organizationId}/role-assignments", { params: { path: { organizationId }, query: { subjectType: "user", subjectId: userId } } }));
+      if (current?.data === undefined) return;
+      const all: Role[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await send(() => roles.GET("/admin/v1/organizations/{organizationId}/roles", { params: { path: { organizationId }, query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) } } }));
+        if (page?.data === undefined) return;
+        all.push(...page.data.items);
+        cursor = page.data.nextCursor ?? undefined;
+      } while (cursor !== undefined && !cancelled);
+      if (cancelled) return;
+      setHeld(current.data.assignments.map((a) => a.roleRef));
+      setOffered(all);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // `send` is new on every render; the load belongs to the user shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roles, organizationId, userId]);
+
+  async function save(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    const done = await send(() =>
+      roles.PUT("/admin/v1/organizations/{organizationId}/role-assignments", {
+        params: { path: { organizationId } },
+        body: { assignments: [...held].sort().map((roleId) => ({ subjectType: "user" as const, subjectId: userId, roleId })) },
+      }),
+    );
+    if (done !== null) setNotice("Roles saved.");
+  }
+
+  return (
+    <>
+      {messages}
+      {offered !== null && (
+        <form onSubmit={(e) => void save(e)}>
+          <fieldset>
+            <legend>Roles</legend>
+            {offered.map((r) => (
+              <label key={r.id}>
+                <input type="checkbox" checked={held.includes(r.id)} onChange={(e) => setHeld(e.target.checked ? [...held, r.id] : held.filter((x) => x !== r.id))} />
+                {r.name}
+              </label>
+            ))}
+          </fieldset>
+          <button type="submit" disabled={busy || held.length === 0}>
+            Save roles
+          </button>
+        </form>
+      )}
+    </>
+  );
+}
+
 type Transition = "suspend" | "activate" | "deactivate" | "unlock" | "archive" | "restore";
 type Dangerous = Transition | "require-password-change";
 
@@ -221,6 +288,7 @@ export function ManageUser({ user, close, ...context }: UserActionContext & { us
         {user.username} ({status})
       </h3>
       {messages}
+      {capabilities.includes("role.read") && capabilities.includes("role.assign") && <UserRoles {...context} userId={user.id} />}
       {capabilities.includes("user.update") && (
         <form onSubmit={(e) => void rename(e)}>
           <label>

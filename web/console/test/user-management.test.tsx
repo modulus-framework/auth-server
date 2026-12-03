@@ -20,7 +20,22 @@ const ok = (body: unknown, status = 200) => async ({ request }: { request: Reque
   return status === 204 ? new HttpResponse(null, { status }) : HttpResponse.json(body as never, { status });
 };
 
+const roles = "*/bff/api/organizations/t-1/roles";
+const assignments = "*/bff/api/organizations/t-1/role-assignments";
+
 const server = setupServer(
+  http.get(roles, ({ request }) =>
+    HttpResponse.json(
+      new URL(request.url).searchParams.has("cursor")
+        ? { items: [{ id: "r1", name: "Helpdesk", builtIn: false, permissions: [] }], nextCursor: null }
+        : { items: [{ id: "auditor", name: "Auditor", builtIn: true, permissions: [] }], nextCursor: "next" },
+    ),
+  ),
+  http.get(assignments, () => HttpResponse.json({ assignments: [{ subjectId: "u1", roleRef: "auditor" }] })),
+  http.put(assignments, async ({ request }) => {
+    calls.push({ method: "PUT", path: "/role-assignments", body: await request.json(), ifMatch: null });
+    return HttpResponse.json({ assignments: [] });
+  }),
   http.get(base, () => HttpResponse.json({ items: [jane, pat], nextCursor: null })),
   http.get(`${base}/u1`, () => HttpResponse.json(jane, { headers: { ETag: '"7"' } })),
   http.patch(`${base}/u1`, ok(jane)),
@@ -119,6 +134,30 @@ describe("user management [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save name" }));
     expect(await screen.findByText("Name saved.")).toBeTruthy();
     expect(calls[0]).toMatchObject({ method: "PATCH", ifMatch: '"7"', body: { displayName: "Jane D" } });
+  });
+
+  it("shows the roles a user holds and saves the whole set", async () => {
+    show(["role.read", "role.assign"]);
+    await manage("jane");
+    const auditorBox = await screen.findByRole("checkbox", { name: "Auditor" });
+    expect((auditorBox as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Helpdesk" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save roles" }));
+    expect(await screen.findByText("Roles saved.")).toBeTruthy();
+    expect(calls[0]!.body).toEqual({ assignments: [{ subjectType: "user", subjectId: "u1", roleId: "auditor" }, { subjectType: "user", subjectId: "u1", roleId: "r1" }] });
+
+    // The server takes no empty set.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Auditor" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Helpdesk" }));
+    expect((screen.getByRole("button", { name: "Save roles" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers no roles form when the current roles cannot be read", async () => {
+    server.use(http.get(assignments, () => HttpResponse.json({ status: 403, code: "authz.denied", title: "Not allowed" }, { status: 403 })));
+    show(["role.read", "role.assign"]);
+    await manage("jane");
+    expect((await screen.findByRole("alert")).textContent).toContain("Not allowed");
+    expect(screen.queryByRole("button", { name: "Save roles" })).toBeNull();
   });
 
   it("offers nothing without permission", async () => {
