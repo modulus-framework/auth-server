@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Template saves are versioned (2026-12-03, AS-NTF-11).** Full run: 2146 .NET tests, console 124, `check-all` pass. Compose checks not rerun for this change. **Not production ready:** see `security-integration-gaps.md` (G-41 and G-42 added). **Next:** G-42, then G-41 (needs owner acceptance of a breaking header).
+
 **Console credentials and layout (2026-12-03):** credential list, rotate, revoke (contract 008 draft.3, owner accepted; closes the question in the next note). Console has a grouped dark side navigation, compact tables and wider forms. Web tests console 124, account 32, shared 29; browser check passes. Credential rotate and revoke are not driven in a browser.
 
 **Console application editing and invitation status (2026-12-03):** web tests (console 123) and the browser check pass. **Awaiting owner:** the server has `GET .../applications/{appId}/credentials` but contract 008 does not, so credential list, rotate and revoke have no screen; the server returns neither post-logout URIs nor the back-channel `sessionRequired` flag, so both can only be overwritten.

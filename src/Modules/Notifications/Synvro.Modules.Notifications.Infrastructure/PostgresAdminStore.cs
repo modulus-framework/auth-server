@@ -86,10 +86,14 @@ public sealed class PostgresAdminStore(IDbSession session) : INotificationAdminS
         return new DeliveryPage(items, next);
     }
 
-    public async Task<int> SaveTemplateVersionAsync(string key, string locale, TemplateContent content, Guid? actorId, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<int?> SaveTemplateVersionAsync(string key, string locale, int expectedVersion, TemplateContent content, Guid? actorId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await using var upsert = Command("INSERT INTO notify.templates (id, organization_id, key, locale, current_version, created_at, updated_at) VALUES (@id, NULLIF(current_setting('app.organization_id', true), '')::uuid, @key, @locale, 1, @now, @now) ON CONFLICT (organization_id, key, locale) DO UPDATE SET current_version = notify.templates.current_version + 1, updated_at = @now, row_version = notify.templates.row_version + 1 RETURNING id, current_version, organization_id");
+        // One statement decides: of two saves from the same version, one finds no row to change.
+        await using var upsert = Command(expectedVersion == 0
+            ? "INSERT INTO notify.templates (id, organization_id, key, locale, current_version, created_at, updated_at) VALUES (@id, NULLIF(current_setting('app.organization_id', true), '')::uuid, @key, @locale, 1, @now, @now) ON CONFLICT (organization_id, key, locale) DO NOTHING RETURNING id, current_version, organization_id"
+            : "UPDATE notify.templates SET current_version = current_version + 1, updated_at = @now, row_version = row_version + 1 WHERE key = @key AND locale = @locale AND current_version = @expected RETURNING id, current_version, organization_id");
         upsert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        upsert.Parameters.AddWithValue("expected", expectedVersion);
         upsert.Parameters.AddWithValue("key", key);
         upsert.Parameters.AddWithValue("locale", locale);
         upsert.Parameters.AddWithValue("now", now);
@@ -98,7 +102,11 @@ public sealed class PostgresAdminStore(IDbSession session) : INotificationAdminS
         int version;
         await using (var r = await upsert.ExecuteReaderAsync(cancellationToken))
         {
-            await r.ReadAsync(cancellationToken);
+            if (!await r.ReadAsync(cancellationToken))
+            {
+                return null;
+            }
+
             templateId = r.GetGuid(0);
             version = r.GetInt32(1);
             organizationId = r.GetGuid(2);

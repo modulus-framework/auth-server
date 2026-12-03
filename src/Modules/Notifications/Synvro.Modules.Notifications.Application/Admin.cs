@@ -32,7 +32,8 @@ public interface INotificationAdminStore
 
     Task<DeliveryPage> ListDeliveriesAsync(string? status, int limit, string? cursor, CancellationToken cancellationToken);
 
-    Task<int> SaveTemplateVersionAsync(string key, string locale, TemplateContent content, Guid? actorId, DateTimeOffset now, CancellationToken cancellationToken);
+    /// <summary>Saves version <paramref name="expectedVersion"/> + 1 (0 = nothing saved yet). Null when that is no longer the current version.</summary>
+    Task<int?> SaveTemplateVersionAsync(string key, string locale, int expectedVersion, TemplateContent content, Guid? actorId, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<TemplateDto?> FindTemplateAsync(string key, string locale, CancellationToken cancellationToken);
 }
@@ -129,7 +130,7 @@ public sealed class PutEmailSettingsHandler(INotificationAdminStore store, IOrga
     private static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 }
 
-public sealed record PutTemplateCommand(string Key, string Locale, TemplateContent Content)
+public sealed record PutTemplateCommand(string Key, string Locale, TemplateContent Content, int? IfMatch = null)
     : ICommand<TemplateDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<TemplateDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "notification.template.update";
@@ -158,8 +159,17 @@ public sealed class PutTemplateHandler(INotificationAdminStore store, ITemplateV
             return Result.Failure<TemplateDto>(Error.Validation("notification.template_invalid", "The template is not allowed.", [.. errors.Select(e => new ErrorDetail("template", "invalid", e))]));
         }
 
+        if (command.IfMatch is not { } expected)
+        {
+            return Result.Failure<TemplateDto>(Error.Validation("notification.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
         var now = clock.UtcNow;
-        var version = await store.SaveTemplateVersionAsync(command.Key, locale, command.Content, actor.Actor.Id, now, cancellationToken);
+        if (await store.SaveTemplateVersionAsync(command.Key, locale, expected, command.Content, actor.Actor.Id, now, cancellationToken) is not { } version)
+        {
+            return Result.Failure<TemplateDto>(Error.PreconditionFailed("notification.stale_version", "The template was changed by someone else; reload and retry."));
+        }
+
         return Result.Success(new TemplateDto(command.Key, locale, command.Content.Subject, command.Content.BodyHtml, command.Content.BodyText, version, IsSystem: false, UpdatedAt: now));
     }
 }

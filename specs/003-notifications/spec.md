@@ -43,6 +43,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-NTF-03 [FR-NTF-002] Given the same (template, subject, dedupe_key) queued twice, when processed, then one message is sent.
 - AS-NTF-04 [FR-NTF-003] Given a template referencing a non-allow-listed variable or filter, when saved, then 422 and the template is not stored.
 - AS-NTF-10 [FR-NTF-003] Given a verification, reset or enrollment template that could send its link to another server (another element or attribute, another address, text joined to the link, logic around it, an encoded address), when saved or previewed, then 422 and nothing is stored; the system templates pass; a stored one that fails is not sent.
+- AS-NTF-11 [FR-NTF-003] Given two administrators who read the same template, when both save, then the first is stored and the second gets 412 and changes nothing; a save without `If-Match` is 422. `"0"` names the built-in template, before any save.
 - AS-NTF-05 [FR-NTF-003] Given a user locale without a template, when sending, then fallback goes locale → organization default → en.
 - AS-NTF-06 [FR-NTF-004] Given a delivered password-reset email, when notification history is read, then metadata only is present and no token or link.
 - AS-NTF-09 [FR-NTF-001] Given an administrator without a recent second factor, when they change the organization's mail server settings or a template, then 403 `auth.step_up_required` and nothing changes (owner decision 2026-11-25: whoever controls either can read or redirect password-reset links).

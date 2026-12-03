@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: module 003, the server now enforces `If-Match` on templates (no contract change)
+- **Reason:** the contract required it; the server ignored it. **Breaking for a caller that omitted it** (422 now; 412 when stale). The Console already sent it.
+
 ## 2026-12-03: module 008, the credential list is described (additive)
 - **Accepted by:** the owner, 2026-12-03 (the server had the operation, the contract did not).
 - `draft.2` to `draft.3`: `GET .../applications/{appId}/credentials` and `CredentialInfo`, as the server answers (a bare array, never a secret). Gate: OK. No server change.

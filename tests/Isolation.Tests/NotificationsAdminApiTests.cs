@@ -146,7 +146,7 @@ public class NotificationsAdminApiTests(PostgresFixture pg)
         await Send(HttpMethod.Put, $"/admin/v1/organizations/{{org}}/notifications/email", Email, emailBody, null, 200);
         await Send(HttpMethod.Get, $"/admin/v1/organizations/{{org}}/notifications/email", Email, null, null, 200);
         var templateRoute = $"/admin/v1/organizations/{{org}}/templates/{TemplateKeys.Reset}/en";
-        await Send(HttpMethod.Put, templateRoute, TemplatePath, new { subject = "Reset", bodyHtml = "<p>Hi</p>" }, null, 200);
+        await Send(HttpMethod.Put, templateRoute, TemplatePath, new { subject = "Reset", bodyHtml = "<p>Hi</p>" }, "\"0\"", 200);
         await Send(HttpMethod.Get, templateRoute, TemplatePath, null, null, 200);
         await Send(HttpMethod.Post, templateRoute + ":preview", TemplatePath + ":preview", new { subject = "Reset", bodyHtml = "<p>Hi</p>" }, null, 200);
         await Send(HttpMethod.Get, "/admin/v1/organizations/{org}/notifications/deliveries", "/admin/v1/organizations/{organizationId}/notifications/deliveries", null, null, 200);
@@ -254,15 +254,15 @@ public class NotificationsAdminApiTests(PostgresFixture pg)
         var org = Guid.CreateVersion7();
         var url = $"/admin/v1/organizations/{org}/templates/{TemplateKeys.Reset}/en";
 
-        using (var bad = await client.SendAsync(Request(HttpMethod.Put, url, org, new { subject = "Hi", bodyHtml = "{{ secret_key }}" })))
+        using (var bad = await client.SendAsync(Request(HttpMethod.Put, url, org, new { subject = "Hi", bodyHtml = "{{ secret_key }}" }, "\"0\"")))
         {
             Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
         }
 
         Assert.Equal(0, await CountAsync("SELECT count(*) FROM notify.templates WHERE organization_id = @o", ("o", org)));
 
-        using var first = await client.SendAsync(Request(HttpMethod.Put, url, org, new { subject = "Reset", bodyHtml = "<a href=\"{{ link }}\">go</a>" }));
-        using var second = await client.SendAsync(Request(HttpMethod.Put, url, org, new { subject = "Reset 2", bodyHtml = "<a href=\"{{ link }}\">go</a>" }));
+        using var first = await client.SendAsync(Request(HttpMethod.Put, url, org, new { subject = "Reset", bodyHtml = "<a href=\"{{ link }}\">go</a>" }, "\"0\""));
+        using var second = await client.SendAsync(Request(HttpMethod.Put, url, org, new { subject = "Reset 2", bodyHtml = "<a href=\"{{ link }}\">go</a>" }, first.Headers.ETag!.Tag));
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(2, (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt32());
 
@@ -272,6 +272,39 @@ public class NotificationsAdminApiTests(PostgresFixture pg)
 
         using var system = await client.SendAsync(Request(HttpMethod.Get, $"/admin/v1/organizations/{org}/templates/{TemplateKeys.Verification}/en", org));
         Assert.True((await system.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isSystem").GetBoolean());
+    }
+
+    [Fact]
+    [Trait("FR", "FR-NTF-003")]
+    [Trait("AS", "AS-NTF-11")]
+    public async Task A_template_save_names_the_version_read_so_a_later_save_cannot_silently_replace_another()
+    {
+        using var host = await StartAsync();
+        var client = host.GetTestClient();
+        var org = Guid.CreateVersion7();
+        var url = $"/admin/v1/organizations/{org}/templates/{TemplateKeys.Reset}/en";
+        object Body(string subject) => new { subject, bodyHtml = "<a href=\"{{ link }}\">go</a>" };
+        async Task<(HttpStatusCode Status, string? ETag)> Put(string subject, string? ifMatch)
+        {
+            using var response = await client.SendAsync(Request(HttpMethod.Put, url, org, Body(subject), ifMatch));
+            return (response.StatusCode, response.Headers.ETag?.Tag);
+        }
+
+        string readEtag;
+        using (var read = await client.SendAsync(Request(HttpMethod.Get, url, org)))
+        {
+            readEtag = read.Headers.ETag!.Tag;
+        }
+
+        Assert.Equal("\"0\"", readEtag);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Put("no header", null)).Status);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await Put("ahead", "\"1\"")).Status);
+        var first = await Put("first", readEtag);
+        Assert.Equal((HttpStatusCode.OK, "\"1\""), (first.Status, first.ETag));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await Put("also from 0", readEtag)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Put("second", first.ETag)).Status);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await Put("stale", first.ETag)).Status);
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM notify.template_versions WHERE organization_id = @o", ("o", org)));
     }
 
     [Fact]

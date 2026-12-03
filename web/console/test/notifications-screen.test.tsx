@@ -70,6 +70,7 @@ describe("email [FR=FR-CON-004]", () => {
     expect(view.container.querySelector("pre p")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Save template" }));
     expect(await screen.findByText("Template saved.")).toBeTruthy();
+    expect(calls.at(-1)!.ifMatch).toBe('"1"');
   });
 
   it("offers no save without the permission", async () => {

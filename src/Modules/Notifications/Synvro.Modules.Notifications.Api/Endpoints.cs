@@ -42,10 +42,10 @@ public static class NotificationEndpoints
         g.MapGet("/notifications/deliveries", async (Guid organizationId, string? status, int? limit, string? cursor, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListDeliveriesAsync(status, limit, cursor, ct)));
 
-        g.MapGet("/templates/{key}/{locale}", async (Guid organizationId, string key, string locale, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.GetTemplateAsync(key, locale, ct)));
+        g.MapGet("/templates/{key}/{locale}", async (Guid organizationId, string key, string locale, HttpResponse response, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Versioned(response, await queries.GetTemplateAsync(key, locale, ct)));
 
-        g.MapPut("/templates/{key}/{locale}", async (Guid organizationId, string key, string locale, TemplateWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPut("/templates/{key}/{locale}", async (Guid organizationId, string key, string locale, TemplateWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
@@ -54,7 +54,7 @@ public static class NotificationEndpoints
 
             return body?.Subject is null || body.BodyHtml is null
                 ? ProblemResults.From(Error.Validation("notification.template_invalid", "Subject and bodyHtml are required."))
-                : Map(await bus.SendAsync(new PutTemplateCommand(key, locale, new TemplateContent(body.Subject, body.BodyHtml, body.BodyText)), ct));
+                : Versioned(http.HttpContext.Response, await bus.SendAsync(new PutTemplateCommand(key, locale, new TemplateContent(body.Subject, body.BodyHtml, body.BodyText), IfMatch(http)), ct));
         });
 
         g.MapPost("/templates/{key}/{locale}:preview", async (Guid organizationId, string key, string locale, TemplateWriteRequest? body, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
@@ -81,6 +81,16 @@ public static class NotificationEndpoints
             httpContext.Response.Headers.ETag = $"\"{body.RowVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"";
             await Results.Ok(body with { RowVersion = 0 }).ExecuteAsync(httpContext);
         }
+    }
+
+    private static IResult Versioned(HttpResponse response, Result<TemplateDto> result)
+    {
+        if (result.IsSuccess)
+        {
+            response.Headers.ETag = $"\"{result.Value.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"";
+        }
+
+        return Map(result);
     }
 
     private static int? IfMatch(HttpRequest http)
