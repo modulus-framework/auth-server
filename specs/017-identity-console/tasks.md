@@ -54,3 +54,5 @@
 **Slice (2026-12-03): MFA reset and platform administrators.** Tests: `user-management.test.tsx`, `platform-admins-screen.test.tsx`, browser check. **Open:** admin role and status change (no version in any response).
 
 **Slice (2026-12-03): role assignment.** Roles of a user on the users screen (needs `role.read` and `role.assign`). Tests: `user-management.test.tsx`, browser check.
+
+**Slice (2026-12-03): email (FR-CON-004).** Settings, templates, deliveries. Tests: `notifications-screen.test.tsx`, browser check.

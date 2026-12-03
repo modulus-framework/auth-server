@@ -13,6 +13,7 @@ import type { paths as sessionsPaths } from "./schema-sessions.js";
 import type { paths as mfaPaths } from "./schema-mfa.js";
 import type { paths as auditPaths } from "./schema-audit.js";
 import type { paths as consentPaths } from "./schema-consent.js";
+import type { paths as adminNotificationsPaths } from "./schema-admin-notifications.js";
 import type { paths as adminKeysPaths } from "./schema-admin-keys.js";
 import type { components as adminRolesComponents, paths as adminRolesPaths } from "./schema-admin-roles.js";
 import type { paths as adminApplicationsPaths } from "./schema-admin-applications.js";
@@ -26,6 +27,7 @@ export type AdminUsersPaths = adminUsersPaths;
 export type SessionsPaths = sessionsPaths;
 export type MfaPaths = mfaPaths;
 export type AuditPaths = auditPaths;
+export type AdminNotificationsPaths = adminNotificationsPaths;
 export type AdminKeysPaths = adminKeysPaths;
 export type ConsentPaths = consentPaths;
 
@@ -54,6 +56,9 @@ export function createAdminRolesClient(options: BffClientOptions) {
 }
 export function createAdminKeysClient(options: BffClientOptions) {
   return createBffClient<adminKeysPaths>(options);
+}
+export function createAdminNotificationsClient(options: BffClientOptions) {
+  return createBffClient<adminNotificationsPaths>(options);
 }
 export function createAuditClient(options: BffClientOptions) {
   return createBffClient<auditPaths>(options);

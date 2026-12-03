@@ -1,0 +1,618 @@
+openapi: 3.1.0
+info:
+  title: Synvro Notifications API
+  version: 1.0.0-draft.3
+  description: |-
+    Per-organization SMTP settings (secret by reference), localised sandboxed templates, delivery history and retry.
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match, camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://{organizationHost}
+    variables:
+      organizationHost:
+        default: acme.auth.localhost
+tags:
+  - name: Notifications
+paths:
+  /admin/v1/organizations/{organizationId}/notifications/email:
+    get:
+      tags:
+        - Notifications
+      operationId: getEmailSettings
+      summary: Get SMTP settings (password never returned)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: notification.settings.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmtpSettings'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      tags:
+        - Notifications
+      operationId: putEmailSettings
+      summary: Replace SMTP settings
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: notification.settings.update
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmtpSettings'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmtpSettings'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/templates/{key}/{locale}:
+    get:
+      tags:
+        - Notifications
+      operationId: getTemplate
+      summary: Get a template version
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: locale
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: notification.template.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      tags:
+        - Notifications
+      operationId: putTemplate
+      summary: Save a template (422 if it uses a non-allow-listed variable or filter)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: locale
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: notification.template.update
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateWrite'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/templates/{key}/{locale}:preview:
+    post:
+      tags:
+        - Notifications
+      operationId: previewTemplate
+      summary: Render a preview in the sandbox
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: locale
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: notification.template.read
+      x-organization-scoped: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateWrite'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/notifications/deliveries:
+    get:
+      tags:
+        - Notifications
+      operationId: listDeliveries
+      summary: Delivery history (metadata only)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: notification.delivery.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageDelivery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  schemas:
+    SmtpSettings:
+      type: object
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+        security:
+          type: string
+          enum:
+            - none
+            - starttls
+            - tls
+        username:
+          type:
+            - string
+            - 'null'
+        passwordRef:
+          type:
+            - string
+            - 'null'
+        fromAddress:
+          type: string
+          format: email
+        fromName:
+          type:
+            - string
+            - 'null'
+        enabled:
+          type: boolean
+      required:
+        - host
+        - port
+        - security
+        - fromAddress
+        - enabled
+    Template:
+      type: object
+      properties:
+        key:
+          type: string
+        locale:
+          type: string
+        subject:
+          type: string
+        bodyHtml:
+          type: string
+        bodyText:
+          type:
+            - string
+            - 'null'
+        version:
+          type: integer
+        isSystem:
+          type: boolean
+          description: True while the template is the built-in system one (no organization version saved yet).
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the organization last saved this template; null for a built-in system template.
+      required:
+        - key
+        - locale
+        - subject
+        - bodyHtml
+        - version
+    TemplateWrite:
+      type: object
+      properties:
+        subject:
+          type: string
+        bodyHtml:
+          type: string
+        bodyText:
+          type:
+            - string
+            - 'null'
+      required:
+        - subject
+        - bodyHtml
+    PreviewResult:
+      type: object
+      properties:
+        subject:
+          type: string
+        bodyHtml:
+          type: string
+        bodyText:
+          type:
+            - string
+            - 'null'
+      required:
+        - subject
+        - bodyHtml
+    Delivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        template:
+          type: string
+        locale:
+          type: string
+        recipientFingerprint:
+          type: string
+          description: First 6 bytes (hex) of the salted recipient hash; enough to tell recipients apart, useless to recover an address.
+        status:
+          type: string
+          enum:
+            - Queued
+            - Sent
+            - Failed
+            - DeadLettered
+        attempts:
+          type: integer
+        nextAttemptAt:
+          type: string
+          format: date-time
+        error:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - template
+        - locale
+        - recipientFingerprint
+        - status
+        - attempts
+        - createdAt
+    PageDelivery:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Opaque cursor; null on the last page.
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+        - traceId
+        - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable code, e.g. organization.slug_taken, user.last_owner, rate_limit.exceeded.
+        traceId:
+          type: string
+        correlationId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+              - field
+              - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by the Platform Organization (admin API) or the organization host (account API, authz.evaluate with client credentials).
+  parameters:
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Organization identifier (UUIDv7).
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9._-]{8,64}$
+      description: Accepted if well-formed, otherwise generated; echoed in the response.
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+      description: ETag of the version being modified.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Opaque cursor from a previous response.
+  headers:
+    ETag:
+      schema:
+        type: string
+      description: Version of the resource (derived from row_version).
+    RetryAfter:
+      schema:
+        type: integer
+      description: Seconds to wait.
+  responses:
+    BadRequest:
+      description: Malformed request (code `request.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Missing or invalid credentials (code `auth.unauthenticated`), or step-up required (`auth.step_up_required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Authenticated but not permitted (`authz.denied`; denial is audited) or antiforgery failure on a BFF call (`csrf.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Resource not found, or belongs to another organization (never revealed).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: State conflict (for example `user.last_owner`, `organization.slug_taken`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: Semantically invalid (`validation.failed`, `idempotency.key_reuse`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Rate limited (`rate_limit.exceeded`).
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Dependency unavailable or maintenance mode (`service.unavailable`, `platform.maintenance`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionFailed:
+      description: If-Match does not match the current version (`concurrency.stale`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

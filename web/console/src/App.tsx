@@ -8,6 +8,7 @@ import { redirectToLogin, useSession, type BffUser, type Session } from "./sessi
 import { RolesScreen } from "./screens/RolesScreen.js";
 import { PlatformAdminsScreen } from "./screens/PlatformAdminsScreen.js";
 import { KeysScreen } from "./screens/KeysScreen.js";
+import { NotificationsScreen } from "./screens/NotificationsScreen.js";
 import { AuditScreen } from "./screens/AuditScreen.js";
 import { ApplicationsScreen } from "./screens/ApplicationsScreen.js";
 import { DashboardScreen } from "./screens/DashboardScreen.js";
@@ -106,6 +107,18 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           organizationId={user.organization.id}
           canRotate={user.capabilities.includes("key.rotate")}
           canRevoke={user.capabilities.includes("key.revoke")}
+        />
+      );
+    case "notifications":
+      return (
+        <NotificationsScreen
+          getCsrfToken={getCsrfToken}
+          refreshSession={refreshSession}
+          organizationId={user.organization.id}
+          canSaveSettings={user.capabilities.includes("notification.settings.update")}
+          canReadTemplates={user.capabilities.includes("notification.template.read")}
+          canSaveTemplates={user.capabilities.includes("notification.template.update")}
+          canReadDeliveries={user.capabilities.includes("notification.delivery.read")}
         />
       );
     case "audit":

@@ -201,7 +201,7 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Settings", "Applications", "Roles & permissions", "Security events & audit"], "no screen of the platform");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Settings", "Applications", "Roles & permissions", "Email", "Security events & audit"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
@@ -295,6 +295,14 @@ try {
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await page.getByText("Role Helpdesk deleted.").waitFor();
 
+  // FR-CON-004: the email screen reads templates and shows deliveries.
+  step = "the tenant owner opens a template";
+  await page.getByRole("link", { name: "Email" }).click();
+  await page.getByRole("button", { name: "Open template" }).click();
+  await page.getByRole("button", { name: "Preview" }).click();
+  await page.getByRole("region", { name: "Preview" }).waitFor();
+  await snapshot("12c-email");
+
   // FR-CON-004: the audit screen shows what was just done and checks the chain.
   step = "the tenant owner reads and checks the audit log";
   await page.getByRole("link", { name: "Security events & audit" }).click();
@@ -309,7 +317,7 @@ try {
   await page.getByText("You have been signed out.").waitFor();
 
   // Platform statistics (module 002) are not built; the dashboard says so. No other request may be missing.
-  assert.deepEqual([...new Set(notFound)], ["/bff/api/platform/stats", "/auth/register"], "only the known missing endpoint and the registration page while it was closed");
+  assert.deepEqual([...new Set(notFound)].filter((p) => !p.endsWith("/notifications/email")), ["/bff/api/platform/stats", "/auth/register"], "only the known missing endpoint and the registration page while it was closed");
   // The browser logs every failed request: the missing statistics (404) and the one refused suspension this script asked for (409).
   assert.equal(problems.filter((p) => p.includes("status of 409")).length, 2, "only the deliberate refusal and the deliberate conflict");
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));

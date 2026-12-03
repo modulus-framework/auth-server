@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Console email (2026-12-03):** mail server settings, templates (preview shown as text), deliveries. Web tests (console 110) and the browser check pass. **Found:** `PUT templates` requires `If-Match` in contract 003 and the server ignores it, so a later save silently wins.
+
 **Console signing keys and administrator changes (2026-12-03):** keys list, rotate, revoke; platform administrator role change and disable (the server now gives the version). The two items listed below as open for the owner are closed.
 
 **Console MFA reset and platform administrators (2026-12-03):** MFA reset added (010 takes no body now). Platform administrators: list, invite, resend. Web tests (console 102) and the browser check pass. **Open, for the owner:** (1) `PATCH platform/admins` needs `If-Match` and no response gives the version, so role change and disable cannot be done by any client; the 002 contract also requires `email` and `createdAt`, never sent; (2) `GET keys` returns a bare array where contract 006 says `{items, nextCursor}`, so the signing keys screen is not built. Not yet built: signing keys, notifications and templates, legal hold, owner recovery.

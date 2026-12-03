@@ -31,6 +31,7 @@ export const en: Catalog = {
   "nav.identityProviders": "Identity providers",
   "nav.sessions": "Sessions & devices",
   "nav.keys": "Keys",
+  "nav.notifications": "Email",
   "nav.audit": "Security events & audit",
   "section.profile": "Profile",
   "section.password": "Password",

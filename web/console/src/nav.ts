@@ -24,11 +24,12 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { id: "idps", path: "/identity-providers", labelKey: "nav.identityProviders", capability: "idp.read" },
   { id: "sessions", path: "/sessions", labelKey: "nav.sessions", capability: "session.read" },
   { id: "keys", path: "/keys", labelKey: "nav.keys", capability: "key.read" },
+  { id: "notifications", path: "/notifications", labelKey: "nav.notifications", capability: "notification.settings.read" },
   { id: "audit", path: "/audit", labelKey: "nav.audit", capability: "audit.read" },
 ];
 
 /** The screens that exist. A route without a screen is not offered, so the menu never promises what is not built. */
-const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users", "settings", "applications", "audit", "roles", "admins", "keys"]);
+const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users", "settings", "applications", "audit", "roles", "admins", "keys", "notifications"]);
 
 /** `capabilities`: everything the caller may do here. `platformCapabilities`: what they may do as a platform caller (empty on a tenant's host). */
 export function visibleRoutes(capabilities: readonly string[], platformCapabilities: readonly string[]): ConsoleRoute[] {
