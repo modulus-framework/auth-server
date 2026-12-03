@@ -13,6 +13,8 @@ import type { paths as sessionsPaths } from "./schema-sessions.js";
 import type { paths as mfaPaths } from "./schema-mfa.js";
 import type { paths as auditPaths } from "./schema-audit.js";
 import type { paths as consentPaths } from "./schema-consent.js";
+import type { paths as adminApplicationsPaths } from "./schema-admin-applications.js";
+import type { components as adminApplicationsComponents } from "./schema-admin-applications.js";
 
 export type ConsolePaths = consolePaths;
 export type AccountPaths = accountPaths;
@@ -38,6 +40,10 @@ export function createSessionsClient(options: BffClientOptions) {
 }
 export function createConsentClient(options: BffClientOptions) {
   return createBffClient<consentPaths>(options);
+}
+export type Application = adminApplicationsComponents["schemas"]["Application"];
+export function createAdminApplicationsClient(options: BffClientOptions) {
+  return createBffClient<adminApplicationsPaths>(options);
 }
 export function createAuditClient(options: BffClientOptions) {
   return createBffClient<auditPaths>(options);

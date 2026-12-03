@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Applications, scopes and resources API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: 'OAuth client registration and credentials, redirect/logout URIs and origins (exact match, no wildcards),
     per-application policy, scopes and resources (audiences).
 
@@ -49,7 +49,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Application'
+                $ref: '#/components/schemas/CreatedApplication'
           headers:
             Location:
               schema:
@@ -1251,16 +1251,20 @@ components:
           type: array
           items:
             type: string
-        scopes:
+        allowedScopes:
           type: array
           items:
             type: string
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
+        redirectUris:
+          type: array
+          items:
+            type: string
+        backchannelLogoutUri:
+          type:
+          - string
+          - 'null'
+        mfaRequired:
+          type: boolean
       required:
       - id
       - clientId
@@ -1270,9 +1274,21 @@ components:
       - firstParty
       - consentMode
       - grantTypes
-      - scopes
-      - createdAt
-      - updatedAt
+      - allowedScopes
+      - redirectUris
+      - mfaRequired
+    CreatedApplication:
+      type: object
+      properties:
+        application:
+          $ref: '#/components/schemas/Application'
+        clientSecret:
+          type:
+          - string
+          - 'null'
+          description: In this response only; null for a client that cannot keep a secret.
+      required:
+      - application
     ApplicationCreate:
       type: object
       properties:
@@ -1353,8 +1369,11 @@ components:
         expiresAt:
           type: string
           format: date-time
-      required:
-      - kind
+        overlapHours:
+          type: integer
+          minimum: 0
+          maximum: 168
+          description: How long the earlier secret keeps working; 24 when absent, 0 ends it at once.
     Credential:
       type: object
       properties:

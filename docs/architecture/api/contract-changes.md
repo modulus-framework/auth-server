@@ -2,6 +2,13 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: module 008, the contract now describes what the server returns (breaking in the contract only)
+- **Accepted by:** the owner, 2026-12-03 ("Contract follows server").
+- **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`. No server change: no client could have relied on the removed properties, which were never sent.
+- **Changed:** `Application` has `allowedScopes` (was `scopes`), `redirectUris`, `backchannelLogoutUri` and `mfaRequired`, and no `createdAt`/`updatedAt`. `createApplication` answers 201 `CreatedApplication` (`application`, `clientSecret`). `CredentialCreate` takes `overlapHours`; `kind` is no longer required.
+- **Gate output** (`openapi-diff`, 26 violations, not suppressed): `response ... property 'scopes' was removed`, `'createdAt'`, `'updatedAt'` on the list, get, patch, activate, deactivate and create responses; on `POST .../applications` 201 also `'id'`, `'clientId'`, `'name'`, `'type'`, `'status'`, `'firstParty'`, `'consentMode'`, `'grantTypes'` (now under `application`). CI comparing a pull request with an older base will report the same.
+- **Not checked:** the other response schemas of module 008 against the server.
+
 ## 2026-12-03: modules 008 and 012, consent in the authorization flow (additive)
 - **Accepted by:** the owner, 2026-12-03 (consent mode on applications; 365 day consent; system clients never recorded).
 - **Contract versions:** 008 raised by one draft; 012 `1.0.0-draft` to `1.0.0-draft.1`.
