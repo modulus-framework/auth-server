@@ -272,3 +272,11 @@ p[role="status"] {
   border-radius: var(--radius);
   padding: 0.5rem 0.75rem;
 }
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
