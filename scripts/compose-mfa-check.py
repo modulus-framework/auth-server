@@ -101,6 +101,16 @@ def scenario(base):
         status, _, answer = Browser(base).request(path, body={} if body is None else body, headers=headers, method=method)
         return status, answer
 
+    def etag_of(path, headers):
+        return Browser(base).request(path, headers=headers, method="GET")[1].get("ETag")
+
+    def assign(headers, body):
+        """A role save names the version read (G-41)."""
+        subject = body["assignments"][0]
+        read = f"{admin_api}/role-assignments?subjectType={subject['subjectType']}&subjectId={subject['subjectId']}"
+        etag = Browser(base).request(read, headers=headers, method="GET")[1].get("ETag")
+        return call(f"{admin_api}/role-assignments", {**headers, "If-Match": etag}, "PUT", body)
+
     def create(path, body):
         return call(path, {**elevated, "Idempotency-Key": "check-" + secrets.token_hex(6)}, "POST", body)
 
@@ -121,7 +131,7 @@ def scenario(base):
         return status, body
 
     assignments = admin_api + "/role-assignments"
-    status, answer = call(assignments, elevated, "PUT", {"assignments": [{"subjectType": "client", "subjectId": bot_id, "roleId": "organization-owner"}]})
+    status, answer = assign(elevated, {"assignments": [{"subjectType": "client", "subjectId": bot_id, "roleId": "organization-owner"}]})
     check(status == 200, f"assigning the machine client its role answered {status}: {answer}")
     status, body = client_token(bot_secret)
     check(status == 200, f"machine token answered {status}")
@@ -171,9 +181,9 @@ def scenario(base):
         check(status == 403 and '"auth.step_up_required"' in answer, f"a machine client must not {what}, got {status}: {answer}")
 
     # The owner can, through the ordinary API and ordinary authorization.
-    status, answer = call(assignments, elevated, "PUT", grant)
+    status, answer = assign(elevated, grant)
     check(status == 200, f"the owner's role assignment answered {status}: {answer}")
-    status, answer = call(assignments, elevated, "PUT", {"assignments": [{"subjectType": "user", "subjectId": owner_id, "roleId": "auditor"}]})
+    status, answer = assign(elevated, {"assignments": [{"subjectType": "user", "subjectId": owner_id, "roleId": "auditor"}]})
     check(status == 409 and '"owner.last_owner"' in answer, f"the only human owner must not be removable while a service client also owns the organization, got {status}: {answer}")
 
     reset_correlation = "mfa-check-reset-" + secrets.token_hex(8)

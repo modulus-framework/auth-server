@@ -126,6 +126,8 @@ internal sealed class InMemoryOrganizationRepository : IOrganizationRepository
 
     public Task<IReadOnlyList<ReservedSlugDto>> ListReservedSlugsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<ReservedSlugDto>>(ReservedList);
 
+    public Task LockReservedSlugsAsync(CancellationToken ct) => Task.CompletedTask;
+
     public Task ReplaceReservedSlugsAsync(IReadOnlyList<ReservedSlugDto> slugs, CancellationToken ct)
     {
         ReservedList = [.. slugs];

@@ -334,17 +334,33 @@ public class ApiTests
 
     [Fact]
     [Trait("FR", "FR-RLM-008")]
+    [Trait("AS", "AS-RLM-49")]
     public async Task The_reserved_slug_list_can_be_listed_and_replaced()
     {
         await using var s = await StartAsync(allowed: true);
         var list = ProtectedSlugs.All.Select(x => new ReservedSlugDto(x, "platform", null)).ToList();
 
-        var put = await s.Client.PutAsJsonAsync("/admin/v1/reserved-slugs", list);
+        async Task<HttpResponseMessage> Put(List<ReservedSlugDto> body, string? ifMatch)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, "/admin/v1/reserved-slugs") { Content = JsonContent.Create(body) };
+            if (ifMatch is not null)
+            {
+                request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+            }
+
+            return await s.Client.SendAsync(request);
+        }
+
+        var read = (await s.Client.GetAsync("/admin/v1/reserved-slugs")).Headers.ETag!.Tag;
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Put(list, null)).StatusCode);
+        var put = await Put(list, read);
+        // A second save from the version read before the first changes nothing (AS-RLM-49).
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await Put([.. list, new ReservedSlugDto("late", "x", null)], read)).StatusCode);
         var get = await s.Client.GetAsync("/admin/v1/reserved-slugs");
 
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal(ProtectedSlugs.All.Count, (await JsonAsync(get)).GetProperty("items").GetArrayLength());
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await s.Client.PutAsJsonAsync("/admin/v1/reserved-slugs", new List<ReservedSlugDto>())).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Put([], put.Headers.ETag!.Tag)).StatusCode);
     }
 
     [Fact]

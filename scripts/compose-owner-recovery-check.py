@@ -68,8 +68,13 @@ class Person:
         console.finish(self.browser, return_url)
         self.me = console.user_of(self.browser)
 
-    def call(self, path, body=None, method="GET", key=None):
+    def etag(self, path):
+        return self.request("/bff/api/" + path, headers={}, method="GET")[1].get("ETag")
+
+    def call(self, path, body=None, method="GET", key=None, if_match=None):
         headers = {"X-CSRF-Token": self.me["csrfToken"], "Origin": self.origin, "Sec-Fetch-Site": "same-origin"} if method != "GET" else {}
+        if if_match:
+            headers["If-Match"] = if_match
         if key:
             headers["Idempotency-Key"] = key
         status, _, answer = self.request("/bff/api/" + path, body={} if body is None and method == "POST" else body, headers=headers, method=method)
@@ -222,7 +227,7 @@ def scenario(base):
     # 6. The new owner takes the owner role from the earlier one with the ordinary operation (R007).
     newcomer.sign_in(newcomer_email, PASSWORD)
     first_id = sql(f"select id from users.users where organization_id='{tenant}' and username='{first_email}'")
-    status, body = newcomer.call(f"organizations/{tenant}/role-assignments", {"assignments": [{"subjectType": "user", "subjectId": first_id, "roleId": "auditor"}]}, "PUT")
+    status, body = newcomer.call(f"organizations/{tenant}/role-assignments", {"assignments": [{"subjectType": "user", "subjectId": first_id, "roleId": "auditor"}]}, "PUT", if_match=newcomer.etag(f"organizations/{tenant}/role-assignments?subjectType=user&subjectId={first_id}"))
     check(status == 200 and owners() == newcomer_email, f"removing the earlier owner answered {status}: {body}; owners: {owners()}")
 
     # 7. The Active account: the link alone gives nothing; the real login brings it back to the confirmation page (AS-RLM-29).

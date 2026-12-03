@@ -159,12 +159,14 @@ function UserRoles({ userId, ...context }: UserActionContext & { userId: string 
   const { roles, send, setNotice, busy, messages } = useUserApi(context);
   const [offered, setOffered] = useState<Role[] | null>(null);
   const [held, setHeld] = useState<string[]>([]);
+  const [version, setVersion] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const current = await send(() => roles.GET("/admin/v1/organizations/{organizationId}/role-assignments", { params: { path: { organizationId }, query: { subjectType: "user", subjectId: userId } } }));
       if (current?.data === undefined) return;
+      setVersion(current.response.headers.get("etag") ?? "");
       const all: Role[] = [];
       let cursor: string | undefined;
       do {
@@ -188,11 +190,15 @@ function UserRoles({ userId, ...context }: UserActionContext & { userId: string 
     event.preventDefault();
     const done = await send(() =>
       roles.PUT("/admin/v1/organizations/{organizationId}/role-assignments", {
-        params: { path: { organizationId } },
+        // An empty set names its subject in the address.
+        params: { path: { organizationId }, header: { "If-Match": version }, ...(held.length === 0 ? { query: { subjectType: "user" as const, subjectId: userId } } : {}) },
         body: { assignments: [...held].sort().map((roleId) => ({ subjectType: "user" as const, subjectId: userId, roleId })) },
       }),
     );
-    if (done !== null) setNotice("Roles saved.");
+    if (done !== null) {
+      setVersion(done.response.headers.get("etag") ?? version);
+      setNotice("Roles saved.");
+    }
   }
 
   return (

@@ -183,6 +183,7 @@ public sealed class RolesApiTests(PostgresFixture pg) : IAsyncLifetime
     [Fact]
     [Trait("FR", "FR-AZ-001")]
     [Trait("AS", "AS-AZ-02")]
+    [Trait("AS", "AS-AZ-13")]
     public async Task Role_assignments_are_replaced_as_a_set_and_the_last_owner_stays()
     {
         var a = Client("a");
@@ -192,22 +193,34 @@ public sealed class RolesApiTests(PostgresFixture pg) : IAsyncLifetime
 
         static object Body(Guid subject, params string[] roles) => new { assignments = roles.Select(r => new { subjectType = "user", subjectId = subject, roleId = r, scopeType = "organization" }).ToArray() };
 
-        var first = await a.PutAsJsonAsync(Url(OrgA, "/role-assignments"), Body(user, custom, "auditor"));
+        var first = await PutRolesAsync(a, OrgA, Body(user, custom, "auditor"));
         Assert.Equal(System.Net.HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(2, await CountAsync(OrgA, user));
 
         // Replacing with a smaller set removes the rest.
-        Assert.Equal(System.Net.HttpStatusCode.OK, (await a.PutAsJsonAsync(Url(OrgA, "/role-assignments"), Body(user, custom))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await PutRolesAsync(a, OrgA, Body(user, custom))).StatusCode);
         Assert.Equal(1, await CountAsync(OrgA, user));
 
+        // A save from an earlier version is refused; an empty set with the subject named removes every role (AS-AZ-13).
+        Assert.Equal(System.Net.HttpStatusCode.PreconditionFailed, (await PutRolesAsync(a, OrgA, Body(user, "auditor"), first.Headers.ETag!.Tag + "x")).StatusCode);
+        var now = (await a.GetAsync(Url(OrgA, $"/role-assignments?subjectId={user}"))).Headers.ETag!.Tag;
+        using (var clear = new HttpRequestMessage(HttpMethod.Put, Url(OrgA, $"/role-assignments?subjectId={user}")) { Content = System.Net.Http.Json.JsonContent.Create(new { assignments = Array.Empty<object>() }) })
+        {
+            clear.Headers.TryAddWithoutValidation("If-Match", now);
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await a.SendAsync(clear)).StatusCode);
+        }
+
+        Assert.Equal(0, await CountAsync(OrgA, user));
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await PutRolesAsync(a, OrgA, Body(user, custom))).StatusCode);
+
         // Unknown roles, an empty list and an organization where the actor holds no role are all refused; nothing changes.
-        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await a.PutAsJsonAsync(Url(OrgA, "/role-assignments"), Body(user, Guid.CreateVersion7().ToString()))).StatusCode);
-        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await a.PutAsJsonAsync(Url(OrgA, "/role-assignments"), new { assignments = Array.Empty<object>() })).StatusCode);
-        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await Client("b").PutAsJsonAsync(Url(OrgB, "/role-assignments"), Body(user, custom))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await PutRolesAsync(a, OrgA, Body(user, Guid.CreateVersion7().ToString()))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await PutRolesAsync(a, OrgA, new { assignments = Array.Empty<object>() })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await PutRolesAsync(Client("b"), OrgB, Body(user, custom))).StatusCode);
         Assert.Equal(1, await CountAsync(OrgA, user));
 
         // The only owner cannot be stripped of the owner role.
-        var strip = await a.PutAsJsonAsync(Url(OrgA, "/role-assignments"), Body(Owner, custom));
+        var strip = await PutRolesAsync(a, OrgA, Body(Owner, custom));
         Assert.Equal(System.Net.HttpStatusCode.Conflict, strip.StatusCode);
         Assert.Equal("owner.last_owner", (await JsonAsync(strip)).GetProperty("code").GetString());
 
@@ -376,7 +389,7 @@ public sealed class RolesApiTests(PostgresFixture pg) : IAsyncLifetime
     {
         var application = Guid.CreateVersion7();
         var body = new { assignments = new[] { new { subjectType = "client", subjectId = application, roleId = "auditor", scopeType = "organization" } } };
-        Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PutAsJsonAsync(Url(OrgA, "/role-assignments"), body)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await PutRolesAsync(Client("a"), OrgA, body)).StatusCode);
 
         var directory = _host.Services.GetRequiredService<Synvro.Modules.Authorization.Application.ISubjectRoleDirectory>();
         Assert.Equal(["auditor"], await directory.RoleIdsAsync(OrgA, new EventActor("client", application), default));
@@ -385,8 +398,26 @@ public sealed class RolesApiTests(PostgresFixture pg) : IAsyncLifetime
 
         // The client's roles can be replaced like a user's.
         var none = new { assignments = new[] { new { subjectType = "client", subjectId = application, roleId = "app-admin", scopeType = "organization" } } };
-        Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PutAsJsonAsync(Url(OrgA, "/role-assignments"), none)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await PutRolesAsync(Client("a"), OrgA, none)).StatusCode);
         Assert.Equal(["app-admin"], await directory.RoleIdsAsync(OrgA, new EventActor("client", application), default));
+    }
+
+    /// <summary>Reads the subject's version first, as a client does; a caller who may not read sends a version that matches nothing.</summary>
+    private static async Task<HttpResponseMessage> PutRolesAsync(HttpClient client, Guid org, object body, string? ifMatch = null)
+    {
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(body, System.Text.Json.JsonSerializerOptions.Web);
+        var entries = json.GetProperty("assignments");
+        var query = "";
+        if (entries.GetArrayLength() > 0)
+        {
+            var type = entries[0].TryGetProperty("subjectType", out var t) ? t.GetString() : "user";
+            query = $"?subjectType={type}&subjectId={entries[0].GetProperty("subjectId").GetString()}";
+        }
+
+        using var read = await client.GetAsync(Url(org, "/role-assignments" + query));
+        using var request = new HttpRequestMessage(HttpMethod.Put, Url(org, "/role-assignments")) { Content = System.Net.Http.Json.JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", ifMatch ?? read.Headers.ETag?.Tag ?? "\"none\"");
+        return await client.SendAsync(request);
     }
 
     private async Task<long> CountAsync(Guid org, Guid user)

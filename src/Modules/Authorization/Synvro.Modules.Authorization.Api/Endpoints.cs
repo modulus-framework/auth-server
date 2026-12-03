@@ -1,3 +1,4 @@
+using Synvro.BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using System.Security.Cryptography;
@@ -82,7 +83,7 @@ public static class AuthorizationEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
-        g.MapGet("/role-assignments", async (Guid organizationId, string? subjectType, string? subjectId, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
+        g.MapGet("/role-assignments", async (Guid organizationId, string? subjectType, string? subjectId, HttpResponse response, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
@@ -90,10 +91,10 @@ public static class AuthorizationEndpoints
             }
 
             var result = await queries.AssignmentsOfAsync(subjectType, subjectId, ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { assignments = result.Value });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Assignments(response, result.Value);
         });
 
-        g.MapPut("/role-assignments", async (Guid organizationId, RoleAssignmentsRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPut("/role-assignments", async (Guid organizationId, string? subjectType, Guid? subjectId, RoleAssignmentsRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
@@ -101,6 +102,13 @@ public static class AuthorizationEndpoints
             }
 
             var entries = body?.Assignments;
+            // An empty set removes every role; the subject is then named in the address, as in the read.
+            if (entries is { Count: 0 } && subjectId is { } named)
+            {
+                var cleared = await bus.SendAsync(new ReplaceRoleAssignmentsCommand(subjectType ?? "user", named, [], http.Headers.IfMatch.FirstOrDefault()), ct);
+                return cleared.IsFailure ? ProblemResults.From(cleared.Error) : Assignments(http.HttpContext.Response, cleared.Value);
+            }
+
             if (entries is not { Count: > 0 } || entries.Any(e => e.SubjectId == Guid.Empty || string.IsNullOrWhiteSpace(e.RoleId)
                     || (e.SubjectType is not (null or "user" or "client")) || (e.ScopeType is not null && e.ScopeType != "organization"))
                 || entries.Select(e => (e.SubjectType ?? "user", e.SubjectId)).Distinct().Count() != 1)
@@ -108,11 +116,17 @@ public static class AuthorizationEndpoints
                 return ProblemResults.From(Error.Validation("role.assignment_invalid", "Give the roles of one user or client, at organization scope."));
             }
 
-            var result = await bus.SendAsync(new ReplaceRoleAssignmentsCommand(entries[0].SubjectType ?? "user", entries[0].SubjectId, [.. entries.Select(e => e.RoleId!)]), ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { assignments = result.Value });
+            var result = await bus.SendAsync(new ReplaceRoleAssignmentsCommand(entries[0].SubjectType ?? "user", entries[0].SubjectId, [.. entries.Select(e => e.RoleId!)], http.Headers.IfMatch.FirstOrDefault()), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Assignments(http.HttpContext.Response, result.Value);
         });
 
         return app;
+    }
+
+    private static IResult Assignments(HttpResponse response, IReadOnlyList<RoleAssignmentDto> assignments)
+    {
+        response.Headers.ETag = ContentVersion.Of(assignments.Select(a => a.RoleRef));
+        return Results.Ok(new { assignments });
     }
 
     private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);

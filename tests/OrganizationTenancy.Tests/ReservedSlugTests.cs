@@ -140,7 +140,7 @@ public class ReservedSlugTests
         var next = Baseline();
         next.Add(new ReservedSlugDto("acme-corp", "brand protection", DateTimeOffset.Parse("2030-01-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture)));
 
-        var result = await h.Bus.SendAsync(new ReplaceReservedSlugsCommand(next));
+        var result = await h.Bus.SendAsync(new ReplaceReservedSlugsCommand(next, Synvro.BuildingBlocks.Application.ContentVersion.Of([])));
 
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
         Assert.Equal("organization.reserved_slugs.replace", Assert.Single(h.Audit.Records).Action);

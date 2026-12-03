@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Authorization API (RBAC and basic ABAC)
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: |-
     Roles, permissions and assignments, the caller's capabilities, versioned ABAC policies with test/publish/rollback, and the evaluation API for resource servers. The control-plane permission catalogue is fixed in code (permission-catalogue.md).
 
@@ -395,6 +395,9 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -416,6 +419,24 @@ paths:
       summary: 'Replace assignments for a subject (grant ceiling: cannot grant more than you hold)'
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
+        - name: subjectType
+          in: query
+          required: false
+          description: Only with an empty set, which names no subject itself.
+          schema:
+            type: string
+            enum:
+              - user
+              - client
+            default: user
+        - name: subjectId
+          in: query
+          required: false
+          description: Required with an empty set (every role is removed).
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/CorrelationId'
       security:
         - bearerAuth: []
@@ -431,6 +452,9 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -445,6 +469,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':

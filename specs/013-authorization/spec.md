@@ -52,6 +52,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-AZ-10 [FR-AZ-005] Given a policy referencing a resource attribute marked organization B while evaluated in organization A, when published or evaluated, then it is rejected or ignored and no cross-organization data is used.
 - AS-AZ-11 [FR-AZ-001] Given 100 concurrent decision requests after a publish, when the policy-set version changes, then no request uses the superseded policy after the cache TTL (≤ 5 s).
 - AS-AZ-12 [FR-AZ-001] Given two holders of `organization-owner` of whom one is not `Active`, when the role is removed from the other, then 409 `owner.last_owner`.
+- AS-AZ-13 [FR-AZ-001] Given two administrators who read a subject's roles, when both replace them, then the first is stored and the second gets 412 and changes nothing; without `If-Match` 422. An empty set with the subject named removes every role, except an organization's last owner.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-003.

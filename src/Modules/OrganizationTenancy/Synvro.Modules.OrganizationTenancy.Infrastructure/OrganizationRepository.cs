@@ -342,6 +342,13 @@ public sealed class OrganizationRepository(IDbSession session, PlatformScope pla
         return items;
     }
 
+    public async Task LockReservedSlugsAsync(CancellationToken cancellationToken)
+    {
+        await EnterScopeAsync("organization.reserved_slugs.replace", cancellationToken);
+        await using var cmd = Command("SELECT pg_advisory_xact_lock(hashtextextended('organizations.reserved_slugs', 0))");
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task ReplaceReservedSlugsAsync(IReadOnlyList<ReservedSlugDto> slugs, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(slugs);

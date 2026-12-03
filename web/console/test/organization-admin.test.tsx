@@ -26,7 +26,7 @@ const server = setupServer(
   http.post(`${root}/s\\:archive`, record(org("s", "Sus", "Archived"))),
   http.put(`${root}/s/owner-invitation`, record({ organizationId: "s", status: "pending" }, 202)),
   http.post(`${root}\\:import`, record({ dryRun: true, diff: [{ add: "role" }] })),
-  http.get("*/bff/api/reserved-slugs", () => HttpResponse.json({ items: [{ slug: "admin", reason: "system" }], nextCursor: null })),
+  http.get("*/bff/api/reserved-slugs", () => HttpResponse.json({ items: [{ slug: "admin", reason: "system" }], nextCursor: null }, { headers: { ETag: '"v1"' } })),
   http.put("*/bff/api/reserved-slugs", record({ items: [], nextCursor: null })),
   http.get(`${root}/t`, () => HttpResponse.json(org("t", "Ten", "Active"), { headers: { ETag: '"4"' } })),
   http.patch(`${root}/t`, record(org("t", "Tenant", "Active"))),
@@ -99,6 +99,7 @@ describe("organization administration [FR=FR-CON-004]", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Remove admin" }));
     await userEvent.click(screen.getByRole("button", { name: "Save reserved slugs" }));
     await expect.poll(() => calls[1]?.body).toEqual([]);
+    expect(calls[1]!.ifMatch).toBe('"v1"');
   });
 
   it("renames against the version read, and exports", async () => {

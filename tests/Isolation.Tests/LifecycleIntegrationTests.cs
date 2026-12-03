@@ -214,13 +214,20 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
 
         Assert.Contains(list, s => s.Slug == "auth");
         list.Add(new(brand, "test", null));
-        Assert.True((await SendAsync(sp, new ReplaceReservedSlugsCommand(list))).IsSuccess);
+        Assert.True((await SendAsync(sp, new ReplaceReservedSlugsCommand(list, await ReservedVersionAsync(sp)))).IsSuccess);
 
         var blocked = await SendAsync(sp, new CreateOrganizationCommand("Brand", brand, $"{brand}.auth.localhost", null, "owner@example.test"));
         Assert.Equal("organization.slug_reserved", blocked.Error.Code);
 
         list.RemoveAll(s => s.Slug == brand);
-        Assert.True((await SendAsync(sp, new ReplaceReservedSlugsCommand(list))).IsSuccess);
+        Assert.True((await SendAsync(sp, new ReplaceReservedSlugsCommand(list, await ReservedVersionAsync(sp)))).IsSuccess);
         Assert.True((await SendAsync(sp, new CreateOrganizationCommand("Brand", brand, $"{brand}.auth.localhost", null, "owner@example.test"))).IsSuccess);
+    }
+
+    private static async Task<string> ReservedVersionAsync(IServiceProvider sp)
+    {
+        await using var scope = sp.CreateAsyncScope();
+        var current = (await scope.ServiceProvider.GetRequiredService<ReservedSlugReader>().ListAsync(default)).Value;
+        return Synvro.BuildingBlocks.Application.ContentVersion.Of(ReservedSlugVersion.Entries(current));
     }
 }

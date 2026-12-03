@@ -112,6 +112,13 @@ public sealed class PostgresRoleWriter(IDbSession session) : IRoleWriter
         return RoleChange.Done;
     }
 
+    public async Task LockSubjectAsync(Guid organizationId, string subjectType, Guid subjectId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))");
+        cmd.Parameters.AddWithValue("key", $"authz.role_assignments/{organizationId}/{subjectType}/{subjectId}");
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<bool> AssignAsync(Guid organizationId, string subjectType, Guid subjectId, string roleRef, Guid assignedBy, CancellationToken cancellationToken)
     {
         await using var cmd = Command(

@@ -127,10 +127,11 @@ export function ImportOrganization(props: Common & { created: () => void }): Rea
   );
 }
 
-/** The server replaces the whole list and has no version for it: the later save wins. */
+/** The server replaces the whole list; a save names the version read and is refused if someone else saved meanwhile. */
 export function ReservedSlugs(props: Common): ReactNode {
   const { client, change, fail, messages } = useApi(props);
   const [slugs, setSlugs] = useState<Slug[] | null>(null);
+  const [version, setVersion] = useState("");
   const [slug, setSlug] = useState("");
   const [reason, setReason] = useState("");
 
@@ -138,8 +139,10 @@ export function ReservedSlugs(props: Common): ReactNode {
     void (async () => {
       try {
         const { data, error, response } = await client.GET("/admin/v1/reserved-slugs", {});
-        if (data !== undefined) setSlugs(data.items as Slug[]);
-        else fail(error, response.status);
+        if (data !== undefined) {
+          setSlugs(data.items as Slug[]);
+          setVersion(response.headers.get("etag") ?? "");
+        } else fail(error, response.status);
       } catch {
         fail(null, 0);
       }
@@ -174,7 +177,14 @@ export function ReservedSlugs(props: Common): ReactNode {
             <Field label="Why it is reserved" value={reason} onChange={setReason} />
             <button type="submit">Add to the list</button>
           </form>
-          <button type="button" onClick={() => void change(() => client.PUT("/admin/v1/reserved-slugs", { body: slugs }), "Reserved slugs saved.")}>
+          <button
+            type="button"
+            onClick={() =>
+              void change(() => client.PUT("/admin/v1/reserved-slugs", { params: { header: { "If-Match": version } }, body: slugs }), "Reserved slugs saved.").then(
+                (done) => done && setVersion(done.response.headers.get("etag") ?? version),
+              )
+            }
+          >
             Save reserved slugs
           </button>
         </>

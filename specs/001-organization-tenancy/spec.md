@@ -97,6 +97,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-RLM-46 [FR-RLM-013] Given an organization that has left `Provisioning` and whose erasure has not started, when that identity deletes its record, or takes it back to `Provisioning`, then it is refused; a record still in `Provisioning` can be removed.
 - AS-RLM-47 [FR-RLM-013] Given a hold released less than 7 days ago, when an erasure is started, then it is refused, and that identity cannot write or clear the release time.
 - AS-RLM-48 [FR-RLM-013] Given the hosts' database identity, when a deletion is entered or a hold released by SQL alone, then the platform's trail has a record of it.
+- AS-RLM-49 [FR-RLM-008] Given two platform owners who read the reserved slugs, when both replace the list, then the first is stored and the second gets 412 and changes nothing; without `If-Match` 422.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-005, NFR-AVAIL-002.

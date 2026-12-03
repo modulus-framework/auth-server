@@ -121,16 +121,16 @@ public static class OrganizationEndpoints
             Map(await bus.SendAsync(new ImportOrganizationConfigCommand(body?.Document, body?.DryRun ?? true, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.OwnerEmail), ct)))
             .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes));
 
-        g.MapGet("/reserved-slugs", async (ReservedSlugReader reader, CancellationToken ct) =>
+        g.MapGet("/reserved-slugs", async (HttpResponse response, ReservedSlugReader reader, CancellationToken ct) =>
         {
             var result = await reader.ListAsync(ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new Page<ReservedSlugDto>(result.Value, null));
+            return result.IsFailure ? ProblemResults.From(result.Error) : ReservedList(response, result.Value);
         });
 
-        g.MapPut("/reserved-slugs", async (List<ReservedSlugDto> body, ICommandBus bus, CancellationToken ct) =>
+        g.MapPut("/reserved-slugs", async (List<ReservedSlugDto> body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
-            var result = await bus.SendAsync(new ReplaceReservedSlugsCommand(body), ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new Page<ReservedSlugDto>(result.Value, null));
+            var result = await bus.SendAsync(new ReplaceReservedSlugsCommand(body, http.Headers.IfMatch.FirstOrDefault()), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : ReservedList(http.HttpContext.Response, result.Value);
         });
 
         return app;
@@ -184,6 +184,12 @@ public static class OrganizationEndpoints
     private static void MapTransition(RouteGroupBuilder g, string verb, OrganizationAction action) =>
         g.MapPost($"/organizations/{{organizationId:guid}}:{verb}", async (Guid organizationId, TransitionRequest body, ICommandBus bus, CancellationToken ct) =>
             Map(await bus.SendAsync(new TransitionOrganizationCommand(organizationId, action, body?.Reason), ct)));
+
+    private static IResult ReservedList(HttpResponse response, IReadOnlyList<ReservedSlugDto> slugs)
+    {
+        response.Headers.ETag = ContentVersion.Of(ReservedSlugVersion.Entries(slugs));
+        return Results.Ok(new Page<ReservedSlugDto>(slugs, null));
+    }
 
     private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
 

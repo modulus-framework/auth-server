@@ -65,3 +65,5 @@
 **Slice (2026-12-01, spec 004 FR-USR-003, password change):** permission `user.require_password_change` for organization-owner, organization-admin and security-admin (AS-USR-41).
 
 **Slice (2026-12-03): reading role assignments.** `GET .../role-assignments?subjectType&subjectId` (`role.read`), owner approved. Test in `RolesApiTests`. **Open:** no version check on `PUT`; an empty set is refused.
+
+**Slice (2026-12-03): versioned saves (G-41).** `If-Match` required; tests tagged with the new scenario.

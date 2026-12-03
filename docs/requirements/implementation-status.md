@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Role and reserved-slug saves are versioned (2026-12-03, G-41, breaking, owner accepted).** Contracts 013 draft.2 and 001 draft.10. Full run: 2146 .NET tests, console 124. **Next:** G-07/G-21, client secret rotation.
+
 **Sign-out settings can be read back (2026-12-03, G-42, AS-APP-18):** contract 008 draft.4 (additive). Full run: 2146 .NET tests, console 124. **Next:** G-41 (needs the owner to accept a required `If-Match`).
 
 **Template saves are versioned (2026-12-03, AS-NTF-11).** Full run: 2146 .NET tests, console 124, `check-all` pass. Compose checks not rerun for this change. **Not production ready:** see `security-integration-gaps.md` (G-41 and G-42 added). **Next:** G-42, then G-41 (needs owner acceptance of a breaking header).

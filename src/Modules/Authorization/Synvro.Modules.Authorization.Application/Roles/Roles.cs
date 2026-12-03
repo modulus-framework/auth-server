@@ -12,6 +12,9 @@ namespace Synvro.Modules.Authorization.Application.Roles;
 /// <summary>Write port for custom roles and assignments. Runs inside the unit of work of the command, so RLS applies and the audit event commits with the change.</summary>
 public interface IRoleWriter
 {
+    /// <summary>Holds other replacements of this subject's roles until the current unit of work ends.</summary>
+    Task LockSubjectAsync(Guid organizationId, string subjectType, Guid subjectId, CancellationToken cancellationToken);
+
     /// <summary>Adds a custom role; false when the name is already used in this organization.</summary>
     Task<bool> AddRoleAsync(Guid organizationId, Guid roleId, string name, string? parentId, IReadOnlyCollection<string> permissions, CancellationToken cancellationToken);
 
@@ -429,7 +432,7 @@ public sealed class DeleteCustomRoleHandler(
 /// FR-AZ-001 <c>putRoleAssignments</c>: makes the organization roles of one user or client exactly the given set, in <b>one transaction</b>: either every addition and removal applies, or none.
 /// The same rules as the single commands hold: platform roles are not assignable, roles must exist, the grant ceiling applies to every added role, and the last owner stays (409).
 /// </summary>
-public sealed record ReplaceRoleAssignmentsCommand(string SubjectType, Guid SubjectId, IReadOnlyList<string> RoleRefs)
+public sealed record ReplaceRoleAssignmentsCommand(string SubjectType, Guid SubjectId, IReadOnlyList<string> RoleRefs, string? IfMatch = null)
     : ICommand<IReadOnlyList<RoleAssignmentDto>>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<IReadOnlyList<RoleAssignmentDto>>
 {
     string IPermissionGuarded.Permission => "role.assign";
@@ -455,13 +458,25 @@ public sealed class ReplaceRoleAssignmentsHandler(
     public async Task<Result<IReadOnlyList<RoleAssignmentDto>>> HandleAsync(ReplaceRoleAssignmentsCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (command.SubjectId == Guid.Empty || command.SubjectType is not ("user" or "client") || command.RoleRefs.Count == 0 || command.RoleRefs.Any(string.IsNullOrWhiteSpace) || actor.Actor.Id is not { } by)
+        if (command.SubjectId == Guid.Empty || command.SubjectType is not ("user" or "client") || command.RoleRefs.Any(string.IsNullOrWhiteSpace) || actor.Actor.Id is not { } by)
         {
             return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Validation("role.assignment_invalid", "Give the roles of one user or client."));
         }
 
         var wanted = command.RoleRefs.Distinct(StringComparer.Ordinal).ToList();
+        if (command.IfMatch is not { } ifMatch)
+        {
+            return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Validation("role.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
+        // Locked before the read: of two saves from one version, the second waits and then sees the first.
+        await writer.LockSubjectAsync(RoleEvents.Org(context), command.SubjectType, command.SubjectId, cancellationToken);
         var current = await reader.RolesOfAsync(command.SubjectType, command.SubjectId, cancellationToken);
+        if (!ContentVersion.Matches(ifMatch, current))
+        {
+            return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.PreconditionFailed("role.stale_version", "These roles were changed by someone else; reload and retry."));
+        }
+
         var (roles, held) = await actorPermissions.ResolveAsync(cancellationToken);
         var added = wanted.Except(current, StringComparer.Ordinal).ToList();
         var removed = current.Except(wanted, StringComparer.Ordinal).ToList();

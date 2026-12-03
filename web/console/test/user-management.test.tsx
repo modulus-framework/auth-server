@@ -31,9 +31,9 @@ const server = setupServer(
         : { items: [{ id: "auditor", name: "Auditor", builtIn: true, permissions: [] }], nextCursor: "next" },
     ),
   ),
-  http.get(assignments, () => HttpResponse.json({ assignments: [{ subjectId: "u1", roleRef: "auditor" }] })),
+  http.get(assignments, () => HttpResponse.json({ assignments: [{ subjectId: "u1", roleRef: "auditor" }] }, { headers: { ETag: '"v1"' } })),
   http.put(assignments, async ({ request }) => {
-    calls.push({ method: "PUT", path: "/role-assignments", body: await request.json(), ifMatch: null });
+    calls.push({ method: "PUT", path: "/role-assignments", body: await request.json(), ifMatch: request.headers.get("if-match") });
     return HttpResponse.json({ assignments: [] });
   }),
   http.get(base, () => HttpResponse.json({ items: [jane, pat], nextCursor: null })),
@@ -159,6 +159,7 @@ describe("user management [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save roles" }));
     expect(await screen.findByText("Roles saved.")).toBeTruthy();
     expect(calls[0]!.body).toEqual({ assignments: [{ subjectType: "user", subjectId: "u1", roleId: "auditor" }, { subjectType: "user", subjectId: "u1", roleId: "r1" }] });
+    expect(calls[0]!.ifMatch).toBe('"v1"');
 
     // The server takes no empty set.
     await userEvent.click(screen.getByRole("checkbox", { name: "Auditor" }));

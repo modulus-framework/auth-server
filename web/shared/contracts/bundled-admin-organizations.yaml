@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft.9
+  version: 1.0.0-draft.10
   description: |-
     Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import, reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -1026,6 +1026,9 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -1050,6 +1053,7 @@ paths:
       operationId: putReservedSlugs
       summary: Replace reserved slugs (platform owner only)
       parameters:
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/CorrelationId'
       security:
         - bearerAuth: []
@@ -1068,6 +1072,9 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -1078,6 +1085,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':

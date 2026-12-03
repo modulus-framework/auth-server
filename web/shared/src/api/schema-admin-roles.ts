@@ -852,6 +852,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -867,8 +868,15 @@ export interface operations {
     };
     putRoleAssignments: {
         parameters: {
-            query?: never;
-            header?: {
+            query?: {
+                /** @description Only with an empty set, which names no subject itself. */
+                subjectType?: "user" | "client";
+                /** @description Required with an empty set (every role is removed). */
+                subjectId?: string;
+            };
+            header: {
+                /** @description ETag of the version being modified. */
+                "If-Match": components["parameters"]["IfMatch"];
                 /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
                 "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
             };
@@ -887,6 +895,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -898,6 +907,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];

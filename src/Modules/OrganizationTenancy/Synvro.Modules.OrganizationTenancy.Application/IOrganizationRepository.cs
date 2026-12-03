@@ -63,6 +63,9 @@ public interface IOrganizationRepository
 
     Task<IReadOnlyList<ReservedSlugDto>> ListReservedSlugsAsync(CancellationToken cancellationToken);
 
+    /// <summary>Holds other replacements of the reserved list until the current unit of work ends.</summary>
+    Task LockReservedSlugsAsync(CancellationToken cancellationToken);
+
     /// <summary>Makes the reserved list equal to the given one (adds, updates, removes) inside the current unit of work.</summary>
     Task ReplaceReservedSlugsAsync(IReadOnlyList<ReservedSlugDto> slugs, CancellationToken cancellationToken);
 

@@ -1600,6 +1600,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -1618,7 +1619,9 @@ export interface operations {
     putReservedSlugs: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
+                /** @description ETag of the version being modified. */
+                "If-Match": components["parameters"]["IfMatch"];
                 /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
                 "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
             };
@@ -1634,6 +1637,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -1643,6 +1647,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
         };

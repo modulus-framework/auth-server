@@ -168,7 +168,7 @@ public class RoleCommandsIntegrationTests(PostgresFixture pg)
         Assert.True((await InAsync(sp, org, new AssignRoleCommand(client, "organization-owner", null, "client"))).IsSuccess);
 
         Assert.Equal("owner.last_owner", (await InAsync(sp, org, new UnassignRoleCommand(person, "organization-owner"))).Error.Code);
-        Assert.Equal("owner.last_owner", (await InAsync(sp, org, new ReplaceRoleAssignmentsCommand("user", person, ["auditor"]))).Error.Code);
+        Assert.Equal("owner.last_owner", (await InAsync(sp, org, new ReplaceRoleAssignmentsCommand("user", person, ["auditor"], Synvro.BuildingBlocks.Application.ContentVersion.Of(["organization-owner"])))).Error.Code);
 
         // Taking ownership away from the service client never depends on how many people own the organization.
         Assert.True((await InAsync(sp, org, new UnassignRoleCommand(client, "organization-owner", "client"))).IsSuccess);

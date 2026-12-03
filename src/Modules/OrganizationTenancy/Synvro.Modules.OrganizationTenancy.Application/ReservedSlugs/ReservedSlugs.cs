@@ -30,7 +30,7 @@ public static partial class ReservedSlugRules
 }
 
 /// <summary>FR-RLM-008: replace the reserved list. Platform owner only, step-up, audited. Protected platform slugs must stay in the list.</summary>
-public sealed record ReplaceReservedSlugsCommand(IReadOnlyList<ReservedSlugDto>? Slugs)
+public sealed record ReplaceReservedSlugsCommand(IReadOnlyList<ReservedSlugDto>? Slugs, string? IfMatch = null)
     : ICommand<IReadOnlyList<ReservedSlugDto>>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<IReadOnlyList<ReservedSlugDto>>
 {
     string IPermissionGuarded.Permission => "platform.reserved_slugs.manage";
@@ -40,6 +40,13 @@ public sealed record ReplaceReservedSlugsCommand(IReadOnlyList<ReservedSlugDto>?
     AuditDetails IAuditedCommand<IReadOnlyList<ReservedSlugDto>>.Audit(IReadOnlyList<ReservedSlugDto> response, OrganizationId? organization) => AuditDetails.NoTarget;
 
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
+}
+
+public static class ReservedSlugVersion
+{
+    /// <summary>What <see cref="ContentVersion"/> fingerprints; the time is compared as an instant.</summary>
+    public static IEnumerable<string> Entries(IEnumerable<ReservedSlugDto> slugs) =>
+        slugs.Select(s => string.Join('\u001f', s.Slug, s.Reason, s.ReservedUntil?.UtcTicks / TimeSpan.TicksPerMicrosecond));
 }
 
 public sealed class ReplaceReservedSlugsHandler(IOrganizationRepository repository)
@@ -83,8 +90,19 @@ public sealed class ReplaceReservedSlugsHandler(IOrganizationRepository reposito
             return Result.Failure<IReadOnlyList<ReservedSlugDto>>(Error.Validation("reserved_slugs.invalid", "The reserved slug list is invalid.", details));
         }
 
+        if (command.IfMatch is not { } ifMatch)
+        {
+            return Result.Failure<IReadOnlyList<ReservedSlugDto>>(Error.Validation("reserved_slugs.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
+        await repository.LockReservedSlugsAsync(cancellationToken);
+        if (!ContentVersion.Matches(ifMatch, ReservedSlugVersion.Entries(await repository.ListReservedSlugsAsync(cancellationToken))))
+        {
+            return Result.Failure<IReadOnlyList<ReservedSlugDto>>(Error.PreconditionFailed("reserved_slugs.stale_version", "The list was changed by someone else; reload and retry."));
+        }
+
         await repository.ReplaceReservedSlugsAsync(command.Slugs, cancellationToken);
-        return Result.Success(command.Slugs);
+        return Result.Success(await repository.ListReservedSlugsAsync(cancellationToken));
     }
 }
 
