@@ -9,6 +9,7 @@ import { RolesScreen } from "./screens/RolesScreen.js";
 import { PlatformAdminsScreen } from "./screens/PlatformAdminsScreen.js";
 import { KeysScreen } from "./screens/KeysScreen.js";
 import { NotificationsScreen } from "./screens/NotificationsScreen.js";
+import { OwnOrganization } from "./screens/OrganizationAdmin.js";
 import { OwnerRecoveryNotice } from "./screens/OrganizationSafeguards.js";
 import { AuditScreen } from "./screens/AuditScreen.js";
 import { ApplicationsScreen } from "./screens/ApplicationsScreen.js";
@@ -90,6 +91,13 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           {user.capabilities.includes("organization.owner_recovery.cancel") && user.platformCapabilities.length === 0 && (
             <OwnerRecoveryNotice getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} />
           )}
+          <OwnOrganization
+            getCsrfToken={getCsrfToken}
+            refreshSession={refreshSession}
+            organizationId={user.organization.id}
+            canRename={user.capabilities.includes("organization.update")}
+            canExport={user.capabilities.includes("organization.config.export")}
+          />
           <SettingsScreen
             getCsrfToken={getCsrfToken}
             refreshSession={refreshSession}

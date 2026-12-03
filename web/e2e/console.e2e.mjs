@@ -128,6 +128,18 @@ try {
   await page.getByRole("alertdialog").getByRole("button", { name: "Place hold" }).click();
   await page.getByText("Legal hold: browser check").waitFor();
   await snapshot("5a-safeguards");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  step = "the owner creates an organization and reads the reserved slugs";
+  await page.getByLabel("Name", { exact: true }).fill("Second");
+  await page.getByLabel("Slug", { exact: true }).fill("second-browser");
+  await page.getByLabel("Hostname", { exact: true }).fill("second-browser.auth.localhost");
+  await page.getByLabel("First owner's email").fill("second-owner@mail.example");
+  await page.getByRole("button", { name: "Create organization" }).click();
+  await page.getByText("Organization requested").waitFor();
+  await page.getByRole("button", { name: "Reserved slugs" }).click();
+  await page.getByRole("button", { name: "Save reserved slugs" }).waitFor();
+  await snapshot("5b-organization-admin");
 
   step = "platform administrators screen";
   await page.getByRole("link", { name: "Platform administrators" }).click();
@@ -223,6 +235,8 @@ try {
   await page.getByRole("heading", { name: "Organization settings" }).waitFor();
   await page.getByRole("checkbox", { name: /create their own account/ }).check();
   await snapshot("10-tenant-settings");
+  await page.getByRole("button", { name: "Export configuration" }).click();
+  await page.getByLabel("Exported configuration").waitFor();
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.getByText("Settings saved.").waitFor();
   assert.equal(await registerPage(), 200, "visitors may now register");

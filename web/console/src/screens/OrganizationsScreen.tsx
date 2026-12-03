@@ -3,10 +3,19 @@
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { CreateOrganization, ImportOrganization, OwnerInvitation, ReservedSlugs } from "./OrganizationAdmin.js";
 import { OrganizationSafeguards } from "./OrganizationSafeguards.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
 import type { CsrfProvider } from "@synvro/shared/api";
+
+/** Which action each state allows (state-machines.md), and the permission it needs. Suspend has its own button. */
+const LIFECYCLE = [
+  { verb: "activate", label: "Activate", from: ["Suspended", "Archived"], permission: "organization.suspend", body: "The organization can be used again." },
+  { verb: "archive", label: "Archive", from: ["Suspended"], permission: "organization.archive", body: "It becomes read-only and nobody can sign in." },
+  { verb: "delete", label: "Delete", from: ["Archived"], permission: "organization.delete", body: "Its data is erased after the grace period." },
+  { verb: "restore", label: "Restore", from: ["PendingDeletion"], permission: "organization.restore", body: "It returns to Archived." },
+] as const;
 
 type OrganizationsClient = ReturnType<typeof createProxiedAdminOrganizationsClient>;
 
@@ -37,6 +46,9 @@ export interface OrganizationsScreenProps {
 
 export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReauthenticate, refreshSession = async () => undefined, capabilities = [] }: OrganizationsScreenProps): ReactNode {
   const [safeguards, setSafeguards] = useState<Organization | null>(null);
+  const [invitation, setInvitation] = useState<Organization | null>(null);
+  const [tool, setTool] = useState<"import" | "slugs" | null>(null);
+  const [action, setAction] = useState<(typeof LIFECYCLE)[number] | null>(null);
   const [page, setPage] = useState<OrganizationsPage | null>(null);
   const [confirmOrganization, setConfirmOrganization] = useState<Organization | null>(null);
   const [reason, setReason] = useState("");
@@ -68,8 +80,6 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
   }, [client, cursor]);
 
   const reload = async (): Promise<void> => {
-    setCursor((c) => c);
-    setPage(null);
     const res = await client.GET("/admin/v1/organizations", {
       params: { query: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) } },
     });
@@ -78,12 +88,13 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
     }
   };
 
-  const suspendOrganization = async (target: Organization): Promise<boolean> => {
+  const transition = async (target: Organization, verb: string): Promise<boolean> => {
+    setProblem(null);
     setBusy(true);
     try {
       type SuspendResult = { ok: true; value: unknown } | { ok: false; response: Response; error: unknown };
       const op = async (): Promise<SuspendResult> => {
-        const res = await client.POST("/admin/v1/organizations/{organizationId}:suspend", {
+        const res = await client.POST(`/admin/v1/organizations/{organizationId}:${verb}` as "/admin/v1/organizations/{organizationId}:suspend", {
           params: { path: { organizationId: target.id } },
           body: { reason },
         } as unknown as Parameters<typeof client.POST>[1]);
@@ -111,22 +122,21 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
     }
   };
 
-  if (problem !== null) {
-    return (
-      <div role="alert">
-        <p>{problem.title}</p>
-        {problem.correlationId !== undefined && (
-          <p>
-            Error reference: <code>{problem.correlationId}</code>
-          </p>
-        )}
-      </div>
-    );
-  }
+  const alert = problem !== null && (
+    <div role="alert">
+      <p>{problem.title}</p>
+      {problem.correlationId !== undefined && (
+        <p>
+          Error reference: <code>{problem.correlationId}</code>
+        </p>
+      )}
+    </div>
+  );
 
   if (page === null) {
-    return <p aria-busy="true">Loading…</p>;
+    return alert || <p aria-busy="true">Loading…</p>;
   }
+  const shared = { getCsrfToken, reauthenticate, refreshSession };
 
   const goToNext = () => {
     if (page.nextCursor) {
@@ -144,6 +154,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
   return (
     <section aria-labelledby="organizations-heading">
       <h2 id="organizations-heading">Organizations</h2>
+      {alert}
       <table>
         <caption>Organizations in this platform</caption>
         <thead>
@@ -166,11 +177,32 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
                     Hold and recovery
                   </button>
                 )}
+                {organization.slug !== "platform" &&
+                  LIFECYCLE.filter((l) => (l.from as readonly string[]).includes(organization.status) && capabilities.includes(l.permission)).map((l) => (
+                    <button
+                      key={l.verb}
+                      type="button"
+                      aria-label={`${l.label} ${organization.name}`}
+                      onClick={() => {
+                        setReason("");
+                        setAction(l);
+                        setConfirmOrganization(organization);
+                      }}
+                    >
+                      {l.label}
+                    </button>
+                  ))}
+                {organization.slug !== "platform" && capabilities.includes("organization.create") && (
+                  <button type="button" aria-label={`Owner invitation for ${organization.name}`} onClick={() => setInvitation(organization)}>
+                    Owner invitation
+                  </button>
+                )}
                 {organization.status === "Active" && organization.slug !== "platform" && (
                   <button
                     type="button"
                     onClick={() => {
                       setReason("");
+                      setAction(null);
                       setConfirmOrganization(organization);
                     }}
                   >
@@ -188,14 +220,28 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
           onOpenChange={(open) => {
             if (!open) setConfirmOrganization(null);
           }}
-          title={`Suspend ${confirmOrganization.name}`}
-          body="All authentication for this organization will be refused and its sessions invalidated."
+          title={`${action?.label ?? "Suspend"} ${confirmOrganization.name}`}
+          body={action?.body ?? "All authentication for this organization will be refused and its sessions invalidated."}
           confirmationText={confirmOrganization.slug}
-          confirmLabel="Suspend"
+          confirmLabel={action?.label ?? "Suspend"}
           extraField={{ label: "Reason", value: reason, onValueChange: setReason, required: true }}
-          onConfirm={() => suspendOrganization(confirmOrganization)}
+          onConfirm={() => transition(confirmOrganization, action?.verb ?? "suspend")}
         />
       )}
+      {invitation !== null && <OwnerInvitation key={invitation.id} organization={invitation} {...shared} close={() => setInvitation(null)} />}
+      {capabilities.includes("organization.create") && <CreateOrganization {...shared} created={() => void reload()} />}
+      {capabilities.includes("organization.config.import") && (
+        <button type="button" onClick={() => setTool("import")}>
+          Import configuration
+        </button>
+      )}
+      {capabilities.includes("platform.reserved_slugs.manage") && (
+        <button type="button" onClick={() => setTool("slugs")}>
+          Reserved slugs
+        </button>
+      )}
+      {tool === "import" && <ImportOrganization {...shared} created={() => void reload()} />}
+      {tool === "slugs" && <ReservedSlugs {...shared} />}
       {safeguards !== null && (
         <OrganizationSafeguards
           key={safeguards.id}

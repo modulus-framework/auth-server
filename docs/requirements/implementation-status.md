@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Console organization administration (2026-12-03):** create, lifecycle, owner invitation, import, reserved slugs, rename, export. Corrects the earlier note that every admin API had a screen: it had not. Web tests (console 121) and the browser check (create, reserved slugs, export) pass. `PUT reserved-slugs` replaces the list with no version check.
+
 **Console legal hold and owner recovery (2026-12-03):** on the organizations screen; owners see and cancel an open recovery on the settings screen. Web tests (console 115) and the browser check (hold only; recovery is covered by unit tests) pass. Every admin API found with a server now has a Console screen, apart from what each slice lists as open. **No server, so no screen:** units and groups, policies, identity providers, devices and linked accounts, security events, audit export and retention, platform statistics, data export, account deletion.
 
 **Console email (2026-12-03):** mail server settings, templates (preview shown as text), deliveries. Web tests (console 110) and the browser check pass. **Found:** `PUT templates` requires `If-Match` in contract 003 and the server ignores it, so a later save silently wins.

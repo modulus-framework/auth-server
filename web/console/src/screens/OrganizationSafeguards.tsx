@@ -17,7 +17,7 @@ async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-function useApi({ getCsrfToken, reauthenticate = signInAgain, refreshSession = async () => undefined }: Common) {
+export function useApi({ getCsrfToken, reauthenticate = signInAgain, refreshSession = async () => undefined }: Common) {
   const client = useMemo(
     () => createAdminOrganizationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -29,18 +29,18 @@ function useApi({ getCsrfToken, reauthenticate = signInAgain, refreshSession = a
     setFailure({ title: p.title, ...(p.correlationId !== undefined ? { correlationId: p.correlationId } : {}) });
   }, []);
 
-  async function change(call: () => Promise<{ error?: unknown; response: Response }>, done: string): Promise<boolean> {
+  async function change(call: () => Promise<{ data?: unknown; error?: unknown; response: Response }>, done: string): Promise<{ data: unknown; response: Response } | false> {
     setFailure(null);
     setNotice(null);
     try {
-      const operation = async (): Promise<OperationResult<true>> => {
-        const { error, response } = await call();
-        return response.ok ? { ok: true, value: true } : { ok: false, response, error };
+      const operation = async (): Promise<OperationResult<{ data: unknown; response: Response }>> => {
+        const { data, error, response } = await call();
+        return response.ok ? { ok: true, value: { data, response } } : { ok: false, response, error };
       };
       const result = await runWithStepUp(() => retryOnceOnCsrfInvalid(operation, refreshSession), reauthenticate);
       if (result.ok) {
         setNotice(done);
-        return true;
+        return result.value;
       }
       fail(result.error, result.response.status);
     } catch {
