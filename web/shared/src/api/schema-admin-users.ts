@@ -434,21 +434,23 @@ export interface components {
             /** @enum {string} */
             status: "Pending" | "Active" | "Inactive" | "Locked" | "Suspended" | "Archived" | "Deleted";
             /** Format: email */
-            email?: string;
+            email?: string | null;
             emailVerified: boolean;
-            phone?: string;
-            displayName?: string;
-            locale?: string;
-            timezone?: string;
-            attributes: {
+            displayName?: string | null;
+            locale?: string | null;
+            timezone?: string | null;
+            attributes?: {
                 [key: string]: unknown;
-            };
+            } | null;
             /** Format: date-time */
             createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
             /** @description The password must be replaced before the next sign-in completes. Expiry is not part of it. */
             readonly mustChangePassword?: boolean;
+        };
+        UserStatus: {
+            /** Format: uuid */
+            userId: string;
+            status: string;
         };
         UserCreate: {
             username: string;
@@ -903,7 +905,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["UserStatus"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -942,7 +944,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["UserStatus"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -981,7 +983,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["UserStatus"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -1124,7 +1126,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["UserStatus"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -1194,7 +1196,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["UserStatus"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -1233,7 +1235,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["UserStatus"];
                 };
             };
             400: components["responses"]["BadRequest"];

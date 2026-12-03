@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Authorization API (RBAC and basic ABAC)
-  version: 1.0.0-draft
+  version: 1.0.0-draft.1
   description: |-
     Roles, permissions and assignments, the caller's capabilities, versioned ABAC policies with test/publish/rollback, and the evaluation API for resource servers. The control-plane permission catalogue is fixed in code (permission-catalogue.md).
 
@@ -364,6 +364,51 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}/role-assignments:
+    get:
+      tags:
+        - Roles
+      operationId: getRoleAssignments
+      summary: The organization-scope roles one user or client holds directly
+      description: An unknown subject, or one of another organization, has none.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: subjectType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - user
+              - client
+            default: user
+        - name: subjectId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: role.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleAssignmentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     put:
       tags:
         - Roles
@@ -389,7 +434,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RoleAssignments'
+                $ref: '#/components/schemas/RoleAssignmentList'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -935,21 +980,13 @@ components:
       properties:
         id:
           type: string
-          format: uuid
+          description: The name of a built-in role, or the UUID of a custom one.
         name:
           type: string
-        scope:
-          type: string
-          enum:
-            - organization
-            - unit
-            - application
-        scopeId:
-          type: string
-          format: uuid
-        parentRoleId:
-          type: string
-          format: uuid
+        parentId:
+          type:
+            - string
+            - 'null'
         builtIn:
           type: boolean
         permissions:
@@ -959,7 +996,6 @@ components:
       required:
         - id
         - name
-        - scope
         - builtIn
         - permissions
     RoleWrite:
@@ -1021,27 +1057,38 @@ components:
           type: string
           enum:
             - user
-            - group
+            - client
         subjectId:
           type: string
           format: uuid
         roleId:
           type: string
-          format: uuid
+          description: The name of a built-in role, or the UUID of a custom one.
         scopeType:
           type: string
           enum:
             - organization
-            - unit
-            - application
-        scopeId:
-          type: string
-          format: uuid
       required:
-        - subjectType
         - subjectId
         - roleId
-        - scopeType
+    RoleAssignmentList:
+      type: object
+      properties:
+        assignments:
+          type: array
+          items:
+            type: object
+            properties:
+              subjectId:
+                type: string
+                format: uuid
+              roleRef:
+                type: string
+            required:
+              - subjectId
+              - roleRef
+      required:
+        - assignments
     Capabilities:
       type: object
       properties:

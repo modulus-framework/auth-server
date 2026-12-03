@@ -83,7 +83,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The organization-scope roles one user or client holds directly
+         * @description An unknown subject, or one of another organization, has none.
+         */
+        get: operations["getRoleAssignments"];
         /** Replace assignments for a subject (grant ceiling: cannot grant more than you hold) */
         put: operations["putRoleAssignments"];
         post?: never;
@@ -254,15 +258,10 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Role: {
-            /** Format: uuid */
+            /** @description The name of a built-in role, or the UUID of a custom one. */
             id: string;
             name: string;
-            /** @enum {string} */
-            scope: "organization" | "unit" | "application";
-            /** Format: uuid */
-            scopeId?: string;
-            /** Format: uuid */
-            parentRoleId?: string;
+            parentId?: string | null;
             builtIn: boolean;
             permissions: string[];
         };
@@ -292,15 +291,20 @@ export interface components {
         };
         RoleAssignment: {
             /** @enum {string} */
-            subjectType: "user" | "group";
+            subjectType?: "user" | "client";
             /** Format: uuid */
             subjectId: string;
-            /** Format: uuid */
+            /** @description The name of a built-in role, or the UUID of a custom one. */
             roleId: string;
             /** @enum {string} */
-            scopeType: "organization" | "unit" | "application";
-            /** Format: uuid */
-            scopeId?: string;
+            scopeType?: "organization";
+        };
+        RoleAssignmentList: {
+            assignments: {
+                /** Format: uuid */
+                subjectId: string;
+                roleRef: string;
+            }[];
         };
         Capabilities: {
             platform: string[];
@@ -827,6 +831,40 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getRoleAssignments: {
+        parameters: {
+            query: {
+                subjectType?: "user" | "client";
+                subjectId: string;
+            };
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignmentList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     putRoleAssignments: {
         parameters: {
             query?: never;
@@ -852,7 +890,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoleAssignments"];
+                    "application/json": components["schemas"]["RoleAssignmentList"];
                 };
             };
             400: components["responses"]["BadRequest"];

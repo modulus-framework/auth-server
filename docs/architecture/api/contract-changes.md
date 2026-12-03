@@ -2,6 +2,13 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: modules 004 and 013 describe what the server returns; 013 gains reading role assignments
+- **Accepted by:** the owner, 2026-12-03 ("yes to all": correct the users and roles contracts, add the read endpoint).
+- **004** (`draft.3` to `draft.4`): `User` has no `phone` or `updatedAt`; `email`, `displayName`, `locale`, `timezone`, `attributes` may be null; suspend, activate, deactivate, unlock, restore and archive answer `UserStatus` (`userId`, `status`). Gate: 100 violations, all of these three kinds, not suppressed.
+- **013** (`draft` to `draft.1`): `Role` has `parentId` (was `parentRoleId`), no `scope`/`scopeId`, and `id` is not always a UUID; `PUT role-assignments` answers `RoleAssignmentList` (`subjectId`, `roleRef`); request subject types are `user` and `client`. **Added** `GET role-assignments?subjectType&subjectId` (`role.read`). Gate: 16 violations (removed response properties), not suppressed.
+- **Server:** only the new GET is a runtime change.
+- **Not changed:** `mfa:reset` still declares a `reason` the server does not read (open, `implementation-status.md`).
+
 ## 2026-12-03: module 008, the contract now describes what the server returns (breaking in the contract only)
 - **Accepted by:** the owner, 2026-12-03 ("Contract follows server").
 - **Contract version:** `1.0.0-draft.1` to `1.0.0-draft.2`. No server change: no client could have relied on the removed properties, which were never sent.

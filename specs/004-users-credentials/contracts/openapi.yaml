@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Users and credentials API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   description: 'User lifecycle, attributes, import/export, bulk operations, self-service password, registration,
     verification, recovery and account deletion.
 
@@ -292,7 +292,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserStatus'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -340,7 +340,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserStatus'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -390,7 +390,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserStatus'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -562,7 +562,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserStatus'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -647,7 +647,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserStatus'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -697,7 +697,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserStatus'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -1205,25 +1205,30 @@ components:
           - Archived
           - Deleted
         email:
-          type: string
+          type:
+          - string
+          - 'null'
           format: email
         emailVerified:
           type: boolean
-        phone:
-          type: string
         displayName:
-          type: string
+          type:
+          - string
+          - 'null'
         locale:
-          type: string
+          type:
+          - string
+          - 'null'
         timezone:
-          type: string
+          type:
+          - string
+          - 'null'
         attributes:
-          type: object
+          type:
+          - object
+          - 'null'
           additionalProperties: true
         createdAt:
-          type: string
-          format: date-time
-        updatedAt:
           type: string
           format: date-time
         mustChangePassword:
@@ -1235,9 +1240,18 @@ components:
       - username
       - status
       - emailVerified
-      - attributes
       - createdAt
-      - updatedAt
+    UserStatus:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+      required:
+      - userId
+      - status
     UserCreate:
       type: object
       properties:
