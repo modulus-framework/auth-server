@@ -187,7 +187,7 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Settings", "Applications", "Security events & audit"], "no screen of the platform");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Settings", "Applications", "Roles & permissions", "Security events & audit"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
@@ -264,6 +264,20 @@ try {
   await page.getByRole("button", { name: "Activate Orders", exact: true }).waitFor();
   await page.getByRole("cell", { name: "Disabled" }).waitFor();
 
+  // FR-CON-004: the roles screen creates and deletes a custom role.
+  step = "the tenant owner creates and deletes a role";
+  await page.getByRole("link", { name: "Roles & permissions" }).click();
+  await page.getByRole("heading", { name: "Roles", exact: true }).waitFor();
+  await page.getByLabel("Role name").fill("Helpdesk");
+  await page.getByRole("checkbox", { name: "user.read", exact: true }).check();
+  await page.getByRole("button", { name: "Create role" }).click();
+  await page.getByText("Role Helpdesk created.").waitFor();
+  await snapshot("12b-roles");
+  await page.getByRole("button", { name: "Delete Helpdesk" }).click();
+  await page.getByRole("alertdialog").getByRole("textbox").fill("Helpdesk");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await page.getByText("Role Helpdesk deleted.").waitFor();
+
   // FR-CON-004: the audit screen shows what was just done and checks the chain.
   step = "the tenant owner reads and checks the audit log";
   await page.getByRole("link", { name: "Security events & audit" }).click();
@@ -284,7 +298,7 @@ try {
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
   assert.deepEqual(unexpected, [], "no page error and no policy violation");
   assert.deepEqual(accessibility, [], "no WCAG violation in a real browser");
-  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users, settings and applications screens, manages a user, registers and deactivates an application, checks the audit log, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
+  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users, settings and applications screens, manages a user, registers and deactivates an application, creates and deletes a role, checks the audit log, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
 } catch (failure) {
   if (shots) await page.screenshot({ path: `${shots}/failure.png`, fullPage: true }).catch(() => {});
   console.log(`FAIL at step "${step}" (${page.url().split("?")[0]}): ${failure.message.split("\n").slice(0, 12).join("\n")}`);

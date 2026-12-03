@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Console roles (2026-12-03):** list, create, change (If-Match) and delete custom roles; built-in roles read only. Web tests (console 95) and the browser check pass. **Not offered, for the owner:** role assignment, because the server has `PUT role-assignments` (replaces all) and no way to read a subject's roles. The 013 contract also differs from the server (`parentRoleId`/`parentId`, `scope` never sent, role ids are not all UUIDs). Not on the screen: parent role.
+
 **Console audit log (2026-12-03):** search (action, outcome, actor, target, correlation id, time range), older records, record details, integrity check of the organization's chain. Web tests (console 90) and the browser check pass. Not on the screen: the platform chain check, export, security events and retention (the last three are not built on the server).
 
 **Console user management (2026-12-03):** create (then invite as a second request), send and revoke invitation, edit display name, suspend, activate, deactivate, unlock, archive, restore (with a reason), require a password change. Web tests (console 85) and the browser check pass. **Found, for the owner:** (1) `mfa:reset` (010) requires a `reason` in the contract; the server reads no body and audits no reason, so the screen does not offer MFA reset; (2) the 004 contract differs from the server: status changes answer `{userId, status}`, not `User`; `User` requires `updatedAt` and lists `phone`, never sent; `require-password-change` is right. Not on the screen: initial password, locale, timezone, attributes.

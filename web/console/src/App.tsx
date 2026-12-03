@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./ErrorBoundary.js";
 import { visibleRoutes } from "./nav.js";
 import { OrganizationBanner } from "./OrganizationBanner.js";
 import { redirectToLogin, useSession, type BffUser, type Session } from "./session.js";
+import { RolesScreen } from "./screens/RolesScreen.js";
 import { AuditScreen } from "./screens/AuditScreen.js";
 import { ApplicationsScreen } from "./screens/ApplicationsScreen.js";
 import { DashboardScreen } from "./screens/DashboardScreen.js";
@@ -89,6 +90,8 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           isPlatform={user.platformCapabilities.length > 0}
         />
       );
+    case "roles":
+      return <RolesScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} canManage={user.capabilities.includes("role.manage")} />;
     case "audit":
       return <AuditScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} canVerify={user.capabilities.includes("audit.verify")} />;
     case "applications":

@@ -46,3 +46,5 @@
 **Slice (2026-12-03): user management (FR-CON-004).** Create and invite, invitation send/revoke, display name, lifecycle changes with a reason, require a password change. Tests: `user-management.test.tsx`, browser check. **Open:** MFA reset (contract and server disagree on `reason`), initial password, locale, timezone, attributes, invitation state display.
 
 **Slice (2026-12-03): audit log (FR-CON-004).** Search with filters, details, integrity check that never presents an unanchored result as confirmed. Tests: `audit-screen.test.tsx`, browser check. **Open:** platform chain check.
+
+**Slice (2026-12-03): roles (FR-CON-004).** List, create, change, delete custom roles. Tests: `roles-screen.test.tsx`, browser check. **Open:** assignment (no read of current assignments), parent role.
