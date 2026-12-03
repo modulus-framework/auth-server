@@ -2,6 +2,12 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: modules 008 and 012, consent in the authorization flow (additive)
+- **Accepted by:** the owner, 2026-12-03 (consent mode on applications; 365 day consent; system clients never recorded).
+- **Contract versions:** 008 raised by one draft; 012 `1.0.0-draft` to `1.0.0-draft.1`.
+- **Added:** `consentMode` on `ApplicationCreate` (already declared on read and patch, now implemented; 422 `application.consent_mode_invalid`); the `return_url` query parameter and form field of `/auth/consent`, and descriptions.
+- **Behaviour without a schema change (module 007):** third-party applications, refused before, now reach a consent screen. `prompt=none` answers `consent_required` when consent is missing.
+
 ## 2026-12-01: module 004, the account password operation as built (additive)
 - **Accepted by:** the owner, 2026-12-01 (`proposal-password-change.md`, Q2 and Q8).
 - **Contract version:** `1.0.0-draft.2` to `1.0.0-draft.3`.

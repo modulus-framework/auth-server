@@ -11,10 +11,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Consent screen */
+        /**
+         * Consent screen
+         * @description Shows what the authorization request in `return_url` still needs. Needs the organization's sign-in session (otherwise a redirect to the sign-in page). A request for a system client, an unknown application or a scope the application may not have is 400; nothing to ask redirects back.
+         */
         get: operations["getConsentPage"];
         put?: never;
-        /** Submit consent decision */
+        /**
+         * Submit consent decision
+         * @description `scopes` are the ticked ones among those offered; `deny` records nothing. The answer is a redirect back to `return_url` with a single-use, five minute decision cookie. A consent lasts 365 days. A choice that covers less than before ends the application's tokens for the person.
+         */
         post: operations["postConsent"];
         delete?: never;
         options?: never;
@@ -147,6 +153,7 @@ export interface components {
             decision: "allow" | "deny";
             scopes: string[];
             csrf: string;
+            return_url?: string;
         };
         PageConsent: {
             items: components["schemas"]["Consent"][];
@@ -268,7 +275,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     getConsentPage: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The relative `/connect/authorize?...` request the screen answers. */
+                return_url?: string;
+            };
             header?: {
                 /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
                 "X-Correlation-Id"?: components["parameters"]["CorrelationId"];

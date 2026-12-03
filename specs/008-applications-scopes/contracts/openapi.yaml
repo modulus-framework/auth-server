@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Applications, scopes and resources API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.1
   description: 'OAuth client registration and credentials, redirect/logout URIs and origins (exact match, no wildcards),
     per-application policy, scopes and resources (audiences).
 
@@ -1292,6 +1292,13 @@ components:
           type: string
         firstParty:
           type: boolean
+        consentMode:
+          type: string
+          description: implicit (first-party applications only; their default), required (the default otherwise) or explicit-every-time.
+          enum:
+          - implicit
+          - required
+          - explicit-every-time
         grantTypes:
           type: array
           items:

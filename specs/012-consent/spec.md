@@ -5,7 +5,7 @@
 **Status**: Accepted, implementation-ready  
 **BRS sources**: §5.15, BR-022  
 **Depends on**: 004, 008  
-**Last updated**: 2026-11-20
+**Last updated**: 2026-12-03
 
 > Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
 
@@ -51,6 +51,12 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ## 7. Edge cases and design notes
 - See scenarios above; add edge cases found during clarification.
+
+Clarified by the owner, 2026-12-03:
+- A recorded consent lasts **365 days** (one platform default, no setting). After it the person is asked again.
+- **System clients** (the Account Portal and the admin sign-in client) never show a screen and are never recorded. Every other application, first-party ones included, is recorded.
+- Until the scope catalogue (FR-APP-005) exists, the screen describes the built-in scopes (`openid`, `profile`, `email`, `offline_access`) with fixed English text and shows any other scope by name. **Localization stays open.**
+- `consentMode` is settable on an application (spec 008): `implicit` only for a first-party application; the default is `implicit` for first-party and `required` otherwise.
 
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.

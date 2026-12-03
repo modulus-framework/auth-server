@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Consent API
-  version: 1.0.0-draft
+  version: 1.0.0-draft.1
   description: 'Consent capture (server-rendered), user and admin listing and revocation; revoking consent revokes
     dependent refresh tokens.
 
@@ -26,7 +26,14 @@ paths:
       - Consent
       operationId: getConsentPage
       summary: Consent screen
+      description: Shows what the authorization request in `return_url` still needs. Needs the organization's sign-in session (otherwise a redirect to the sign-in page). A request for a system client, an unknown application or a scope the application may not have is 400; nothing to ask redirects back.
       parameters:
+      - name: return_url
+        in: query
+        required: false
+        description: The relative `/connect/authorize?...` request the screen answers.
+        schema:
+          type: string
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security: []
       responses:
@@ -43,6 +50,7 @@ paths:
       - Consent
       operationId: postConsent
       summary: Submit consent decision
+      description: '`scopes` are the ticked ones among those offered; `deny` records nothing. The answer is a redirect back to `return_url` with a single-use, five minute decision cookie. A consent lasts 365 days. A choice that covers less than before ends the application''s tokens for the person.'
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security: []
@@ -308,6 +316,8 @@ components:
           items:
             type: string
         csrf:
+          type: string
+        return_url:
           type: string
       required:
       - decision
