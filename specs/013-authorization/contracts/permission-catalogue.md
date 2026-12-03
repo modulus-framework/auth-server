@@ -59,6 +59,7 @@
 | `platform.admin.read` | 002 | platform-owner, platform-admin, auditor |
 | `platform.breakglass.approve` | 002 | platform-owner, platform-admin |
 | `platform.breakglass.request` | 002 | platform-owner, platform-admin |
+| `platform.client_secret.rotate` | 008 | platform-owner |
 | `platform.health.read` | 002 | platform-owner, platform-admin, auditor |
 | `platform.maintenance.manage` | 002 | platform-owner, platform-admin |
 | `platform.reserved_slugs.manage` | 001 | platform-owner |
