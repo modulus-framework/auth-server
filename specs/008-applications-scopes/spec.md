@@ -81,6 +81,13 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ## 9. Open questions
 - Who may receive the `admin` scope in a user sign-in: decided by the owner on 2026-11-25, see FR-APP-008. A tenant's own *approved admin application* (a client a tenant chooses itself) is not part of R1. The earlier decision that tenants "administer through the platform's applications" was **wrong and is withdrawn** (2026-11-25): nothing allowed it. Instead each organization has a platform-provisioned admin sign-in client (see FR-APP-008 above). [NEEDS CLARIFICATION: how organizations created before this get their client (there is no upgrade path), and how an installation without the Console lets tenant administrators use the admin API.]
+- **Proposed, not accepted (2026-12-03, gaps G-07, G-21): replacing the secret of a platform-provisioned client** (the Console's admin sign-in client and the Account Portal's). Today neither can be replaced; after a leak the only response is to deactivate the client. [NEEDS CLARIFICATION: accept, change or reject each point.]
+  1. A platform owner, with step-up, asks for one organization's `console` or `account-portal` client to get a new secret: `POST /admin/v1/organizations/{organizationId}/system-clients/{client}:rotate-secret`. The permission is new: `platform.client_secret.rotate`, platform-owner only.
+  2. The server generates the secret, writes it to the vault and then commits the new credential and the audit record. No response, log or event holds it.
+  3. The old secret keeps working for 24 hours, or not at all when the request says the old one leaked (`overlapHours: 0`).
+  4. If the commit fails after the vault write, sign-ins of that client fail until the command is run again. It is safe to repeat.
+  5. A backend that holds the old secret in memory reads the vault again after its first refused request; with no overlap, one sign-in can fail.
+  6. No new vault right is needed: the web host's role already writes and reads these paths.
 
 ## 10. BRS coverage
 | FR | BRS reference |
