@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Sign-out settings can be read back (2026-12-03, G-42, AS-APP-18):** contract 008 draft.4 (additive). Full run: 2146 .NET tests, console 124. **Next:** G-41 (needs the owner to accept a required `If-Match`).
+
 **Template saves are versioned (2026-12-03, AS-NTF-11).** Full run: 2146 .NET tests, console 124, `check-all` pass. Compose checks not rerun for this change. **Not production ready:** see `security-integration-gaps.md` (G-41 and G-42 added). **Next:** G-42, then G-41 (needs owner acceptance of a breaking header).
 
 **Console credentials and layout (2026-12-03):** credential list, rotate, revoke (contract 008 draft.3, owner accepted; closes the question in the next note). Console has a grouped dark side navigation, compact tables and wider forms. Web tests console 124, account 32, shared 29; browser check passes. Credential rotate and revoke are not driven in a browser.

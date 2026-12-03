@@ -1,5 +1,4 @@
 // Editing one application (FR-CON-004, spec 008). Each part has its own endpoint; the server validates every address.
-// The server does not return the post-logout addresses or the back-channel session flag, so they cannot be shown, only replaced.
 import { createAdminApplicationsClient, type CsrfProvider } from "@synvro/shared/api";
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
@@ -80,9 +79,9 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
           firstParty: data.firstParty,
           consentMode: data.consentMode,
           redirects: data.redirectUris.join("\n"),
-          postLogout: "",
+          postLogout: data.postLogoutUris.join("\n"),
           backchannel: data.backchannelLogoutUri ?? "",
-          sessionRequired: false,
+          sessionRequired: data.backchannelLogoutSessionRequired,
           mfa: data.mfaRequired,
         });
         await loadCredentials();
@@ -182,12 +181,12 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
         </label>
         <button type="submit">Save redirect URIs</button>
       </form>
-      <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/post-logout-uris", { params, body: { values: lines(form.postLogout) } }), "Post-logout URIs replaced."))}>
+      <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/post-logout-uris", { params, body: { values: lines(form.postLogout) } }), "Post-logout URIs saved."))}>
         <label>
-          Post-logout URIs (the current ones are not shown; this replaces all of them)
-          <textarea rows={3} required value={form.postLogout} onChange={(e) => set({ postLogout: e.target.value })} />
+          Post-logout URIs, one per line
+          <textarea rows={3} value={form.postLogout} onChange={(e) => set({ postLogout: e.target.value })} />
         </label>
-        <button type="submit">Replace post-logout URIs</button>
+        <button type="submit">Save post-logout URIs</button>
       </form>
       <form
         onSubmit={submit(
@@ -204,7 +203,7 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
         </label>
         <label>
           <input type="checkbox" checked={form.sessionRequired} onChange={(e) => set({ sessionRequired: e.target.checked })} />
-          The application needs the session id (not shown by the server; set it each time you save)
+          The application needs the session id
         </label>
         <button type="submit">Save back-channel sign-out</button>
       </form>

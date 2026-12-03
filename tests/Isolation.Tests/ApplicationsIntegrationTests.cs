@@ -329,6 +329,7 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
     [Fact]
     [Trait("FR", "FR-APP-003")]
     [Trait("AS", "AS-APP-04")]
+    [Trait("AS", "AS-APP-18")]
     public async Task The_admin_api_replaces_redirect_and_post_logout_uris_under_the_same_rules_as_creation()
     {
         var client = ApiClient("a");
@@ -357,6 +358,17 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = (string[])["https://portal.example.com/bye"] })).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = (string[])["https://*.example.com/bye"] })).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = Array.Empty<string>() })).StatusCode);
+
+        // What was set can be read back, so that saving a form cannot undo what it could not show (AS-APP-18).
+        async Task<JsonElement> Read() => JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(0, (await Read()).GetProperty("postLogoutUris").GetArrayLength());
+        Assert.False((await Read()).GetProperty("backchannelLogoutSessionRequired").GetBoolean());
+        await client.PutAsJsonAsync($"{baseUrl}/{id}/post-logout-uris", new { values = (string[])["https://portal.example.com/bye"] });
+        await client.PutAsJsonAsync($"{baseUrl}/{id}/backchannel-logout", new { uri = "https://portal.example.com/bc", sessionRequired = true });
+        Assert.Equal("https://portal.example.com/bye", (await Read()).GetProperty("postLogoutUris")[0].GetString());
+        Assert.True((await Read()).GetProperty("backchannelLogoutSessionRequired").GetBoolean());
+        var listed = JsonDocument.Parse(await (await client.GetAsync(baseUrl)).Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray().Single(a => a.GetProperty("id").GetString() == id);
+        Assert.Equal(1, listed.GetProperty("postLogoutUris").GetArrayLength());
 
         // Another organization cannot change them, by route or by host; an unknown application is 404.
         var other = ApiClient("b");

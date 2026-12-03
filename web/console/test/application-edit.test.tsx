@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ApplicationEditor } from "../src/screens/ApplicationEditor.js";
 
 const root = "*/bff/api/organizations/t/applications/a1";
-const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], backchannelLogoutUri: null, mfaRequired: false };
+const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true };
 const calls: { path: string; body: unknown; ifMatch: string | null }[] = [];
 const record = async ({ request }: { request: Request }) => {
   calls.push({ path: new URL(request.url).pathname.split("/a1")[1]!, body: await request.json(), ifMatch: request.headers.get("if-match") });
@@ -52,16 +52,18 @@ describe("editing an application [FR=FR-CON-004]", () => {
     expect(calls).toEqual([
       { path: "", ifMatch: '"7"', body: { name: "Orders", scopes: ["openid"], firstParty: false, consentMode: "required" } },
       { path: "/redirect-uris", ifMatch: null, body: { values: ["https://o.test/cb"] } },
-      { path: "/backchannel-logout", ifMatch: null, body: { uri: "https://o.test/bc", sessionRequired: false } },
+      { path: "/backchannel-logout", ifMatch: null, body: { uri: "https://o.test/bc", sessionRequired: true } },
       { path: "/mfa-policy", ifMatch: null, body: { required: true } },
     ]);
   });
 
-  it("does not replace the post-logout addresses with nothing by accident", async () => {
+  it("shows the sign-out settings and saves them as shown", async () => {
     render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
-    await screen.findByDisplayValue("Orders");
-    await userEvent.click(screen.getByRole("button", { name: "Replace post-logout URIs" }));
-    expect(calls).toEqual([]);
+    await screen.findByDisplayValue("https://o.test/bye");
+    expect((screen.getByLabelText("The application needs the session id") as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Save post-logout URIs" }));
+    await screen.findByText("Post-logout URIs saved.");
+    expect(calls).toEqual([{ path: "/post-logout-uris", ifMatch: null, body: { values: ["https://o.test/bye"] } }]);
   });
 
   it("lists credentials, shows a rotated secret once and revokes after confirmation", async () => {

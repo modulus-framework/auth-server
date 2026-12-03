@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Applications, scopes and resources API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   description: |-
     OAuth client registration and credentials, redirect/logout URIs and origins (exact match, no wildcards), per-application policy, scopes and resources (audiences).
 
@@ -1292,6 +1292,12 @@ components:
           type:
             - string
             - 'null'
+        postLogoutUris:
+          type: array
+          items:
+            type: string
+        backchannelLogoutSessionRequired:
+          type: boolean
         mfaRequired:
           type: boolean
       required:
@@ -1306,6 +1312,8 @@ components:
         - allowedScopes
         - redirectUris
         - mfaRequired
+        - postLogoutUris
+        - backchannelLogoutSessionRequired
     CreatedApplication:
       type: object
       properties:

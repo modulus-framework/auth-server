@@ -61,6 +61,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-APP-15 [FR-APP-008] Given any admin sign-in client, including one stored without the requirement, when someone signs in through it, then a second factor is required (a user without an authenticator enrols first) and a password-only session gets no code; when an administrator tries to turn the requirement off, then 409 `application.system_managed` and nothing changes.
 - AS-APP-16 [FR-APP-008] Given the Console served over https, when an organization is provisioned, then it gets exactly one admin sign-in client with the redirect address on its own hostname, and its secret is in the vault at `organizations/{id}/console-client` before the client is committed (a vault failure creates nothing and the organization stays `Provisioning`); a repeated event changes nothing. Without the Console, or with an http Console address, no such client is created.
 - AS-APP-17 [FR-APP-008] *(spec 004, FR-USR-003)* Given any client but the organization's Account Portal client, when it asks for the `account` scope in a user sign-in or as a service client, or an administrator tries to give it that scope, then it is refused.
+- AS-APP-18 [FR-APP-003] Given an application with post-logout addresses or a back-channel registration, when it is read or listed, then the addresses and the session-required flag are returned as stored.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.

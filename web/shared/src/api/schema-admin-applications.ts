@@ -355,6 +355,8 @@ export interface components {
             allowedScopes: string[];
             redirectUris: string[];
             backchannelLogoutUri?: string | null;
+            postLogoutUris: string[];
+            backchannelLogoutSessionRequired: boolean;
             mfaRequired: boolean;
         };
         CreatedApplication: {

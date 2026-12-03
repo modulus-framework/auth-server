@@ -33,6 +33,10 @@ public sealed record ApplicationDto(Guid Id, string ClientId, string Name, strin
 {
     /// <summary>implicit, required or explicit-every-time (FR-CNS-002).</summary>
     public string ConsentMode { get; init; } = "required";
+
+    public IReadOnlyList<string> PostLogoutUris { get; init; } = [];
+
+    public bool BackchannelLogoutSessionRequired { get; init; }
 }
 
 public sealed record ApplicationPage(IReadOnlyList<ApplicationDto> Items, string? NextCursor);

@@ -68,3 +68,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0009: the hosts delete no application or client credential.
 
 **Slice (2026-12-01, spec 004 FR-USR-003, password change):** the scope name `account` is reserved for the Account Portal client; new portal clients get it and migration 0010 gives it to existing ones (AS-APP-17). Run the migrator.
+
+**Slice (2026-12-03): sign-out settings returned (AS-APP-18).** Tests: `ApplicationsIntegrationTests`, console `application-edit.test.tsx`.
