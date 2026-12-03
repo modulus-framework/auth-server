@@ -100,7 +100,7 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
         />
       );
     case "users":
-      return <UsersScreen getCsrfToken={getCsrfToken} organizationId={user.organization.id} />;
+      return <UsersScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} capabilities={user.capabilities} />;
     default:
       return (
         <>

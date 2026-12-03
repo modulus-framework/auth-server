@@ -6,6 +6,22 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createAdminUsersClient } from "@synvro/shared/api";
 import type { CsrfProvider } from "@synvro/shared/api";
 import { rewriteToBff } from "../adminClient.js";
+import { CreateUserForm, ManageUser, type UserActionContext } from "./UserActions.js";
+
+export interface UsersScreenProps {
+  organizationId: string;
+  getCsrfToken: CsrfProvider;
+  capabilities?: readonly string[];
+  /** Re-authentication (step-up); defaults to the BFF login redirect. */
+  reauthenticate?: () => Promise<void>;
+  refreshSession?: () => Promise<void>;
+}
+
+const MANAGE = ["user.invite", "user.update", "user.suspend", "user.activate", "user.deactivate", "user.archive", "user.restore", "user.unlock", "user.require_password_change"];
+
+async function signInAgain(): Promise<void> {
+  window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
+}
 
 interface UserRow {
   id: string;
@@ -22,7 +38,9 @@ interface UsersPage {
 
 const PAGE_SIZE = 25;
 
-export function UsersScreen({ getCsrfToken, organizationId }: { getCsrfToken: CsrfProvider; organizationId: string }): ReactNode {
+export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], reauthenticate = signInAgain, refreshSession = async () => undefined }: UsersScreenProps): ReactNode {
+  const [selected, setSelected] = useState<UserRow | null>(null);
+  const [version, setVersion] = useState(0);
   const [page, setPage] = useState<UsersPage | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [cursors, setCursors] = useState<string[]>([]);
@@ -52,7 +70,7 @@ export function UsersScreen({ getCsrfToken, organizationId }: { getCsrfToken: Cs
     return () => {
       cancelled = true;
     };
-  }, [client, cursor, organizationId]);
+  }, [client, cursor, organizationId, version]);
 
   if (problem !== null) {
     return (
@@ -84,6 +102,9 @@ export function UsersScreen({ getCsrfToken, organizationId }: { getCsrfToken: Cs
     setCursor(last === "" || last === undefined ? null : last);
   };
 
+  const context: UserActionContext = { organizationId, getCsrfToken, capabilities, reauthenticate, refreshSession, changed: () => setVersion((v) => v + 1) };
+  const canManage = MANAGE.some((p) => capabilities.includes(p));
+
   return (
     <section aria-labelledby="users-heading">
       <h2 id="users-heading">Users</h2>
@@ -98,6 +119,7 @@ export function UsersScreen({ getCsrfToken, organizationId }: { getCsrfToken: Cs
               <th scope="col">Username</th>
               <th scope="col">Email</th>
               <th scope="col">Status</th>
+              {canManage && <th scope="col">Actions</th>}
             </tr>
           </thead>
           <tbody>
@@ -107,6 +129,13 @@ export function UsersScreen({ getCsrfToken, organizationId }: { getCsrfToken: Cs
                 <td>{u.username}</td>
                 <td>{u.email}</td>
                 <td>{u.status}</td>
+                {canManage && (
+                  <td>
+                    <button type="button" aria-label={`Manage ${u.username}`} onClick={() => setSelected(u)}>
+                      Manage
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -124,6 +153,8 @@ export function UsersScreen({ getCsrfToken, organizationId }: { getCsrfToken: Cs
           </button>
         )}
       </nav>
+      {selected !== null && <ManageUser key={selected.id} {...context} user={selected} close={() => setSelected(null)} />}
+      {capabilities.includes("user.create") && <CreateUserForm {...context} />}
     </section>
   );
 }

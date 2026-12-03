@@ -22,7 +22,7 @@ const server = setupServer(
     await record(request);
     return HttpResponse.json({ application: { ...orders, id: "a2", name: "New app", clientId: "new-client" }, clientSecret: "s3cret-once" }, { status: 201 });
   }),
-  http.post(`${base}/a1:deactivate`, async ({ request }) => {
+  http.post(`${base}/a1\\:deactivate`, async ({ request }) => {
     await record(request);
     items = [{ ...orders, status: "Disabled" }];
     return HttpResponse.json(items[0]!);

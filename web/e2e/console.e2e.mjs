@@ -232,6 +232,21 @@ try {
   assert.ok(await page.getByRole("checkbox", { name: /two-step verification/ }).isChecked(), "the other administrator's change");
   assert.ok(await page.getByRole("checkbox", { name: /create their own account/ }).isChecked());
 
+  // FR-CON-004: the users screen creates a user, invites them, and archives them with a reason.
+  step = "the tenant owner creates and archives a user";
+  await page.getByRole("link", { name: "Users" }).click();
+  await page.getByLabel("Username").fill("clerk");
+  await page.getByLabel("Email", { exact: true }).fill("clerk@mail.example");
+  await page.getByRole("button", { name: "Create user" }).click();
+  await page.getByText("User clerk created. The invitation is queued for delivery.").waitFor();
+  await page.getByRole("button", { name: "Manage clerk" }).click();
+  await snapshot("11b-user");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("textbox", { name: /to confirm/ }).fill("clerk");
+  await page.getByRole("alertdialog").getByLabel("Reason").fill("browser check");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Archive" }).click();
+  await page.getByText("Archive: done.").waitFor();
+
   // FR-CON-004: the applications screen registers an application through the BFF and shows its secret once.
   step = "the tenant owner registers an application";
   await page.getByRole("link", { name: "Applications" }).click();
