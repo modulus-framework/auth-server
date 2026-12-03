@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: module 008, the credential list is described (additive)
+- **Accepted by:** the owner, 2026-12-03 (the server had the operation, the contract did not).
+- `draft.2` to `draft.3`: `GET .../applications/{appId}/credentials` and `CredentialInfo`, as the server answers (a bare array, never a secret). Gate: OK. No server change.
+
 ## 2026-12-03: platform administrators carry a version (002); the key list is the page contract 006 describes
 - **Accepted by:** the owner, 2026-12-03.
 - **002** (`draft.3` to `draft.4`): `PlatformAdmin` gains `version` (what `If-Match` names); `email` and `createdAt` are sent in the list only and are optional. The server sends all three now. Gate: OK.
