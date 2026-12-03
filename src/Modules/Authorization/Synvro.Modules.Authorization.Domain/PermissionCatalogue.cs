@@ -58,6 +58,7 @@ public static class PermissionCatalogue
         ("platform.admin.read", ["platform-owner", "platform-admin", "auditor"]),
         ("platform.breakglass.approve", ["platform-owner", "platform-admin"]),
         ("platform.breakglass.request", ["platform-owner", "platform-admin"]),
+        ("platform.client_secret.rotate", ["platform-owner"]),
         ("platform.health.read", ["platform-owner", "platform-admin", "auditor"]),
         ("platform.maintenance.manage", ["platform-owner", "platform-admin"]),
         ("platform.reserved_slugs.manage", ["platform-owner"]),

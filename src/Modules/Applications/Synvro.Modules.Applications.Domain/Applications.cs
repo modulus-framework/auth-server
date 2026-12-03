@@ -397,6 +397,11 @@ public sealed class OAuthApplication
             return Result.Failure<DateTimeOffset?>(Error.Validation("application.overlap_invalid", $"The overlap is 0 to {MaxOverlapHours} hours."));
         }
 
+        return Replace(next, overlap, now);
+    }
+
+    private Result<DateTimeOffset?> Replace(ClientCredential next, TimeSpan overlap, DateTimeOffset now)
+    {
         DateTimeOffset? until = overlap == TimeSpan.Zero ? null : now + overlap;
         for (var i = 0; i < _credentials.Count; i++)
         {
@@ -415,6 +420,24 @@ public sealed class OAuthApplication
         _credentials.Add(next);
         return Result.Success(until);
     }
+
+    /// <summary>
+    /// FR-APP-009: the platform's own replacement of the secret of a client it provisioned. The older secrets keep working for <paramref name="overlap"/>, or stop at once when it is zero.
+    /// An application's administrator cannot do this: <see cref="RotateSecret"/> refuses such a client.
+    /// </summary>
+    public Result<DateTimeOffset?> RotateSystemSecret(ClientCredential next, TimeSpan overlap, DateTimeOffset now)
+    {
+        if (SystemPurpose is null || !ApplicationTypes.AllowsSecret(Type))
+        {
+            return Result.Failure<DateTimeOffset?>(Error.Conflict("application.secret_not_allowed", "This client has no secret the platform manages."));
+        }
+
+        return overlap < TimeSpan.Zero || overlap > TimeSpan.FromHours(MaxSystemOverlapHours)
+            ? Result.Failure<DateTimeOffset?>(Error.Validation("application.overlap_invalid", $"The overlap is 0 to {MaxSystemOverlapHours} hours."))
+            : Replace(next, overlap, now);
+    }
+
+    public const int MaxSystemOverlapHours = 24;
 
     /// <summary>
     /// Adds <paramref name="next"/> and ends the named credential after <paramref name="overlap"/> (at once when zero); other credentials are untouched. Unknown id:

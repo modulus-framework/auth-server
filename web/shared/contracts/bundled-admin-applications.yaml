@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Applications, scopes and resources API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   description: |-
     OAuth client registration and credentials, redirect/logout URIs and origins (exact match, no wildcards), per-application policy, scopes and resources (audiences).
 
@@ -1227,6 +1227,74 @@ paths:
           description: No content
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/system-clients/{client}:rotate-secret:
+    post:
+      tags:
+        - Applications
+      operationId: rotateSystemClientSecret
+      summary: Replace the secret of a platform-managed client (platform owner)
+      description: The new secret goes to the vault only; no response carries it. The old one works for overlapHours more (24 by default, 0 ends it at once).
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: client
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - console
+              - account-portal
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                overlapHours:
+                  type: integer
+                  minimum: 0
+                  maximum: 24
+                  default: 24
+      security:
+        - bearerAuth: []
+      x-required-permission: platform.client_secret.rotate
+      x-organization-scoped: false
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '200':
+          description: Replaced
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - client
+                properties:
+                  client:
+                    type: string
+                  previousExpiresAt:
+                    type:
+                      - string
+                      - 'null'
+                    format: date-time
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

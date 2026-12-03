@@ -545,6 +545,7 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
           "Synvro.Modules.Applications.Domain": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )"
         }
       },

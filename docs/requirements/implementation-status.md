@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Client secret replacement (2026-12-03, FR-APP-009).** Built with tests against PostgreSQL and OpenBao and a Console button. **Not verified:** a compose run showing sign-in recovers with the new secret.
+
 **Breaking-change gate fixed (2026-12-03, G-43).** Gate tests 17. A pull request against `origin/main` will report the accepted contract changes in `contract-changes.md`; the gate is not suppressed. **Next:** G-07/G-21, client secret rotation.
 
 **Role and reserved-slug saves are versioned (2026-12-03, G-41, breaking, owner accepted).** Contracts 013 draft.2 and 001 draft.10. Full run: 2146 .NET tests, console 124. **Next:** G-07/G-21, client secret rotation.

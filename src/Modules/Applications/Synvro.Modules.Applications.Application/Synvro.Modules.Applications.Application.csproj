@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="..\..\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Contracts\Synvro.Modules.PlatformBootstrap.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.Applications.Contracts\Synvro.Modules.Applications.Contracts.csproj" />
     <ProjectReference Include="..\..\Protocol\Synvro.Modules.Protocol.Contracts\Synvro.Modules.Protocol.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.Applications.Domain\Synvro.Modules.Applications.Domain.csproj" />

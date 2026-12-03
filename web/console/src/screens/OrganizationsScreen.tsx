@@ -1,5 +1,6 @@
 // Organizations screen (FR-CON-004, M1): semantic table, cursor pagination (limit/cursor/
 // nextCursor), problem-details surfaced with correlation id.
+import { SystemClientSecrets } from "./SystemClientSecrets.js";
 import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -46,6 +47,7 @@ export interface OrganizationsScreenProps {
 
 export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReauthenticate, refreshSession = async () => undefined, capabilities = [] }: OrganizationsScreenProps): ReactNode {
   const [safeguards, setSafeguards] = useState<Organization | null>(null);
+  const [secretsOf, setSecretsOf] = useState<Organization | null>(null);
   const [invitation, setInvitation] = useState<Organization | null>(null);
   const [tool, setTool] = useState<"import" | "slugs" | null>(null);
   const [action, setAction] = useState<(typeof LIFECYCLE)[number] | null>(null);
@@ -172,6 +174,11 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
               <td>{organization.primaryHostname}</td>
               <td>{organization.status}</td>
               <td>
+                {capabilities.includes("platform.client_secret.rotate") && (
+                  <button type="button" aria-label={`Client secrets of ${organization.name}`} onClick={() => setSecretsOf(organization)}>
+                    Client secrets
+                  </button>
+                )}
                 {organization.slug !== "platform" && capabilities.some((c) => c === "organization.legal_hold.manage" || c.startsWith("organization.owner_recovery.")) && (
                   <button type="button" aria-label={`Hold and recovery for ${organization.name}`} onClick={() => setSafeguards(organization)}>
                     Hold and recovery
@@ -228,6 +235,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
           onConfirm={() => transition(confirmOrganization, action?.verb ?? "suspend")}
         />
       )}
+      {secretsOf !== null && <SystemClientSecrets key={secretsOf.id} organization={secretsOf} {...shared} close={() => setSecretsOf(null)} />}
       {invitation !== null && <OwnerInvitation key={invitation.id} organization={invitation} {...shared} close={() => setInvitation(null)} />}
       {capabilities.includes("organization.create") && <CreateOrganization {...shared} created={() => void reload()} />}
       {capabilities.includes("organization.config.import") && (

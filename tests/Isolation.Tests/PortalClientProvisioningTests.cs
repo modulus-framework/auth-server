@@ -17,6 +17,7 @@ using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.OrganizationTenancy.Application.Create;
 using Synvro.Modules.OrganizationTenancy.Infrastructure;
+using Synvro.Modules.PlatformBootstrap.Contracts;
 
 namespace Synvro.Isolation.Tests;
 
@@ -62,8 +63,29 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
             path.EndsWith(suffix, StringComparison.Ordinal) ? throw new InvalidOperationException("vault down") : inner.PutAsync(path, values, cancellationToken);
     }
 
-    private ServiceProvider Services(bool failingVault, string? console = null, string? failingSuffix = null, string? portal = null)
+    private sealed class Role : IPlatformAdminRoleSource
     {
+        /// <summary>Null: the caller is not a platform administrator and the work is the system's own.</summary>
+        public string? Name { get; set; }
+
+        public Task<string?> RoleOfAsync(Guid organizationId, Guid userRef, CancellationToken cancellationToken) => Task.FromResult(Name);
+    }
+
+    private sealed class Platform : IPlatformCaller
+    {
+        public Task<bool> IsPlatformCallerAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class PlatformAdminActor(Role role) : ICurrentActor
+    {
+        private static readonly Guid Id = Guid.NewGuid();
+
+        public EventActor Actor => role.Name is null ? new("system", null) : new("platform_admin", Id);
+    }
+
+    private ServiceProvider Services(bool failingVault, string? console = null, string? failingSuffix = null, string? portal = null, Role? role = null)
+    {
+        role ??= new Role();
         var s = new ServiceCollection();
         s.AddLogging();
         s.AddSynvroCommands();
@@ -96,6 +118,9 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
         }
 
         s.AddPortalClientProvisioning();
+        s.AddSingleton<IPlatformCaller>(new Platform());
+        s.AddSingleton<IPlatformAdminRoleSource>(role);
+        s.AddSingleton<ICurrentActor>(new PlatformAdminActor(role));
         return s.BuildServiceProvider();
     }
 
@@ -252,6 +277,77 @@ public sealed class PortalClientProvisioningTests(PostgresFixture pg)
         await using var scope = sp.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new EventOrganizationContext(new OrganizationId(organization)));
         return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(command);
+    }
+
+    private async Task<JsonNode> VaultAsync(string path)
+    {
+        using var http = new HttpClient();
+        using var read = new HttpRequestMessage(HttpMethod.Get, $"{pg.OpenBaoAddress}/v1/secret/data/{path}");
+        read.Headers.Add("X-Vault-Token", PostgresFixture.OpenBaoToken);
+        using var response = await http.SendAsync(read);
+        response.EnsureSuccessStatusCode();
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!["data"]!["data"]!;
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-009")]
+    [Trait("AS", "AS-APP-19")]
+    [InlineData("console", "console-client", 24)]
+    [InlineData("account-portal", "account-portal-client", 0)]
+    public async Task A_platform_owner_replaces_a_platform_managed_secret_and_it_is_only_in_the_vault(string client, string path, int overlap)
+    {
+        var role = new Role();
+        await using var sp = Services(failingVault: false, console: "https://platform.auth.localhost/", role: role);
+        var organization = await CreateOrganizationAsync(sp, "tenant-" + Guid.NewGuid().ToString("N")[..10]);
+        await RunAsync(sp, 6);
+        var vaultPath = $"organizations/{organization}/{path}";
+        var before = await VaultAsync(vaultPath);
+        var clientId = before["client_id"]!.GetValue<string>();
+        var old = before["client_secret"]!.GetValue<string>();
+
+        role.Name = "platform-owner";
+        var rotated = await AsAdminAsync(sp, Guid.NewGuid(), new RotateSystemClientSecretCommand(organization, client, overlap));
+        Assert.True(rotated.IsSuccess, rotated.IsFailure ? rotated.Error.Code : null);
+        Assert.Equal(overlap == 0, rotated.Value.PreviousExpiresAt is null);
+
+        var secret = (await VaultAsync(vaultPath))["client_secret"]!.GetValue<string>();
+        Assert.NotEqual(old, secret);
+        var clients = sp.GetRequiredService<Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory>();
+        Assert.NotNull(await clients.AuthenticateAsync(organization, clientId, secret, default));
+        Assert.Equal(overlap > 0, await clients.AuthenticateAsync(organization, clientId, old, default) is not null);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE position(@s in payload::text) > 0", ("s", secret)));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND payload->>'action' = 'application.system_client.secret.rotate'", ("o", organization)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-009")]
+    [Trait("AS", "AS-APP-20")]
+    public async Task Nobody_but_a_platform_owner_replaces_it_and_a_vault_failure_changes_nothing()
+    {
+        var role = new Role();
+        await using var sp = Services(failingVault: false, role: role);
+        var organization = await CreateOrganizationAsync(sp, "tenant-" + Guid.NewGuid().ToString("N")[..10]);
+        await RunAsync(sp, 6);
+        const string Credentials = "SELECT count(*) FROM apps.application_credentials WHERE organization_id = @o";
+        var before = await ScalarAsync(Credentials, ("o", organization));
+
+        async Task<string> RefusedAsync(ServiceProvider provider, string client, int overlap = 0)
+        {
+            var result = await AsAdminAsync(provider, Guid.NewGuid(), new RotateSystemClientSecretCommand(organization, client, overlap));
+            Assert.True(result.IsFailure);
+            return result.Error.Code;
+        }
+
+        role.Name = "platform-admin";
+        Assert.Equal("authz.denied", await RefusedAsync(sp, "account-portal"));
+        role.Name = "platform-owner";
+        Assert.Equal("application.system_client_not_found", await RefusedAsync(sp, "console")); // no Console here
+        Assert.Equal("application.system_client_not_found", await RefusedAsync(sp, "admin"));
+        Assert.Equal("application.overlap_invalid", await RefusedAsync(sp, "account-portal", 25));
+
+        await using var broken = Services(failingVault: true, role: role);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RefusedAsync(broken, "account-portal"));
+        Assert.Equal(before, await ScalarAsync(Credentials, ("o", organization)));
     }
 
     /// <summary>Everything about a client that an administrator must not be able to change on the platform-managed one.</summary>

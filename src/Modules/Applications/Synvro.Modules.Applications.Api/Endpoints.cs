@@ -21,6 +21,13 @@ public static class ApplicationEndpoints
     public static IEndpointRouteBuilder MapApplicationsApi(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        // FR-APP-009: a platform action on another organization, so the route's organization is not the caller's own. The command checks the platform-owner role itself.
+        app.MapPost("/admin/v1/organizations/{organizationId:guid}/system-clients/{client}:rotate-secret", async (Guid organizationId, string client, SystemClientSecretRequest? body, ICommandBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.SendAsync(new RotateSystemClientSecretCommand(organizationId, client, body?.OverlapHours ?? DefaultOverlapHours), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/applications");
 
         g.MapPost("/", async (Guid organizationId, ApplicationCreateRequest body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -160,3 +167,5 @@ public sealed record CredentialCreateRequest(int? OverlapHours);
 
 /// <summary><c>ExpiresAt</c> is when the previous secret stops working (null when it stopped at once).</summary>
 public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, string Secret);
+
+public sealed record SystemClientSecretRequest(int? OverlapHours);
