@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Organization and tenancy API
-  version: 1.0.0-draft.9
+  version: 1.0.0-draft.10
   description: 'Organization lifecycle (Provisioning to Deleted), settings, hostname validation, configuration export/import,
     reserved slugs. Host resolution itself is middleware (FR-RLM-004) and has no endpoint.
 
@@ -1031,6 +1031,9 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
           content:
             application/json:
               schema:
@@ -1055,6 +1058,7 @@ paths:
       operationId: putReservedSlugs
       summary: Replace reserved slugs (platform owner only)
       parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/IfMatch
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
       - bearerAuth: []
@@ -1073,6 +1077,9 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
           content:
             application/json:
               schema:
@@ -1083,6 +1090,8 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
         '403':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '412':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/PreconditionFailed
         '422':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':
