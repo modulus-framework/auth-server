@@ -462,16 +462,23 @@ public static class AuthFlowsEndpoints
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>{{WebUtility.HtmlEncode(title)}}</title>
             <style nonce="{{nonce}}">
-            body{font-family:system-ui,sans-serif;background:#f4f5f7;color:#1b1f23;margin:0;display:grid;min-height:100vh;place-items:center}
-            main{background:#fff;padding:2rem;border-radius:.5rem;width:min(24rem,90vw);box-shadow:0 1px 4px rgba(0,0,0,.15)}
+            *,*::before,*::after{box-sizing:border-box}
+            body{font:0.9375rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f2f4f7;color:#101828;margin:0;display:grid;min-height:100vh;place-items:center;padding:1rem}
+            main{background:#fff;padding:2rem;border:1px solid #e4e7ec;border-radius:.75rem;width:min(26rem,100%);box-shadow:0 8px 24px rgba(16,24,40,.08)}
+            h1{font-size:1.375rem;margin:0 0 1rem}
+            a{color:#3538cd}
             label{display:block;margin:1rem 0 .25rem;font-weight:600}
-            input{width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #6b7280;border-radius:.25rem;font-size:1rem}
-            input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
-            button{margin-top:1.5rem;width:100%;padding:.7rem;border:0;border-radius:.25rem;background:#1d4ed8;color:#fff;font-size:1rem;cursor:pointer}
-            input[type=checkbox]{width:auto;margin-right:.5rem}
-            .error{margin-top:1rem;padding:.6rem;background:#fde8e8;color:#8a1c1c;border-radius:.25rem}
-            .note{margin-top:1rem;padding:.6rem;background:#eef2ff;border-radius:.25rem}
-            code,pre{font-family:ui-monospace,monospace;word-break:break-all;white-space:pre-wrap}
+            input{width:100%;padding:.6rem .75rem;border:1px solid #667085;border-radius:.5rem;font:inherit;font-weight:400;color:inherit}
+            input[type=checkbox],input[type=radio]{width:auto;margin-right:.5rem}
+            input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #3538cd;outline-offset:2px}
+            button{margin-top:1.25rem;width:100%;padding:.7rem;border:1px solid #3538cd;border-radius:.5rem;background:#3538cd;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+            button:hover{background:#2d31a6}
+            button[value=deny]{margin-top:.5rem;background:#fff;color:#101828;border-color:#667085}
+            button[value=deny]:hover{background:#f2f4f7}
+            .error{margin:1rem 0;padding:.6rem .75rem;background:#fef3f2;color:#b42318;border-radius:.5rem}
+            .note{margin:1rem 0;padding:.6rem .75rem;background:#eef4ff;border-radius:.5rem}
+            code,pre{font-family:ui-monospace,monospace;word-break:break-all;white-space:pre-wrap;background:#f2f4f7;border-radius:.25rem;padding:0 .25rem}
+            pre{padding:.75rem}
             </style>
             </head>
             <body>

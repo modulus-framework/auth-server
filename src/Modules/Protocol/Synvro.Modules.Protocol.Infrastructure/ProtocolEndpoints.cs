@@ -223,8 +223,9 @@ public static class ProtocolEndpoints
             return Results.Redirect(string.IsNullOrEmpty(request.State) ? redirect : Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(redirect, "state", request.State));
         }
 
-        http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'none'";
-        return Results.Content("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Signed out</title></head><body><p>You have been signed out.</p></body></html>", "text/html");
+        var nonce = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        http.Response.Headers.ContentSecurityPolicy = $"default-src 'none'; style-src 'nonce-{nonce}'; base-uri 'none'; frame-ancestors 'none'";
+        return Results.Content("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Signed out</title><style nonce=\"" + nonce + "\">body{font:0.9375rem/1.5 system-ui,sans-serif;background:#f2f4f7;color:#101828;margin:0;display:grid;min-height:100vh;place-items:center}main{background:#fff;padding:2rem;border:1px solid #e4e7ec;border-radius:.75rem}</style></head><body><main><p>You have been signed out.</p></main></body></html>", "text/html");
     }
 
     private static IResult Refuse(string error, string description) => Results.Forbid(

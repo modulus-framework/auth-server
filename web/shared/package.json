@@ -6,6 +6,7 @@
   "license": "MIT",
   "exports": {
     "./api": "./src/api/index.ts",
+    "./theme.css": "./src/theme.css",
     "./problem-details": "./src/problem-details/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./mocks": "./src/mocks/index.ts",

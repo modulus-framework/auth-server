@@ -4,6 +4,8 @@
 
 ## Start here
 
+**UI, step 1 (2026-12-03):** one look for the sign-in pages (CSS only, same security policy), the Identity Console and the Account Portal (`web/shared/src/theme.css`). 2143 .NET tests, web tests (29, 72, 32), type checks and `compose-console-check.py --browser` (no CSP or axe violation) pass. The Account Portal and the consent screen were not run in a browser on the real stack or with axe. Next: the missing Console screens whose APIs exist.
+
 **Newest (2026-12-03): consent in the authorization flow** (spec 012, FR-CNS-001 and FR-CNS-002). Third-party applications now reach a consent screen instead of being refused. Fixed a security defect: revoking a consent in the portal had not ended the application's tokens (since 2026-12-02). Upgrading needs the migrator. Results: **2143 .NET tests pass in 14 projects** (Isolation 870), web tests (29, 72, 32) and type checks, the contract gate for 008 and 012. Compose (rootless Podman): account (now with a third-party application through the screen), console, smoke, tenant and erasure pass; the erasure check had expected 12 steps instead of 13 since the consent module arrived and was fixed. Not built and limits: spec 012 tasks. Not run: licence gates (no new package), browser run, alert checks, CI.
 
 ### Handover (2026-11-30): read this first
