@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-03: module 008, an application says its sign-out settings (additive)
+- **Accepted by:** the owner, 2026-12-03 (gap G-42, "implement first").
+- `draft.3` to `draft.4`: `Application` gains `postLogoutUris` and `backchannelLogoutSessionRequired`. Gate: OK.
+
 ## 2026-12-03: module 003, the server now enforces `If-Match` on templates (no contract change)
 - **Reason:** the contract required it; the server ignored it. **Breaking for a caller that omitted it** (422 now; 412 when stale). The Console already sent it.
 
