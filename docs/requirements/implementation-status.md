@@ -1,6 +1,6 @@
 # Implementation status
 
-> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-01**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
+> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-03**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Start here
 
@@ -24,7 +24,7 @@
 
 Everything below is committed on `main`. At the start of the Linux session of 2026-11-29, `main` matched `origin/main` (`b96204b`). On 2026-12-01 the local `origin/main` ref included the commits made after it, up to `e7efeda`; pushes happen only when the owner asks. The CI results have not been read (see "Version control").
 
-**Latest state (2026-12-02, Account Portal sections and the consent module's first slice, Linux, rootless Podman):** Release build. Last runs: Isolation **863** pass, Host.Web 333, Architecture 41, Sessions 21 (the others were not re-run in this last pass). Web tests: account 32, shared 29, console 72; type checks pass. The OpenAPI diff gate passes (additions and descriptions only). `compose-account-check.py` passes (sign-in, password change, sessions, MFA, profile) but has **no steps yet for sign-in history or consents**. Not run: the other Compose checks, the browser run, CI.
+**Latest state (2026-12-02, Account Portal sections and the consent module's first slice, Linux, rootless Podman):** Release build. Last runs: Isolation **863** pass, Host.Web 333, Architecture 41, Sessions 21 (the others were not re-run in this last pass). Web tests: account 32, shared 29, console 72; type checks pass. The OpenAPI diff gate passes (additions and descriptions only). `compose-account-check.py` passes (sign-in, password change, sessions, MFA, profile); steps for sign-in history and consents were added and passed on 2026-12-03 (rootless Podman; the consents are seeded with SQL, as nothing records them yet; only this check was run). Not run: the other Compose checks, the browser run, CI.
 
 **Latest state (2026-12-01, password change T-PWC1 to T-PWC6, Windows, Docker Desktop):** Release build with 0 warnings. Last complete run of all .NET tests, **before** the account API (after T-PWC5): **2072 pass in 14 projects** (Isolation 830). With the account API: 13 projects pass (1250 tests); for the Isolation project see the last commit's report, and the sign-in end-to-end tests passed (100 of 100). The web tests (29, 72, 4), the three type checks, the OpenAPI diff gate, Spectral (0 errors, 256 warnings), the NuGet licence gate and `check-all.ps1` pass. **Not run:** every Compose check, the browser run, the npm licence gate, alert rule tests, gitleaks, CI. The safeguards of the account API (T-PWC6) were not mutation-checked.
 

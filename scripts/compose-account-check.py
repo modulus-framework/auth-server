@@ -5,11 +5,11 @@ The stack runs with compose.console.yaml and compose.account.yaml (HTTPS, a deve
 and then, on the tenant's own host, uses the portal: the page is served under a strict policy, the sign-in goes through /account/bff/login with the tenant's own portal client (its secret read from
 OpenBao by the web host), the person changes the password through /account/bff/api/password:change, and signs out. Checked along the way: the Platform Organization has no portal; the portal's cookie
 and the Console's never open each other's sessions; a change needs the antiforgery token and a request from the portal itself; the password really changed and the session behind the change stays while
-another one ends; no token or secret reaches the browser, the logs or the database in clear.
+another one ends; the sign-in history and the consents (seeded here) list and revoke as the person; no token or secret reaches the browser, the logs or the database in clear.
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import importlib.util, json, os, re, secrets, shlex, shutil, ssl, subprocess, sys, tempfile, urllib.request
+import importlib.util, json, os, re, secrets, shlex, shutil, ssl, subprocess, sys, tempfile, urllib.request, uuid
 from pathlib import Path
 
 import compose_owner
@@ -219,7 +219,35 @@ def scenario(base):
         sign_in_portal(fresh, email, CHANGED, "/account/", origin)
         check(portal_user(fresh)["authenticated"], "the new password must sign in through the portal")
 
-        # 7. Sign out: only the portal itself can ask; the session and the sign-in session end.
+        # 7. The person's own sign-in history (FR-ACC-001): the sign-ins and the attempt just refused, with no address and no device.
+        def history():
+            status, _, body = fresh.request("/account/bff/api/login-history")
+            check(status == 200, f"the sign-in history answered {status}: {body}")
+            items = json.loads(body).get("items", [])
+            return items if {"success", "failure"} <= {i.get("outcome") for i in items} else None
+        records = cc.wait("a success and a refusal in the sign-in history", history)
+        check(all(set(i) <= {"at", "outcome", "methods", "failure"} for i in records), f"the history gives more than the contract says: {records}")
+
+        # 8. The person's consents (FR-CNS-003, AS-CNS-04): list and revoke. The authorization flow records none yet, so they are written here; one belongs to someone else.
+        application, mine, theirs, other = (str(uuid.uuid4()) for _ in range(4))
+        cc.sql(f"insert into apps.applications (id, organization_id, client_id, name, type, status, grant_types) values ('{application}', '{tenant}', 'consented-{slug}', 'Consented App', 'web', 'Active', array['authorization_code'])")
+        for consent, owner in ((mine, user), (theirs, other)):
+            cc.sql(f"insert into consent.user_consents (id, organization_id, user_id, application_id, granted_scopes, granted_at) values ('{consent}', '{tenant}', '{owner}', '{application}', array['openid','profile'], now())")
+        status, _, body = fresh.request("/account/bff/api/consents")
+        listed = json.loads(body).get("items", []) if status == 200 else []
+        check(status == 200 and [(i["id"], i["applicationName"], i["grantedScopes"]) for i in listed] == [(mine, "Consented App", ["openid", "profile"])], f"the consents answered {status}: {body}")
+        status, _, body = fresh.request(f"/account/bff/api/consents/{application}", headers={"Origin": origin}, method="DELETE")
+        check(status == 403 and cc.code_of(body) == "csrf.invalid", f"revoking without the antiforgery token answered {status}: {body}")
+        revoking = {"X-CSRF-Token": portal_user(fresh)["csrfToken"], "Origin": origin, "Sec-Fetch-Site": "same-origin"}
+        status, _, body = fresh.request(f"/account/bff/api/consents/{application}", headers=revoking, method="DELETE")
+        check(status == 204, f"revoking the consent answered {status}: {body}")
+        status, _, body = fresh.request(f"/account/bff/api/consents/{application}", headers=revoking, method="DELETE")
+        check(status == 404 and cc.code_of(body) == "consent.not_found", f"revoking again answered {status}: {body}")
+        check(json.loads(fresh.request("/account/bff/api/consents")[2]).get("items") == [], "the revoked consent must not be listed")
+        check(cc.sql(f"select string_agg(id::text, ',') from consent.user_consents where organization_id = '{tenant}' and revoked_at is null") == theirs, "only the caller's consent may be revoked")
+        cc.wait("the revocation's audit record", lambda: cc.sql(f"select count(*) from audit.audit_events where organization_id = '{tenant}' and action = 'consent.revoke' and actor_id = '{user}'") == "1")
+
+        # 9. Sign out: only the portal itself can ask; the session and the sign-in session end.
         status, _, _ = person.request("/account/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})
         check(status == 403 and portal_user(person)["authenticated"], "a sign-out from elsewhere must be refused")
         location, _ = go(person, "/account/bff/logout", headers={"Sec-Fetch-Site": "same-origin"})
@@ -228,7 +256,7 @@ def scenario(base):
         check(portal_user(person) == {"authenticated": False} and ACCOUNT not in person.cookies, "the portal's session must be gone")
         check(cc.sql(f"select count(*) from bff.sessions where organization_id = '{tenant}' and profile = 'account'") == "1", "only the fresh session is left")
 
-        # 8. Nothing secret is in clear in the browser, the logs, the events or the database.
+        # 10. Nothing secret is in clear in the browser, the logs, the events or the database.
         for name, browser in (("the person's", person), ("the second", second), ("the fresh", fresh)):
             # The sign-out redirect carries the ID token as the logout hint, as OpenID Connect says; no other token may be there.
             received = [re.sub(r"id_token_hint=[^&\s\"]+", "id_token_hint=", seen) for seen in browser.received]
@@ -264,7 +292,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: a tenant's owner signs in through the Account Portal's backend with the tenant's own client, changes the password through it with the antiforgery token, another session ends and the portal's stays; "
+        print("OK: a tenant's owner signs in through the Account Portal's backend with the tenant's own client, changes the password through it with the antiforgery token, another session ends and the portal's stays, sees the sign-in history, and revokes a consent of their own only; "
               "the Platform Organization has no portal; the portal's and the Console's sessions never cross; no token or secret reaches the browser, the logs or the database in clear")
         return 0
     except Failed as failure:
