@@ -297,6 +297,13 @@ try {
   await page.getByRole("cell", { name: "Orders", exact: true }).waitFor();
   await snapshot("12-applications");
   await page.getByRole("button", { name: "I have saved the secret" }).click();
+  await page.getByRole("button", { name: "Edit Orders" }).click();
+  await page.getByRole("button", { name: "Save details" }).click();
+  await page.getByText("Details saved.").waitFor();
+  await page.getByRole("button", { name: "Save redirect URIs" }).click();
+  await page.getByText("Redirect URIs saved.").waitFor();
+  await snapshot("11b-application-edit");
+  await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Deactivate Orders" }).click();
   await page.getByRole("alertdialog").getByRole("textbox").fill("Orders");
   await page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }).click();

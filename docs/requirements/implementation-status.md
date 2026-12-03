@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Console application editing and invitation status (2026-12-03):** web tests (console 123) and the browser check pass. **Awaiting owner:** the server has `GET .../applications/{appId}/credentials` but contract 008 does not, so credential list, rotate and revoke have no screen; the server returns neither post-logout URIs nor the back-channel `sessionRequired` flag, so both can only be overwritten.
+
 **Console organization administration (2026-12-03):** create, lifecycle, owner invitation, import, reserved slugs, rename, export. Corrects the earlier note that every admin API had a screen: it had not. Web tests (console 121) and the browser check (create, reserved slugs, export) pass. `PUT reserved-slugs` replaces the list with no version check.
 
 **Console legal hold and owner recovery (2026-12-03):** on the organizations screen; owners see and cancel an open recovery on the settings screen. Web tests (console 115) and the browser check (hold only; recovery is covered by unit tests) pass. Every admin API found with a server now has a Console screen, apart from what each slice lists as open. **No server, so no screen:** units and groups, policies, identity providers, devices and linked accounts, security events, audit export and retention, platform statistics, data export, account deletion.

@@ -5,6 +5,7 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../adminClient.js";
+import { ApplicationEditor } from "./ApplicationEditor.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 
 export interface ApplicationsScreenProps {
@@ -45,6 +46,7 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
   const [secret, setSecret] = useState<{ name: string; clientId: string; value: string } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [type, setType] = useState<(typeof TYPES)[number][0]>("web");
   const [redirects, setRedirects] = useState("");
@@ -197,6 +199,11 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
                 <td>{a.consentMode}</td>
                 <td>{a.status}</td>
                 <td>
+                  {canUpdate && (
+                    <button type="button" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a.id)}>
+                      Edit
+                    </button>
+                  )}
                   {canUpdate && a.status === "Active" && (
                     <button type="button" disabled={busy} aria-label={`Deactivate ${a.name}`} onClick={() => setPending({ kind: "deactivate", application: a })}>
                       Deactivate
@@ -222,6 +229,18 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
         <button type="button" onClick={() => void load(next)}>
           Show more
         </button>
+      )}
+      {editing !== null && (
+        <ApplicationEditor
+          key={editing}
+          organizationId={organizationId}
+          appId={editing}
+          getCsrfToken={getCsrfToken}
+          reauthenticate={reauthenticate}
+          refreshSession={refreshSession}
+          saved={() => void load()}
+          close={() => setEditing(null)}
+        />
       )}
       {canCreate && (
         <form onSubmit={(e) => void register(e)}>

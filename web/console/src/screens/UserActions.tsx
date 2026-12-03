@@ -305,6 +305,17 @@ export function ManageUser({ user, close, ...context }: UserActionContext & { us
       <p>
         {status === "Pending" && capabilities.includes("user.invite") && (
           <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void send(() => users.GET("/admin/v1/organizations/{organizationId}/users/{userId}/invitation", { params })).then((read) => {
+                  if (read?.data !== undefined) setNotice(`Invitation ${read.data.status}, expires ${read.data.expiresAt.slice(0, 10)}.`);
+                })
+              }
+            >
+              Invitation status
+            </button>
             <button type="button" disabled={busy} onClick={() => void invitation("send")}>
               Send invitation
             </button>

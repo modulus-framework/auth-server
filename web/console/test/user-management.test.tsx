@@ -41,6 +41,7 @@ const server = setupServer(
   http.patch(`${base}/u1`, ok(jane)),
   http.post(base, ok({ ...pat, id: "u3", username: "new" }, 201)),
   http.post(`${base}/u3/invitation`, ok({ status: "pending", issuedAt: "2026-12-03T00:00:00Z", expiresAt: "2026-12-10T00:00:00Z", notificationQueued: true })),
+  http.get(`${base}/u2/invitation`, () => HttpResponse.json({ status: "expired", issuedAt: "2026-11-01T00:00:00Z", expiresAt: "2026-11-08T00:00:00Z" })),
   http.delete(`${base}/u2/invitation`, ok({ status: "revoked", issuedAt: "2026-12-03T00:00:00Z", expiresAt: "2026-12-10T00:00:00Z" })),
   http.post(`${base}/u1\\:suspend`, ok({ userId: "u1", status: "Suspended" })),
   http.post(`${base}/u1\\:require-password-change`, ok(null, 204)),
@@ -99,6 +100,8 @@ describe("user management [FR=FR-CON-004]", () => {
     await manage("pat");
     expect(screen.getByRole("button", { name: "Send invitation" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Suspend" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Invitation status" }));
+    expect(await screen.findByText("Invitation expired, expires 2026-11-08.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Revoke invitation" }));
     expect(await screen.findByText("Invitation revoked.")).toBeTruthy();
   });

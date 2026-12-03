@@ -60,3 +60,5 @@
 **Slice (2026-12-03): legal hold and owner recovery (FR-CON-004).** Tests: `organization-safeguards.test.tsx`; browser check places a hold. **Open:** owner recovery not driven in a browser.
 
 **Slice (2026-12-03): organization administration (FR-CON-004).** Tests: `organization-admin.test.tsx`; browser check. **Open:** lifecycle, invitation, import and rename not driven in a browser.
+
+**Slice (2026-12-03): application editing and invitation status (FR-CON-004).** Tests: `application-edit.test.tsx`, `user-management.test.tsx`. **Open:** credential list/rotate/revoke (contract 008 lacks the list).
