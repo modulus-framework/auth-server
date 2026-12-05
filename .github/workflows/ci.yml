@@ -60,7 +60,7 @@ jobs:
   compose:
     # FR-FND-008: the whole stack on Docker Engine, driven through real workflows. Each script brings the stack up on new volumes and removes it.
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - name: Stack health and first-run setup
@@ -96,6 +96,12 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
       - name: Identity Console in Chromium
         run: python3 scripts/compose-console-check.py --browser
+      - name: Behind HAProxy and Nginx
+        run: |
+          for proxy in haproxy nginx; do
+            python3 scripts/compose-proxy-check.py $proxy
+            PROXY=$proxy python3 scripts/compose-console-check.py
+          done
       - name: Alert delivery through Prometheus and Alertmanager
         run: python3 scripts/compose-alert-check.py
 

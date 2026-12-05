@@ -1,0 +1,38 @@
+# Nginx in front of the Console stack (FR-OPS-001): TLS at the proxy and again to the application, HSTS, request limits. Development certificate and keys:
+#   ../../scripts/dev-cert.sh
+#   podman compose -f compose.yaml -f compose.console.yaml -f compose.nginx.yaml up --build      (or docker compose)
+# The proxy takes over port 18443; the web host publishes it no longer. The plain port 18080 stays for the first-run setup commands: publish neither it nor the metrics port on a server.
+services:
+  proxy:
+    image: docker.io/library/nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:${SYNVRO_TLS_PORT:-18443}:8443"
+      - "127.0.0.1:${SYNVRO_HTTP_REDIRECT_PORT:-18081}:8080"
+    volumes:
+      - ../proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/certs:ro
+    networks:
+      edge:
+        ipv4_address: 10.89.77.10
+    # No depends_on: Podman cannot start what depends on a service behind finished one-shots. The proxy ends while the name "web" does not resolve yet, and is started again.
+    restart: on-failure
+
+  web:
+    # !override: Compose otherwise adds these to the lists of the other files. Literal numbers: podman-compose does not fill in variables inside an !override.
+    ports: !override
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:19464:9464"
+    environment:
+      # This one address may say who the client is. Never list a whole network that holds anything else.
+      SYNVRO_Network__TrustedProxies__0: 10.89.77.10/32
+    networks:
+      - default
+      - edge
+
+# The proxy reaches the web host only: not the database, OpenBao or Valkey.
+networks:
+  default: {}
+  edge:
+    ipam:
+      config:
+        - subnet: 10.89.77.0/24

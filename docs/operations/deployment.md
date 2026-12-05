@@ -30,6 +30,20 @@ Kubernetes is not required (BRS §7.4).
 - Do not terminate or rewrite `Host` for organization routing; pass it through.
 - Separate internal listener for `/metrics` (not exposed on the public interface).
 
+### Example configurations
+`deploy/proxy/haproxy.cfg` and `deploy/proxy/nginx.conf`. On the development stack add `-f compose.haproxy.yaml` or `-f compose.nginx.yaml` to the Console's command (`deploy/compose/README.md`); `scripts/compose-proxy-check.py` and `PROXY=<name> scripts/compose-console-check.py` test them. To use one on a server:
+
+1. **Certificate:** replace `/certs/dev.crt` and `/certs/dev.key` on the public side with yours, covering the platform host name and `*.<your auth domain>`.
+2. **TLS to the application is required.** The application demands HTTPS and does not read `X-Forwarded-Proto`. Give the web host an internal certificate (`ASPNETCORE_URLS` with `https://+:8443`, `ASPNETCORE_Kestrel__Certificates__Default__Path` and `__KeyPath`) and let the proxy verify it (`ca-file` or `proxy_ssl_trusted_certificate`, and the name it is checked against).
+3. **Trust exactly the proxy:** `SYNVRO_Network__TrustedProxies__0=<the proxy's address as the application sees it>/32`. The examples overwrite `X-Forwarded-For`; keep that.
+4. List every web instance in the backend or upstream. Both proxies look a name up **when they start**: after an instance gets a new address, reload the proxy.
+5. Publish only 443 and 80. Never the application's own ports, never 9464.
+6. **Logs:** the examples log the path only, because query strings carry invitation, reset and verification tokens and authorization codes. Keep it so, in any other proxy, CDN or log collector in front as well. Nginx quotes request lines in its error log, so the example logs critical errors only; HAProxy logs no such lines.
+
+What they set: TLS 1.2 or later, redirect of plain HTTP, HSTS for the host and its subdomains (**not** `preload`: decide that for your whole domain), 2 MiB requests, 10 second header timeouts, 100 connections from one address, and no `/metrics` or `/health/ready` from outside. HAProxy checks `/health/ready` of each instance; open-source Nginx only notices failed requests. The limits are starting points, not measured.
+
+**Not done:** tried on the development stack only, with a self-signed certificate. No server, DNS, public certificate, certificate renewal, HTTP/3 or load. Dokploy has not been tried.
+
 ## 3a. Compose services (reference)
 `proxy`, `web` (replicas), `worker`, `postgres`, `valkey`, `openbao`, `otel-collector`, `prometheus`, optional `grafana` (separate, unmodified image, AGPL — see licence policy), `mailpit` (dev only). Images are pinned by digest; containers run as non-root with read-only root filesystems where possible.
 

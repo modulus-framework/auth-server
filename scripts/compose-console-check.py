@@ -20,7 +20,8 @@ import compose_owner
 from compose_owner import OWNER, OWNER_PASSWORD, Browser, Failed, check, field, totp
 
 DIRECTORY = Path(__file__).resolve().parent.parent / "deploy" / "compose"
-COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml"]
+PROXY = os.environ.get("PROXY", "")  # "haproxy" or "nginx": the same scenario through the reverse proxy of deploy/proxy (compose-proxy-check.py checks the proxy itself)
+COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml", *(["-f", f"compose.{PROXY}.yaml"] if PROXY else [])]
 CLI = COMPOSE[0]
 SESSION, SSO = "__Host-synvro_console", "__Host-synvro_session"
 MAILPIT_PORT = os.environ.get("MAILPIT_PORT", "18025")
@@ -302,7 +303,8 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
 
 def scenario(base):
     browser = Recorder(base)
-    wait("the stack", lambda: '"status":"up"' in browser.request("/health/ready")[2], 180)
+    ready = Browser("http://127.0.0.1:18080") if PROXY else browser  # the proxy does not publish /health/ready
+    wait("the stack", lambda: '"status":"up"' in ready.request("/health/ready")[2], 180)
     setup = wait("the setup token", lambda: run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
     status, _, body = browser.request("/setup/owner", body={"setupToken": setup, "email": OWNER, "displayName": "Owner", "password": OWNER_PASSWORD})
     check(status == 201, f"setup answered {status}: {body}")
@@ -590,7 +592,8 @@ def scenario(base):
 
 def browser_scenario(base):
     probe = Browser(base)
-    wait("the stack", lambda: '"status":"up"' in probe.request("/health/ready")[2], 180)
+    ready = Browser("http://127.0.0.1:18080") if PROXY else probe
+    wait("the stack", lambda: '"status":"up"' in ready.request("/health/ready")[2], 180)
     setup = wait("the setup token", lambda: run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
     web = Path(__file__).resolve().parent.parent / "web"
     result = subprocess.run(["node", str(web / "e2e" / "console.e2e.mjs")], cwd=web, env={**os.environ, "CONSOLE_ORIGIN": browser_origin, "SETUP_TOKEN": setup, "MAILPIT_URL": f"http://127.0.0.1:{MAILPIT_PORT}"})

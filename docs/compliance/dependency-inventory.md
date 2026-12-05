@@ -56,8 +56,8 @@
 ## Infrastructure and tooling (not linked into the product)
 | Component | Purpose | Licence (claimed) | Status | Notes |
 |---|---|---|---|---|
-| HAProxy | Reverse proxy | GPL-2.0 (community) | Claimed | separate service; BRS lists "open-source editions" |
-| Nginx | Reverse proxy | BSD-2-Clause | Claimed | |
+| HAProxy | Reverse proxy | GPL-2.0 (community) | Claimed | separate service, unmodified, not shipped; BRS lists "open-source editions"; example and check use `haproxy:3.2-alpine` (3.2.28, 2026-12-05) |
+| Nginx | Reverse proxy | BSD-2-Clause | Claimed | unmodified, not shipped; example and check use `nginx:1.28-alpine` (1.28.3, 2026-12-05) |
 | Prometheus | Metrics (scrapes the in-process `/metrics` endpoint; no Prometheus client package: the host uses `System.Diagnostics.Metrics` and a small text exporter) | Apache-2.0 | Per BRS | |
 | Alertmanager | Alert delivery; in this repository only the delivery check of the development stack (`prom/alertmanager:v0.35.1`, with `prom/prometheus:v3.16.0`; images unmodified, not shipped) | Apache-2.0 | Verified | added 2026-11-28: `LICENSE` of both upstream repositories read (main branch, not the tagged versions); the images' other contents were not examined |
 | Grafana OSS | Dashboards | AGPL-3.0 | Per BRS | optional, separate, unmodified |

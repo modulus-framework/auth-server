@@ -35,6 +35,9 @@ curl --cacert certs/dev.crt --resolve platform.auth.localhost:18443:127.0.0.1 ht
 ```
 Then open <https://platform.auth.localhost:18443/console/>, accept the self-signed certificate, sign in and set up an authenticator. If you opened the page before setup, wait up to 30 seconds (the server remembers an unknown host). Stop and remove everything with `... down -v`. Checks: `scripts/compose-console-check.py` (HTTP) and with `--browser` (Chromium; run `npm ci` in `web/` first, `CHROMIUM_PATH` selects a browser).
 
+## Behind a reverse proxy
+Add `-f compose.haproxy.yaml` or `-f compose.nginx.yaml` to the Console's command: the proxy takes port 18443 (and redirects from 18081), connects to the web host over verified TLS, and the web host trusts that one address for `X-Forwarded-For`. The configurations are in `deploy/proxy` (`docs/operations/deployment.md` section 3). Checks: `scripts/compose-proxy-check.py haproxy|nginx`, and `PROXY=haproxy|nginx scripts/compose-console-check.py` (also `--browser`); passed on rootless Podman on 2026-12-05, the browser run behind Nginx only. The Account Portal has not been run behind a proxy.
+
 ## First-run setup and the first sign-in
 The setup token (valid 30 minutes) is never logged. The web host leaves it in a file on its in-memory `/tmp`; read it once with `docker compose exec web dotnet Synvro.Host.Web.dll setup-token`, which prints it and removes the file. Restarting the `web` service while setup is open issues a new one.
 
