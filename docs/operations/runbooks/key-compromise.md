@@ -7,7 +7,7 @@
 ## Procedure
 1. Declare an incident and keep a timeline. Save the logs and the audit trail first.
 2. Find the scope: `GET /admin/v1/organizations/{id}/keys` ✓ lists each key's `kid`, purpose, state and dates. There is no key usage report: use the web logs and OpenBao's own audit device if you have configured one.
-3. Revoke: `POST /admin/v1/organizations/{id}/keys/{kid}:revoke` ✓ with `{"reason": "…"}`. The key leaves the published keys at once ✓, and if it was the signing key a new one takes over in the same step ✓. It is refused with `keys.unavailable` while OpenBao is down: restore OpenBao first.
+3. Revoke: `POST /admin/v1/organizations/{id}/keys/{kid}:revoke` ✓ with `{"reason": "…"}`. The key leaves the published keys at once ✓, on every web instance (`compose-multi-instance-check.py`), and if it was the signing key a new one takes over in the same step ✓. It is refused with `keys.unavailable` while OpenBao is down: restore OpenBao first.
    - **Only signing keys can be revoked.** There is no revocation for encryption keys.
 4. Tokens signed with the revoked key are refused by the platform ✓. **Resource servers that check tokens themselves keep accepting them** until they fetch the published keys again or the token expires (10 minutes by default): tell their owners to refresh now.
 5. **Revoking a key does not end sessions or refresh tokens.** If an attacker may hold them, suspend and re-activate each affected user (`…/users/{userId}:suspend`, then `:activate`), which ends that user's sessions and tokens, or suspend the organization while you work. There is no "sign everyone out".

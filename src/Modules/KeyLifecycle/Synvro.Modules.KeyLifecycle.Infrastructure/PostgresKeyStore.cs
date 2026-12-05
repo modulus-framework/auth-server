@@ -16,6 +16,26 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
+    public async Task<IReadOnlyList<KeyStateRow>> ListStatesAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        // A batch is one transaction and one round trip: the organization setting lasts for exactly the query after it.
+        await using var batch = new NpgsqlBatch(connection);
+        var scope = new NpgsqlBatchCommand("SELECT set_config('app.organization_id', $1, true)");
+        scope.Parameters.Add(new NpgsqlParameter<string> { TypedValue = organizationId.ToString() });
+        batch.BatchCommands.Add(scope);
+        batch.BatchCommands.Add(new NpgsqlBatchCommand("SELECT kid, state, revoked_at IS NOT NULL FROM keys.key_versions ORDER BY kid"));
+        await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+        await reader.NextResultAsync(cancellationToken);
+        var rows = new List<KeyStateRow>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new KeyStateRow(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2)));
+        }
+
+        return rows;
+    }
+
     public IReadOnlyList<StoredKey> ListPublished(Guid organizationId, string purpose = KeyPurposes.Signing)
     {
         using var connection = dataSource.OpenConnection();

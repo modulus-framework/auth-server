@@ -320,6 +320,7 @@ public sealed class TransitProtocolTests(PostgresFixture pg) : IAsyncLifetime
                 })
                 .Configure(app =>
                 {
+                    app.UseOrganizationKeyRefresh();
                     app.UseRouting();
                     app.UseEndpoints(_ => { });
                     app.UseProtocol();
@@ -386,7 +387,9 @@ public sealed class TransitProtocolTests(PostgresFixture pg) : IAsyncLifetime
         var jwks = await JwksAsync(sc);
 
         Assert.NotEqual(oldKid, new JsonWebToken(after).Kid);
-        Assert.Equal(2, jwks.Keys.Count);
+        // Other tests rotate this organization's keys too, so more than these two may be retiring.
+        Assert.Contains(jwks.Keys, k => k.Kid == oldKid);
+        Assert.Contains(jwks.Keys, k => k.Kid == new JsonWebToken(after).Kid);
         Assert.True(await ValidAsync(before, jwks));
         Assert.True(await ValidAsync(after, jwks));
     }
@@ -419,6 +422,66 @@ public sealed class TransitProtocolTests(PostgresFixture pg) : IAsyncLifetime
         using var request = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await client.SendAsync(request)).StatusCode);
+    }
+
+    // FR-OPS-005: a second instance changes the keys; this one already holds them in its caches and must not wait for those to expire.
+    private KeyService OtherInstance()
+    {
+        var options = new OpenBaoOptions { Address = pg.OpenBaoAddress, Token = PostgresFixture.OpenBaoToken, EnsureMount = true };
+        return new KeyService(new PostgresKeyStore(pg.App), new OpenBaoTransit(new HttpClient { BaseAddress = new Uri(options.Address + "/") }, options), KeyPolicy.Default, TimeProvider.System);
+    }
+
+    private static async Task<System.Net.HttpStatusCode> UserInfoAsync(HttpClient client, string token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return (await client.SendAsync(request)).StatusCode;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OPS-005")]
+    [Trait("AS", "AS-OPS-05")]
+    [Trait("FR", "FR-KEY-004")]
+    public async Task A_key_revoked_elsewhere_is_at_once_unpublished_refused_and_unused_by_an_instance_that_had_cached_it()
+    {
+        var client = Client(_host);
+        var token = await AccessTokenAsync(await TokenAsync(client));
+        var kid = new JsonWebToken(token).Kid;
+        Assert.Contains((await JwksAsync(client)).Keys, k => k.Kid == kid);
+
+        Assert.True(await OtherInstance().RotateAsync(Org, "make a successor", default));
+        await using (var connection = await pg.Migrator.OpenConnectionAsync())
+        await using (var revoke = new NpgsqlCommand("UPDATE keys.key_versions SET state = 'Revoked', revoked_at = now(), revoked_reason = 'test' WHERE kid = @k", connection))
+        {
+            revoke.Parameters.AddWithValue("k", kid);
+            await revoke.ExecuteNonQueryAsync();
+        }
+
+        var jwks = await JwksAsync(client);
+        Assert.DoesNotContain(jwks.Keys, k => k.Kid == kid);
+        Assert.NotEqual(System.Net.HttpStatusCode.OK, await UserInfoAsync(client, token));
+        var fresh = await AccessTokenAsync(await TokenAsync(client));
+        Assert.NotEqual(kid, new JsonWebToken(fresh).Kid);
+        Assert.True(await ValidAsync(fresh, jwks));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OPS-005")]
+    [Trait("AS", "AS-OPS-05")]
+    [Trait("FR", "FR-KEY-003")]
+    public async Task An_instance_that_had_cached_the_keys_knows_a_key_rotated_in_elsewhere_at_once()
+    {
+        var client = Client(_host);
+        await AccessTokenAsync(await TokenAsync(client));
+
+        Assert.True(await OtherInstance().RotateAsync(Org, "test", default));
+        // A token another instance signs with the new key, presented here.
+        using var second = await StartAsync(pg.OpenBaoAddress);
+        var theirs = await AccessTokenAsync(await TokenAsync(Client(second)));
+
+        var jwks = await JwksAsync(client);
+        Assert.Contains(jwks.Keys, k => k.Kid == new JsonWebToken(theirs).Kid);
+        Assert.Equal(new JsonWebToken(theirs).Kid, new JsonWebToken(await AccessTokenAsync(await TokenAsync(client))).Kid);
     }
 
     // AS-KEY-10: signing fails with 503 immediately while the JWKS (public data from PostgreSQL) keeps working.

@@ -31,11 +31,16 @@ public interface IKeyBackend
     byte[] Unwrap(string vaultRef, string wrappedKey);
 }
 
+public sealed record KeyStateRow(string Kid, string State, bool Revoked);
+
 /// <summary>Persistence inside one organization (row-level security on <c>app.organization_id</c>). Every mutation runs under a per-organization advisory lock, so two instances never create two Active keys.</summary>
 public interface IKeyStore
 {
     /// <summary>Whether the organization's erasure has started (FR-RLM-010).</summary>
     Task<bool> IsUnderErasureAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>Every key of the organization, of every purpose, as <c>kid</c>, state and whether it was ever revoked. One round trip: it runs on each request.</summary>
+    Task<IReadOnlyList<KeyStateRow>> ListStatesAsync(Guid organizationId, CancellationToken cancellationToken);
 
     /// <summary>Active and Retiring keys, Active first.</summary>
     IReadOnlyList<StoredKey> ListPublished(Guid organizationId, string purpose = KeyPurposes.Signing);

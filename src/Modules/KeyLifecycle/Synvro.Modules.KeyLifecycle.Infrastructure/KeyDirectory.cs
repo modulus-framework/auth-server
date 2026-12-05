@@ -5,8 +5,8 @@ using Synvro.Modules.KeyLifecycle.Contracts;
 namespace Synvro.Modules.KeyLifecycle.Infrastructure;
 
 /// <summary>
-/// The synchronous view module 007 uses. The published key list is cached per organization for a short time (JWKS may be cached for 5 minutes, FR-KEY-002, so 60 s here bounds how long a rotation takes to be seen);
-/// a missing first key is created once, under the database lock. Public data only: validation and JWKS never call OpenBao.
+/// The synchronous view module 007 uses. The published key list is cached per organization for a short time; <see cref="RefreshAsync"/> drops it as soon as PostgreSQL says the keys changed.
+/// A missing first key is created once, under the database lock. Public data only: validation and JWKS never call OpenBao.
 /// </summary>
 public sealed class KeyDirectory(IKeyStore store, KeyService service, IKeyBackend backend, TimeProvider time) : IKeyDirectory
 {
@@ -16,7 +16,29 @@ public sealed class KeyDirectory(IKeyStore store, KeyService service, IKeyBacken
 
     private readonly ConcurrentDictionary<Guid, Entry> _cache = new();
 
+    // What PostgreSQL last said, and every kid it ever called revoked. The second only grows: a list cached around a revocation cannot bring a revoked key back.
+    private readonly ConcurrentDictionary<Guid, string> _states = new();
+    private readonly ConcurrentDictionary<(Guid Organization, string Kid), byte> _revoked = new();
+
     public event Action<Guid>? KeysChanged;
+
+    public async Task RefreshAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var rows = await store.ListStatesAsync(organizationId, cancellationToken);
+        foreach (var row in rows.Where(r => r.Revoked))
+        {
+            _revoked.TryAdd((organizationId, row.Kid), 0);
+        }
+
+        var states = string.Join(';', rows.Select(r => $"{r.Kid}:{r.State}"));
+        if (_states.TryGetValue(organizationId, out var known) && string.Equals(known, states, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Invalidate(organizationId);
+        _states[organizationId] = states;
+    }
 
     public void Invalidate(Guid organizationId)
     {
@@ -79,7 +101,7 @@ public sealed class KeyDirectory(IKeyStore store, KeyService service, IKeyBacken
         var now = time.GetUtcNow();
         if (_cache.TryGetValue(organizationId, out var entry) && now - entry.LoadedAt < CacheLifetime)
         {
-            return entry.Keys;
+            return NotRevoked(organizationId, entry.Keys);
         }
 
         var keys = store.ListPublished(organizationId);
@@ -104,6 +126,9 @@ public sealed class KeyDirectory(IKeyStore store, KeyService service, IKeyBacken
         }
 
         _cache[organizationId] = new Entry(now, keys);
-        return keys;
+        return NotRevoked(organizationId, keys);
     }
+
+    private IReadOnlyList<StoredKey> NotRevoked(Guid organizationId, IReadOnlyList<StoredKey> keys) =>
+        _revoked.IsEmpty ? keys : [.. keys.Where(k => !_revoked.ContainsKey((organizationId, k.Kid)))];
 }

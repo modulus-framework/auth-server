@@ -29,7 +29,7 @@ public interface IKeyDirectory
     /// <summary>The raw signature (ES256: 64 bytes R||S) of <paramref name="input"/> by the key. Throws <see cref="KeysUnavailableException"/> when the key cannot sign.</summary>
     byte[] Sign(Guid organizationId, string kid, ReadOnlySpan<byte> input);
 
-    /// <summary>Raised on this instance when the key set of an organization changed (rotation, revocation) so caches built from it can be dropped. Other instances see the change when their cache expires.</summary>
+    /// <summary>Raised on this instance when the key set of an organization changed (rotation, revocation) so caches built from it can be dropped.</summary>
     event Action<Guid>? KeysChanged;
 
     /// <summary>The organization's data-encryption keys, Active first (it encrypts) then Retiring (decrypt only). Creates the first one when missing; fails closed with <see cref="KeysUnavailableException"/>.</summary>
@@ -37,6 +37,12 @@ public interface IKeyDirectory
 
     /// <summary>Drops the cached key list of the organization and raises <see cref="KeysChanged"/>.</summary>
     void Invalidate(Guid organizationId);
+
+    /// <summary>
+    /// Asks PostgreSQL, which decides <c>kid</c> state (ADR-005), what the organization's keys are now, so that a change made by another instance or the worker counts here at once
+    /// (FR-OPS-005). Call it before an organization's request uses keys. A key seen revoked is never published or used by this instance again.
+    /// </summary>
+    Task RefreshAsync(Guid organizationId, CancellationToken cancellationToken);
 }
 
 public static class KeyEventTypes

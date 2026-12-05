@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.KeyLifecycle.Contracts;
 
 namespace Synvro.Modules.Protocol.Infrastructure;
@@ -117,11 +118,31 @@ public static class TransitKeysExtensions
     public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddTransitSigningKeys(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
     {
         services.AddSingleton<IOrganizationKeyProvider, TransitOrganizationKeyProvider>();
-        // A rotation or revocation on this instance rebuilds the issuer options at once; other instances do within the cache lifetimes.
+        // A rotation or revocation rebuilds the issuer options: at once here, and on other instances at their next request (UseOrganizationKeyRefresh).
         services.AddSingleton<OrganizationOptionsCache>();
         services.AddHostedService<KeyChangeSubscription>();
         return services;
     }
+}
+
+public static class OrganizationKeyRefreshExtensions
+{
+    /// <summary>
+    /// Before anything signs or validates for an organization, learns whether its keys changed elsewhere (FR-OPS-005, FR-KEY-004, ADR-005). One query per organization request; if PostgreSQL
+    /// cannot answer, the request fails. Place it right after organization resolution.
+    /// </summary>
+    public static Microsoft.AspNetCore.Builder.IApplicationBuilder UseOrganizationKeyRefresh(this Microsoft.AspNetCore.Builder.IApplicationBuilder app) =>
+        Microsoft.AspNetCore.Builder.UseExtensions.Use(app, async (Microsoft.AspNetCore.Http.HttpContext http, Microsoft.AspNetCore.Http.RequestDelegate next) =>
+        {
+            var services = http.RequestServices;
+            if (((IOrganizationContextAccessor?)services.GetService(typeof(IOrganizationContextAccessor)))?.Current is { } organization
+                && (IKeyDirectory?)services.GetService(typeof(IKeyDirectory)) is { } directory)
+            {
+                await directory.RefreshAsync(organization.OrganizationId.Value, http.RequestAborted);
+            }
+
+            await next(http);
+        });
 }
 
 public sealed class TransitOrganizationKeyProvider(IKeyDirectory directory) : IOrganizationKeyProvider

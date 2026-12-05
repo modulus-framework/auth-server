@@ -160,6 +160,7 @@ if (accountEnabled)
 var app = builder.Build();
 app.UseSynvroHttp();
 app.UseOrganizationResolution(); // first after correlation and error handling: unknown host 421, non-Active organization 403 (health and metrics bypass)
+app.UseOrganizationKeyRefresh(); // keys changed by another instance or the worker count from this request on (FR-OPS-005)
 if (consoleEnabled)
 {
     if (builder.Configuration["Console:AssetsPath"] is { Length: > 0 } assets)
