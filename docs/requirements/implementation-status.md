@@ -4,7 +4,7 @@
 
 ## Start here
 
-**Client secret replacement on the real stack (2026-12-05).** `compose-rotation-check.py` (new, also in CI) passes on rootless Podman: all three clients, with the overlap and stopped at once. **Known limit:** a web host rereads a secret only after a refused sign-in, and that sign-in fails (after a hard cut; by the code, also after an overlap ends). Proposed: reread and retry within the same sign-in. No product code changed; .NET and web tests not re-run.
+**Client secret replacement on the real stack (2026-12-05).** A web host refused for its client secret rereads it and repeats the sign-in once, so replacing a secret causes no failed sign-in (FR-APP-009, AS-APP-21). 2159 .NET tests pass in 14 projects; `compose-rotation-check.py` (new, also in CI), `compose-console-check.py` and `compose-account-check.py` pass on rootless Podman. Not re-run: web tests (no web change), the other Compose checks, CI. G-07 left: no schedule or reminder for replacement.
 
 **Client secret replacement (2026-12-03, FR-APP-009).** Built with tests against PostgreSQL and OpenBao and a Console button. Last run: 2154 .NET tests, console web 125, check-all and licence gate pass. **Not verified:** a compose run showing sign-in recovers with the new secret.
 

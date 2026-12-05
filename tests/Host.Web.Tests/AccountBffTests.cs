@@ -68,9 +68,16 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
 
         public int Forgotten;
 
+        /// <summary>What the vault holds by now: read once the cached client is forgotten.</summary>
+        public BffClientCredentials? Replacement { get; set; }
+
         public Task<BffClientCredentials?> GetAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Known.GetValueOrDefault(organizationId));
 
-        public void Forget(Guid organizationId) => Interlocked.Increment(ref Forgotten);
+        public void Forget(Guid organizationId)
+        {
+            Interlocked.Increment(ref Forgotten);
+            Known[organizationId] = Replacement ?? Known.GetValueOrDefault(organizationId);
+        }
     }
 
     private sealed class ConsoleSecret : IBffClientSecret
@@ -102,11 +109,19 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
 
         public string? LastHost { get; private set; }
 
+        /// <summary>When set, every other secret is answered as the server answers a wrong one.</summary>
+        public string? Accepts { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastHost = request.Headers.Host;
             var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken)).ToDictionary(p => p.Key, p => p.Value.ToString());
             Forms.Add(form);
+            if (Accepts is not null && form["client_secret"] != Accepts)
+            {
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{\"error\":\"invalid_client\"}", Encoding.UTF8, "application/json") };
+            }
+
             var issuer = "https://" + LastHost!.Split(':')[0] + "/";
             var claims = BffTestText.Base64Url(JsonSerializer.SerializeToUtf8Bytes(new { aud = Audience ?? form["client_id"], nonce = Nonce, iss = issuer, sub = "u1", name = "Ada User" }));
             var body = JsonSerializer.Serialize(new { access_token = "SECRET-ACCESS-" + Forms.Count, id_token = "e30." + claims + ".sig", expires_in = 600 });
@@ -319,6 +334,21 @@ public sealed class AccountBffTests : IAsyncLifetime, IDisposable
         Assert.Equal(1, _clients.Forgotten);
         Assert.DoesNotContain("stale", body, StringComparison.Ordinal);
         Assert.Empty(_store.Rows);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-009")]
+    [Trait("AS", "AS-APP-21")]
+    public async Task A_replaced_portal_secret_is_read_again_within_the_same_sign_in()
+    {
+        _clients.Replacement = new("portal-a", "new-secret-of-a");
+        _tokens.Accepts = "new-secret-of-a";
+
+        await SignInAsync();
+
+        Assert.Equal(["secret-of-a", "new-secret-of-a"], _tokens.Forms.Select(f => f["client_secret"]));
+        Assert.Equal(1, _clients.Forgotten);
+        Assert.Single(_store.Rows);
     }
 
     [Fact]

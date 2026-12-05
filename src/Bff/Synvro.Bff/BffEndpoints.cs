@@ -278,23 +278,23 @@ public static class BffEndpoints
         }
 
         using var client = http.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(BackchannelClient);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(options.Backchannel, "/connect/token"))
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["grant_type"] = "authorization_code",
-                ["client_id"] = credentials.ClientId,
-                ["client_secret"] = credentials.Secret,
-                ["code"] = code,
-                ["code_verifier"] = pending.Verifier,
-                ["redirect_uri"] = tenant.RedirectUri(profile),
-            }),
-        };
-        request.Headers.Host = tenant.Origin.Authority; // the organization and the issuer follow the host name the browser uses
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         try
         {
-            using var response = await client.SendAsync(request, http.RequestAborted);
+            var answer = await RedeemAsync(client, profile, options, tenant, credentials, code, pending, http.RequestAborted);
+
+            // The secret may have been replaced since it was read (FR-APP-009). The server refused the client, so the code is unused: with a different secret, once more.
+            if (await IsClientRefusedAsync(answer, http.RequestAborted))
+            {
+                ForgetClient(http, profile, tenant);
+                if (await ClientAsync(http, profile, options, tenant) is { Secret.Length: > 0 } replaced && replaced != credentials)
+                {
+                    answer.Dispose();
+                    credentials = replaced;
+                    answer = await RedeemAsync(client, profile, options, tenant, credentials, code, pending, http.RequestAborted);
+                }
+            }
+
+            using var response = answer;
             if (!response.IsSuccessStatusCode)
             {
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.BadRequest)
@@ -337,6 +337,43 @@ public static class BffEndpoints
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
             return Failed(http, profile, ex.GetType().Name + (ex.InnerException is { } inner ? " (" + inner.GetType().Name + ": " + inner.Message + ")" : string.Empty));
+        }
+    }
+
+    private static async Task<HttpResponseMessage> RedeemAsync(HttpClient client, BffProfile profile, BffOptions options, BffTenant tenant, BffClientCredentials credentials, string code, PendingSignIn pending, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(options.Backchannel, "/connect/token"))
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code",
+                ["client_id"] = credentials.ClientId,
+                ["client_secret"] = credentials.Secret,
+                ["code"] = code,
+                ["code_verifier"] = pending.Verifier,
+                ["redirect_uri"] = tenant.RedirectUri(profile),
+            }),
+        };
+        request.Headers.Host = tenant.Origin.Authority; // the organization and the issuer follow the host name the browser uses
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return await client.SendAsync(request, cancellationToken);
+    }
+
+    private static async Task<bool> IsClientRefusedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.BadRequest))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var body = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+            return body.RootElement.ValueKind == JsonValueKind.Object && Text(body.RootElement, "error") == "invalid_client";
+        }
+        catch (JsonException)
+        {
+            return false; // not an OAuth error: handled as any other refusal
         }
     }
 

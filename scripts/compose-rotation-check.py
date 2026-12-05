@@ -2,8 +2,8 @@
 """Compose client secret replacement checkpoint (FR-APP-009, AS-APP-19; gaps G-07, G-21): do the real web host's backends-for-frontend go on signing people in after a secret is replaced?
 
 The stack runs with compose.console.yaml and compose.account.yaml. People sign in to the Platform Organization's Console and to a tenant's Console and Account Portal, so the web host holds each secret
-in memory. Then a platform owner replaces all three through the Console's own proxy. With the default overlap the old secret keeps working and sign-in goes on working (what happens once the overlap ends is not driven here). With overlapHours 0 (a leak) every older
-secret is refused at once, the next sign-in fails once, the web host reads the new secret from OpenBao and the one after succeeds, without a restart. Sessions already open stay.
+in memory. Then a platform owner replaces all three through the Console's own proxy. With the default overlap the old secret keeps working and sign-in goes on working; once the overlap ends (its end is moved to the past in PostgreSQL) the next sign-in still succeeds. With overlapHours 0 (a leak) every older
+secret is refused at once and the next sign-in succeeds too: the web host, refused, reads the new secret from OpenBao and repeats it (AS-APP-21), without a restart. Sessions already open stay.
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
@@ -86,11 +86,6 @@ class Site:
         location, _ = cc.go(browser, return_url)
         status, body = self.complete(browser, location)
         return browser, key, status, body
-
-    def again(self, browser):
-        """The same browser, whose sign-in session is still open."""
-        self.enter()
-        return self.complete(browser, self.begin(browser))
 
     def signed_in(self, browser):
         self.enter()
@@ -176,7 +171,20 @@ def scenario(base):
         check(status in (302, 303) and site.signed_in(browser), f"{site.name}: sign-in during the overlap must work at the first attempt, got {status}: {body}")
         print(f"{site.name}: replaced with an overlap; sign-in works")
 
-    # 2. A leak: stop every older secret at once. The web host still holds the one from the start.
+    # 2. The overlap ends. The web host still holds the secret from the start.
+    cc.sql("update apps.application_credentials set expires_at = now() - interval '1 minute' where state = 'Expiring'")
+    for site, _, _, path, (username, password, key) in clients:
+        stored = vault(path)
+        original, newer = history[path]
+        check(accepted(base, site, stored, newer) and not accepted(base, site, stored, original), f"{site.name}: after the overlap only the new secret may work")
+        browser, _, status, body = site.sign_in(base, username, password, key)
+        check(status in (302, 303) and site.signed_in(browser), f"{site.name}: the first sign-in after the overlap must work, got {status}: {body}")
+        print(f"{site.name}: the overlap ended; sign-in works at the first attempt")
+
+    # 3. A leak: stop every older secret at once. A new sign-in for the platform owner, so that the step-up is fresh.
+    owner, _, status, body = console.sign_in(base, OWNER, OWNER_PASSWORD, owner_key)
+    check(status in (302, 303) and console.signed_in(owner), f"the platform owner's sign-in answered {status}: {body}")
+    token = cc.user_of(owner)["csrfToken"]
     for site, organization, client, path, _ in clients:
         result, raw = replace(organization, client, {"overlapHours": 0})
         answers.append(raw)
@@ -188,14 +196,12 @@ def scenario(base):
         check(accepted(base, site, stored, newest), f"{site.name}: the newest secret must work")
         check(not accepted(base, site, stored, original) and not accepted(base, site, stored, intermediate), f"{site.name}: every older secret must be refused at once")
         browser, _, status, body = site.sign_in(base, username, password, key)
-        check(status >= 400 and cc.code_of(body) == "bff.sign_in_failed" and not site.signed_in(browser), f"{site.name}: the first sign-in after a hard cut was expected to fail, got {status}: {body}")
-        status, body = site.again(browser)
-        check(status in (302, 303) and site.signed_in(browser), f"{site.name}: the second attempt must work without a restart, got {status}: {body}")
-        print(f"{site.name}: old secrets stopped at once; one sign-in failed, the next worked")
+        check(status in (302, 303) and site.signed_in(browser), f"{site.name}: the first sign-in after a hard cut must work, without a restart, got {status}: {body}")
+        print(f"{site.name}: old secrets stopped at once; sign-in works at the first attempt")
 
     check(console.signed_in(owner) and administration.signed_in(in_tenant) and portal.signed_in(in_portal), "sessions already open must stay")
 
-    # 3. Recorded, and shown to nobody.
+    # 4. Recorded, and shown to nobody.
     records = "select count(*) from audit.audit_events where action = 'application.system_client.secret.rotate' and outcome = 'success' and organization_id = "
     cc.wait("the audit records", lambda: cc.sql(records + f"'{platform_id}'") == "2" and cc.sql(records + f"'{tenant}'") == "4")
     values = [value for entries in history.values() for value in entries]
@@ -228,7 +234,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=cc.DIRECTORY, check=True)
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: the Console and Account Portal client secrets are replaced through the real stack; during the overlap sign-in goes on working; stopped at once, one sign-in fails, the web host reads the new secret and the next works; open sessions stay; no secret is in a log, event or answer")
+        print("OK: the Console and Account Portal client secrets are replaced through the real stack; sign-in succeeds at the first attempt during the overlap, after it and when older secrets are stopped at once; open sessions stay; no secret is in a log, event or answer")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

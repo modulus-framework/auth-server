@@ -71,4 +71,4 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 
 **Slice (2026-12-03): sign-out settings returned (AS-APP-18).** Tests: `ApplicationsIntegrationTests`, console `application-edit.test.tsx`.
 
-- [~] FR-APP-009 replace platform-managed client secrets (AS-APP-19, 20): command, route, permission, Console button, tests, and `scripts/compose-rotation-check.py` (passed 2026-12-05). Left: a web host rereads a secret only after a refused sign-in, so one sign-in per host fails after a hard cut, and (read from the code, not run) after an overlap ends.
+- [x] FR-APP-009 replace platform-managed client secrets (AS-APP-19, 20, 21): command, route, permission, Console button, one retried sign-in when the held secret was replaced, tests, and `scripts/compose-rotation-check.py` (passed 2026-12-05).

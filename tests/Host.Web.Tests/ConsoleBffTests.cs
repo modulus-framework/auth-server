@@ -82,11 +82,24 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
 
         public string? LastHost { get; private set; }
 
+        /// <summary>When set, every other secret is answered as the server answers a wrong one.</summary>
+        public string? Accepts { get; set; }
+
+        public string Refusal { get; set; } = "invalid_client";
+
+        public List<string> Presented { get; } = [];
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastHost = request.Headers.Host;
             LastForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken)).ToDictionary(p => p.Key, p => p.Value.ToString());
             var number = Interlocked.Increment(ref _issued);
+            Presented.Add(LastForm.GetValueOrDefault("client_secret", string.Empty));
+            if (Accepts is not null && Presented[^1] != Accepts)
+            {
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent(JsonSerializer.Serialize(new { error = Refusal }), Encoding.UTF8, "application/json") };
+            }
+
             var claims = BffTestText.Base64Url(JsonSerializer.SerializeToUtf8Bytes(new { aud = Audience, nonce = Nonce, iss = Issuer, sub = "u1", name = "Ada Admin" }));
             var body = JsonSerializer.Serialize(new { access_token = "SECRET-ACCESS-" + number, id_token = "e30." + claims + ".sig", expires_in = 600 });
             return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
@@ -99,6 +112,9 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
 
         public int Forgotten;
 
+        /// <summary>What the vault holds by now: read once the cached value is forgotten.</summary>
+        public string? Replacement { get; set; }
+
         public ConcurrentQueue<BffTenant> Asked { get; } = new();
 
         public Task<string?> GetAsync(BffTenant tenant, CancellationToken cancellationToken)
@@ -107,7 +123,11 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
             return Task.FromResult(Value);
         }
 
-        public void Forget(BffTenant tenant) => Interlocked.Increment(ref Forgotten);
+        public void Forget(BffTenant tenant)
+        {
+            Interlocked.Increment(ref Forgotten);
+            Value = Replacement ?? Value;
+        }
     }
 
     private readonly Secrets _secrets = new();
@@ -376,6 +396,50 @@ public sealed class ConsoleBffTests : IAsyncLifetime, IDisposable
 
         Assert.Equal(1, _secrets.Forgotten);
         Assert.All(browser.Seen, seen => Assert.DoesNotContain("the-console-secret", seen, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-009")]
+    [Trait("AS", "AS-APP-21")]
+    public async Task A_sign_in_with_a_replaced_secret_succeeds_at_the_first_attempt()
+    {
+        _secrets.Replacement = _tokens.Accepts = "the-new-secret";
+
+        await SignInAsync();
+
+        Assert.Equal(["the-console-secret", "the-new-secret"], _tokens.Presented);
+        Assert.Equal(1, _secrets.Forgotten);
+        Assert.Single(_store.Rows);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-009")]
+    [Trait("AS", "AS-APP-21")]
+    [InlineData("unchanged", 1)]
+    [InlineData("still-wrong", 2)]
+    [InlineData("other-reason", 1)]
+    public async Task A_refused_sign_in_is_repeated_once_at_most_and_only_for_a_changed_secret(string state, int requests)
+    {
+        _tokens.Accepts = "a-secret-nobody-here-holds";
+        if (state != "unchanged")
+        {
+            _secrets.Replacement = "the-new-secret";
+        }
+
+        if (state == "other-reason")
+        {
+            _tokens.Refusal = "invalid_grant";
+        }
+
+        var browser = NewBrowser();
+        var sent = await StartSignInAsync(browser);
+        var (response, body) = await browser.SendAsync(HttpMethod.Get, "/bff/callback?code=c1&state=" + sent["state"]);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("bff.sign_in_failed", Code(body));
+        Assert.Equal(requests, _tokens.Presented.Count);
+        Assert.Empty(_store.Rows);
+        Assert.All(browser.Seen, seen => Assert.DoesNotContain("the-new-secret", seen, StringComparison.Ordinal));
     }
 
     [Fact]
