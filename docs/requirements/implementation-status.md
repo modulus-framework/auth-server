@@ -4,7 +4,7 @@
 
 ## Start here
 
-**Security fix (2026-12-05): key changes with several web instances (G-45).** Other instances kept using a revoked signing key for up to about 3 minutes. Fixed; 2165 .NET tests pass and `compose-multi-instance-check.py` shows it on three instances. **Any earlier build must run one web instance only.**
+**Security fix (2026-12-05): key changes with several web instances (G-45).** Other instances kept using a revoked signing key for up to about 3 minutes. Fixed; 2165 .NET tests pass in 14 projects; `compose-multi-instance-check.py` and `SCALE=3` of the Console check pass on three instances (T011/T012 partial). All other Compose checks passed again on this code (rootless Podman; CI has not run). **Any earlier build must run one web instance only.**
 
 **Runbooks (2026-12-05, FR-OPS-004 partial).** Rewritten to match the product and partly rehearsed by `compose-runbook-check.py`. **Gaps they show** (for the owner to prioritize): no retry or removal of dead letters except SQL; a revoked key ends no session and there is no sign-everyone-out; no tool restores one organization; device lock not built; no rollback rehearsed.
 
@@ -230,7 +230,7 @@ CI was skipped on the owner's instruction (2026-11-25). On 2026-11-29 the workfl
 | 017 identity-console | R1 | see `tasks.md` slices | Started | BFF, Console on platform and tenant hosts, dashboard (statistics not built), organizations (list, suspend), users (list), organization settings with conflict handling |
 | 018 | R1 | 27 | Partial | Account Portal: backend (BFF account profile), shell and five sections built (password, sessions, authenticator, profile, sign-in history), Compose-checked 2026-12-02; devices, consents, linked accounts, export and deletion need module work first (G-40) |
 | 019, 020 | R1.1 | 0 | Not started | Branding, reporting |
-| 021 operations | R1 | 15 | Started | Backup and restore with a Compose drill, proxy examples, single-server definition, operations alerts (T001 to T008 partial); runbook game days, three-instance run, Dokploy are open |
+| 021 operations | R1 | 15 | Started | Backup and restore drill, proxy examples, single-server definition, alerts, rehearsed runbooks, three-instance checks (T001 to T012 partial); game days, a real server, Dokploy, the final-phase tasks are open |
 | 022 and 100 to 204 | R1.1 to R3 | n/a | Outline specs only | |
 
 ## Technical decisions taken by the architect (confirmed 2026-11-25 by delegation, row 13 below)

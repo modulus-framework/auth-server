@@ -1,0 +1,15 @@
+# Several web instances behind HAProxy (FR-OPS-005, AC-024), for the multi-instance checks. Use after compose.yaml, compose.console.yaml and compose.haproxy.yaml, with --scale web=3:
+#   podman compose -f compose.yaml -f compose.console.yaml -f compose.haproxy.yaml -f compose.scale.yaml up --build --scale web=3     (or docker compose)
+# The instances publish no port: several cannot share one. Everything goes through the proxy.
+services:
+  web:
+    ports: !override []
+    environment:
+      # compose-multi-instance-check.py turns the Console off: with it, the admin sign-in client is confidential and a script cannot exchange its codes.
+      SYNVRO_Console__Enabled: "${SCALE_CONSOLE:-true}"
+      # Beside the Console's callback: the checks take an admin token through this loopback address.
+      SYNVRO_Platform__AdminSignInRedirectUris__1: ${ADMIN_SIGN_IN_REDIRECT_URI:-http://127.0.0.1:9/cb}
+
+  proxy:
+    volumes:
+      - ./scale/haproxy-backend.cfg:/usr/local/etc/haproxy/backend.cfg:ro

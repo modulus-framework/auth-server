@@ -21,7 +21,11 @@ from compose_owner import OWNER, OWNER_PASSWORD, Browser, Failed, check, field, 
 
 DIRECTORY = Path(__file__).resolve().parent.parent / "deploy" / "compose"
 PROXY = os.environ.get("PROXY", "")  # "haproxy" or "nginx": the same scenario through the reverse proxy of deploy/proxy (compose-proxy-check.py checks the proxy itself)
-COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml", *(["-f", f"compose.{PROXY}.yaml"] if PROXY else [])]
+# SCALE=3 with PROXY=haproxy: the same scenario on three web instances (FR-OPS-005). The parts that read one instance's own counters are left out: each instance counts for itself.
+SCALE = int(os.environ.get("SCALE", "1"))
+assert SCALE == 1 or PROXY == "haproxy", "several instances need PROXY=haproxy"
+COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml", *(["-f", f"compose.{PROXY}.yaml"] if PROXY else []),
+           *(["-f", "compose.scale.yaml"] if SCALE > 1 else [])]
 CLI = COMPOSE[0]
 SESSION, SSO = "__Host-synvro_console", "__Host-synvro_session"
 MAILPIT_PORT = os.environ.get("MAILPIT_PORT", "18025")
@@ -47,6 +51,25 @@ def run(*arguments):
 def container(name):
     # By compose labels, never by part of a name: another project's containers must not be picked.
     return run(CLI, "ps", "--filter", "label=com.docker.compose.project=synvro", "--filter", "label=com.docker.compose.service=" + name, "--format", "{{.Names}}").stdout.split()[0]
+
+
+def containers(name):
+    return run(CLI, "ps", "--filter", "label=com.docker.compose.project=synvro", "--filter", "label=com.docker.compose.service=" + name, "--format", "{{.Names}}").stdout.split()
+
+
+def logs_of(name):
+    """The logs of every instance of a service."""
+    results = [run(CLI, "logs", each) for each in containers(name)]
+    return "".join(r.stdout + r.stderr for r in results)
+
+
+def remove(compose):
+    # podman-compose cannot remove replicas that others depend on, and then keeps the volumes.
+    if SCALE > 1 and "podman" in CLI:
+        ids = subprocess.run([CLI, "ps", "-aq", "--filter", "label=com.docker.compose.project=synvro"], text=True, capture_output=True).stdout.split()
+        if ids:
+            subprocess.run([CLI, "rm", "-f", "--depend", *ids], capture_output=True)
+    subprocess.run([*compose, "down", "-v", "--remove-orphans"], cwd=DIRECTORY, capture_output=True)
 
 
 def sql(query):
@@ -281,8 +304,7 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
 
         check(not any(re.search(r'eyJ[A-Za-z0-9_-]{20,}\.', seen) or client_secret in seen for seen in owner.received), "a token or the secret reached the tenant's browser")
         for name in ("web", "worker"):
-            result = run(CLI, "logs", container(name))
-            check(client_secret not in result.stdout + result.stderr, f"the tenant's client secret is in the {name} log")
+            check(client_secret not in logs_of(name), f"the tenant's client secret is in the {name} log")
 
         # The tenant's session lifetime is in force, for the session already open too (AS-SES-18).
         check(owner.request("/auth/account/security")[0] == 200, "the tenant's sign-in session must be open")
@@ -301,13 +323,36 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         compose_owner.HOST, browser_origin = platform_host, platform_origin
 
 
+def wait_for_stack(ready):
+    if SCALE > 1:
+        wait("the stack", lambda: ready.request("/health/live")[0] == 200, 240)
+    else:
+        wait("the stack", lambda: '"status":"up"' in ready.request("/health/ready")[2], 180)
+
+
+def setup_tokens():
+    found = []
+    for name in containers("web"):
+        result = subprocess.run([CLI, "exec", name, "dotnet", "Synvro.Host.Web.dll", "setup-token"], cwd=DIRECTORY, text=True, capture_output=True)
+        if result.returncode == 0 and result.stdout.strip():
+            found.append(result.stdout.strip())
+    return found
+
+
+def complete_setup(browser):
+    # With several instances each one that started replaced the token: only the last is valid.
+    for token in wait("the setup token", setup_tokens, 60):
+        status, _, body = browser.request("/setup/owner", body={"setupToken": token, "email": OWNER, "displayName": "Owner", "password": OWNER_PASSWORD})
+        if status == 201:
+            return token
+    raise Failed(f"setup answered {status}: {body}")
+
+
 def scenario(base):
     browser = Recorder(base)
-    ready = Browser("http://127.0.0.1:18080") if PROXY else browser  # the proxy does not publish /health/ready
-    wait("the stack", lambda: '"status":"up"' in ready.request("/health/ready")[2], 180)
-    setup = wait("the setup token", lambda: run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
-    status, _, body = browser.request("/setup/owner", body={"setupToken": setup, "email": OWNER, "displayName": "Owner", "password": OWNER_PASSWORD})
-    check(status == 201, f"setup answered {status}: {body}")
+    ready = Browser("http://127.0.0.1:18080") if PROXY and SCALE == 1 else browser  # the proxy does not publish /health/ready
+    wait_for_stack(ready)
+    setup = complete_setup(browser)
     wait("an Active platform organization", lambda: sql("select status from organizations.organizations where slug='platform'") == "Active")
     organization = sql("select id from organizations.organizations where slug='platform'")
 
@@ -407,8 +452,7 @@ def scenario(base):
     check(sql("select count(*) from bff.sessions") == "1", "one Console session must remain")
     check(sql("select count(*) from bff.sessions where position('\\x65794a'::bytea in payload) > 0") == "0", "a token is stored in clear")
     for name in ("web", "worker"):
-        result = run(CLI, "logs", container(name))
-        text = result.stdout + result.stderr
+        text = logs_of(name)
         check(setup not in text and not re.search(r'eyJ[A-Za-z0-9_-]{20,}\.eyJ', text), f"a secret is in the {name} log")
 
     # The client's secret is in OpenBao, and in no log, event or answer to the browser. (Read here with the development root token, which no host holds.)
@@ -419,8 +463,7 @@ def scenario(base):
     check(not any(client_secret in seen for seen in browser.received), "the client secret reached the browser")
     check(sql(f"select count(*) from core.outbox_messages where position('{client_secret}' in payload::text) > 0") == "0", "the client secret is in an event")
     for name in ("web", "worker"):
-        result = run(CLI, "logs", container(name))
-        check(client_secret not in result.stdout + result.stderr, f"the client secret is in the {name} log")
+        check(client_secret not in logs_of(name), f"the client secret is in the {name} log")
 
     # A token its client revokes is gone, and the real hosts record who revoked what, without the token (FR-AUD-001, AS-AUD-02).
     verifier = secrets.token_urlsafe(48)
@@ -440,8 +483,7 @@ def scenario(base):
               " and actor_id = (select id from apps.applications where client_id = 'synvro-admin-console' and organization_id = audit_events.organization_id)") == "1", "expected one record naming the client and the user")
     check(sql(f"select count(*) from core.outbox_messages where position('{issued[-40:]}' in payload::text) > 0") == "0", "the revoked token is in an event")
     for name in ("web", "worker"):
-        result = run(CLI, "logs", container(name))
-        check(issued[-40:] not in result.stdout + result.stderr, f"the revoked token is in the {name} log")
+        check(issued[-40:] not in logs_of(name), f"the revoked token is in the {name} log")
 
     # Tenant administration, while the platform owner's step-up is fresh.
     tenant_scenario(base, browser, user_of(browser)["csrfToken"], organization)
@@ -503,8 +545,8 @@ def scenario(base):
     untargeted = sql("select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events where target_id is null and outcome <> 'denied' and action not in ('platform.scope.enter', 'audit.verify_platform') and not (action = 'user.sign_in' and outcome = 'failure')")
     check(untargeted == "", f"records without a target: {untargeted}")
     # Whatever a person did, or someone who tried to sign in, carries the client's address, and the outbox keeps none of it (FR-AUD-001).
-    # One exception: as the web host starts, before any request, it opens platform scope to issue the setup token; that first platform record has no client.
-    startup = "(e.scope_key = 'platform' and e.seq = 1 and e.actor_type = 'anonymous' and e.action = 'platform.scope.enter' and e.data_jsonb ->> 'reason' = 'platform.setup.lock')"
+    # One exception: as a web host starts, before any request, it opens platform scope to issue the setup token; those first platform records (one an instance) have no client.
+    startup = f"(e.scope_key = 'platform' and e.seq <= {SCALE} and e.actor_type = 'anonymous' and e.action = 'platform.scope.enter' and e.data_jsonb ->> 'reason' = 'platform.setup.lock')"
     unaddressed = sql(f"select coalesce(string_agg(distinct action, ', '), '') from audit.audit_events e where actor_type in ('user', 'anonymous') and not {startup} and not exists (select 1 from audit.event_addresses a where a.event_id = e.id)")
     check(unaddressed == "", f"records of a person without a client address: {unaddressed}")
     check(sql("select count(*) from audit.event_addresses") != "0", "no client address was stored")
@@ -525,10 +567,11 @@ def scenario(base):
     broken = sql("select string_agg(h.scope_key || ' ' || v.broken_seq || ' ' || v.problem, ', ') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v")
     check(broken == "", f"a chain does not hold after the deletion: {broken}")
 
+    if SCALE > 1:
+        return
     # 11. The sign-in limits are counted in Valkey, where every instance sees them (ADR-009). Without Valkey the real web host counts alone and allows half: 5 a minute, never more.
     def web_log():
-        result = run(CLI, "logs", container("web"))
-        return result.stdout + result.stderr
+        return logs_of("web")
 
     def web_counter(name):
         with urllib.request.urlopen(f"http://127.0.0.1:{web_metrics_port}/metrics", timeout=5) as answer:
@@ -575,8 +618,7 @@ def scenario(base):
     check(run(CLI, "exec", valkey, "valkey-cli", "--scan", "--pattern", "r:*:rl:client-auth:*").stdout.split(), "the failures must be counted in Valkey")
     check(sql(f"select count(*) from core.outbox_messages where position('{guess}' in payload::text) > 0") == "0", "the presented secret is in an event")
     for name in ("web", "worker"):
-        result = run(CLI, "logs", container(name))
-        check(guess not in result.stdout + result.stderr, f"the presented secret is in the {name} log")
+        check(guess not in logs_of(name), f"the presented secret is in the {name} log")
 
     # 13. The real hosts limit authorization requests from one address (AS-OID-17), and report the refusal under the name and labels deploy/prometheus/rate-limit-alerts.yml watches.
     #     Last, because it uses up this address's allowance. Earlier sign-ins may have used part of it.
@@ -592,8 +634,8 @@ def scenario(base):
 
 def browser_scenario(base):
     probe = Browser(base)
-    ready = Browser("http://127.0.0.1:18080") if PROXY else probe
-    wait("the stack", lambda: '"status":"up"' in ready.request("/health/ready")[2], 180)
+    ready = Browser("http://127.0.0.1:18080") if PROXY and SCALE == 1 else probe
+    wait_for_stack(ready)
     setup = wait("the setup token", lambda: run(CLI, "exec", container("web"), "dotnet", "Synvro.Host.Web.dll", "setup-token").stdout.strip(), 60)
     web = Path(__file__).resolve().parent.parent / "web"
     result = subprocess.run(["node", str(web / "e2e" / "console.e2e.mjs")], cwd=web, env={**os.environ, "CONSOLE_ORIGIN": browser_origin, "SETUP_TOKEN": setup, "MAILPIT_URL": f"http://127.0.0.1:{MAILPIT_PORT}"})
@@ -621,7 +663,9 @@ def main():
         override.write(f'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:{MAILPIT_PORT}:8025"\n')
     compose = [*COMPOSE, "-f", override.name]
     try:
-        subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
+        if SCALE > 1:
+            remove(compose)  # setup runs once on a database: start on new volumes
+        subprocess.run([*compose, "up", "-d", "--build", *(["--scale", f"web={SCALE}"] if SCALE > 1 else [])], cwd=DIRECTORY, check=True)
         if "--browser" in sys.argv[1:]:
             browser_scenario(f"https://127.0.0.1:{port}")
             return 0
@@ -633,7 +677,7 @@ def main():
         return 1
     finally:
         if os.environ.get("KEEP") != "1":
-            subprocess.run([*compose, "down", "-v"], cwd=DIRECTORY, capture_output=True)
+            remove(compose)
         os.unlink(override.name)
 
 

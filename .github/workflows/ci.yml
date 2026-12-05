@@ -60,7 +60,7 @@ jobs:
   compose:
     # FR-FND-008: the whole stack on Docker Engine, driven through real workflows. Each script brings the stack up on new volumes and removes it.
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v4
       - name: Stack health and first-run setup
@@ -104,6 +104,10 @@ jobs:
           done
       - name: Single-server installation with production settings
         run: python3 scripts/compose-production-check.py
+      - name: Three web instances behind the proxy
+        run: |
+          python3 scripts/compose-multi-instance-check.py
+          SCALE=3 PROXY=haproxy python3 scripts/compose-console-check.py
       - name: Runbook steps rehearsed
         run: python3 scripts/compose-runbook-check.py
       - name: Alert delivery through Prometheus and Alertmanager
