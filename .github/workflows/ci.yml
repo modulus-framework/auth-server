@@ -102,6 +102,8 @@ jobs:
             python3 scripts/compose-proxy-check.py $proxy
             PROXY=$proxy python3 scripts/compose-console-check.py
           done
+      - name: Single-server installation with production settings
+        run: python3 scripts/compose-production-check.py
       - name: Alert delivery through Prometheus and Alertmanager
         run: python3 scripts/compose-alert-check.py
 

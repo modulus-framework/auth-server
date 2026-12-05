@@ -3,8 +3,8 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create the `deploy/` layout (compose, proxy, otel, prometheus, grafana, openbao) and a `scripts/` area for backup and restore drills; no .NET module projects. *Done-check:* `docker compose config` validates.
-- [ ] T002 [P] Add the Compose definition for the single-VPS reference topology (docs/operations/deployment.md). *Done-check:* `docker compose up` reaches healthy.
+- [~] T001 Create the `deploy/` layout (compose, proxy, otel, prometheus, grafana, openbao) and a `scripts/` area for backup and restore drills; no .NET module projects. *Done-check:* `docker compose config` validates.
+- [~] T002 [P] Add the Compose definition for the single-VPS reference topology (docs/operations/deployment.md). *Done-check:* `docker compose up` reaches healthy.
 - [~] T003 [P] Test: AS-OPS-01 `[FR-OPS-001]`. *Done-check:* tests exist, tagged `FR=FR-OPS-001`, and fail for the right reason
 - [~] T004 Implement `FR-OPS-001`: Deployment guides for single-VPS Compose and Dokploy, with HAProxy/Nginx examples (TLS, trusted proxies, HS... *Done-check:* `dotnet test --filter "FR=FR-OPS-001"` green
 - [~] T005 [P] Test: AS-OPS-02 `[FR-OPS-002]`. *Done-check:* tests exist, tagged `FR=FR-OPS-002`, and fail for the right reason
@@ -19,6 +19,8 @@
 **Backup and restore slice (2026-12-05).** `scripts/ops/` (`archive-wal.sh`, `backup.sh`, `restore.sh`), the OpenBao policy `synvro-backup-operator.hcl`, `deploy/compose/compose.backup.yaml` and the drill `scripts/compose-restore-check.py` (the AS-OPS-02 test, a Compose script rather than a `dotnet test`; also in CI). Documented: configuration keys, snapshot frequency, Valkey, what a restore undoes (`backup-recovery-dr.md`). Passed on rootless Podman. **Left:** AS-OPS-02's own measures (loss ≤ 5 min, recovery within 1 h) are not shown on real data and nothing is recorded in a drill log; no scheduling, off-host or immutable storage, encryption of base backups and WAL, retention or backup alerts; the operator policy has not been tried with a token of its own.
 
 **Reverse proxy slice (2026-12-05).** `deploy/proxy/` (HAProxy, Nginx), `compose.haproxy.yaml`, `compose.nginx.yaml`, `compose-proxy-check.py`, guide section 3. Both passed with the Console scenario on rootless Podman. **Left:** the guides for a single VPS and Dokploy, followed on a fresh server (AS-OPS-01); the Account Portal behind a proxy.
+
+**Single-server slice (2026-12-05).** `deploy/production/` (Compose definition, generated secrets, internal certificate, non-superuser database owner, OpenBao Raft, README) and `compose-production-check.py`, which passed on rootless Podman. It found two defects before any installation existed: the internal certificate must name every organization's host, and HAProxy disabled for good an instance it could not resolve at start. **Left:** an installation on a real server by the README (AS-OPS-01) with Docker; Dokploy; Prometheus, Alertmanager and the OTel collector in the definition; Grafana; images by digest.
 
 ## Final phase — Hardening and checkpoint
 - [ ] T013 Extend redaction canary corpus; verify audit and metrics for every privileged command

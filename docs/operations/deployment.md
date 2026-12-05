@@ -11,6 +11,8 @@
 
 Kubernetes is not required (BRS §7.4).
 
+**As built (2026-12-05):** the single-server topology is `deploy/production` (follow its `README.md`): everything above except the OTel collector and Prometheus. The HA and Dokploy rows are design only.
+
 ## 2. Hostnames, DNS and TLS
 - Default layout: platform organization `auth.<domain>`; customer organizations `<slug>.auth.<domain>` (configurable).
 - Requires **wildcard DNS** `*.auth.<domain>` and either a **wildcard certificate** (DNS-01) or per-host certificates issued on organization provisioning. Custom domains need per-host certificates and a verified CNAME.
@@ -31,12 +33,12 @@ Kubernetes is not required (BRS §7.4).
 - Separate internal listener for `/metrics` (not exposed on the public interface).
 
 ### Example configurations
-`deploy/proxy/haproxy.cfg` and `deploy/proxy/nginx.conf`. On the development stack add `-f compose.haproxy.yaml` or `-f compose.nginx.yaml` to the Console's command (`deploy/compose/README.md`); `scripts/compose-proxy-check.py` and `PROXY=<name> scripts/compose-console-check.py` test them. To use one on a server:
+`deploy/proxy/haproxy.cfg` (with the instances in `haproxy-backend.cfg`) and `deploy/proxy/nginx.conf`. HAProxy looks instance names up while running; Nginx only when it starts. On the development stack add `-f compose.haproxy.yaml` or `-f compose.nginx.yaml` to the Console's command (`deploy/compose/README.md`); `scripts/compose-proxy-check.py` and `PROXY=<name> scripts/compose-console-check.py` test them. To use one on a server:
 
-1. **Certificate:** replace `/certs/dev.crt` and `/certs/dev.key` on the public side with yours, covering the platform host name and `*.<your auth domain>`.
-2. **TLS to the application is required.** The application demands HTTPS and does not read `X-Forwarded-Proto`. Give the web host an internal certificate (`ASPNETCORE_URLS` with `https://+:8443`, `ASPNETCORE_Kestrel__Certificates__Default__Path` and `__KeyPath`) and let the proxy verify it (`ca-file` or `proxy_ssl_trusted_certificate`, and the name it is checked against).
+1. **Certificate:** put yours at `/certs/tls.crt` and `/certs/tls.key`, covering the platform host name and `*.<your auth domain>`.
+2. **TLS to the application is required.** The application demands HTTPS and does not read `X-Forwarded-Proto`. Give the web host an internal certificate (`ASPNETCORE_URLS` with `https://+:8443`, `ASPNETCORE_Kestrel__Certificates__Default__Path` and `__KeyPath`) and let the proxy verify it (its CA at `/certs/backend-ca.crt`). **That certificate must also name the platform host and every organization's host name:** the Console's and Account Portal's backends call their own instance and check it against the organization's name (`deploy/production/internal-certs.sh`).
 3. **Trust exactly the proxy:** `SYNVRO_Network__TrustedProxies__0=<the proxy's address as the application sees it>/32`. The examples overwrite `X-Forwarded-For`; keep that.
-4. List every web instance in the backend or upstream. Both proxies look a name up **when they start**: after an instance gets a new address, reload the proxy.
+4. List every web instance in the backend or upstream. HAProxy needs its `resolvers` section: without it, an instance whose name did not resolve at start stays disabled. After a web instance gets a new address, reload Nginx.
 5. Publish only 443 and 80. Never the application's own ports, never 9464.
 6. **Logs:** the examples log the path only, because query strings carry invitation, reset and verification tokens and authorization codes. Keep it so, in any other proxy, CDN or log collector in front as well. Nginx quotes request lines in its error log, so the example logs critical errors only; HAProxy logs no such lines.
 

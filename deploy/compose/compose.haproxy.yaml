@@ -5,12 +5,16 @@
 services:
   proxy:
     image: docker.io/library/haproxy:3.2-alpine
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/usr/local/etc/haproxy/backend.cfg"]
     ports:
       - "127.0.0.1:${SYNVRO_TLS_PORT:-18443}:8443"
       - "127.0.0.1:${SYNVRO_HTTP_REDIRECT_PORT:-18081}:8080"
     volumes:
       - ../proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-      - ./certs:/certs:ro
+      - ../proxy/haproxy-backend.cfg:/usr/local/etc/haproxy/backend.cfg:ro
+      - ./certs/dev.crt:/certs/tls.crt:ro
+      - ./certs/dev.key:/certs/tls.key:ro
+      - ./certs/dev.crt:/certs/backend-ca.crt:ro
     networks:
       edge:
         ipv4_address: 10.89.77.10

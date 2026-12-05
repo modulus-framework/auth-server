@@ -1,0 +1,206 @@
+# Single-server installation (FR-OPS-001, T002): HAProxy, two web instances, one worker, PostgreSQL with WAL archiving, Valkey, OpenBao with Raft storage. Follow README.md, in its order.
+# Only the proxy publishes ports. Not high availability: one machine, one database, one OpenBao node.
+name: synvro-production
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-app-env: &app-env
+  SYNVRO_Database__ConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_app;Password=${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}"
+  SYNVRO_Valkey__Host: valkey
+  SYNVRO_Valkey__Password: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+  SYNVRO_OpenBao__Address: http://openbao:8200
+  SYNVRO_Platform__Hostname: ${PLATFORM_HOSTNAME:?set PLATFORM_HOSTNAME in .env}
+  SYNVRO_Notifications__PayloadKey: ${NOTIFICATIONS_PAYLOAD_KEY:?set NOTIFICATIONS_PAYLOAD_KEY in .env}
+  SYNVRO_Notifications__RecipientSalt: ${NOTIFICATIONS_RECIPIENT_SALT:?set NOTIFICATIONS_RECIPIENT_SALT in .env}
+  SYNVRO_Applications__SecretPepper: ${APPLICATIONS_SECRET_PEPPER:?set APPLICATIONS_SECRET_PEPPER in .env}
+  SYNVRO_Mfa__SecretKey: ${MFA_SECRET_KEY:?set MFA_SECRET_KEY in .env}
+  SYNVRO_Platform__AdminSignInRedirectUris__0: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}/bff/callback
+  SYNVRO_Audit__Anchors__Directory: /var/lib/synvro/anchors
+
+x-web: &web
+  <<: *hardened
+  build:
+    context: ../..
+    dockerfile: deploy/docker/console.Dockerfile
+  image: synvro-web:local
+  environment:
+    <<: *app-env
+    ASPNETCORE_URLS: "http://+:8080;http://+:9464;https://+:8443"
+    ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/web.crt
+    ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /certs/web.key
+    SSL_CERT_FILE: /certs/ca.crt # the Console's backend calls this same instance over HTTPS
+    SYNVRO_OpenBao__RoleId: ${OPENBAO_WEB_ROLE_ID:-}
+    SYNVRO_OpenBao__SecretId: ${OPENBAO_WEB_SECRET_ID:-}
+    SYNVRO_Platform__SetupTokenDirectory: /tmp/synvro-setup
+    SYNVRO_Network__TrustedProxies__0: 10.89.78.10/32
+    SYNVRO_Console__Enabled: "true"
+    SYNVRO_Console__PublicOrigin: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+    SYNVRO_Console__BackchannelAddress: https://127.0.0.1:8443
+    SYNVRO_Console__SessionKey: ${CONSOLE_SESSION_KEY:?set CONSOLE_SESSION_KEY in .env}
+    SYNVRO_Console__AssetsPath: /app/console
+    SYNVRO_AccountPortal__Enabled: "true"
+    SYNVRO_AccountPortal__PublicOrigin: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+    SYNVRO_AccountPortal__BackchannelAddress: https://127.0.0.1:8443
+    SYNVRO_AccountPortal__SessionKey: ${ACCOUNT_SESSION_KEY:?set ACCOUNT_SESSION_KEY in .env}
+    SYNVRO_AccountPortal__AssetsPath: /app/account
+  volumes:
+    - ${INTERNAL_TLS_DIR:-./internal-tls}/ca.crt:/certs/ca.crt:ro
+    - ${INTERNAL_TLS_DIR:-./internal-tls}/web.crt:/certs/web.crt:ro
+    - ${INTERNAL_TLS_DIR:-./internal-tls}/web.key:/certs/web.key:ro
+    - ${ANCHOR_DIR:?set ANCHOR_DIR in .env}:/var/lib/synvro/anchors:ro
+  networks:
+    - edge
+    - data
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    # Makes the archive folders before the image's own entrypoint runs (70 is the image's postgres account, 100:1000 OpenBao's).
+    entrypoint: ["sh", "-c", "mkdir -p /backup/wal /backup/base /backup/openbao && chown 70:70 /backup/wal /backup/base && chown 100:1000 /backup/openbao && exec docker-entrypoint.sh \"$$0\" \"$$@\""]
+    command: ["postgres", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=240", "-c", "archive_command=sh /ops/archive-wal.sh \"%p\" \"%f\" /backup/wal"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD in .env}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?set MIGRATOR_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-database.sh:/docker-entrypoint-initdb.d/10-synvro.sh:ro
+      - ../../scripts/ops:/ops:ro
+      - ${BACKUP_DIR:?set BACKUP_DIR in .env}:/backup
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U synvro_migrator -d synvro"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  valkey:
+    image: docker.io/valkey/valkey:8
+    # Rate limit counters only: nothing is kept on disk.
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}", "--save", "", "--appendonly", "no"]
+    environment:
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  openbao:
+    image: docker.io/openbao/openbao:2
+    command: ["server", "-config=/openbao-config/openbao.hcl"]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+      SKIP_SETCAP: "true"
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - baodata:/openbao/file
+      - ./openbao.hcl:/openbao-config/openbao.hcl:ro
+      - ../openbao:/openbao-setup:ro
+      - ../../scripts/ops:/ops:ro
+      - ${BACKUP_DIR:?set BACKUP_DIR in .env}:/backup
+    networks:
+      - data
+    restart: unless-stopped
+
+  migrate:
+    <<: *hardened
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        PROJECT: Synvro.Host.Migrator
+    image: synvro-migrator:local
+    environment:
+      SYNVRO_Database__MigratorConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_migrator;Password=${MIGRATOR_DB_PASSWORD:?set MIGRATOR_DB_PASSWORD in .env}"
+      SYNVRO_Database__AppPassword: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      SYNVRO_Database__RetentionPassword: ${RETENTION_DB_PASSWORD:?set RETENTION_DB_PASSWORD in .env}
+    networks:
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web1: *web
+  web2: *web
+
+  worker:
+    <<: *hardened
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        PROJECT: Synvro.Host.Worker
+    image: synvro-worker:local
+    environment:
+      <<: *app-env
+      SYNVRO_OpenBao__RoleId: ${OPENBAO_WORKER_ROLE_ID:-}
+      SYNVRO_OpenBao__SecretId: ${OPENBAO_WORKER_SECRET_ID:-}
+      SYNVRO_Database__RetentionConnectionString: "Host=postgres;Port=5432;Database=synvro;Username=synvro_retention;Password=${RETENTION_DB_PASSWORD:?set RETENTION_DB_PASSWORD in .env}"
+      SYNVRO_Notifications__Smtp__Host: ${SMTP_HOST:?set SMTP_HOST in .env}
+      SYNVRO_Notifications__Smtp__Port: ${SMTP_PORT:?set SMTP_PORT in .env}
+      SYNVRO_Notifications__Smtp__Security: ${SMTP_SECURITY:?set SMTP_SECURITY in .env}
+      SYNVRO_Notifications__Smtp__Username: ${SMTP_USERNAME:-}
+      SYNVRO_Notifications__Smtp__Password: ${SMTP_PASSWORD:-}
+      SYNVRO_Notifications__Smtp__FromAddress: ${SMTP_FROM:?set SMTP_FROM in .env}
+      ASPNETCORE_URLS: "http://+:9464"
+    volumes:
+      - ${ANCHOR_DIR:?set ANCHOR_DIR in .env}:/var/lib/synvro/anchors
+    networks:
+      - data
+      - egress # mail, and applications' back-channel logout addresses
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  proxy:
+    <<: *hardened
+    image: docker.io/library/haproxy:3.2-alpine
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/usr/local/etc/haproxy/backend.cfg"]
+    ports:
+      - "${HTTPS_PORT:?set HTTPS_PORT in .env}:8443"
+      - "${HTTP_PORT:?set HTTP_PORT in .env}:8080"
+    volumes:
+      - ../proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./haproxy-backend.cfg:/usr/local/etc/haproxy/backend.cfg:ro
+      - ${TLS_DIR:?set TLS_DIR in .env}/tls.crt:/certs/tls.crt:ro
+      - ${TLS_DIR:?set TLS_DIR in .env}/tls.key:/certs/tls.key:ro
+      - ${INTERNAL_TLS_DIR:-./internal-tls}/ca.crt:/certs/backend-ca.crt:ro
+    networks:
+      edge:
+        ipv4_address: 10.89.78.10
+    restart: unless-stopped
+
+networks:
+  # The proxy and the web instances.
+  edge:
+    ipam:
+      config:
+        - subnet: 10.89.78.0/24
+  # The data services: no route out of the machine.
+  data:
+    internal: true
+  egress: {}
+
+volumes:
+  pgdata:
+  baodata:

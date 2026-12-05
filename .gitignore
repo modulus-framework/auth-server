@@ -16,3 +16,5 @@ coverage/
 __pycache__/
 # Development certificate of the Console stack (scripts/dev-cert.sh)
 deploy/compose/certs/
+deploy/production/internal-tls/
+deploy/production/tls/

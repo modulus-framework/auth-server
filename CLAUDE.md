@@ -69,6 +69,7 @@ python3 scripts/compose-erasure-check.py # a deleted organization erased end to 
 python3 scripts/compose-rotation-check.py # Console and Account Portal client secrets replaced; sign-in goes on or recovers
 python3 scripts/compose-restore-check.py # backup, destroy, point-in-time restore of PostgreSQL and OpenBao (removes the stack's volumes)
 python3 scripts/compose-proxy-check.py haproxy # also nginx; PROXY=haproxy|nginx runs compose-console-check.py through it
+python3 scripts/compose-production-check.py # installs deploy/production with production settings (own Compose project; needs openssl)
 python3 scripts/compose-alert-check.py # real Prometheus and Alertmanager deliver two alerts (removes the stack's volumes, like the others)
 (cd web && npm run test -w console)    # web tests; also -w shared and -w account, and `npm run typecheck`
 dotnet run --project tools/Synvro.Gates -- license    # licence gate
