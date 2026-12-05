@@ -297,14 +297,24 @@ public sealed class EndSessionOnRefreshReuse(
     /// <summary>Between OpenIddict's <c>ValidateIdentityModelToken</c> and <c>ValidateTokenEntry</c>.</summary>
     public const int Order = -2_147_371_649;
 
+    private static readonly System.Diagnostics.Metrics.Meter Meter = new("Synvro.Protocol");
+
+    // FR-OPS-003: a redeemed refresh token presented again is a sign of theft. No labels.
+    private static readonly System.Diagnostics.Metrics.Counter<long> Reuses = Meter.CreateCounter<long>("synvro.protocol.refresh_reuse.total", description: "Refresh tokens presented again after they were redeemed");
+
     public async ValueTask HandleAsync(ValidateTokenContext handlerContext)
     {
         ArgumentNullException.ThrowIfNull(handlerContext);
         if (handlerContext.Principal is not { } principal || principal.GetTokenType() != TokenTypeIdentifiers.RefreshToken || principal.GetTokenId() is not { } tokenId
             || context.Current is not { } current || services.GetService(typeof(ISessionService)) is not ISessionService sessions
             || await tokens.FindByIdAsync(tokenId, handlerContext.CancellationToken) is not { } token
-            || await tokens.HasStatusAsync(token, Statuses.Redeemed, handlerContext.CancellationToken) is false
-            || principal.GetAuthorizationId() is not { } authorizationId || !Guid.TryParse(authorizationId, out var id))
+            || await tokens.HasStatusAsync(token, Statuses.Redeemed, handlerContext.CancellationToken) is false)
+        {
+            return;
+        }
+
+        Reuses.Add(1);
+        if (principal.GetAuthorizationId() is not { } authorizationId || !Guid.TryParse(authorizationId, out var id))
         {
             return;
         }

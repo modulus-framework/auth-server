@@ -9,8 +9,8 @@
 - [~] T004 Implement `FR-OPS-001`: Deployment guides for single-VPS Compose and Dokploy, with HAProxy/Nginx examples (TLS, trusted proxies, HS... *Done-check:* `dotnet test --filter "FR=FR-OPS-001"` green
 - [~] T005 [P] Test: AS-OPS-02 `[FR-OPS-002]`. *Done-check:* tests exist, tagged `FR=FR-OPS-002`, and fail for the right reason
 - [~] T006 Implement `FR-OPS-002`: PostgreSQL backup (base backup + WAL archiving), OpenBao raft snapshots, Valkey persistence guidance, **res... *Done-check:* `dotnet test --filter "FR=FR-OPS-002"` green
-- [ ] T007 [P] Test: AS-OPS-03 `[FR-OPS-003]`. *Done-check:* tests exist, tagged `FR=FR-OPS-003`, and fail for the right reason
-- [ ] T008 Implement `FR-OPS-003`: Observability pack: OTel collector config, Prometheus scrape and alert rules (auth failure spike, refresh-r... *Done-check:* `dotnet test --filter "FR=FR-OPS-003"` green
+- [~] T007 [P] Test: AS-OPS-03 `[FR-OPS-003]`. *Done-check:* tests exist, tagged `FR=FR-OPS-003`, and fail for the right reason
+- [~] T008 Implement `FR-OPS-003`: Observability pack: OTel collector config, Prometheus scrape and alert rules (auth failure spike, refresh-r... *Done-check:* `dotnet test --filter "FR=FR-OPS-003"` green
 - [ ] T009 [P] Test: AS-OPS-04 `[FR-OPS-004]`. *Done-check:* tests exist, tagged `FR=FR-OPS-004`, and fail for the right reason
 - [ ] T010 Implement `FR-OPS-004`: Runbooks: key compromise, organization restore, OpenBao sealed, Valkey outage, PostgreSQL failover, mass lockout, ... *Done-check:* `dotnet test --filter "FR=FR-OPS-004"` green
 - [ ] T011 [P] Test: AS-OPS-05 `[FR-OPS-005]`. *Done-check:* tests exist, tagged `FR=FR-OPS-005`, and fail for the right reason
@@ -21,6 +21,8 @@
 **Reverse proxy slice (2026-12-05).** `deploy/proxy/` (HAProxy, Nginx), `compose.haproxy.yaml`, `compose.nginx.yaml`, `compose-proxy-check.py`, guide section 3. Both passed with the Console scenario on rootless Podman. **Left:** the guides for a single VPS and Dokploy, followed on a fresh server (AS-OPS-01); the Account Portal behind a proxy.
 
 **Single-server slice (2026-12-05).** `deploy/production/` (Compose definition, generated secrets, internal certificate, non-superuser database owner, OpenBao Raft, README) and `compose-production-check.py`, which passed on rootless Podman. It found two defects before any installation existed: the internal certificate must name every organization's host, and HAProxy disabled for good an instance it could not resolve at start. **Left:** an installation on a real server by the README (AS-OPS-01) with Docker; Dokploy; Prometheus, Alertmanager and the OTel collector in the definition; Grafana; images by digest.
+
+**Alert slice (2026-12-05).** `operations-alerts.yml` with `promtool` tests; new metrics for password sign-in outcomes, refresh token reuse, key age, outbox and readiness, with tests (`FR=FR-OPS-003`); the delivery check shows OutboxLag and ReadinessFailing arriving. **Left:** AS-OPS-03 by failure injection for sign-in failures, refresh reuse and key age (tested on made-up series only); second factor failures; Grafana dashboards; OTel pipeline; the other metrics of `observability.md`; thresholds measured on real traffic.
 
 ## Final phase — Hardening and checkpoint
 - [ ] T013 Extend redaction canary corpus; verify audit and metrics for every privileged command

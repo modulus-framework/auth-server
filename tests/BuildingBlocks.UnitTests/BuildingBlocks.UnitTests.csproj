@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Organizations\Synvro.BuildingBlocks.Organizations.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

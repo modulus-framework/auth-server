@@ -119,6 +119,7 @@ builder.Services.AddProtocolModule(new ProtocolOptions(RequireHttps: builder.Con
 // The outbox dispatcher runs here, in the one host that has every module's consumers: a message counts as dispatched when all consumers of its process succeeded, so consumers must not be split
 // across hosts. Several web instances are fine (messages are claimed with SKIP LOCKED).
 builder.Services.AddOutboxDispatcher();
+builder.Services.AddReadinessReport(); // readiness as a metric, for the alert (FR-OPS-003)
 
 // The Identity Console's backend-for-frontend (FR-CON-001, ADR-007): off unless Console:Enabled. Its settings are checked here, so a missing one stops the host (FR-FND-005).
 var consoleEnabled = builder.Configuration.GetValue("Console:Enabled", false);

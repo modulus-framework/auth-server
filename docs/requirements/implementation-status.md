@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Operations alerts (2026-12-05, FR-OPS-003 partial).** 2163 .NET tests pass in 14 projects. The six alerts of spec 021 now have metrics and rules (`operations-alerts.yml`); two were delivered through a real Alertmanager. No monitoring of a real installation exists.
+
 **Deployment (2026-12-05, spec 021).** HAProxy and Nginx examples (`deploy/proxy`) and a single-server installation (`deploy/production`) with checks; passed on rootless Podman with stand-ins (self-signed certificate, local folders, mail catcher). This is the first time the hosts ran without any development allowance. Not installed on a server; Dokploy and monitoring are not covered.
 
 **Backup and restore (2026-12-05, spec 021, FR-OPS-002 partial).** `scripts/ops/` and `compose-restore-check.py`: the stack is backed up, its database, OpenBao and Valkey volumes destroyed, and restored to a chosen time; passed on rootless Podman, as did the 11 other Compose checks run the same day (not the account and rotation checks, run earlier that day). CI not run. **The production condition (G-39) is still not met:** it needs storage the hosts cannot change and a drill on a real installation. `backup-recovery-dr.md` now lists the configuration keys that must be kept, and what a restore undoes.
@@ -224,7 +226,7 @@ CI was skipped on the owner's instruction (2026-11-25). On 2026-11-29 the workfl
 | 017 identity-console | R1 | see `tasks.md` slices | Started | BFF, Console on platform and tenant hosts, dashboard (statistics not built), organizations (list, suspend), users (list), organization settings with conflict handling |
 | 018 | R1 | 27 | Partial | Account Portal: backend (BFF account profile), shell and five sections built (password, sessions, authenticator, profile, sign-in history), Compose-checked 2026-12-02; devices, consents, linked accounts, export and deletion need module work first (G-40) |
 | 019, 020 | R1.1 | 0 | Not started | Branding, reporting |
-| 021 operations | R1 | 15 | Started | Backup and restore with a Compose drill, proxy examples, single-server definition (T001 to T006 partial); alert pack, runbook game days, three-instance run, Dokploy are open |
+| 021 operations | R1 | 15 | Started | Backup and restore with a Compose drill, proxy examples, single-server definition, operations alerts (T001 to T008 partial); runbook game days, three-instance run, Dokploy are open |
 | 022 and 100 to 204 | R1.1 to R3 | n/a | Outline specs only | |
 
 ## Technical decisions taken by the architect (confirmed 2026-11-25 by delegation, row 13 below)

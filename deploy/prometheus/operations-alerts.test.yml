@@ -1,0 +1,238 @@
+# promtool test rules operations-alerts.test.yml
+rule_files:
+  - operations-alerts.yml
+evaluation_interval: 1m
+tests:
+  # A healthy installation, with a few wrong passwords all the time: nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_readiness_status{component="postgres",instance="web-1"}'
+        values: 1x60
+      - series: 'up{job="synvro-web",instance="web-1"}'
+        values: 1x60
+      - series: 'synvro_keys_watch_last_success_timestamp_seconds'
+        values: 0+60x60
+      - series: 'synvro_keys_active_age_ratio'
+        values: 0.5x60
+      - series: 'synvro_outbox_watch_last_success_timestamp_seconds'
+        values: 0+60x60
+      - series: 'synvro_outbox_oldest_pending_age_seconds'
+        values: 10x60
+      - series: 'synvro_outbox_dead_lettered'
+        values: 0x60
+      - series: 'synvro_auth_password_total{outcome="failure",instance="web-1"}'
+        values: 0+2x60
+    alert_rule_test:
+      - {eval_time: 45m, alertname: AuthFailureSpike, exp_alerts: []}
+      - {eval_time: 45m, alertname: RefreshTokenReuse, exp_alerts: []}
+      - {eval_time: 45m, alertname: KeyNearExpiry, exp_alerts: []}
+      - {eval_time: 45m, alertname: KeyWatchStale, exp_alerts: []}
+      - {eval_time: 45m, alertname: KeyWatchMissing, exp_alerts: []}
+      - {eval_time: 45m, alertname: OutboxLag, exp_alerts: []}
+      - {eval_time: 45m, alertname: DLQDepth, exp_alerts: []}
+      - {eval_time: 45m, alertname: OutboxWatchStale, exp_alerts: []}
+      - {eval_time: 45m, alertname: OutboxWatchMissing, exp_alerts: []}
+      - {eval_time: 45m, alertname: NotificationDeadLettered, exp_alerts: []}
+      - {eval_time: 45m, alertname: ReadinessFailing, exp_alerts: []}
+      - {eval_time: 45m, alertname: ReadinessMissing, exp_alerts: []}
+      - {eval_time: 45m, alertname: InstanceDown, exp_alerts: []}
+  # Twenty wrong passwords a minute after a quiet hour. A hundred in ten minutes and five times the rate before.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_auth_password_total{outcome="failure",instance="web-1"}'
+        values: 0x60 20+20x20
+      - series: 'synvro_auth_password_total{outcome="success",instance="web-1"}'
+        values: 0+50x80
+    alert_rule_test:
+      - {eval_time: 60m, alertname: AuthFailureSpike, exp_alerts: []}
+      - {eval_time: 64m, alertname: AuthFailureSpike, exp_alerts: []}
+      - eval_time: 72m
+        alertname: AuthFailureSpike
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "Failed password sign-ins are far above normal"
+              description: "More than 100 in 10 minutes and over 5 times the rate of the day before. See the mass lockout runbook and the audit trail."
+  # The first reuse ever: the counter appears with the value 1.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_protocol_refresh_reuse_total{instance="web-1"}'
+        values: _x20 1x30
+    alert_rule_test:
+      - {eval_time: 15m, alertname: RefreshTokenReuse, exp_alerts: []}
+      - eval_time: 23m
+        alertname: RefreshTokenReuse
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "A redeemed refresh token was presented again"
+              description: "A sign of a stolen token, or of a client that retries wrongly. The token family and its sign-in session are already ended. See the audit trail."
+      - {eval_time: 45m, alertname: RefreshTokenReuse, exp_alerts: []}
+  # A later reuse, counter already there.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_protocol_refresh_reuse_total{instance="web-1"}'
+        values: 1x30 2x30
+    alert_rule_test:
+      - {eval_time: 25m, alertname: RefreshTokenReuse, exp_alerts: []}
+      - eval_time: 33m
+        alertname: RefreshTokenReuse
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "A redeemed refresh token was presented again"
+              description: "A sign of a stolen token, or of a client that retries wrongly. The token family and its sign-in session are already ended. See the audit trail."
+  # A key due for rotation while maintenance works is not an alert; with failures it is, after half an hour.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_keys_active_age_ratio'
+        values: 0.95x90
+      - series: 'synvro_keys_maintenance_failures_total{instance="worker-1"}'
+        values: 0x20 1+1x70
+    alert_rule_test:
+      - {eval_time: 20m, alertname: KeyNearExpiry, exp_alerts: []}
+      - {eval_time: 40m, alertname: KeyNearExpiry, exp_alerts: []}
+      - eval_time: 55m
+        alertname: KeyNearExpiry
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "A key is due for rotation and is not being rotated"
+              description: "The oldest Active key is past its rotation age, or close to it while key maintenance fails. See worker log events 40 and 41 and the OpenBao runbook."
+  # A key clearly past its rotation age, with no failure counted.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_keys_active_age_ratio'
+        values: 1.1x60
+    alert_rule_test:
+      - {eval_time: 29m, alertname: KeyNearExpiry, exp_alerts: []}
+      - eval_time: 31m
+        alertname: KeyNearExpiry
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "A key is due for rotation and is not being rotated"
+              description: "The oldest Active key is past its rotation age, or close to it while key maintenance fails. See worker log events 40 and 41 and the OpenBao runbook."
+  # The oldest event waits longer and longer.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_outbox_oldest_pending_age_seconds'
+        values: 0+60x20
+    alert_rule_test:
+      - {eval_time: 5m, alertname: OutboxLag, exp_alerts: []}
+      - eval_time: 7m
+        alertname: OutboxLag
+        exp_alerts:
+          - exp_labels: {severity: medium}
+            exp_annotations:
+              summary: "Events have waited more than 5 minutes"
+              description: "Mail, key creation and other work that follows a change is delayed. Check that the web instances run and see the dead letter runbook."
+  # A dead letter that stays.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_outbox_dead_lettered'
+        values: 1x30
+    alert_rule_test:
+      - {eval_time: 14m, alertname: DLQDepth, exp_alerts: []}
+      - eval_time: 16m
+        alertname: DLQDepth
+        exp_alerts:
+          - exp_labels: {severity: medium}
+            exp_annotations:
+              summary: "Events were given up"
+              description: "They are in the dead letter state and nothing retries them. See the dead letter runbook."
+  # The watches stop.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_outbox_watch_last_success_timestamp_seconds'
+        values: 0x30
+      - series: 'synvro_keys_watch_last_success_timestamp_seconds'
+        values: 0x30
+    alert_rule_test:
+      - {eval_time: 15m, alertname: OutboxWatchStale, exp_alerts: []}
+      - eval_time: 17m
+        alertname: OutboxWatchStale
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "The outbox has not been looked at for 15 minutes"
+              description: "See worker log event 100."
+      - eval_time: 17m
+        alertname: KeyWatchStale
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "Key ages have not been read for 15 minutes"
+              description: "See worker log event 101."
+  # Nothing is reported at all.
+  - interval: 1m
+    input_series:
+      - series: 'something_else'
+        values: 1x30
+    alert_rule_test:
+      - {eval_time: 14m, alertname: OutboxWatchMissing, exp_alerts: []}
+      - eval_time: 16m
+        alertname: OutboxWatchMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "Nothing is reported about the outbox"
+              description: "The worker is down, is not scraped, or has not looked since it started. See worker log event 100."
+      - eval_time: 16m
+        alertname: KeyWatchMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "No key ages are reported"
+              description: "The worker is down, is not scraped, or has not read them since it started. See worker log event 101."
+      - {eval_time: 4m, alertname: ReadinessMissing, exp_alerts: []}
+      - eval_time: 6m
+        alertname: ReadinessMissing
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: "No readiness is reported"
+              description: "No web instance is scraped, or none has checked its dependencies."
+  # A mail given up, for the first time.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_notifications_dead_lettered_total{instance="worker-1"}'
+        values: _x10 1x20
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: NotificationDeadLettered
+        exp_alerts:
+          - exp_labels: {severity: medium}
+            exp_annotations:
+              summary: "A mail was given up"
+              description: "It will not be sent. Check the mail server and the delivery records."
+  # OpenBao down for one web instance.
+  - interval: 1m
+    input_series:
+      - series: 'synvro_readiness_status{component="openbao",instance="web-1"}'
+        values: 1x5 0x10
+      - series: 'synvro_readiness_status{component="openbao",instance="web-2"}'
+        values: 1x15
+    alert_rule_test:
+      - {eval_time: 5m, alertname: ReadinessFailing, exp_alerts: []}
+      - eval_time: 8m
+        alertname: ReadinessFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, component: openbao, instance: web-1}
+            exp_annotations:
+              summary: "openbao is not available to web-1"
+              description: "A dependency of a web instance is down. For openbao no tokens are issued; see the runbook for the component."
+  # An instance that is not scraped.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="synvro-web",instance="web-2"}'
+        values: 0x10
+    alert_rule_test:
+      - {eval_time: 1m, alertname: InstanceDown, exp_alerts: []}
+      - eval_time: 3m
+        alertname: InstanceDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: synvro-web, instance: web-2}
+            exp_annotations:
+              summary: "synvro-web web-2 cannot be scraped"
+              description: "The instance is down, or its metrics port cannot be reached; its other alerts cannot fire."

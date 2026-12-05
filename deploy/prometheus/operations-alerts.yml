@@ -1,0 +1,108 @@
+# Operations alerts (FR-OPS-003): sign-in failures, refresh token reuse, key age, outbox and readiness. Web instances report the first two and readiness, the worker the rest,
+# each on /metrics (port 9464). Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# Test: promtool test rules operations-alerts.test.yml
+groups:
+  - name: synvro-operations
+    rules:
+      # The floor of 100 keeps a quiet installation from alerting on a few typing errors. Both numbers are starting points, not measured.
+      - alert: AuthFailureSpike
+        expr: |-
+          sum(increase(synvro_auth_password_total{outcome="failure"}[10m])) > 100
+            and sum(rate(synvro_auth_password_total{outcome="failure"}[10m])) > 5 * (sum(rate(synvro_auth_password_total{outcome="failure"}[1d] offset 10m)) or vector(0))
+        labels:
+          severity: high
+        annotations:
+          summary: "Failed password sign-ins are far above normal"
+          description: "More than 100 in 10 minutes and over 5 times the rate of the day before. See the mass lockout runbook and the audit trail."
+      # The second half catches the first reuse, when the counter has no earlier sample.
+      - alert: RefreshTokenReuse
+        expr: sum(increase(synvro_protocol_refresh_reuse_total[10m])) > 0 or sum(synvro_protocol_refresh_reuse_total unless synvro_protocol_refresh_reuse_total offset 10m) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: "A redeemed refresh token was presented again"
+          description: "A sign of a stolen token, or of a client that retries wrongly. The token family and its sign-in session are already ended. See the audit trail."
+      - alert: KeyNearExpiry
+        expr: (max(synvro_keys_active_age_ratio) > 0.9 and sum(increase(synvro_keys_maintenance_failures_total[1h])) > 0) or max(synvro_keys_active_age_ratio) > 1.05
+        for: 30m
+        labels:
+          severity: high
+        annotations:
+          summary: "A key is due for rotation and is not being rotated"
+          description: "The oldest Active key is past its rotation age, or close to it while key maintenance fails. See worker log events 40 and 41 and the OpenBao runbook."
+      - alert: KeyWatchStale
+        expr: time() - max(synvro_keys_watch_last_success_timestamp_seconds) > 900
+        labels:
+          severity: high
+        annotations:
+          summary: "Key ages have not been read for 15 minutes"
+          description: "See worker log event 101."
+      - alert: KeyWatchMissing
+        expr: absent(synvro_keys_watch_last_success_timestamp_seconds)
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: "No key ages are reported"
+          description: "The worker is down, is not scraped, or has not read them since it started. See worker log event 101."
+      - alert: OutboxLag
+        expr: max(synvro_outbox_oldest_pending_age_seconds) > 300
+        labels:
+          severity: medium
+        annotations:
+          summary: "Events have waited more than 5 minutes"
+          description: "Mail, key creation and other work that follows a change is delayed. Check that the web instances run and see the dead letter runbook."
+      - alert: DLQDepth
+        expr: max(synvro_outbox_dead_lettered) > 0
+        for: 15m
+        labels:
+          severity: medium
+        annotations:
+          summary: "Events were given up"
+          description: "They are in the dead letter state and nothing retries them. See the dead letter runbook."
+      - alert: OutboxWatchStale
+        expr: time() - max(synvro_outbox_watch_last_success_timestamp_seconds) > 900
+        labels:
+          severity: high
+        annotations:
+          summary: "The outbox has not been looked at for 15 minutes"
+          description: "See worker log event 100."
+      - alert: OutboxWatchMissing
+        expr: absent(synvro_outbox_watch_last_success_timestamp_seconds)
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: "Nothing is reported about the outbox"
+          description: "The worker is down, is not scraped, or has not looked since it started. See worker log event 100."
+      - alert: NotificationDeadLettered
+        expr: sum(increase(synvro_notifications_dead_lettered_total[10m])) > 0 or sum(synvro_notifications_dead_lettered_total unless synvro_notifications_dead_lettered_total offset 10m) > 0
+        labels:
+          severity: medium
+        annotations:
+          summary: "A mail was given up"
+          description: "It will not be sent. Check the mail server and the delivery records."
+      - alert: ReadinessFailing
+        expr: synvro_readiness_status == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.component }} is not available to {{ $labels.instance }}"
+          description: "A dependency of a web instance is down. For openbao no tokens are issued; see the runbook for the component."
+      - alert: ReadinessMissing
+        expr: absent(synvro_readiness_status)
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "No readiness is reported"
+          description: "No web instance is scraped, or none has checked its dependencies."
+      - alert: InstanceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.instance }} cannot be scraped"
+          description: "The instance is down, or its metrics port cannot be reached; its other alerts cannot fire."

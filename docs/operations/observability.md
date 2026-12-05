@@ -65,7 +65,22 @@
 | ErasureStalled | an erasure not complete 24 h after its start | high |
 | ErasureJobStale / ErasureJobMissing | no completed run of the erasure job for 2 h, or none reported | high |
 
-As built: only the audit rules (`deploy/prometheus/audit-alerts.yml`) the four rate limit rules (`rate-limit-alerts.yml`) the three breached-password rules (`password-alerts.yml`) the three refusal record rules (`refusal-audit-alerts.yml`) the four erasure rules (`erasure-alerts.yml`) and the three platform administrator rules (`platform-admin-alerts.yml`) exist; the other alerts of this table do not yet. The files have `promtool` tests, run by hand. `scripts/compose-alert-check.py` runs them in a real Prometheus and Alertmanager against the development stack and shows three alerts delivered by mail (`PlatformAdminChanged`, `RateLimitCountersUnavailable`, `AuditChainBreak`; last run 2026-12-01 with 25 rules healthy); no other alert has been delivered, and no production monitoring is connected.
+**Operations rules, as built 2026-12-05** (`operations-alerts.yml`, FR-OPS-003). Where they differ from the rows above, these are what runs; thresholds are proposed starting points, not measured.
+
+| Alert | Fires when | Metric (reported by) |
+|---|---|---|
+| AuthFailureSpike | more than 100 failed password sign-ins in 10 min **and** over 5 times the rate of the day before; second factor failures are not counted | `synvro_auth_password_total{outcome}` (web) |
+| RefreshTokenReuse (row RefreshReuse) | any redeemed refresh token is presented again | `synvro_protocol_refresh_reuse_total` (web) |
+| KeyNearExpiry | for 30 min: oldest Active key past 1.05 times its rotation age, or past 0.9 times it while maintenance failed in the last hour | `synvro_keys_active_age_ratio{purpose}`, `synvro_keys_maintenance_failures_total` (worker) |
+| KeyWatchStale / KeyWatchMissing | key ages not read for 15 min | `synvro_keys_watch_last_success_timestamp_seconds` |
+| OutboxLag | the oldest pending event is over 5 min old | `synvro_outbox_oldest_pending_age_seconds` (worker) |
+| DLQDepth | a dead letter for 15 min | `synvro_outbox_dead_lettered` |
+| OutboxWatchStale / OutboxWatchMissing | the outbox not looked at for 15 min | `synvro_outbox_watch_last_success_timestamp_seconds` |
+| NotificationDeadLettered | a mail was given up | `synvro_notifications_dead_lettered_total` (worker) |
+| ReadinessFailing (also covers OpenBaoUnavailable) | a dependency of a web instance is not up for 1 min | `synvro_readiness_status{component,instance}` (web) |
+| ReadinessMissing / InstanceDown | no readiness reported for 5 min; a scrape target down for 2 min | — |
+
+As built: the rules of `deploy/prometheus/` are the audit, rate limit, breached-password, refusal record, erasure, platform administrator and operations rules. **Not built:** KeyRevoked, ReadinessFlapping, ErrorBudgetBurn, and a sign error alert. Each file has `promtool` tests, run in CI. `scripts/compose-alert-check.py` runs them in a real Prometheus and Alertmanager against the development stack, checks that the metrics of the operations rules are there, and shows five alerts delivered by mail (`PlatformAdminChanged`, `OutboxLag`, `RateLimitCountersUnavailable`, `ReadinessFailing`, `AuditChainBreak`; 2026-12-05, 38 rules healthy). No other alert has been delivered, and no production monitoring is connected. The metrics of section 2 are mostly **not** built: those in the tables of this section are what exists. There is no OpenTelemetry trace pipeline to a backend and no Grafana dashboard.
 
 ## 5. Dashboards
 Provided as JSON for optional Grafana (separate service): platform overview, per-organization activity, auth funnel, token and key health, delivery health, database and cache saturation.

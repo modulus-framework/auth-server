@@ -68,6 +68,8 @@ builder.Services.AddNotificationDelivery();
 builder.Services.AddOwnerRecoveryExpiryJob();
 // Reports platform administrators added or changed lately, also past the application (FR-FND-009).
 builder.Services.AddPlatformAdminWatch();
+// Outbox lag and dead letters (FR-OPS-003): in the Worker, so that a web host whose dispatcher stopped is seen.
+builder.Services.AddOutboxWatch();
 // The erasure of deleted organizations (FR-RLM-010), off unless the operator switches it on. Even while off, the job reports the overdue and the stalled ones.
 var switchValue = builder.Configuration[ErasureSettings.EnabledSetting];
 var erasureOn = false;

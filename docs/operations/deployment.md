@@ -188,6 +188,9 @@ At `/connect/token`, `/connect/introspect` and `/connect/revoke` together, in on
 - **Request limits** (per organization, per minute, not configurable): token endpoint 60 for a confidential client and 60 for a public client at each address; authorization endpoint 120 per address; admin API 600 per user or client application. Over a limit the answer is 429 with `Retry-After`; refusals raise `synvro_rate_limit_refused_total` (labels `limit`, `organization`), watched by the alert `RequestLimitRefusals`. A machine client should reuse its access token until it expires instead of asking for one per call. Behind a proxy, set `Network:TrustedProxies`, or all users share one authorization allowance.
 - There is no limit on a client id across addresses (spec 007 section 9).
 
+### Operations alerts (web hosts and worker)
+Load `deploy/prometheus/operations-alerts.yml` and scrape **every web instance and the worker** on port 9464, from the internal network only. It covers failed sign-in spikes, refresh token reuse, overdue key rotation, delayed or given-up events and mail, and dependencies or instances that are down (`observability.md` section 4 lists each condition and its threshold). The worker reads the outbox and key ages once a minute through the role `synvro_platform`, read only; each web instance checks its dependencies every 15 seconds. **No run needs a new setting or migration.**
+
 ### Rate limit alerts (web host)
 Load `deploy/prometheus/rate-limit-alerts.yml` and route the alerts with Alertmanager. Scrape **every web instance** on its internal metrics port 9464, from the internal network only: the web host must also listen there (add `http://+:9464` to its `ASPNETCORE_URLS`; the port is never published by the public proxy).
 

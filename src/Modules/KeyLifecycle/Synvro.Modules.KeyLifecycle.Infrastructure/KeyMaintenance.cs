@@ -10,7 +10,7 @@ using Synvro.Modules.OrganizationTenancy.Contracts;
 namespace Synvro.Modules.KeyLifecycle.Infrastructure;
 
 /// <summary>The worker job (FR-KEY-003): every minute, for every organization, create the first key, rotate by age and retire keys after the overlap. A failure in one organization never blocks the others.</summary>
-internal sealed partial class KeyMaintenanceService(KeyService keys, IOrganizationLister organizations, ILogger<KeyMaintenanceService> logger) : BackgroundService
+internal sealed partial class KeyMaintenanceService(KeyService keys, IOrganizationLister organizations, KeyAgeMetrics metrics, ILogger<KeyMaintenanceService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -27,6 +27,7 @@ internal sealed partial class KeyMaintenanceService(KeyService keys, IOrganizati
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
+                        metrics.MaintenanceFailed();
                         LogFailed(logger, organization, ex.GetType().Name);
                     }
                 }
@@ -37,6 +38,7 @@ internal sealed partial class KeyMaintenanceService(KeyService keys, IOrganizati
             }
             catch (Exception ex)
             {
+                metrics.MaintenanceFailed();
                 LogRunFailed(logger, ex.GetType().Name);
             }
         }
@@ -98,5 +100,12 @@ public static class KeyLifecycleExtensions
         return services;
     }
 
-    public static IServiceCollection AddKeyMaintenanceJob(this IServiceCollection services) => services.AddHostedService<KeyMaintenanceService>();
+    /// <summary>The Worker's key maintenance, and its watch over key age (FR-OPS-003). Needs <see cref="AddKeyLifecycleModule"/>.</summary>
+    public static IServiceCollection AddKeyMaintenanceJob(this IServiceCollection services)
+    {
+        services.AddSingleton<KeyAgeMetrics>();
+        services.AddSingleton(sp => new KeyAgeWatch(sp.GetRequiredService<NpgsqlDataSource>(), sp.GetRequiredService<KeyPolicy>(), sp.GetRequiredService<KeyAgeMetrics>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddHostedService<KeyAgeWatchService>();
+        return services.AddHostedService<KeyMaintenanceService>();
+    }
 }

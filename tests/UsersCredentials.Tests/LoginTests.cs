@@ -78,6 +78,40 @@ public class LoginTests
     }
 
     [Fact]
+    [Trait("FR", "FR-OPS-003")]
+    [Trait("AS", "AS-OPS-03")]
+    public async Task Each_password_sign_in_is_counted_by_its_outcome_and_nothing_else()
+    {
+        var (sut, _, _, _) = Make();
+        var mine = new AsyncLocal<bool>();
+        var counted = new List<(long Value, string Tags)>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "synvro.auth.password.total")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            if (mine.Value) // other tests sign in at the same time
+            {
+                counted.Add((value, string.Join(";", tags.ToArray().Select(t => $"{t.Key}={t.Value}"))));
+            }
+        });
+        listener.Start();
+        mine.Value = true;
+
+        await sut.AuthenticateAsync(Org, "ada@example.com", Password, null, default);
+        await sut.AuthenticateAsync(Org, "ada@example.com", "not-the-password", null, default);
+        await sut.AuthenticateAsync(Org, "", Password, null, default);
+
+        // The label is the outcome only: no organization, user or reason (low cardinality, no personal data).
+        Assert.Equal([(1L, "outcome=success"), (1L, "outcome=failure"), (1L, "outcome=failure")], counted);
+    }
+
+    [Fact]
     [Trait("FR", "FR-AUT-001")]
     public async Task The_right_password_authenticates_an_active_user()
     {

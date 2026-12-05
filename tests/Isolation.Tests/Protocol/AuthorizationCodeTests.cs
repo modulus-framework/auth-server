@@ -551,8 +551,20 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     {
         var first = await RefreshTokenAsync();
         var rotated = (await JsonAsync(await RefreshAsync(Client(), first))).GetProperty("refresh_token").GetString()!;
+        long reuses = 0;
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "synvro.protocol.refresh_reuse.total")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref reuses, value));
+        listener.Start();
 
         var replay = await RefreshAsync(Client(), first);
+        Assert.True(Interlocked.Read(ref reuses) >= 1, "FR-OPS-003: presenting a redeemed refresh token again must be counted");
 
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, replay.StatusCode);
         Assert.Equal("invalid_grant", (await JsonAsync(replay)).GetProperty("error").GetString());

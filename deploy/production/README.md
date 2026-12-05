@@ -90,7 +90,7 @@ Nothing removes old backups or tells you that one failed. Restore: `docs/operati
 
 ## 7. Monitoring
 Not part of this definition. Each web instance and the worker serve `/metrics` on port 9464 of the internal networks; run Prometheus and Alertmanager with `deploy/prometheus/*.yml` and route the
-alerts to people (`docs/operations/deployment.md`). Without it you learn of failures from users.
+alerts to people (`docs/operations/deployment.md`; start with `operations-alerts.yml`). Without it you learn of failures from users.
 
 ## Upgrades
 Back up, fetch the release, `docker compose build`, then `docker compose up -d migrate` and restart `web1`, `web2` and `worker` one at a time. Read the upgrade notes in `docs/operations/deployment.md` first. Not tried.

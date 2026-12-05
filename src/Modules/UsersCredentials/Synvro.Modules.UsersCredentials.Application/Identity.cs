@@ -183,8 +183,19 @@ public sealed record PasswordRehash(string PreviousHash, string Hash, string Alg
 public sealed class PasswordAuthenticator(ILoginStore store, IPasswordHasher hasher, TimeProvider time) : IPasswordAuthenticator
 {
     private static readonly Error Invalid = Error.Unauthorized("authn.invalid_credentials", "The username or password is incorrect.");
+    private static readonly System.Diagnostics.Metrics.Meter Meter = new("Synvro.Authentication");
+
+    // FR-OPS-003: for the failure spike alert. The outcome is the only label: no organization, user or reason.
+    private static readonly System.Diagnostics.Metrics.Counter<long> SignIns = Meter.CreateCounter<long>("synvro.auth.password.total", description: "Password sign-in attempts by outcome");
 
     public async Task<Result<AuthenticatedUser>> AuthenticateAsync(Guid organizationId, string? identifier, string? password, string? browser, CancellationToken cancellationToken)
+    {
+        var result = await VerifyAsync(organizationId, identifier, password, browser, cancellationToken);
+        SignIns.Add(1, new KeyValuePair<string, object?>("outcome", result.IsSuccess ? "success" : "failure"));
+        return result;
+    }
+
+    private async Task<Result<AuthenticatedUser>> VerifyAsync(Guid organizationId, string? identifier, string? password, string? browser, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(password) || password.Length > PasswordPolicy.MaxLength || identifier.Length > EmailAddress.MaxLength)
         {

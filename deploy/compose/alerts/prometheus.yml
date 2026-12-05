@@ -6,6 +6,7 @@ global:
 rule_files:
   - /etc/prometheus/rules/audit-alerts.yml
   - /etc/prometheus/rules/erasure-alerts.yml
+  - /etc/prometheus/rules/operations-alerts.yml
   - /etc/prometheus/rules/password-alerts.yml
   - /etc/prometheus/rules/platform-admin-alerts.yml
   - /etc/prometheus/rules/rate-limit-alerts.yml
