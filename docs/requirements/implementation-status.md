@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Client secret replacement on the real stack (2026-12-05).** `compose-rotation-check.py` (new, also in CI) passes on rootless Podman: all three clients, with the overlap and stopped at once. **Known limit:** a web host rereads a secret only after a refused sign-in, and that sign-in fails (after a hard cut; by the code, also after an overlap ends). Proposed: reread and retry within the same sign-in. No product code changed; .NET and web tests not re-run.
+
 **Client secret replacement (2026-12-03, FR-APP-009).** Built with tests against PostgreSQL and OpenBao and a Console button. Last run: 2154 .NET tests, console web 125, check-all and licence gate pass. **Not verified:** a compose run showing sign-in recovers with the new secret.
 
 **Breaking-change gate fixed (2026-12-03, G-43).** Gate tests 17. A pull request against `origin/main` will report the accepted contract changes in `contract-changes.md`; the gate is not suppressed. **Next:** G-07/G-21, client secret rotation.
@@ -103,7 +105,7 @@ To use the Console in a browser, follow "The Identity Console" in `deploy/compos
 ```
 dotnet test Synvro.slnx -c Release
 for s in smoke.sh tenant-check.sh invitation-check.sh mail-check.sh; do bash scripts/compose-$s || break; done
-for s in mfa-check.py registration-check.py console-check.py; do python3 scripts/compose-$s || break; done
+for s in mfa-check.py registration-check.py console-check.py account-check.py rotation-check.py; do python3 scripts/compose-$s || break; done
 python3 scripts/compose-erasure-check.py                   # several minutes
 python3 scripts/compose-owner-recovery-check.py            # several minutes
 python3 scripts/compose-console-check.py --browser        # after: (cd web && npx playwright install chromium), or set CHROMIUM_PATH

@@ -81,6 +81,8 @@ jobs:
         run: python3 scripts/compose-console-check.py
       - name: Account Portal backend
         run: python3 scripts/compose-account-check.py
+      - name: Client secret replacement
+        run: python3 scripts/compose-rotation-check.py
       - name: Platform administrators and owner recovery
         run: python3 scripts/compose-owner-recovery-check.py
       - name: Erasure of a deleted organization
