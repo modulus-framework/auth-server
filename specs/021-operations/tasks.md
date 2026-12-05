@@ -7,14 +7,16 @@
 - [ ] T002 [P] Add the Compose definition for the single-VPS reference topology (docs/operations/deployment.md). *Done-check:* `docker compose up` reaches healthy.
 - [ ] T003 [P] Test: AS-OPS-01 `[FR-OPS-001]`. *Done-check:* tests exist, tagged `FR=FR-OPS-001`, and fail for the right reason
 - [ ] T004 Implement `FR-OPS-001`: Deployment guides for single-VPS Compose and Dokploy, with HAProxy/Nginx examples (TLS, trusted proxies, HS... *Done-check:* `dotnet test --filter "FR=FR-OPS-001"` green
-- [ ] T005 [P] Test: AS-OPS-02 `[FR-OPS-002]`. *Done-check:* tests exist, tagged `FR=FR-OPS-002`, and fail for the right reason
-- [ ] T006 Implement `FR-OPS-002`: PostgreSQL backup (base backup + WAL archiving), OpenBao raft snapshots, Valkey persistence guidance, **res... *Done-check:* `dotnet test --filter "FR=FR-OPS-002"` green
+- [~] T005 [P] Test: AS-OPS-02 `[FR-OPS-002]`. *Done-check:* tests exist, tagged `FR=FR-OPS-002`, and fail for the right reason
+- [~] T006 Implement `FR-OPS-002`: PostgreSQL backup (base backup + WAL archiving), OpenBao raft snapshots, Valkey persistence guidance, **res... *Done-check:* `dotnet test --filter "FR=FR-OPS-002"` green
 - [ ] T007 [P] Test: AS-OPS-03 `[FR-OPS-003]`. *Done-check:* tests exist, tagged `FR=FR-OPS-003`, and fail for the right reason
 - [ ] T008 Implement `FR-OPS-003`: Observability pack: OTel collector config, Prometheus scrape and alert rules (auth failure spike, refresh-r... *Done-check:* `dotnet test --filter "FR=FR-OPS-003"` green
 - [ ] T009 [P] Test: AS-OPS-04 `[FR-OPS-004]`. *Done-check:* tests exist, tagged `FR=FR-OPS-004`, and fail for the right reason
 - [ ] T010 Implement `FR-OPS-004`: Runbooks: key compromise, organization restore, OpenBao sealed, Valkey outage, PostgreSQL failover, mass lockout, ... *Done-check:* `dotnet test --filter "FR=FR-OPS-004"` green
 - [ ] T011 [P] Test: AS-OPS-05 `[FR-OPS-005]`. *Done-check:* tests exist, tagged `FR=FR-OPS-005`, and fail for the right reason
 - [ ] T012 Implement `FR-OPS-005`: Multi-instance verification: three web instances plus a worker passing the full integration suite (AC-024). *Done-check:* `dotnet test --filter "FR=FR-OPS-005"` green
+
+**Backup and restore slice (2026-12-05).** `scripts/ops/` (`archive-wal.sh`, `backup.sh`, `restore.sh`), the OpenBao policy `synvro-backup-operator.hcl`, `deploy/compose/compose.backup.yaml` and the drill `scripts/compose-restore-check.py` (the AS-OPS-02 test, a Compose script rather than a `dotnet test`; also in CI). Documented: configuration keys, snapshot frequency, Valkey, what a restore undoes (`backup-recovery-dr.md`). Passed on rootless Podman. **Left:** AS-OPS-02's own measures (loss ≤ 5 min, recovery within 1 h) are not shown on real data and nothing is recorded in a drill log; no scheduling, off-host or immutable storage, encryption of base backups and WAL, retention or backup alerts; the operator policy has not been tried with a token of its own.
 
 ## Final phase — Hardening and checkpoint
 - [ ] T013 Extend redaction canary corpus; verify audit and metrics for every privileged command

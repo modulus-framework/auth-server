@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Backup and restore (2026-12-05, spec 021, FR-OPS-002 partial).** `scripts/ops/` and `compose-restore-check.py`: the stack is backed up, its database, OpenBao and Valkey volumes destroyed, and restored to a chosen time; passed on rootless Podman, as did the 11 other Compose checks run the same day (not the account and rotation checks, run earlier that day). CI not run. **The production condition (G-39) is still not met:** it needs storage the hosts cannot change and a drill on a real installation. `backup-recovery-dr.md` now lists the configuration keys that must be kept, and what a restore undoes.
+
 **Client secret replacement on the real stack (2026-12-05).** A web host refused for its client secret rereads it and repeats the sign-in once, so replacing a secret causes no failed sign-in (FR-APP-009, AS-APP-21). 2159 .NET tests pass in 14 projects; `compose-rotation-check.py` (new, also in CI), `compose-console-check.py` and `compose-account-check.py` pass on rootless Podman. Not re-run: web tests (no web change), the other Compose checks, CI. G-07 left: no schedule or reminder for replacement.
 
 **Client secret replacement (2026-12-03, FR-APP-009).** Built with tests against PostgreSQL and OpenBao and a Console button. Last run: 2154 .NET tests, console web 125, check-all and licence gate pass. **Not verified:** a compose run showing sign-in recovers with the new secret.
@@ -219,7 +221,8 @@ CI was skipped on the owner's instruction (2026-11-25). On 2026-11-29 the workfl
 | 016 management-api | R1 | see `tasks.md` | Started | Bearer authentication of `/admin/*`, client-credentials callers; the rest is open |
 | 017 identity-console | R1 | see `tasks.md` slices | Started | BFF, Console on platform and tenant hosts, dashboard (statistics not built), organizations (list, suspend), users (list), organization settings with conflict handling |
 | 018 | R1 | 27 | Partial | Account Portal: backend (BFF account profile), shell and five sections built (password, sessions, authenticator, profile, sign-in history), Compose-checked 2026-12-02; devices, consents, linked accounts, export and deletion need module work first (G-40) |
-| 019 to 021 | R1.1 | 0 | Not started | Branding, reporting, operations |
+| 019, 020 | R1.1 | 0 | Not started | Branding, reporting |
+| 021 operations | R1 | 15 | Started | Backup and point-in-time restore scripts with a Compose drill (T005, T006 partial); deployment guides, alert pack, runbook game days and the three-instance run are open |
 | 022 and 100 to 204 | R1.1 to R3 | n/a | Outline specs only | |
 
 ## Technical decisions taken by the architect (confirmed 2026-11-25 by delegation, row 13 below)

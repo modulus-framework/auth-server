@@ -1,0 +1,34 @@
+# Adds WAL archiving and a Raft-backed OpenBao to the development stack, for the restore drill (scripts/compose-restore-check.py). Not a production backup set-up:
+# the backup volume is on the same machine and nothing in it is encrypted or protected from change. See docs/operations/backup-recovery-dr.md.
+services:
+  # The backup volume belongs to the database and OpenBao. The web host and the worker do not mount it.
+  postgres:
+    # Makes the backup folders before the image's own entrypoint runs (100:1000 is the account of the OpenBao image). Not a one-shot service: Podman cannot start what depends, two steps away, on a container that has exited.
+    entrypoint: ["sh", "-c", "mkdir -p /backup/wal /backup/base /backup/openbao && chown postgres:postgres /backup/wal /backup/base && chown 100:1000 /backup/openbao && exec docker-entrypoint.sh \"$$0\" \"$$@\""]
+    command: ["postgres", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=240", "-c", "archive_command=sh /ops/archive-wal.sh \"%p\" \"%f\" /backup/wal"]
+    volumes:
+      - backups:/backup
+      - ../../scripts/ops:/ops:ro
+
+  openbao:
+    command: ["server", "-config=/openbao-drill/openbao.hcl"]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+      SKIP_SETCAP: "true"
+    volumes:
+      - baodata:/openbao/file
+      - backups:/backup
+      - ./backup/openbao.hcl:/openbao-drill/openbao.hcl:ro
+      - ../openbao:/openbao-setup:ro
+      - ../../scripts/ops:/ops:ro
+    healthcheck:
+      # Healthy as soon as it answers: the drill initialises and unseals it. !override, because Compose providers otherwise join the two lists.
+      test: !override ["CMD-SHELL", "wget -q -O- 'http://127.0.0.1:8200/v1/sys/health?uninitcode=200&sealedcode=200' >/dev/null"]
+
+  # A new Raft cluster has no fixed root token: the drill runs deploy/openbao/setup.sh itself, after unsealing.
+  openbao-init:
+    entrypoint: ["true"]
+
+volumes:
+  backups:
+  baodata:
