@@ -1,5 +1,7 @@
 # Runbook: Device lock rollout and lockout recovery
 
+> **Not applicable yet: device lock is not built.** Nothing in this runbook can be performed. It is kept as the intended procedure for when FR-SES-005..012 are implemented.
+
 - **Trigger:** an administrator plans to switch device lock to `enforce`; or users or administrators cannot sign in with `device_not_authorized`; or a device is lost or stolen.
 - **Roles:** Organization owner or security administrator (policy, approvals, recovery). Platform owner only for the last-resort path in section C.
 - **Related:** spec 011 (FR-SES-005..012), ADR-019, `docs/architecture/state-machines.md` (Device registration).

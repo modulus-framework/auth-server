@@ -4,6 +4,8 @@
 
 ## Start here
 
+**Runbooks (2026-12-05, FR-OPS-004 partial).** Rewritten to match the product and partly rehearsed by `compose-runbook-check.py`. **Gaps they show** (for the owner to prioritize): no retry or removal of dead letters except SQL; a revoked key ends no session and there is no sign-everyone-out; no tool restores one organization; device lock not built; no rollback rehearsed.
+
 **Operations alerts (2026-12-05, FR-OPS-003 partial).** 2163 .NET tests pass in 14 projects. The six alerts of spec 021 now have metrics and rules (`operations-alerts.yml`); two were delivered through a real Alertmanager. No monitoring of a real installation exists.
 
 **Deployment (2026-12-05, spec 021).** HAProxy and Nginx examples (`deploy/proxy`) and a single-server installation (`deploy/production`) with checks; passed on rootless Podman with stand-ins (self-signed certificate, local folders, mail catcher). This is the first time the hosts ran without any development allowance. Not installed on a server; Dokploy and monitoring are not covered.

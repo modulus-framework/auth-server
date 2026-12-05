@@ -12,4 +12,13 @@
 - [Upgrade and rollback](upgrade-rollback.md)
 - [Valkey outage](valkey-outage.md)
 
-Each runbook is exercised in a game day before the R1 release (spec 021, AS-OPS-04).
+## What has been tried (2026-12-05)
+| Runbook | By a script on the development stack | By a person |
+|---|---|---|
+| Mass lockout, dead letters, organization restore, Valkey outage, OpenBao sealed, key compromise | steps marked ✓: `scripts/compose-runbook-check.py` | no |
+| PostgreSQL failover or restore | the restore only: `compose-restore-check.py`; failover never | no |
+| Organization erasure, owner recovery | parts: their own Compose checks (see each runbook) | no |
+| Upgrade and rollback | no | no |
+| Device lock | not applicable: not built | no |
+
+Each runbook is still to be exercised in a game day before the R1 release (spec 021, AS-OPS-04). A script that passes is not a game day.

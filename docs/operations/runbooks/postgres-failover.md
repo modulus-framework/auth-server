@@ -5,10 +5,10 @@
 - **Last reviewed:** 2026-12-05 (draft; the restore command has run only in the development drill, failover never; validate in a game day before R1)
 
 ## Procedure
-1. Stop writes: set maintenance mode (platform setting) if the API is still reachable.
-2. Promote the replica, or restore to a point in time: stop the server, run `sh scripts/ops/restore.sh postgres <base backup> <WAL directory> <empty data directory> '<UTC time>'` as the account PostgreSQL runs as, then start it. **Do not delete the old data directory** until the result is accepted. A restore to an earlier time undoes revocations, password changes and suspensions: follow `../backup-recovery-dr.md` 2.1, step 6.
+1. Stop writes: stop the web instances and the worker (`docker compose stop web1 web2 worker`). There is no maintenance mode.
+2. If you run a replica of your own (the repository sets none up), promote it. Otherwise restore to a point in time: stop the server, run `sh scripts/ops/restore.sh postgres <base backup> <WAL directory> <empty data directory> '<UTC time>'` as the account PostgreSQL runs as, then start it. **Do not delete the old data directory** until the result is accepted. A restore to an earlier time undoes revocations, password changes and suspensions: follow `../backup-recovery-dr.md` 2.1, step 6.
 3. Update the connection string/endpoint; restart web and worker; confirm migrations are at the expected version.
-4. Run the audit verify endpoint for the affected range; re-run the outbox dispatcher (idempotent) and check DLQ.
+4. Check the audit trail (`POST /admin/v1/audit:verify`). The dispatcher resumes by itself; check the dead letters (`dlq-drain.md`).
 5. Document data-loss window (≤ RPO) and notify stakeholders.
 
 ## Verification
