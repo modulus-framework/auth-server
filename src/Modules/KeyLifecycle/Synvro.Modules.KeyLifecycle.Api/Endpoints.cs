@@ -80,8 +80,24 @@ public static class KeyEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
+        // The keys of another organization, for a platform owner (AS-KEY-21; owner decision 2026-12-06): a platform-level route beside the organization-scoped one, which is unchanged. Anyone not acting on the platform
+        // is told the route does not exist (counted, not written to the platform's trail: a tenant could fill it); a platform caller without key.read_tenant is refused and audited by the pipeline.
+        app.MapGet("/admin/v1/platform/organizations/{organizationId:guid}/keys", async (Guid organizationId, string? purpose, string? state, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (!await platform.IsPlatformCallerAsync(ct))
+            {
+                Refused.Add(1);
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new ListTenantKeysCommand(organizationId, purpose, state), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
+        });
+
         return app;
     }
+
+    private static readonly System.Diagnostics.Metrics.Counter<long> Refused = new System.Diagnostics.Metrics.Meter("Synvro.Keys").CreateCounter<long>("synvro.keys.tenant_list.refused", description: "Calls of the tenant key list by someone not acting on the platform");
 
     private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
 

@@ -226,6 +226,66 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/platform/organizations/{organizationId}/keys:
+    get:
+      tags:
+      - Keys
+      operationId: listTenantKeys
+      summary: List the key versions of another organization (platform owner)
+      description: 'FR-KEY-004, AS-KEY-21. For a platform owner holding `key.read_tenant`: the key versions of any organization, metadata only (no revocation reason, no vault reference, no key material). Every call is audited in the platform trail and the target organization''s, a refusal too. A caller not acting on the platform is answered 404; a platform caller without the permission or not a platform owner 403.'
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: purpose
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - signing
+          - encryption
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - Generated
+          - Active
+          - Retiring
+          - Retired
+          - Revoked
+          - Destroyed
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: key.read_tenant
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TenantKeyVersion'
+                  nextCursor:
+                    type: string
+                    nullable: true
+                required:
+                - items
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/keys/{kid}/revocation-requests/{approvalId}:
     delete:
       tags:
@@ -487,6 +547,48 @@ components:
       - requestedAt
       - expiresAt
       - signOutEveryone
+    TenantKeyVersion:
+      type: object
+      properties:
+        kid:
+          type: string
+        purpose:
+          type: string
+          enum:
+          - signing
+          - encryption
+        algorithm:
+          type: string
+        state:
+          type: string
+          enum:
+          - Generated
+          - Active
+          - Retiring
+          - Retired
+          - Revoked
+          - Destroyed
+        activateAt:
+          type: string
+          format: date-time
+          nullable: true
+        retireAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - kid
+      - purpose
+      - algorithm
+      - state
+      - createdAt
     PlatformKeyApproval:
       type: object
       properties:

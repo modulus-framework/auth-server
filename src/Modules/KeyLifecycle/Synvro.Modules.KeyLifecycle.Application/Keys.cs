@@ -327,6 +327,12 @@ public sealed class KeyQueries(IKeyStore store, IPermissionAuthorizer authorizer
     }
 }
 
+/// <summary>Enters the audited platform scope (ADR-002) for a command that reads another organization's keys, so the pipeline's audit record for that organization's trail can be written (AS-KEY-21).</summary>
+public interface IPlatformKeyAccess
+{
+    Task EnterAsync(string reason, CancellationToken cancellationToken);
+}
+
 /// <summary>The revocation of a key of another organization inside the current command's unit of work, with its security event (FR-KEY-004, AS-KEY-12). False when the key is not Active or Retiring.</summary>
 public interface IPlatformKeyRevocation
 {
@@ -446,6 +452,70 @@ public sealed class RevokeTenantKeyHandler(
 
         directory.Invalidate(command.TargetOrganizationId);
         return Result.Success(key with { State = KeyStates.Revoked, RevokedAt = now, RevokedReason = reason });
+    }
+}
+
+/// <summary>What a platform owner sees of another organization's key: no reason (free text of a tenant administrator), no vault reference, no key material (FR-KEY-004, AS-KEY-21).</summary>
+public sealed record TenantKeyVersionDto(string Kid, string Purpose, string Algorithm, string State, DateTimeOffset? ActivateAt, DateTimeOffset? RetireAt, DateTimeOffset CreatedAt, DateTimeOffset? RevokedAt);
+
+/// <summary>
+/// FR-KEY-004, AS-KEY-21 (owner decision 2026-12-06): a platform owner lists the key versions of another organization. A command, though it only reads, so that every call, a refusal too, is audited by the pipeline
+/// (platform trail and the target's). The permission <c>key.read_tenant</c> is its own: <c>key.revoke_tenant</c> and <c>key.read</c> do not imply it.
+/// </summary>
+public sealed record ListTenantKeysCommand(Guid TargetOrganizationId, string? Purpose, string? State)
+    : ICommand<IReadOnlyList<TenantKeyVersionDto>>, IPermissionGuarded, IAuditedCommand<IReadOnlyList<TenantKeyVersionDto>>, IAuditedInTwoTrails
+{
+    string IPermissionGuarded.Permission => "key.read_tenant";
+
+    string IAuditedCommand.AuditAction => "key.tenant_list";
+
+    AuditDetails IAuditedCommand<IReadOnlyList<TenantKeyVersionDto>>.Audit(IReadOnlyList<TenantKeyVersionDto> response, OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
+}
+
+public sealed class ListTenantKeysTrail(ICurrentActor actor, Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence organizations) : ISecondAuditTrail<ListTenantKeysCommand>
+{
+    public async Task<OrganizationId?> FindAsync(ListTenantKeysCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return actor.Actor.Type == "platform_admin" && await organizations.ExistsAsync(command.TargetOrganizationId, cancellationToken) ? new OrganizationId(command.TargetOrganizationId) : null;
+    }
+}
+
+public sealed class ListTenantKeysHandler(IPlatformCaller platform, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource platformRoles, Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence organizations, IKeyStore store,
+    IPlatformKeyAccess access, IOrganizationContextAccessor context, ICurrentActor actor) : ICommandHandler<ListTenantKeysCommand, IReadOnlyList<TenantKeyVersionDto>>
+{
+    public async Task<Result<IReadOnlyList<TenantKeyVersionDto>>> HandleAsync(ListTenantKeysCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        // The permission alone is not enough: the caller must act on the platform and hold platform-owner now, read from the role and not from the token.
+        if (!await platform.IsPlatformCallerAsync(cancellationToken) || actor.Actor.Id is not { } caller || context.Current is not { } current
+            || await platformRoles.RoleOfAsync(current.OrganizationId.Value, caller, cancellationToken) != "platform-owner")
+        {
+            return Result.Failure<IReadOnlyList<TenantKeyVersionDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        if (command.Purpose is not (null or "signing" or "encryption"))
+        {
+            return Result.Failure<IReadOnlyList<TenantKeyVersionDto>>(Error.Validation("key.filter_invalid", "purpose must be signing or encryption."));
+        }
+
+        if (command.State is not (null or "Generated" or "Active" or "Retiring" or "Retired" or "Revoked" or "Destroyed"))
+        {
+            return Result.Failure<IReadOnlyList<TenantKeyVersionDto>>(Error.Validation("key.filter_invalid", "state is not a key state."));
+        }
+
+        if (!await organizations.ExistsAsync(command.TargetOrganizationId, cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<TenantKeyVersionDto>>(Error.NotFound("organization.not_found", "No such organization."));
+        }
+
+        await access.EnterAsync("key list of another organization", cancellationToken);
+        var all = await store.ListAllAsync(command.TargetOrganizationId, cancellationToken);
+        return Result.Success<IReadOnlyList<TenantKeyVersionDto>>([.. all
+            .Where(k => (command.Purpose is null || k.Purpose == command.Purpose) && (command.State is null || k.State == command.State))
+            .Select(k => new TenantKeyVersionDto(k.Kid, k.Purpose, k.Algorithm, k.State, k.ActivateAt, k.RetireAt, k.CreatedAt, k.RevokedAt))]);
     }
 }
 

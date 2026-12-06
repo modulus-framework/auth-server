@@ -305,6 +305,12 @@ public sealed class PlatformKeyRevocation(Synvro.BuildingBlocks.Infrastructure.P
     }
 }
 
+/// <summary>AS-KEY-21: the audited entry into the platform scope for the tenant key list.</summary>
+public sealed class PlatformKeyAccess(Synvro.BuildingBlocks.Infrastructure.Persistence.PlatformScope scope) : IPlatformKeyAccess
+{
+    public Task EnterAsync(string reason, CancellationToken cancellationToken) => scope.EnterAsync(reason, cancellationToken);
+}
+
 /// <summary>The requests to revoke a platform key (FR-KEY-004, AS-KEY-14..17), inside the running command's unit of work (<c>IDbSession</c>): organization scope and transaction come from the pipeline.</summary>
 public sealed class SessionPlatformKeyApprovals(Synvro.BuildingBlocks.Infrastructure.Persistence.IDbSession session) : IPlatformKeyApprovals
 {

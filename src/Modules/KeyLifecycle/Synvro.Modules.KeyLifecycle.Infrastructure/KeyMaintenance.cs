@@ -95,8 +95,11 @@ public static class KeyLifecycleExtensions
         services.AddSingleton<IKeyDirectory, KeyDirectory>();
         services.AddScoped<IKeyActivation, SessionKeyActivation>();
         services.AddScoped<IPlatformKeyRevocation, PlatformKeyRevocation>();
+        services.AddScoped<IPlatformKeyAccess, PlatformKeyAccess>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ISecondAuditTrail<RevokeTenantKeyCommand>, RevokeTenantKeyTrail>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<RevokeTenantKeyCommand, KeyVersionDto>, RevokeTenantKeyHandler>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ISecondAuditTrail<ListTenantKeysCommand>, ListTenantKeysTrail>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<ListTenantKeysCommand, IReadOnlyList<TenantKeyVersionDto>>, ListTenantKeysHandler>();
         services.AddScoped<KeyQueries>();
         services.AddScoped<KeyRevoker>();
         services.AddScoped<PlatformKeyRequestQueries>();

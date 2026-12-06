@@ -132,6 +132,7 @@ public sealed class AuditTargetTests
         yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");
         yield return Of(new RevokeKeyCommand("old-kid", "r"), Key("old-kid"), "key", "old-kid");
         yield return Of(new RevokeTenantKeyCommand(Id, "old-kid", "r"), Key("old-kid"), "key", "old-kid");
+        yield return Of(new ListTenantKeysCommand(Id, null, null), (IReadOnlyList<TenantKeyVersionDto>)[], "organization", Id);
         yield return Of(new RequestPlatformKeyRevocationCommand("old-kid", "r"), new PlatformKeyApprovalDto(Id, "old-kid", At, At), "key", "old-kid");
         yield return Of(new ApprovePlatformKeyRevocationCommand("old-kid", Id), Key("old-kid"), "key", "old-kid");
         yield return Of(new CancelPlatformKeyRevocationCommand("old-kid", Id), new CancelledPlatformKeyRequest(Id, "old-kid"), "key", "old-kid");

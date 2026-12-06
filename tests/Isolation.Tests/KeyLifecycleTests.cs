@@ -899,6 +899,101 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
     }
 
+    // AS-KEY-21 (owner decision 2026-12-06): a platform owner lists another organization's keys, metadata only, on a platform route of its own; both trails record it.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-21")]
+    public async Task A_platform_owner_lists_another_organizations_keys_as_metadata_only_and_both_trails_record_it()
+    {
+        _policy.Granted.Add("key.read_tenant");
+        var active = await KidInStateAsync("Active", OrgB);
+        var url = $"/admin/v1/platform/organizations/{OrgB}/keys";
+        _platform.IsPlatform = true;
+        Admin.Type = "platform_admin";
+        try
+        {
+            const string Count = "SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.tenant_list'";
+            var platformTrail = await CountAsync(Count, ("o", OrgA));
+            var tenantTrail = await CountAsync(Count, ("o", OrgB));
+
+            var response = await Client("a").GetAsync(url);
+            var body = await response.Content.ReadAsStringAsync();
+
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+            var items = JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray().ToList();
+            Assert.Contains(items, i => i.GetProperty("kid").GetString() == active && i.GetProperty("state").GetString() == "Active");
+            // Only the allow-listed fields: no reason, no vault reference, no key material.
+            var allowed = new[] { "kid", "purpose", "algorithm", "state", "activateAt", "retireAt", "createdAt", "revokedAt" };
+            Assert.All(items, i => Assert.All(i.EnumerateObject(), property => Assert.Contains(property.Name, allowed)));
+            Assert.DoesNotContain("vault", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("jwk", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("revokedReason", body, StringComparison.Ordinal);
+            // Only this organization's keys.
+            Assert.DoesNotContain(items, i => i.GetProperty("kid").GetString() == "kid-of-another-organization");
+
+            // The same key once revoked: its state shows, its reason does not.
+            await ExecuteAsync("UPDATE keys.key_versions SET state = 'Revoked', revoked_at = now(), revoked_reason = 'secret reason text' WHERE kid = @k", ("k", active));
+            var revoked = active;
+            var filtered = JsonDocument.Parse(await (await Client("a").GetAsync(url + "?state=Revoked")).Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray().ToList();
+            Assert.All(filtered, i => Assert.Equal("Revoked", i.GetProperty("state").GetString()));
+            var oneRevoked = Assert.Single(filtered, i => i.GetProperty("kid").GetString() == revoked);
+            Assert.Equal(System.Text.Json.JsonValueKind.String, oneRevoked.GetProperty("revokedAt").ValueKind);
+
+            Assert.DoesNotContain("secret reason text", await (await Client("a").GetAsync(url)).Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+            Assert.Equal(platformTrail + 3, await CountAsync(Count, ("o", OrgA)));
+            Assert.Equal(tenantTrail + 3, await CountAsync(Count, ("o", OrgB)));
+        }
+        finally
+        {
+            _platform.IsPlatform = false;
+            _policy.Granted.Remove("key.read_tenant");
+            Admin.Type = "user";
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-21")]
+    public async Task The_tenant_key_list_refuses_everyone_but_a_platform_owner_with_the_permission_and_audits_the_refusal()
+    {
+        _policy.Granted.Add("key.revoke_tenant"); // not enough: key.read_tenant is its own permission
+        var url = $"/admin/v1/platform/organizations/{OrgB}/keys";
+        const string Count = "SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.tenant_list'";
+
+        // Not acting on the platform: the route does not exist, and nothing is chained.
+        var before = await CountAsync(Count, ("o", OrgA));
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").GetAsync(url)).StatusCode);
+        Assert.Equal(before, await CountAsync(Count, ("o", OrgA)));
+
+        _platform.IsPlatform = true;
+        Admin.Type = "platform_admin";
+        try
+        {
+            // key.revoke_tenant does not imply key.read_tenant.
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await Client("a").GetAsync(url)).StatusCode);
+
+            _policy.Granted.Add("key.read_tenant");
+            _platform.Role = "platform-admin";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await Client("a").GetAsync(url)).StatusCode);
+            Assert.Equal(before, await CountAsync(Count, ("o", OrgA))); // refusals are recorded by the pipeline's refusal auditor, which this host does not run: see AuditTargetTests and compose-platform-key-check.py
+
+            _platform.Role = "platform-owner";
+            Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await Client("a").GetAsync(url + "?purpose=nonsense")).StatusCode);
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").GetAsync($"/admin/v1/platform/organizations/{PlatformProbe.Unknown}/keys")).StatusCode);
+
+            // The organization-scoped route is unchanged: another organization is still not found, even for a platform owner.
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").GetAsync($"/admin/v1/organizations/{OrgB}/keys")).StatusCode);
+        }
+        finally
+        {
+            _platform.IsPlatform = false;
+            _platform.Role = "platform-owner";
+            _policy.Granted.Remove("key.read_tenant");
+            Admin.Type = "user";
+        }
+    }
+
     // AS-KEY-13: an encryption key can be revoked; a fresh one takes over in the same transaction and what the old one sealed can no longer be opened.
     [Fact]
     [Trait("FR", "FR-KEY-004")]
