@@ -460,6 +460,9 @@ public interface IPlatformKeyApprovals
 
     Task<PlatformKeyApproval?> FindAsync(Guid organizationId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary>Marks a Pending request Cancelled. False when it is not Pending any more.</summary>
+    Task<bool> CancelAsync(Guid organizationId, Guid id, Guid by, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>Marks a Pending, unexpired request Approved by someone other than the requester. False when it no longer is.</summary>
     Task<bool> ApproveAsync(Guid organizationId, Guid id, Guid approver, DateTimeOffset now, CancellationToken cancellationToken);
 }
@@ -626,5 +629,48 @@ public sealed class ApprovePlatformKeyRevocationHandler(
 
         // A failure here rolls the approval back with everything else.
         return await revoker.RevokeAsync(organization, key, request.Reason, request.SignOutEveryone, cancellationToken);
+    }
+}
+
+/// <summary>What a cancellation returns to the audit and the route.</summary>
+public sealed record CancelledPlatformKeyRequest(Guid ApprovalId, string Kid);
+
+/// <summary>FR-KEY-004, AS-KEY-19: a platform owner, the requester or another, withdraws an open request to revoke a platform key.</summary>
+public sealed record CancelPlatformKeyRevocationCommand(string Kid, Guid ApprovalId)
+    : ICommand<CancelledPlatformKeyRequest>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CancelledPlatformKeyRequest>, IRequiresStepUp
+{
+    string IPermissionGuarded.Permission => "key.revoke";
+
+    string IAuditedCommand.AuditAction => "key.revoke_cancel";
+
+    AuditDetails IAuditedCommand<CancelledPlatformKeyRequest>.Audit(CancelledPlatformKeyRequest response, OrganizationId? organization) => AuditDetails.On("key", Kid);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
+}
+
+public sealed class CancelPlatformKeyRevocationHandler(
+    PlatformKeyOwnerCheck owners,
+    IPlatformKeyApprovals approvals,
+    IOrganizationContextAccessor context,
+    IClock clock) : ICommandHandler<CancelPlatformKeyRevocationCommand, CancelledPlatformKeyRequest>
+{
+    public async Task<Result<CancelledPlatformKeyRequest>> HandleAsync(CancelPlatformKeyRevocationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await owners.OwnerAsync(cancellationToken) is not { } caller)
+        {
+            return Result.Failure<CancelledPlatformKeyRequest>(Error.Forbidden("authz.denied", "Only a platform owner may cancel this."));
+        }
+
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var request = await approvals.FindAsync(organization, command.ApprovalId, cancellationToken);
+        if (request is null || request.Kid != command.Kid)
+        {
+            return Result.Failure<CancelledPlatformKeyRequest>(Error.NotFound("approval.not_found", "No such request for this key."));
+        }
+
+        return await approvals.CancelAsync(organization, request.Id, caller, clock.UtcNow, cancellationToken)
+            ? Result.Success(new CancelledPlatformKeyRequest(request.Id, request.Kid))
+            : Result.Failure<CancelledPlatformKeyRequest>(Error.Conflict("approval.not_pending", "The request was already used or closed."));
     }
 }

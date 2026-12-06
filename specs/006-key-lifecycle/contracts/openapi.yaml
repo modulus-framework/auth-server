@@ -187,6 +187,47 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/keys/{kid}/revocation-requests/{approvalId}:
+    delete:
+      tags:
+      - Keys
+      operationId: cancelKeyRevocationRequest
+      summary: Withdraw an open request to revoke a key of the Platform Organization
+      description: 'FR-KEY-004, AS-KEY-19. Any platform owner (the requester or another) cancels an open request with step-up; nothing is revoked and the request cannot be approved afterwards. The route exists only for the Platform Organization''s own keys: anyone else is answered 404.'
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: kid
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: approvalId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: key.revoke
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: The request is cancelled.
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/key-policy:
     get:
       tags:

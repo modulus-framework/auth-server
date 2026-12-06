@@ -1053,6 +1053,47 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         });
     }
 
+    // AS-KEY-19: any platform owner withdraws an open request; nothing is revoked and it cannot be approved afterwards.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-19")]
+    public async Task An_open_request_is_cancelled_by_the_requester_or_another_owner_and_cannot_be_approved_afterwards()
+    {
+        var kid = await KidInStateAsync("Active", OrgA);
+        await AsPlatformAsync(async () =>
+        {
+            var requester = Guid.CreateVersion7();
+            Admin.Id = requester;
+            var first = ApprovalIdOf((await PostRevokeAsync(OrgA, kid, new { reason = "r" })).Body);
+            string Url(Guid id) => $"/admin/v1/organizations/{OrgA}/keys/{kid}/revocation-requests/{id}";
+
+            _platform.Role = "platform-admin";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await Client("a").DeleteAsync(Url(first))).StatusCode); // not an owner
+            _platform.Role = "platform-owner";
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").DeleteAsync(Url(Guid.CreateVersion7()))).StatusCode);
+            Assert.Equal(System.Net.HttpStatusCode.NoContent, (await Client("a").DeleteAsync(Url(first))).StatusCode); // the requester
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, (await Client("a").DeleteAsync(Url(first))).StatusCode); // already closed
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.platform_key_approvals WHERE id = @i AND status = 'Cancelled' AND cancelled_by = @w", ("i", first), ("w", requester)));
+
+            Admin.Id = Guid.CreateVersion7();
+            var (status, body) = await PostRevokeAsync(OrgA, kid, new { reason = "r", approvalId = first });
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, status);
+            Assert.Contains("approval.not_pending", body);
+            Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+
+            // Another owner cancels a new request.
+            Admin.Id = requester;
+            var second = ApprovalIdOf((await PostRevokeAsync(OrgA, kid, new { reason = "again" })).Body);
+            var other = Guid.CreateVersion7();
+            Admin.Id = other;
+            Assert.Equal(System.Net.HttpStatusCode.NoContent, (await Client("a").DeleteAsync(Url(second))).StatusCode);
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.platform_key_approvals WHERE id = @i AND status = 'Cancelled' AND cancelled_by = @w", ("i", second), ("w", other)));
+        });
+
+        // Not acting on the platform, the route does not exist.
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").DeleteAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}/revocation-requests/{Guid.CreateVersion7()}")).StatusCode);
+    }
+
     // The database too refuses an approver who is the requester.
     [Fact]
     [Trait("FR", "FR-KEY-004")]

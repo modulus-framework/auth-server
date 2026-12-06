@@ -328,6 +328,19 @@ public sealed class SessionPlatformKeyApprovals(Synvro.BuildingBlocks.Infrastruc
             : null;
     }
 
+    public async Task<bool> CancelAsync(Guid organizationId, Guid id, Guid by, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "UPDATE keys.platform_key_approvals SET status = 'Cancelled', cancelled_by = @by, cancelled_at = @now, row_version = row_version + 1 WHERE organization_id = @org AND id = @id AND status = 'Pending'",
+            session.Connection,
+            session.Transaction);
+        command.Parameters.AddWithValue("org", organizationId);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("by", by);
+        command.Parameters.AddWithValue("now", now);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
     public async Task<bool> ApproveAsync(Guid organizationId, Guid id, Guid approver, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(

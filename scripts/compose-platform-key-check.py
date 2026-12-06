@@ -100,6 +100,17 @@ def scenario(base):
     check(status == 409 and "approval.expired" in body, f"a lapsed request answered {status}: {body}")
     check(new_kid in published(), "a lapsed request must not revoke the key")
 
+    # 4. A request is withdrawn by the other owner (AS-KEY-19) and cannot be approved afterwards.
+    status, body = first.call(f"{keys}/{new_kid}:revoke", {"reason": "withdrawn"}, "POST", "ask-4")
+    check(status == 202, f"asking a fourth time answered {status}: {body}")
+    withdrawn = json.loads(body)["approvalId"]
+    status, body = second.call(f"{keys}/{new_kid}/revocation-requests/{withdrawn}", None, "DELETE")
+    check(status == 204, f"cancelling answered {status}: {body}")
+    check(sql(f"select status from keys.platform_key_approvals where id='{withdrawn}'") == "Cancelled", "the request must be Cancelled")
+    status, body = second.call(f"{keys}/{new_kid}:revoke", {"reason": "late", "approvalId": withdrawn}, "POST", "approve-cancelled")
+    check(status == 409 and "approval.not_pending" in body, f"a cancelled request answered {status}: {body}")
+    check(new_kid in published(), "a cancelled request must not revoke the key")
+
 
 def main():
     subprocess.run([shutil.which("bash") or "bash", (_here / "dev-cert.sh").as_posix()], check=True)
@@ -120,7 +131,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, and a lapsed request is refused (its window was moved with SQL)")
+        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, a lapsed request is refused (its window was moved with SQL), and a cancelled request cannot be approved")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

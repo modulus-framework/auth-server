@@ -99,6 +99,7 @@ public static class KeyLifecycleExtensions
         services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<RevokeTenantKeyCommand, KeyVersionDto>, RevokeTenantKeyHandler>();
         services.AddScoped<KeyQueries>();
         services.AddScoped<KeyRevoker>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<CancelPlatformKeyRevocationCommand, CancelledPlatformKeyRequest>, CancelPlatformKeyRevocationHandler>();
         services.AddScoped<PlatformKeyOwnerCheck>();
         services.AddScoped<IPlatformKeyApprovals, SessionPlatformKeyApprovals>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<RequestPlatformKeyRevocationCommand, PlatformKeyApprovalDto>, RequestPlatformKeyRevocationHandler>();
