@@ -124,6 +124,7 @@ public static class ProtocolExtensions
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<ValidateTokenRequest>());
             server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<HandleTokenRequest>());
             server.AddEventHandler<ValidateTokenContext>(b => b.UseScopedHandler<EndSessionOnRefreshReuse>().SetOrder(EndSessionOnRefreshReuse.Order));
+            server.AddEventHandler<ValidateTokenContext>(b => b.UseScopedHandler<SignOutGateOnTokens>().SetOrder(SignOutGateOnTokens.Order));
         });
         services.AddScoped<OrganizationServerOptionsMonitor>();
         services.AddScoped<IOptionsMonitor<OpenIddictServerOptions>>(sp => sp.GetRequiredService<OrganizationServerOptionsMonitor>());

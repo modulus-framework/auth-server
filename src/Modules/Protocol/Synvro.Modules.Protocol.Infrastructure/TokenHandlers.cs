@@ -326,3 +326,33 @@ public sealed class EndSessionOnRefreshReuse(
         }
     }
 }
+
+/// <summary>
+/// FR-SES-013, AS-SES-26: a person's access or refresh token from a sign-in before the organization signed everyone out is refused where it is validated (introspection, userinfo,
+/// refresh), from the moment the gate is set, not when the Worker's sweep has revoked its row. Whole seconds, as the <c>auth_time</c> claim has no more. Machine clients' tokens carry
+/// no <c>auth_time</c> and are untouched. (The admin API applies the same rule in <c>AdminBearer</c>.)
+/// </summary>
+public sealed class SignOutGateOnTokens(IOrganizationContextAccessor context, IServiceProvider services) : IOpenIddictServerHandler<ValidateTokenContext>
+{
+    /// <summary>Just after <see cref="EndSessionOnRefreshReuse"/>, before OpenIddict's own entry check.</summary>
+    public const int Order = EndSessionOnRefreshReuse.Order + 1;
+
+    public async ValueTask HandleAsync(ValidateTokenContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        if (handlerContext.IsRejected || handlerContext.Principal is not { } principal
+            || principal.GetTokenType() is not (TokenTypeIdentifiers.AccessToken or TokenTypeIdentifiers.RefreshToken)
+            || AdminBearer.AuthTimeOf(principal) is not { } authTime
+            || context.Current is not { } current
+            || services.GetService(typeof(ISessionService)) is not ISessionService sessions
+            || await sessions.SignedOutBeforeAsync(current.OrganizationId.Value, handlerContext.CancellationToken) is not { } signedOut)
+        {
+            return;
+        }
+
+        if (authTime < DateTimeOffset.FromUnixTimeSeconds(signedOut.ToUnixTimeSeconds()))
+        {
+            handlerContext.Reject(Errors.InvalidToken, "The token was issued before everyone was signed out.");
+        }
+    }
+}

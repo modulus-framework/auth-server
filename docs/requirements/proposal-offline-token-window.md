@@ -1,6 +1,6 @@
 # Proposal: the window in which a revoked access token still works
 
-**Status:** Proposal only, at the owner's request (2026-12-06). **The 10-minute lifetime stays unchanged until the owner decides.** Nothing here is built. Gap G-44, last open product item.
+**Status:** **Option B accepted by the owner on 2026-12-06** ("I accept your recommendation": keep 10 minutes; online check for sensitive operations; caching of a positive answer at most 30 seconds; fail closed; no feed in R1). **The 10-minute lifetime is unchanged.** Step 1 (the introspection tests) was authorized and is done, see "Result of step 1"; steps 2 to 4 (the resource-server contract and helper) are not built. Gap G-44, last open product item.
 
 ## What is true today
 - Access tokens are signed JWTs (`DisableAccessTokenEncryption`), lifetime **10 minutes** (`ProtocolExtensions.cs`, `SetAccessTokenLifetime`). Refresh tokens rotate; sessions and families can be revoked.
@@ -41,6 +41,11 @@
 - A positive introspection answer may be cached by the application for **at most 30 seconds** (my recommendation; it is part of the window, so state it in the contract) and never past `exp`. A negative answer need not be cached.
 - If introspection cannot be reached: sensitive operations are refused (fail closed); ordinary calls continue on the signature. The helper should implement this so applications do not choose it by accident.
 - We should run introspection on a read path that does not take a write lock and is rate limited per resource server, so that a spike of sensitive calls cannot reach the token endpoint's budget (the current limit counts failed client authentications, not successes).
+
+## Result of step 1 (2026-12-06, real PostgreSQL, `Introspection_is_inactive_for_an_access_token_ended_in_any_way` and `Introspection_is_inactive_after_the_sign_out_gate_even_before_the_sweep`)
+- Inactive after: an administrator ends a user's tokens (suspension), a session ends, an application is disabled, and the Worker's sweep has run. Access and refresh token each. **Passed first time.**
+- **Found: after a sign-out of everyone, introspection (and `userinfo` and refresh) still said active until the Worker's sweep reached the token; only the admin API read the gate.** Fixed in the token validation step (`SignOutGateOnTokens`, no contract change; a sign-out before the sign-in changes nothing). The window for that case is now zero at the identity server.
+- **Not tested here:** a revoked signing key and a suspended organization, user or device through the whole stack. The signing key is shown only for the admin API (`compose-platform-key-check.py`); introspection after a key revocation, and after suspension of the organization, remain to be checked on the Compose stack.
 
 ## Recommendation
 **Option B, as the owner leans, with these parts and in this order:**
