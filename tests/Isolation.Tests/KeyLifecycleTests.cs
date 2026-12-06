@@ -679,7 +679,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     {
         var before = await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o", ("o", OrgA));
         var auditBefore = await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.rotate'", ("o", OrgA));
-        var activeBefore = await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgA));
+        var activeBefore = await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgA));
 
         var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys:rotate", new { reason = "planned" });
         var body = await response.Content.ReadAsStringAsync();
@@ -702,7 +702,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
             Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{org}/keys:rotate", new { })).StatusCode);
         }
 
-        return await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND state = @s ORDER BY created_at DESC LIMIT 1", ("o", org), ("s", state));
+        return await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = @s ORDER BY created_at DESC LIMIT 1", ("o", org), ("s", state));
     }
 
     private async Task<string> ScalarStringAsync(string sql, params (string, object)[] ps)
@@ -729,7 +729,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Revoked", JsonDocument.Parse(body).RootElement.GetProperty("state").GetString());
         Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
-        Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgA)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgA)));
         var published = _host.Services.GetRequiredService<IKeyStore>().ListPublished(OrgA);
         Assert.DoesNotContain(published, k => k.Kid == kid);
         Assert.Contains(published, k => k.State == "Active");
@@ -823,7 +823,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
 
             Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
-            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgB)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgB)));
             Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload::text LIKE '%' || @k || '%'", ("o", OrgB), ("k", kid)));
             Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_events WHERE organization_id = @o AND kid = @k AND event = 'revoked'", ("o", OrgB), ("k", kid)));
             Assert.Equal(platformTrail + 1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.revoke'", ("o", OrgA)));
@@ -886,19 +886,48 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
     }
 
+    // AS-KEY-13: an encryption key can be revoked; a fresh one takes over in the same transaction and what the old one sealed can no longer be opened.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-13")]
+    public async Task Revoking_the_active_encryption_key_activates_a_replacement_and_the_old_data_key_is_gone()
+    {
+        var directory = _host.Services.GetRequiredService<IKeyDirectory>();
+        var revoked = await EncryptionKidAsync(OrgA);
+        directory.Invalidate(OrgA);
+        Assert.Contains(directory.GetEncryptionKeys(OrgA), k => k.Kid == revoked);
+
+        var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{revoked}:revoke", new { reason = "data key exposed" });
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", revoked)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND purpose = 'encryption' AND state = 'Active' AND wrapped_key IS NOT NULL", ("o", OrgA)));
+        directory.Invalidate(OrgA);
+        var after = directory.GetEncryptionKeys(OrgA);
+        Assert.DoesNotContain(after, k => k.Kid == revoked);
+        Assert.Single(after, k => k.State == KeyStates.Active);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload->'data'->>'Kid' = @k", ("o", OrgA), ("k", revoked)));
+    }
+
+    private async Task<string> EncryptionKidAsync(Guid org)
+    {
+        await _host.Services.GetRequiredService<KeyService>().EnsureAsync(org, default, KeyPurposes.Encryption);
+        return await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'encryption' AND state = 'Active'", ("o", org));
+    }
+
     [Fact]
     [Trait("FR", "FR-KEY-004")]
     public async Task A_retiring_key_can_be_revoked_without_changing_the_active_key()
     {
         var org = Guid.CreateVersion7();
         var retiring = await KidInStateAsync("Retiring", OrgA);
-        var active = await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgA));
+        var active = await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgA));
 
         var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{retiring}:revoke", new { reason = "old key exposed" });
 
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", retiring)));
-        Assert.Equal(active, await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgA)));
+        Assert.Equal(active, await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgA)));
         _ = org;
     }
 
@@ -934,7 +963,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     public async Task A_key_of_another_organization_cannot_be_revoked_through_this_one()
     {
         await EnsureAsync(OrgB);
-        var kidB = await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgB));
+        var kidB = await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgB));
 
         // Own organization in the path, foreign kid: the row is invisible (RLS), so it is simply not found.
         Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kidB}:revoke", new { reason = "x" })).StatusCode);
@@ -953,7 +982,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
 
     [Fact]
     [Trait("FR", "FR-KEY-003")]
-    public async Task An_encryption_key_can_be_rotated_but_not_yet_revoked()
+    public async Task An_encryption_key_can_be_rotated_and_revoked()
     {
         var rotate = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys:rotate", new { purpose = "encryption", reason = "scheduled" });
         Assert.Equal(System.Net.HttpStatusCode.OK, rotate.StatusCode);
@@ -961,8 +990,8 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
 
         var revoke = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}:revoke", new { reason = "x" });
 
-        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, revoke.StatusCode);
-        Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid!)));
+        Assert.Equal(System.Net.HttpStatusCode.OK, revoke.StatusCode);
+        Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid!)));
     }
 
     [Fact]

@@ -110,7 +110,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         if (replacement is not null)
         {
             await using var insert = new NpgsqlCommand(
-                "INSERT INTO keys.key_versions (id, organization_id, kid, purpose, algorithm, state, public_jwk, vault_ref, activate_at, created_at, updated_at) SELECT @id, @org, @kid, 'signing', @alg, 'Active', @jwk::jsonb, @ref, @now, @now, @now WHERE NOT EXISTS (SELECT 1 FROM keys.key_versions WHERE organization_id = @org AND state = 'Active' AND purpose = 'signing' AND algorithm = @alg)",
+                "INSERT INTO keys.key_versions (id, organization_id, kid, purpose, algorithm, state, public_jwk, vault_ref, wrapped_key, activate_at, created_at, updated_at) SELECT @id, @org, @kid, @purpose, @alg, 'Active', @jwk::jsonb, @ref, @wrapped, @now, @now, @now WHERE NOT EXISTS (SELECT 1 FROM keys.key_versions WHERE organization_id = @org AND state = 'Active' AND purpose = @purpose AND algorithm = @alg)",
                 connection,
                 transaction);
             insert.Parameters.AddWithValue("id", replacement.Id);
@@ -118,6 +118,8 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
             insert.Parameters.AddWithValue("kid", replacement.Kid);
             insert.Parameters.AddWithValue("alg", replacement.Algorithm);
             insert.Parameters.AddWithValue("jwk", replacement.PublicJwk);
+            insert.Parameters.AddWithValue("purpose", replacement.Purpose);
+            insert.Parameters.Add(new NpgsqlParameter("wrapped", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)replacement.WrappedKey ?? DBNull.Value });
             insert.Parameters.AddWithValue("ref", replacement.VaultRef);
             insert.Parameters.AddWithValue("now", now);
             if (await insert.ExecuteNonQueryAsync(cancellationToken) == 1)

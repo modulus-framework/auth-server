@@ -261,18 +261,13 @@ public sealed class RevokeKeyHandler(
             return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
         }
 
-        if (key.Purpose != KeyPurposes.Signing)
-        {
-            return Result.Failure<KeyVersionDto>(Error.Validation("key.purpose_unsupported", "Only signing keys can be revoked yet."));
-        }
-
         var now = clock.UtcNow;
         StoredKey? replacement = null;
         if (key.State == KeyStates.Active)
         {
             try
             {
-                replacement = await keys.PrepareNextAsync(organization.Value, now, cancellationToken);
+                replacement = await keys.PrepareNextAsync(organization.Value, now, cancellationToken, key.Purpose);
             }
             catch (KeysUnavailableException)
             {
@@ -405,18 +400,13 @@ public sealed class RevokeTenantKeyHandler(
             return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
         }
 
-        if (key.Purpose != KeyPurposes.Signing)
-        {
-            return Result.Failure<KeyVersionDto>(Error.Validation("key.purpose_unsupported", "Only signing keys can be revoked yet."));
-        }
-
         var now = clock.UtcNow;
         StoredKey? replacement = null;
         if (key.State == KeyStates.Active)
         {
             try
             {
-                replacement = await keys.PrepareNextAsync(command.TargetOrganizationId, now, cancellationToken);
+                replacement = await keys.PrepareNextAsync(command.TargetOrganizationId, now, cancellationToken, key.Purpose);
             }
             catch (KeysUnavailableException)
             {
