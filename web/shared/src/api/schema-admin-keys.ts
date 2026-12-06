@@ -87,9 +87,29 @@ export interface paths {
         };
         /**
          * Open requests to revoke a key of the Platform Organization
-         * @description FR-KEY-004, AS-KEY-20. For a platform owner: the requests that are pending and have not lapsed, oldest first, with ids and times only (no reason, no address). The route exists only for the Platform Organization's own keys: anyone else is answered 404, a caller who is not a platform owner 403.
+         * @description FR-KEY-004, AS-KEY-20. For a platform owner: the requests that are pending and have not lapsed and that the caller did not open (they cannot approve their own), oldest first, with ids and times only (no reason, no address). The route exists only for the Platform Organization's own keys: anyone else is answered 404, a caller who is not a platform owner 403.
          */
         get: operations["listKeyRevocationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/platform/organizations/{organizationId}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the key versions of another organization (platform owner)
+         * @description FR-KEY-004, AS-KEY-21. For a platform owner holding `key.read_tenant`: the key versions of any organization, metadata only (no revocation reason, no vault reference, no key material). Every call is audited in the platform trail and the target organization's, a refusal too. A caller not acting on the platform is answered 404; a platform caller without the permission or not a platform owner 403.
+         */
+        get: operations["listTenantKeys"];
         put?: never;
         post?: never;
         delete?: never;
@@ -194,6 +214,22 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             signOutEveryone: boolean;
+        };
+        TenantKeyVersion: {
+            kid: string;
+            /** @enum {string} */
+            purpose: "signing" | "encryption";
+            algorithm: string;
+            /** @enum {string} */
+            state: "Generated" | "Active" | "Retiring" | "Retired" | "Revoked" | "Destroyed";
+            /** Format: date-time */
+            activateAt?: string | null;
+            /** Format: date-time */
+            retireAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            revokedAt?: string | null;
         };
         PlatformKeyApproval: {
             /** Format: uuid */
@@ -540,6 +576,43 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listTenantKeys: {
+        parameters: {
+            query?: {
+                purpose?: "signing" | "encryption";
+                state?: "Generated" | "Active" | "Retiring" | "Retired" | "Revoked" | "Destroyed";
+            };
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TenantKeyVersion"][];
+                        nextCursor?: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

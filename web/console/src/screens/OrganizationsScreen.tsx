@@ -8,6 +8,7 @@ import { CreateOrganization, ImportOrganization, OwnerInvitation, ReservedSlugs 
 import { OrganizationSafeguards } from "./OrganizationSafeguards.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { SignOutEveryone } from "./SignOutEveryone.js";
+import { TenantKeys } from "./TenantKeys.js";
 import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
 import type { CsrfProvider } from "@synvro/shared/api";
 
@@ -50,6 +51,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
   const [safeguards, setSafeguards] = useState<Organization | null>(null);
   const [secretsOf, setSecretsOf] = useState<Organization | null>(null);
   const [signOutOf, setSignOutOf] = useState<Organization | null>(null);
+  const [keysOf, setKeysOf] = useState<Organization | null>(null);
   const [invitation, setInvitation] = useState<Organization | null>(null);
   const [tool, setTool] = useState<"import" | "slugs" | null>(null);
   const [action, setAction] = useState<(typeof LIFECYCLE)[number] | null>(null);
@@ -181,6 +183,11 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
                     Client secrets
                   </button>
                 )}
+                {organization.slug !== "platform" && capabilities.includes("key.read_tenant") && (
+                  <button type="button" aria-label={`Keys of ${organization.name}`} onClick={() => setKeysOf(organization)}>
+                    Keys
+                  </button>
+                )}
                 {organization.slug !== "platform" && capabilities.includes("session.revoke_tenant") && (
                   <button type="button" aria-label={`Sign out everyone in ${organization.name}`} onClick={() => setSignOutOf(organization)}>
                     Sign out everyone
@@ -241,6 +248,14 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
           extraField={{ label: "Reason", value: reason, onValueChange: setReason, required: true }}
           onConfirm={() => transition(confirmOrganization, action?.verb ?? "suspend")}
         />
+      )}
+      {keysOf !== null && (
+        <section aria-label={`Keys panel for ${keysOf.name}`}>
+          <TenantKeys key={keysOf.id} organizationId={keysOf.id} organizationName={keysOf.name} canRevoke={capabilities.includes("key.revoke_tenant")} getCsrfToken={getCsrfToken} refreshSession={refreshSession} reauthenticate={reauthenticate} />
+          <button type="button" onClick={() => setKeysOf(null)}>
+            Close
+          </button>
+        </section>
       )}
       {signOutOf !== null && (
         <section aria-label={`Sign out ${signOutOf.name}`}>
