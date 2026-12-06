@@ -55,7 +55,7 @@ public static class KeyEventTypes
 public sealed record KeyRotated(string Kid, string? PreviousKid);
 
 /// <summary>Security event of an emergency revocation (FR-KEY-004): ids and the administrator's reason; the notification of module 003 is built from it.</summary>
-public sealed record KeyRevoked(string Kid, string Reason, string? ReplacementKid);
+public sealed record KeyRevoked(string Kid, string Reason, string? ReplacementKid, bool SignedOutEveryone = false);
 
 /// <summary>A key as the admin API shows it: metadata only, never private material and no vault reference.</summary>
 public sealed record KeyVersionDto(string Kid, string Purpose, string Algorithm, string State, DateTimeOffset? ActivateAt, DateTimeOffset? RetireAt, DateTimeOffset? RetiredAt, DateTimeOffset CreatedAt, DateTimeOffset? RevokedAt = null, string? RevokedReason = null);

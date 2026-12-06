@@ -210,7 +210,7 @@ public sealed class RotateKeysHandler(
 /// FR-KEY-004: emergency revocation of an organization's key. Needs step-up and a reason. The key is Revoked at once and leaves the JWKS; revoking the Active key activates a fresh one in the same transaction.
 /// Platform-level keys (second approver) do not exist yet. Audit and the security event commit with the change.
 /// </summary>
-public sealed record RevokeKeyCommand(string Kid, string? Reason) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<KeyVersionDto>, IRequiresStepUp
+public sealed record RevokeKeyCommand(string Kid, string? Reason, bool SignOutEveryone = false) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<KeyVersionDto>, IRequiresStepUp
 {
     string IPermissionGuarded.Permission => "key.revoke";
 
@@ -230,12 +230,20 @@ public sealed class RevokeKeyHandler(
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
+    IPermissionAuthorizer authorizer,
+    Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut sessions,
+    Synvro.Modules.Protocol.Contracts.IOrganizationTokenRevoker tokens,
     ICorrelationContext correlation) : ICommandHandler<RevokeKeyCommand, KeyVersionDto>
 {
     public async Task<Result<KeyVersionDto>> HandleAsync(RevokeKeyCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId;
+        if (command.SignOutEveryone && !await authorizer.IsAllowedAsync("session.revoke_all", cancellationToken))
+        {
+            return Result.Failure<KeyVersionDto>(Error.Forbidden("authz.denied", "Signing everyone out needs the permission session.revoke_all."));
+        }
+
         var reason = command.Reason?.Trim();
         if (string.IsNullOrEmpty(reason) || reason.Length > RotateKeysHandler.MaxReasonLength)
         {
@@ -273,12 +281,19 @@ public sealed class RevokeKeyHandler(
             }
         }
 
+        if (command.SignOutEveryone)
+        {
+            // First, so a failure leaves the key as it was and the request can be repeated; signing out too much is the safe side of a race.
+            await sessions.SignOutAllAsync(organization.Value, cancellationToken);
+            await tokens.RevokeForPersonsAsync(organization.Value, cancellationToken);
+        }
+
         if (!await activation.RevokeAsync(organization.Value, command.Kid, reason, replacement, now, cancellationToken))
         {
             return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
         }
 
-        await outbox.EnqueueAsync(EventEnvelope.Create(KeyEventTypes.Revoked, organization, correlation.Id, actor.Actor, new KeyRevoked(command.Kid, reason, replacement?.Kid), clock), cancellationToken);
+        await outbox.EnqueueAsync(EventEnvelope.Create(KeyEventTypes.Revoked, organization, correlation.Id, actor.Actor, new KeyRevoked(command.Kid, reason, replacement?.Kid, command.SignOutEveryone), clock), cancellationToken);
         directory.Invalidate(organization.Value);
         return Result.Success(key with { State = KeyStates.Revoked, RevokedAt = now, RevokedReason = reason });
     }

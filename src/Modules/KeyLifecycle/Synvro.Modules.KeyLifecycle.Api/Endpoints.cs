@@ -32,7 +32,7 @@ public static class KeyEndpoints
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RotateKeysCommand(body?.Reason, body?.Purpose, body?.Algorithm), ct)));
 
         g.MapPost("/keys/{kid}:revoke", async (Guid organizationId, string kid, RevokeRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RevokeKeyCommand(kid, body?.Reason), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RevokeKeyCommand(kid, body?.Reason, body?.SignOutEveryone ?? false), ct)));
 
         return app;
     }
@@ -45,7 +45,7 @@ public static class KeyEndpoints
 }
 
 /// <summary>Body of <c>revokeKey</c>. <c>approvalId</c> is for platform-level keys (second approver), which do not exist yet, and is ignored.</summary>
-public sealed record RevokeRequest(string? Reason, string? ApprovalId);
+public sealed record RevokeRequest(string? Reason, string? ApprovalId, bool? SignOutEveryone = null);
 
 /// <summary>Body of <c>rotateKeys</c>. Only ES256 signing keys exist in this slice: any other purpose or algorithm is a 422.</summary>
 public sealed record RotateRequest(string? Purpose, string? Algorithm, string? Reason);

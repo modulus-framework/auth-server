@@ -516,6 +516,29 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(Granted.Contains(permission));
     }
 
+    /// <summary>Stands in for modules 011 and 008: records the organizations signed out, and can be made to fail.</summary>
+    private sealed class SignOutProbe : Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut, IOrganizationTokenRevoker
+    {
+        public List<Guid> SessionCalls { get; } = [];
+
+        public List<Guid> TokenCalls { get; } = [];
+
+        public volatile bool Fail;
+
+        public Task<int> SignOutAllAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            if (Fail) { throw new InvalidOperationException("sign-out failed"); }
+            lock (SessionCalls) { SessionCalls.Add(organizationId); }
+            return Task.FromResult(1);
+        }
+
+        public Task<int> RevokeForPersonsAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            lock (TokenCalls) { TokenCalls.Add(organizationId); }
+            return Task.FromResult(1);
+        }
+    }
+
     private sealed class Admin : ICurrentActor
     {
         public Synvro.BuildingBlocks.Application.Events.EventActor Actor { get; } = new("user", Guid.CreateVersion7());
@@ -541,6 +564,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
     private readonly Policy _policy = new();
+    private readonly SignOutProbe _signOut = new();
     private IHost _host = null!;
 
     public async Task InitializeAsync()
@@ -556,6 +580,8 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddKeyLifecycleModule(new OpenBaoOptions { Address = pg.OpenBaoAddress, Token = PostgresFixture.OpenBaoToken, EnsureMount = true });
                     s.AddSingleton<IPermissionAuthorizer>(_policy);
+                    s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(_signOut);
+                    s.AddSingleton<IOrganizationTokenRevoker>(_signOut);
                     s.AddSingleton<IStepUpVerifier, StepUp>();
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();
@@ -689,6 +715,71 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_events WHERE organization_id = @o AND kid = @k AND event = 'revoked' AND reason = 'suspected leak'", ("o", OrgA), ("k", kid)));
     }
 
+    // AS-KEY-11: the option signs everyone of the organization out before the key is revoked; without it sessions are left alone.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-11")]
+    public async Task Revoking_a_key_with_the_option_signs_everyone_out_and_without_it_does_not()
+    {
+        _policy.Granted.Add("session.revoke_all");
+        var plain = await KidInStateAsync("Active", OrgA);
+        var sessionsBefore = _signOut.SessionCalls.Count(o => o == OrgA);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{plain}:revoke", new { reason = "no sessions" })).StatusCode);
+        Assert.Equal(sessionsBefore, _signOut.SessionCalls.Count(o => o == OrgA));
+
+        var kid = await KidInStateAsync("Active", OrgA);
+        var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}:revoke", new { reason = "leaked", signOutEveryone = true });
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+        Assert.Equal(sessionsBefore + 1, _signOut.SessionCalls.Count(o => o == OrgA));
+        Assert.Equal(1, _signOut.TokenCalls.Count(o => o == OrgA));
+        Assert.Equal(0, _signOut.SessionCalls.Count(o => o == OrgB));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload::text LIKE '%' || @k || '%' AND payload::text ILIKE '%signedOutEveryone%true%'", ("o", OrgA), ("k", kid)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-11")]
+    public async Task Signing_everyone_out_needs_its_own_permission_and_changes_nothing_when_denied()
+    {
+        _policy.Granted.Remove("session.revoke_all");
+        var kid = await KidInStateAsync("Active", OrgA);
+        var calls = _signOut.SessionCalls.Count;
+
+        var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}:revoke", new { reason = "leaked", signOutEveryone = true });
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+        Assert.Equal(calls, _signOut.SessionCalls.Count);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-11")]
+    public async Task A_failed_sign_out_leaves_the_key_unrevoked_so_the_request_can_be_repeated()
+    {
+        _policy.Granted.Add("session.revoke_all");
+        var kid = await KidInStateAsync("Active", OrgA);
+        _signOut.Fail = true;
+        try
+        {
+            var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}:revoke", new { reason = "leaked", signOutEveryone = true });
+            Assert.True((int)response.StatusCode >= 500, $"status {(int)response.StatusCode}");
+        }
+        catch (InvalidOperationException)
+        {
+            // The test server rethrows an unhandled exception: the request failed all the same.
+        }
+        finally
+        {
+            _signOut.Fail = false;
+        }
+
+        Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}:revoke", new { reason = "leaked", signOutEveryone = true })).StatusCode);
+    }
+
     [Fact]
     [Trait("FR", "FR-KEY-004")]
     public async Task A_retiring_key_can_be_revoked_without_changing_the_active_key()
@@ -818,6 +909,8 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddKeyLifecycleModule(new OpenBaoOptions { Address = "http://127.0.0.1:1", Token = "x", TimeoutSeconds = 1 });
                     s.AddSingleton<IPermissionAuthorizer>(_policy);
+                    s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(_signOut);
+                    s.AddSingleton<IOrganizationTokenRevoker>(_signOut);
                     s.AddSingleton<IStepUpVerifier, StepUp>();
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();

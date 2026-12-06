@@ -946,7 +946,9 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
-          "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )"
+          "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Sessions.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.keylifecycle.contracts": {
