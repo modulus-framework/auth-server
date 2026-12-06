@@ -32,3 +32,5 @@
 - [ ] T013 Extend redaction canary corpus; verify audit and metrics for every privileged command
 - [ ] T014 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T015 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+**Slice 2026-12-06 (FR-OPS-004, G-44): dead letters.** `requeue-dead-letter <event-id>` of the Worker image (`OutboxRequeue`, `RequeueDeadLetterCli`) puts one dead-lettered outbox event back and audits it in the same transaction (action `outbox.dead_letter.requeue`, actor `system`, target the event id). Tests `OutboxRequeueTests` (AS-OPS-DLQ-01..06, real PostgreSQL), mutation-checked for the state guard and the audit call. The runbook `dlq-drain.md` and `compose-runbook-check.py` use the command; the check was **not run**. Not built: naming the operator in the record, removing a dead letter, a retry of given-up mail (by design its content is erased).

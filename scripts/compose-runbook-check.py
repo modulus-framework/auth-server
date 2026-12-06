@@ -2,7 +2,7 @@
 """Compose rehearsal of the runbooks (FR-OPS-004, a scripted part of AS-OPS-04): the steps of docs/operations/runbooks are performed on the development stack, with each fault made for real.
 
  1. Mass lockout: wrong passwords lock a user; the failures are in the audit trail; unlock, require a new password, suspend and activate.
- 2. Dead letters: an event in the dead letter state is put back with the runbook's own SQL, read from the runbook, and is dispatched.
+ 2. Dead letters: an event in the dead letter state is listed with the runbook's own SQL, put back with the runbook's command (audited once) and dispatched.
  3. Organization restore: suspended and activated again; deleted by mistake, restored and activated.
  4. Valkey outage: tokens are still issued while it is stopped.
  5. OpenBao sealed: no token is issued, published keys are still served, readiness says openbao; unsealing restores it without a restart.
@@ -125,7 +125,8 @@ def scenario(base):
     # ----- dlq-drain.md: the SQL is the runbook's own -----
     runbook = (ROOT / "docs" / "operations" / "runbooks" / "dlq-drain.md").read_text(encoding="utf-8")
     statements = re.findall(r"```sql\n(.*?)```", runbook, re.S)
-    check(len(statements) == 2, "dlq-drain.md must hold two SQL blocks: look, then put back")
+    check(len(statements) == 1, "dlq-drain.md must hold one SQL block: the look")
+    check("requeue-dead-letter" in runbook, "dlq-drain.md must name the requeue command")
     event = sql("select id from core.outbox_messages where state='Dispatched' and id in (select event_id from core.consumed_events) order by created_at limit 1")
     check(event, "no dispatched event to work with")
     done_before = sql(f"select count(*) from core.consumed_events where event_id='{event}'")
@@ -133,10 +134,14 @@ def scenario(base):
     # As the application's login, which is what an operator of the production definition has to use: the database owner sees no rows there.
     listed = sql(statements[0], "synvro_app")
     check(event in listed and "RehearsedFailure" in listed, f"the runbook's first query must show the dead letter, it shows: {listed[-300:]}")
-    sql(statements[1].replace("<event id>", event), "synvro_app")
+    worker = [CLI, "exec", container("worker"), "dotnet", "/app/Synvro.Host.Worker.dll", "requeue-dead-letter", event]
+    requeued = subprocess.run(worker, capture_output=True, text=True)
+    check(requeued.returncode == 0, f"requeue-dead-letter exited {requeued.returncode}: {requeued.stdout} {requeued.stderr}")
+    check(subprocess.run(worker, capture_output=True, text=True).returncode == 1, "a second requeue of an event that is no longer dead must be refused")
+    check(sql(f"select count(*) from audit.audit_events where action='outbox.dead_letter.requeue' and target_id='{event}'") == "1", "the requeue must be in the audit trail exactly once")
     wait("the event dispatched again", lambda: sql(f"select state from core.outbox_messages where id='{event}'") == "Dispatched")
     check(sql(f"select count(*) from core.consumed_events where event_id='{event}'") == done_before, "a consumer that had handled the event must not handle it again")
-    print("rehearsed: dead letter drain (listed, put back, dispatched, not handled twice)")
+    print("rehearsed: dead letter drain (listed, put back by the command, audited, dispatched, not handled twice)")
 
     # ----- organization-restore.md -----
     owner.sign_in()

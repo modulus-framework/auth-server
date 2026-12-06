@@ -37,6 +37,12 @@ if (args is [EraseSecretsCli.Name, .. var rest])
     return await EraseSecretsCli.RunAsync(rest, builder.Configuration, Console.Out, Console.Error, CancellationToken.None);
 }
 
+// The operator puts one given-up event back, recorded in the audit trail (FR-OPS-004).
+if (args is [RequeueDeadLetterCli.Name, .. var requeueArguments])
+{
+    return await RequeueDeadLetterCli.RunAsync(requeueArguments, builder.Configuration, Console.Out, Console.Error, CancellationToken.None);
+}
+
 builder.ConfigureSynvroShutdown();
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning); // otherwise every scrape of /metrics writes several lines
 builder.Services.AddSynvroMetrics();

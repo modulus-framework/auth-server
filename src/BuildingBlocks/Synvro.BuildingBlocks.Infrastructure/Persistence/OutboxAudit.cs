@@ -22,7 +22,7 @@ public sealed record AuditEntry(string Action, string ActorType, Guid? ActorId, 
 public static class OutboxAudit
 {
     /// <summary>Appends the record in the caller's transaction, so it commits or rolls back with what it describes (Constitution V). Module 015 stores it as that transaction commits.</summary>
-    public static async Task AppendAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid organizationId, AuditEntry entry, string? correlationId, DateTimeOffset occurredAt, CancellationToken cancellationToken)
+    public static async Task AppendAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid? organizationId, AuditEntry entry, string? correlationId, DateTimeOffset occurredAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         var payload = JsonSerializer.Serialize(new
