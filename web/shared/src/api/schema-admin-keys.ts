@@ -78,6 +78,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/keys/revocation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open requests to revoke a key of the Platform Organization
+         * @description FR-KEY-004, AS-KEY-20. For a platform owner: the requests that are pending and have not lapsed, oldest first, with ids and times only (no reason, no address). The route exists only for the Platform Organization's own keys: anyone else is answered 404, a caller who is not a platform owner 403.
+         */
+        get: operations["listKeyRevocationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/keys/{kid}/revocation-requests/{approvalId}": {
         parameters: {
             query?: never;
@@ -162,6 +182,18 @@ export interface components {
             purpose: "signing" | "encryption";
             algorithm?: string;
             reason?: string;
+        };
+        OpenKeyRevocationRequest: {
+            /** Format: uuid */
+            approvalId: string;
+            kid: string;
+            /** Format: uuid */
+            requestedBy: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            signOutEveryone: boolean;
         };
         PlatformKeyApproval: {
             /** Format: uuid */
@@ -475,6 +507,39 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listKeyRevocationRequests: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OpenKeyRevocationRequest"][];
+                        nextCursor?: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

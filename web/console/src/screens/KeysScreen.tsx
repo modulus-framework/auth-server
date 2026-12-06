@@ -36,6 +36,7 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<{ rotate: true } | { rotate: false; kid: string } | { approve: true; kid: string; approvalId: string } | null>(null);
+  const [requests, setRequests] = useState<{ approvalId: string; kid: string; requestedBy: string; expiresAt: string }[]>([]);
   const [requestKid, setRequestKid] = useState("");
   const [requestId, setRequestId] = useState("");
   const [reason, setReason] = useState("");
@@ -61,9 +62,20 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
     }
   }, [client, organizationId]);
 
+  const loadRequests = useCallback(async (): Promise<void> => {
+    if (!platform || !canRevoke) return;
+    try {
+      const { data } = await client.GET("/admin/v1/organizations/{organizationId}/keys/revocation-requests", { params: { path: { organizationId } } });
+      if (data !== undefined) setRequests(data.items);
+    } catch {
+      // The list is a convenience: the request id can still be typed.
+    }
+  }, [client, organizationId, platform, canRevoke]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadRequests();
+  }, [load, loadRequests]);
 
   async function change(call: () => Promise<{ data?: unknown; error?: unknown; response: Response }>, done: string | ((status: number, data: unknown) => string)): Promise<void> {
     setFailure(null);
@@ -80,6 +92,7 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
       }
       setNotice(typeof done === "string" ? done : done(result.value.status, result.value.data));
       await load();
+      await loadRequests();
     } catch {
       fail(null, 0);
     }
@@ -156,6 +169,44 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
         <fieldset>
           <legend>Requests to revoke a platform key</legend>
           <p>Revoking a key of the Platform Organization needs two platform owners. Revoke opens a request; a different platform owner approves it here within 15 minutes with the request id, or either of you cancels it.</p>
+          {requests.length > 0 && (
+            <table>
+              <caption>Open requests</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Key ID</th>
+                  <th scope="col">Asked by (user id)</th>
+                  <th scope="col">Lapses (UTC)</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {requests.map((r) => (
+                  <tr key={r.approvalId}>
+                    <td>
+                      <code>{r.kid}</code>
+                    </td>
+                    <td>
+                      <code>{r.requestedBy}</code>
+                    </td>
+                    <td className="nowrap">{r.expiresAt.slice(11, 16)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        aria-label={`Use the request for ${r.kid}`}
+                        onClick={() => {
+                          setRequestKid(r.kid);
+                          setRequestId(r.approvalId);
+                        }}
+                      >
+                        Use
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           <label>
             Key
             <select value={requestKid} onChange={(event) => setRequestKid(event.target.value)}>

@@ -1094,6 +1094,42 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").DeleteAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}/revocation-requests/{Guid.CreateVersion7()}")).StatusCode);
     }
 
+    // AS-KEY-20: a platform owner lists the open requests: only Pending ones that have not lapsed, ids and times, no reason.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-20")]
+    public async Task A_platform_owner_lists_the_open_requests_without_reasons_and_nobody_else_can()
+    {
+        var kid = await KidInStateAsync("Active", OrgA);
+        var list = $"/admin/v1/organizations/{OrgA}/keys/revocation-requests";
+        await AsPlatformAsync(async () =>
+        {
+            var requester = Guid.CreateVersion7();
+            Admin.Id = requester;
+            var open = ApprovalIdOf((await PostRevokeAsync(OrgA, kid, new { reason = "secret reason text" })).Body);
+            var cancelled = Guid.CreateVersion7();
+            await ExecuteAsync("INSERT INTO keys.platform_key_approvals (id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status, cancelled_by, cancelled_at) VALUES (@i, @o, 'other', 'r', false, @w, now(), now() + interval '1 minute', 'Cancelled', @w, now())", ("i", cancelled), ("o", OrgA), ("w", requester));
+            var lapsed = Guid.CreateVersion7();
+            await ExecuteAsync("INSERT INTO keys.platform_key_approvals (id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status) VALUES (@i, @o, 'older', 'r', false, @w, now() - interval '20 minutes', now() - interval '5 minutes', 'Pending')", ("i", lapsed), ("o", OrgA), ("w", requester));
+
+            var response = await Client("a").GetAsync(list);
+            var body = await response.Content.ReadAsStringAsync();
+
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+            var items = JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray().ToList();
+            var one = Assert.Single(items);
+            Assert.Equal(open, one.GetProperty("approvalId").GetGuid());
+            Assert.Equal(kid, one.GetProperty("kid").GetString());
+            Assert.Equal(requester, one.GetProperty("requestedBy").GetGuid());
+            Assert.DoesNotContain("secret reason text", body);
+
+            _platform.Role = "platform-admin";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await Client("a").GetAsync(list)).StatusCode);
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").GetAsync(list)).StatusCode); // not acting on the platform
+    }
+
     // The database too refuses an approver who is the requester.
     [Fact]
     [Trait("FR", "FR-KEY-004")]

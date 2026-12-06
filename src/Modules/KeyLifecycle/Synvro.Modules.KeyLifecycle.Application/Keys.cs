@@ -39,6 +39,9 @@ public interface IKeyStore
     /// <summary>Whether the organization's erasure has started (FR-RLM-010).</summary>
     Task<bool> IsUnderErasureAsync(Guid organizationId, CancellationToken cancellationToken);
 
+    /// <summary>The requests to revoke a platform key that are Pending and not lapsed, oldest first (FR-KEY-004, AS-KEY-20).</summary>
+    Task<IReadOnlyList<PlatformKeyApproval>> ListOpenRequestsAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>Every key of the organization, of every purpose, as <c>kid</c>, state and whether it was ever revoked. One round trip: it runs on each request.</summary>
     Task<IReadOnlyList<KeyStateRow>> ListStatesAsync(Guid organizationId, CancellationToken cancellationToken);
 
@@ -672,5 +675,24 @@ public sealed class CancelPlatformKeyRevocationHandler(
         return await approvals.CancelAsync(organization, request.Id, caller, clock.UtcNow, cancellationToken)
             ? Result.Success(new CancelledPlatformKeyRequest(request.Id, request.Kid))
             : Result.Failure<CancelledPlatformKeyRequest>(Error.Conflict("approval.not_pending", "The request was already used or closed."));
+    }
+}
+
+/// <summary>An open request as the list shows it: ids and times only.</summary>
+public sealed record OpenPlatformKeyRequest(Guid ApprovalId, string Kid, Guid RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset ExpiresAt, bool SignOutEveryone);
+
+/// <summary>FR-KEY-004, AS-KEY-20: the open requests to revoke a platform key, for a platform owner.</summary>
+public sealed class PlatformKeyRequestQueries(PlatformKeyOwnerCheck owners, IKeyStore store, IOrganizationContextAccessor context, IPermissionAuthorizer authorizer, IClock clock)
+{
+    public async Task<Result<IReadOnlyList<OpenPlatformKeyRequest>>> ListOpenAsync(CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("key.revoke", cancellationToken) || await owners.OwnerAsync(cancellationToken) is null)
+        {
+            return Result.Failure<IReadOnlyList<OpenPlatformKeyRequest>>(Error.Forbidden("authz.denied", "Only a platform owner may see this."));
+        }
+
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var open = await store.ListOpenRequestsAsync(organization, clock.UtcNow, cancellationToken);
+        return Result.Success<IReadOnlyList<OpenPlatformKeyRequest>>([.. open.Select(r => new OpenPlatformKeyRequest(r.Id, r.Kid, r.RequestedBy, r.RequestedAt, r.ExpiresAt, r.SignOutEveryone))]);
     }
 }

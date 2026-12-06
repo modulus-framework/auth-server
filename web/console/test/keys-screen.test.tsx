@@ -86,6 +86,7 @@ describe("signing keys [FR=FR-CON-004]", () => {
   it("on the platform a revocation only opens a request and says so, then a second owner approves or cancels it by its id [AS=AS-KEY-14] [AS=AS-KEY-15] [AS=AS-KEY-19]", async () => {
     const id = "0b0c2f6e-1111-4222-8333-444455556666";
     server.use(
+      http.get(`${base}/revocation-requests`, () => HttpResponse.json({ items: [{ approvalId: id, kid: "k2", requestedBy: "u-1", requestedAt: "2026-12-06T10:00:00Z", expiresAt: "2026-12-06T10:15:00Z", signOutEveryone: false }], nextCursor: null })),
       http.post(`${base}/k2\\:revoke`, async ({ request }) => {
         const body = (await request.json()) as { approvalId?: string };
         calls.push({ path: "keys/k2:revoke", body });
@@ -107,8 +108,10 @@ describe("signing keys [FR=FR-CON-004]", () => {
     expect(notice.textContent).toContain("nothing is revoked yet");
     expect(screen.queryByText("Key k2 revoked.")).toBeNull();
 
-    await userEvent.selectOptions(screen.getByLabelText("Key"), "k2");
-    await userEvent.type(screen.getByLabelText("Request id"), id);
+    // The open request is listed and one click fills the form (AS-KEY-20).
+    await userEvent.click(await screen.findByRole("button", { name: "Use the request for k2" }));
+    expect((screen.getByLabelText("Request id") as HTMLInputElement).value).toBe(id);
+    expect((screen.getByLabelText("Key") as HTMLSelectElement).value).toBe("k2");
     await userEvent.click(screen.getByRole("button", { name: "Cancel request" }));
     expect(await screen.findByText("The request is cancelled.")).toBeTruthy();
     expect(calls.at(-1)).toEqual({ path: "cancel", body: null });

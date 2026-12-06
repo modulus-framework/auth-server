@@ -79,6 +79,26 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         return list;
     }
 
+    public async Task<IReadOnlyList<PlatformKeyApproval>> ListOpenRequestsAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        Scope(connection, transaction, organizationId);
+        await using var command = new NpgsqlCommand(
+            "SELECT id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status, approved_by FROM keys.platform_key_approvals WHERE status = 'Pending' AND expires_at > @now ORDER BY requested_at",
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("now", now);
+        var found = new List<PlatformKeyApproval>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            found.Add(new PlatformKeyApproval(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7), reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetGuid(9)));
+        }
+
+        return found;
+    }
+
     /// <summary>Revokes inside a transaction the caller owns; the replacement (for an Active key) is inserted Active after the old key left that state, so the one-Active index holds.</summary>
     internal static async Task<bool> RevokeCoreAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid organizationId, string kid, string reason, StoredKey? replacement, DateTimeOffset now, CancellationToken cancellationToken)
     {

@@ -62,6 +62,9 @@ def scenario(base):
     check(kid in told and "://" not in told and "exposed" not in told, f"the notice must name the key, hold no link and not the reason: {told[-500:]}")
     check(not any(approval in recovery.text_of(m) for m in console.mails_to(OWNER)), "the requester must not be mailed about their own request")
     check(kid in published() and active() == [kid], "asking must not revoke the key")
+    # AS-KEY-20: the other owner finds the request in the list, with no reason in it.
+    status, body = second.call(f"{keys}/revocation-requests")
+    check(status == 200 and approval in body and "exposed" not in body, f"the open requests answered {status}: {body}")
     check(sql(f"select status from keys.platform_key_approvals where id='{approval}'") == "Pending", "the request must be pending")
     status, body = first.call(f"{keys}/{kid}:revoke", {"reason": "again"}, "POST", "ask-2")
     check(status == 409 and "approval.already_open" in body, f"a second request answered {status}: {body}")
@@ -131,7 +134,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, a lapsed request is refused (its window was moved with SQL), and a cancelled request cannot be approved")
+        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, a lapsed request is refused (its window was moved with SQL), a cancelled request cannot be approved, and the open requests are listed to the other owner")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

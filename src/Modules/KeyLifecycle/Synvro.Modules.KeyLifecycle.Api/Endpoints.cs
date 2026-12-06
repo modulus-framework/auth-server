@@ -56,6 +56,18 @@ public static class KeyEndpoints
                 : NotFound();
         });
 
+        // The open requests to revoke a platform key (AS-KEY-20): only for the caller's own (the Platform) organization, otherwise the route does not exist.
+        g.MapGet("/keys/revocation-requests", async (Guid organizationId, IOrganizationContextAccessor ctx, IPlatformCaller platform, PlatformKeyRequestQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId) || !await platform.IsPlatformCallerAsync(ct))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.ListOpenAsync(ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
+        });
+
         // Withdraws an open request to revoke a key of the Platform Organization (AS-KEY-19); only for the caller's own (the Platform) organization, otherwise the route does not exist.
         g.MapDelete("/keys/{kid}/revocation-requests/{approvalId:guid}", async (Guid organizationId, string kid, Guid approvalId, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
         {
