@@ -102,6 +102,7 @@
 | `session.policy.update` | 011 | organization-owner, organization-admin, security-admin |
 | `session.read` | 011 | organization-owner, organization-admin, security-admin, unit-admin, auditor |
 | `session.revoke` | 011 | organization-owner, organization-admin, security-admin, unit-admin |
+| `session.revoke_all` | 011 | organization-owner, security-admin |
 | `stats.read` | 020 | organization-owner, organization-admin, auditor |
 | `user.activate` | 004 | organization-owner, organization-admin, security-admin |
 | `user.archive` | 004 | organization-owner, organization-admin |

@@ -1,6 +1,6 @@
 # Proposal: sign out everyone in an organization
 
-**Status:** Proposed 2026-12-06. Not accepted, nothing built. The owner asked for it ("specify and build"); this is the specification to confirm first (gap G-44).
+**Status:** Accepted by the owner on 2026-12-06 ("accept") and built as FR-SES-013 in spec 011, with the deviations listed below. The owner asked for it ("specify and build"); this is the specification to confirm first (gap G-44).
 
 ## Requirement (proposed FR-SES-013)
 During an incident, an authorized administrator ends, in one action, every sign-in session of an organization and every token issued to its users. People can sign in again afterwards. It does not suspend the organization or revoke keys.
@@ -18,3 +18,9 @@ During an incident, an authorized administrator ends, in one action, every sign-
 | 3 | Machine clients (`client_credentials` tokens)? | Not included. Replace the client secret and the token ends by lifetime or revocation; ending them stops integrations without removing an attacker who has the secret. Offer it as an explicit option later. |
 | 4 | How does it take effect at once for a large organization? | Keycloak has a per-realm not-before time. Recommended: store a per-organization "sessions valid from" time that session validation, the token endpoint and the account and admin APIs check, then a Worker job revokes the rows and queues back-channel logouts. Access tokens verified offline by a resource server still work until they expire (10 minutes). |
 | 5 | Audit | One record for the command with counts, not one per session (every record takes the organization's chain lock). This differs from the per-session records of today's paths. |
+
+## As built (2026-12-06)
+- Own organization only: a platform owner has the role in the platform organization alone, and the product has no cross-organization session path, so **a platform owner cannot yet sign out a tenant** (question 1 not met). The permission is held by organization owners and security administrators.
+- The sweep runs inside the request, not in a Worker job (question 4): the time gate is what is immediate, the sweep only tidies. A very large organization makes the request slow; repeating it is safe.
+- One audit record, without counts (the record holds ids only); the counts are in the response.
+- Not covered: access tokens an application verifies offline (up to 10 minutes), `userinfo` for tokens already issued, machine clients.
