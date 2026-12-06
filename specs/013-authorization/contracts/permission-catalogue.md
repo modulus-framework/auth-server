@@ -103,6 +103,7 @@
 | `session.read` | 011 | organization-owner, organization-admin, security-admin, unit-admin, auditor |
 | `session.revoke` | 011 | organization-owner, organization-admin, security-admin, unit-admin |
 | `session.revoke_all` | 011 | organization-owner, security-admin |
+| `session.revoke_tenant` | 011 | platform-owner |
 | `stats.read` | 020 | organization-owner, organization-admin, auditor |
 | `user.activate` | 004 | organization-owner, organization-admin, security-admin |
 | `user.archive` | 004 | organization-owner, organization-admin |
