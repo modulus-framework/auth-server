@@ -543,7 +543,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     {
         public static volatile string Type = "user";
 
-        public static readonly Guid Id = Guid.CreateVersion7();
+        public static Guid Id = Guid.CreateVersion7();
 
         public Synvro.BuildingBlocks.Application.Events.EventActor Actor => new(Type, Id);
     }
@@ -703,6 +703,14 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         }
 
         return await ScalarStringAsync("SELECT kid FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = @s ORDER BY created_at DESC LIMIT 1", ("o", org), ("s", state));
+    }
+
+    private async Task ExecuteAsync(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (n, v) in ps) { cmd.Parameters.AddWithValue(n, v); }
+        await cmd.ExecuteNonQueryAsync();
     }
 
     private async Task<string> ScalarStringAsync(string sql, params (string, object)[] ps)
@@ -907,6 +915,147 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.DoesNotContain(after, k => k.Kid == revoked);
         Assert.Single(after, k => k.State == KeyStates.Active);
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload->'data'->>'Kid' = @k", ("o", OrgA), ("k", revoked)));
+    }
+
+    private const string ApprovalsOf = "SELECT count(*) FROM keys.platform_key_approvals WHERE kid = @k AND status = @s";
+
+    private async Task<(System.Net.HttpStatusCode Status, string Body)> PostRevokeAsync(Guid org, string kid, object body)
+    {
+        var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{org}/keys/{kid}:revoke", body);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static Guid ApprovalIdOf(string body) => JsonDocument.Parse(body).RootElement.GetProperty("approvalId").GetGuid();
+
+    /// <summary>Runs <paramref name="act"/> as a platform administrator who is a different person on each call of <see cref="Admin.Id"/>.</summary>
+    private async Task AsPlatformAsync(Func<Task> act)
+    {
+        var self = Admin.Id;
+        await ExecuteAsync("UPDATE keys.platform_key_approvals SET status = 'Expired' WHERE status = 'Pending'"); // requests left open by another test
+        _platform.IsPlatform = true;
+        Admin.Type = "platform_admin";
+        try
+        {
+            await act();
+        }
+        finally
+        {
+            _platform.IsPlatform = false;
+            _platform.Role = "platform-owner";
+            Admin.Type = "user";
+            Admin.Id = self;
+        }
+    }
+
+    // AS-KEY-14: no single-person revocation of a platform key. The ordinary route opens a request and revokes nothing.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-14")]
+    public async Task A_platform_owner_asking_to_revoke_a_platform_key_opens_a_request_and_revokes_nothing()
+    {
+        var kid = await KidInStateAsync("Active", OrgA);
+        await AsPlatformAsync(async () =>
+        {
+            var (status, body) = await PostRevokeAsync(OrgA, kid, new { reason = "alone" });
+
+            Assert.Equal(System.Net.HttpStatusCode.Accepted, status);
+            Assert.NotEqual(Guid.Empty, ApprovalIdOf(body));
+            Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+            Assert.Equal(1, await CountAsync(ApprovalsOf, ("k", kid), ("s", "Pending")));
+            Assert.Equal(0, await CountAsync("SELECT count(*) FROM keys.key_events WHERE kid = @k AND event = 'revoked'", ("k", kid)));
+
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, (await PostRevokeAsync(OrgA, kid, new { reason = "again" })).Status);
+            _platform.Role = "platform-admin";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await PostRevokeAsync(OrgA, kid, new { reason = "x" })).Status);
+        });
+    }
+
+    // AS-KEY-15: a different platform owner approves; the key is revoked with the request's reason, and approval, revocation and audit are one transaction.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-15")]
+    public async Task A_different_platform_owner_approves_and_the_platform_key_is_revoked()
+    {
+        var kid = await KidInStateAsync("Active", OrgA);
+        var requester = Guid.CreateVersion7();
+        var approver = Guid.CreateVersion7();
+        await AsPlatformAsync(async () =>
+        {
+            Admin.Id = requester;
+            var approval = ApprovalIdOf((await PostRevokeAsync(OrgA, kid, new { reason = "platform key exposed" })).Body);
+            Admin.Id = approver;
+
+            var (status, body) = await PostRevokeAsync(OrgA, kid, new { reason = "ignored", approvalId = approval });
+
+            Assert.Equal(System.Net.HttpStatusCode.OK, status);
+            Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+            Assert.Equal("platform key exposed", await ScalarStringAsync("SELECT revoked_reason FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", OrgA)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.platform_key_approvals WHERE id = @i AND status = 'Approved' AND requested_by = @r AND approved_by = @a", ("i", approval), ("r", requester), ("a", approver)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload->'data'->>'Kid' = @k", ("o", OrgA), ("k", kid)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.revoke_request' AND payload::text LIKE '%' || @k || '%'", ("o", OrgA), ("k", kid)));
+
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, (await PostRevokeAsync(OrgA, kid, new { reason = "x", approvalId = approval })).Status);
+        });
+    }
+
+    // AS-KEY-16: refusals, each leaving the key as it was.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-16")]
+    public async Task An_approval_by_the_requester_a_non_owner_or_after_the_window_changes_nothing()
+    {
+        var other = await KidInStateAsync("Retiring", OrgA);
+        var kid = await KidInStateAsync("Active", OrgA);
+        await AsPlatformAsync(async () =>
+        {
+            Admin.Id = Guid.CreateVersion7();
+            var approval = ApprovalIdOf((await PostRevokeAsync(OrgA, kid, new { reason = "r" })).Body);
+
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await PostRevokeAsync(OrgA, kid, new { reason = "r", approvalId = approval })).Status); // the requester
+
+            Admin.Id = Guid.CreateVersion7();
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await PostRevokeAsync(OrgA, other, new { reason = "r", approvalId = approval })).Status); // another key
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await PostRevokeAsync(OrgA, kid, new { reason = "r", approvalId = Guid.CreateVersion7() })).Status);
+            _platform.Role = "platform-admin";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await PostRevokeAsync(OrgA, kid, new { reason = "r", approvalId = approval })).Status); // not a platform owner
+            _platform.Role = "platform-owner";
+            StepUp.Satisfied = false;
+            try
+            {
+                Assert.NotEqual(System.Net.HttpStatusCode.OK, (await PostRevokeAsync(OrgA, kid, new { reason = "r", approvalId = approval })).Status);
+            }
+            finally
+            {
+                StepUp.Satisfied = true;
+            }
+
+            await ExecuteAsync("UPDATE keys.platform_key_approvals SET requested_at = now() - interval '20 minutes', expires_at = now() - interval '5 minutes' WHERE id = @i", ("i", approval));
+            var (status, body) = await PostRevokeAsync(OrgA, kid, new { reason = "r", approvalId = approval });
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, status);
+            Assert.Contains("approval.expired", body);
+
+            Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+            Assert.Equal(1, await CountAsync(ApprovalsOf, ("k", kid), ("s", "Pending")));
+            Assert.Equal(0, await CountAsync("SELECT count(*) FROM keys.key_events WHERE kid = @k AND event = 'revoked'", ("k", kid)));
+
+            // A lapsed request is closed by the next one, which can then be made.
+            Assert.Equal(System.Net.HttpStatusCode.Accepted, (await PostRevokeAsync(OrgA, kid, new { reason = "again" })).Status);
+            Assert.Equal(1, await CountAsync(ApprovalsOf, ("k", kid), ("s", "Expired")));
+        });
+    }
+
+    // The database too refuses an approver who is the requester.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-16")]
+    public async Task The_database_refuses_a_request_approved_by_its_requester()
+    {
+        var kid = await KidInStateAsync("Active", OrgA);
+        var who = Guid.CreateVersion7();
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync("INSERT INTO keys.platform_key_approvals (id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status) VALUES (@i, @o, @k, 'r', false, @w, now(), now() + interval '1 minute', 'Pending')", ("i", id), ("o", OrgA), ("k", kid), ("w", who));
+        await Assert.ThrowsAnyAsync<PostgresException>(() => ExecuteAsync("UPDATE keys.platform_key_approvals SET status = 'Approved', approved_by = requested_by, approved_at = now() WHERE id = @i", ("i", id)));
     }
 
     // G-44 owner decision: revoking stops the use of a key and never destroys it. The wrapped data key and its vault reference stay, no 'destroyed' event is written, and no route reaches the Destroyed state.

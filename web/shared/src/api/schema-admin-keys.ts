@@ -69,7 +69,7 @@ export interface paths {
         put?: never;
         /**
          * Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second approver)
-         * @description A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization are not revocable on this route yet.
+         * @description A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization need two platform owners (FR-KEY-004): the first call, without approvalId, opens a request and answers 202 with its approvalId and expiry (nothing is revoked); a different platform owner repeats the call with that approvalId and step-up within 15 minutes, and the key is revoked with the request's reason and sign-out option (200). Errors: 403 approval.same_person, 404 approval.not_found, 409 approval.expired, approval.not_pending, approval.already_open.
          */
         post: operations["revokeKey"];
         delete?: never;
@@ -142,6 +142,15 @@ export interface components {
             purpose: "signing" | "encryption";
             algorithm?: string;
             reason?: string;
+        };
+        PlatformKeyApproval: {
+            /** Format: uuid */
+            approvalId: string;
+            kid: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         RevokeRequest: {
             reason: string;
@@ -428,6 +437,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KeyVersion"];
+                };
+            };
+            /** @description A request to revoke a key of the Platform Organization was opened; nothing is revoked until a different platform owner approves. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformKeyApproval"];
                 };
             };
             400: components["responses"]["BadRequest"];

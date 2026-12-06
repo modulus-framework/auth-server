@@ -128,7 +128,7 @@ paths:
         - Keys
       operationId: revokeKey
       summary: 'Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second approver)'
-      description: A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization are not revocable on this route yet.
+      description: 'A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization need two platform owners (FR-KEY-004): the first call, without approvalId, opens a request and answers 202 with its approvalId and expiry (nothing is revoked); a different platform owner repeats the call with that approvalId and step-up within 15 minutes, and the key is revoked with the request''s reason and sign-out option (200). Errors: 403 approval.same_person, 404 approval.not_found, 409 approval.expired, approval.not_pending, approval.already_open.'
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
         - name: kid
@@ -157,6 +157,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KeyVersion'
+        '202':
+          description: A request to revoke a key of the Platform Organization was opened; nothing is revoked until a different platform owner approves.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformKeyApproval'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -367,6 +373,25 @@ components:
           type: string
       required:
         - purpose
+    PlatformKeyApproval:
+      type: object
+      properties:
+        approvalId:
+          type: string
+          format: uuid
+        kid:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - approvalId
+        - kid
+        - requestedAt
+        - expiresAt
     RevokeRequest:
       type: object
       properties:

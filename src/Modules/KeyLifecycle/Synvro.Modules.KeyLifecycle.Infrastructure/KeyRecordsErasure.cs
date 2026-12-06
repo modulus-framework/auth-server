@@ -7,6 +7,7 @@ public static class KeyRecordsErasure
 {
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep(ErasureStepNames.KeyRecords,
     [
+        new("keys.platform_key_approvals", ["id"]),
         new("keys.key_events", ["id"]),
         new("keys.key_versions", ["id"]),
     ]);

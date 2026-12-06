@@ -208,7 +208,7 @@ public sealed class RotateKeysHandler(
 
 /// <summary>
 /// FR-KEY-004: emergency revocation of an organization's key. Needs step-up and a reason. The key is Revoked at once and leaves the JWKS; revoking the Active key activates a fresh one in the same transaction.
-/// Platform-level keys (second approver) do not exist yet. Audit and the security event commit with the change.
+/// Keys of the Platform Organization are refused here: they need a request and a second approver (G-44). Audit and the security event commit with the change.
 /// </summary>
 public sealed record RevokeKeyCommand(string Kid, string? Reason, bool SignOutEveryone = false) : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<KeyVersionDto>, IRequiresStepUp
 {
@@ -222,23 +222,22 @@ public sealed record RevokeKeyCommand(string Kid, string? Reason, bool SignOutEv
 }
 
 public sealed class RevokeKeyHandler(
-    KeyService keys,
+    IPlatformCaller platform,
     IKeyStore store,
-    IKeyActivation activation,
-    IKeyDirectory directory,
+    KeyRevoker revoker,
     IOrganizationContextAccessor context,
-    IEventOutbox outbox,
-    IClock clock,
-    ICurrentActor actor,
-    IPermissionAuthorizer authorizer,
-    Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut sessions,
-    Synvro.Modules.Protocol.Contracts.IOrganizationTokenRevoker tokens,
-    ICorrelationContext correlation) : ICommandHandler<RevokeKeyCommand, KeyVersionDto>
+    IPermissionAuthorizer authorizer) : ICommandHandler<RevokeKeyCommand, KeyVersionDto>
 {
     public async Task<Result<KeyVersionDto>> HandleAsync(RevokeKeyCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId;
+        if (await platform.IsPlatformCallerAsync(cancellationToken))
+        {
+            // G-44 (owner decision 2026-12-06): no single-person revocation of a platform key. The platform's own keys go through a request and a second approver.
+            return Result.Failure<KeyVersionDto>(Error.Conflict("organization.platform_protected", "Keys of the Platform Organization are revoked by a request that a second platform owner approves."));
+        }
+
         if (command.SignOutEveryone && !await authorizer.IsAllowedAsync("session.revoke_all", cancellationToken))
         {
             return Result.Failure<KeyVersionDto>(Error.Forbidden("authz.denied", "Signing everyone out needs the permission session.revoke_all."));
@@ -251,11 +250,27 @@ public sealed class RevokeKeyHandler(
         }
 
         var key = (await store.ListAllAsync(organization.Value, cancellationToken)).FirstOrDefault(k => k.Kid == command.Kid);
-        if (key is null)
-        {
-            return Result.Failure<KeyVersionDto>(Error.NotFound("key.not_found", "No such key."));
-        }
+        return key is null
+            ? Result.Failure<KeyVersionDto>(Error.NotFound("key.not_found", "No such key."))
+            : await revoker.RevokeAsync(organization, key, reason, command.SignOutEveryone, cancellationToken);
+    }
+}
 
+/// <summary>The revocation of one key of the current organization, shared by the ordinary route and by the approval of a platform key (FR-KEY-004). The caller has checked permission, reason and existence.</summary>
+public sealed class KeyRevoker(
+    KeyService keys,
+    IKeyActivation activation,
+    IKeyDirectory directory,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut sessions,
+    Synvro.Modules.Protocol.Contracts.IOrganizationTokenRevoker tokens,
+    ICorrelationContext correlation)
+{
+    public async Task<Result<KeyVersionDto>> RevokeAsync(OrganizationId organization, KeyVersionDto key, string reason, bool signOutEveryone, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
         if (key.State is not (KeyStates.Active or KeyStates.Retiring))
         {
             return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
@@ -276,19 +291,19 @@ public sealed class RevokeKeyHandler(
             }
         }
 
-        if (command.SignOutEveryone)
+        if (signOutEveryone)
         {
             // First, so a failure leaves the key as it was and the request can be repeated; signing out too much is the safe side of a race.
             await sessions.SignOutAllAsync(organization.Value, cancellationToken);
             await tokens.QueueSignOutAsync(organization.Value, cancellationToken);
         }
 
-        if (!await activation.RevokeAsync(organization.Value, command.Kid, reason, replacement, now, cancellationToken))
+        if (!await activation.RevokeAsync(organization.Value, key.Kid, reason, replacement, now, cancellationToken))
         {
             return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
         }
 
-        await outbox.EnqueueAsync(EventEnvelope.Create(KeyEventTypes.Revoked, organization, correlation.Id, actor.Actor, new KeyRevoked(command.Kid, reason, replacement?.Kid, command.SignOutEveryone), clock), cancellationToken);
+        await outbox.EnqueueAsync(EventEnvelope.Create(KeyEventTypes.Revoked, organization, correlation.Id, actor.Actor, new KeyRevoked(key.Kid, reason, replacement?.Kid, signOutEveryone), clock), cancellationToken);
         directory.Invalidate(organization.Value);
         return Result.Success(key with { State = KeyStates.Revoked, RevokedAt = now, RevokedReason = reason });
     }
@@ -428,5 +443,178 @@ public sealed class RevokeTenantKeyHandler(
 
         directory.Invalidate(command.TargetOrganizationId);
         return Result.Success(key with { State = KeyStates.Revoked, RevokedAt = now, RevokedReason = reason });
+    }
+}
+
+/// <summary>An open or settled request to revoke a key of the Platform Organization (FR-KEY-004, AS-KEY-14..17).</summary>
+public sealed record PlatformKeyApproval(Guid Id, Guid OrganizationId, string Kid, string Reason, bool SignOutEveryone, Guid RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset ExpiresAt, string Status, Guid? ApprovedBy);
+
+/// <summary>What a request returns: the id the second platform owner repeats the call with, and when it lapses.</summary>
+public sealed record PlatformKeyApprovalDto(Guid ApprovalId, string Kid, DateTimeOffset RequestedAt, DateTimeOffset ExpiresAt);
+
+/// <summary>Storage of the requests, inside the running command's unit of work so a request, its approval, the revocation and the audit record commit or fail together.</summary>
+public interface IPlatformKeyApprovals
+{
+    /// <summary>Opens a request; lapsed ones for the key are closed first. Null when one is still open for the key.</summary>
+    Task<Guid?> RequestAsync(Guid organizationId, string kid, string reason, bool signOutEveryone, Guid requestedBy, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
+
+    Task<PlatformKeyApproval?> FindAsync(Guid organizationId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Marks a Pending, unexpired request Approved by someone other than the requester. False when it no longer is.</summary>
+    Task<bool> ApproveAsync(Guid organizationId, Guid id, Guid approver, DateTimeOffset now, CancellationToken cancellationToken);
+}
+
+/// <summary>The window in which the second platform owner must confirm (FR-KEY-004: 15 minutes).</summary>
+public static class PlatformKeyApprovalPolicy
+{
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
+}
+
+/// <summary>Who may ask for or approve a revocation of a platform key: a caller acting on the platform who holds <c>platform-owner</c> now, read from the role itself and not from the token.</summary>
+public sealed class PlatformKeyOwnerCheck(IPlatformCaller platform, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource roles, IOrganizationContextAccessor context, ICurrentActor actor)
+{
+    /// <returns>The caller's user id when they are a platform owner acting on the platform; otherwise null.</returns>
+    public async Task<Guid?> OwnerAsync(CancellationToken cancellationToken)
+    {
+        if (!await platform.IsPlatformCallerAsync(cancellationToken) || actor.Actor.Id is not { } caller || context.Current is not { } current)
+        {
+            return null;
+        }
+
+        return await roles.RoleOfAsync(current.OrganizationId.Value, caller, cancellationToken) == "platform-owner" ? caller : null;
+    }
+}
+
+/// <summary>FR-KEY-004, AS-KEY-14: a platform owner asks to revoke a key of the Platform Organization. Nothing is revoked until a different platform owner approves.</summary>
+public sealed record RequestPlatformKeyRevocationCommand(string Kid, string? Reason, bool SignOutEveryone = false)
+    : ICommand<PlatformKeyApprovalDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<PlatformKeyApprovalDto>, IRequiresStepUp
+{
+    string IPermissionGuarded.Permission => "key.revoke";
+
+    string IAuditedCommand.AuditAction => "key.revoke_request";
+
+    AuditDetails IAuditedCommand<PlatformKeyApprovalDto>.Audit(PlatformKeyApprovalDto response, OrganizationId? organization) => AuditDetails.On("key", Kid);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
+}
+
+public sealed class RequestPlatformKeyRevocationHandler(
+    PlatformKeyOwnerCheck owners,
+    IKeyStore store,
+    IPlatformKeyApprovals approvals,
+    IOrganizationContextAccessor context,
+    IPermissionAuthorizer authorizer,
+    IClock clock) : ICommandHandler<RequestPlatformKeyRevocationCommand, PlatformKeyApprovalDto>
+{
+    public async Task<Result<PlatformKeyApprovalDto>> HandleAsync(RequestPlatformKeyRevocationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await owners.OwnerAsync(cancellationToken) is not { } caller)
+        {
+            return Result.Failure<PlatformKeyApprovalDto>(Error.Forbidden("authz.denied", "Only a platform owner may ask for this."));
+        }
+
+        if (command.SignOutEveryone && !await authorizer.IsAllowedAsync("session.revoke_all", cancellationToken))
+        {
+            return Result.Failure<PlatformKeyApprovalDto>(Error.Forbidden("authz.denied", "Signing everyone out needs the permission session.revoke_all."));
+        }
+
+        var reason = command.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > RotateKeysHandler.MaxReasonLength)
+        {
+            return Result.Failure<PlatformKeyApprovalDto>(Error.Validation("key.reason_required", $"A reason of 1 to {RotateKeysHandler.MaxReasonLength} characters is required."));
+        }
+
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var key = (await store.ListAllAsync(organization, cancellationToken)).FirstOrDefault(k => k.Kid == command.Kid);
+        if (key is null)
+        {
+            return Result.Failure<PlatformKeyApprovalDto>(Error.NotFound("key.not_found", "No such key."));
+        }
+
+        if (key.State is not (KeyStates.Active or KeyStates.Retiring))
+        {
+            return Result.Failure<PlatformKeyApprovalDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
+        }
+
+        var now = clock.UtcNow;
+        var expires = now + PlatformKeyApprovalPolicy.Window;
+        return await approvals.RequestAsync(organization, command.Kid, reason, command.SignOutEveryone, caller, now, expires, cancellationToken) is { } id
+            ? Result.Success(new PlatformKeyApprovalDto(id, command.Kid, now, expires))
+            : Result.Failure<PlatformKeyApprovalDto>(Error.Conflict("approval.already_open", "A request for this key is already open."));
+    }
+}
+
+/// <summary>FR-KEY-004, AS-KEY-15, AS-KEY-16: a different platform owner confirms with step-up; the key is revoked with the reason and the sign-out option of the request, in the same transaction.</summary>
+public sealed record ApprovePlatformKeyRevocationCommand(string Kid, Guid ApprovalId)
+    : ICommand<KeyVersionDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<KeyVersionDto>, IRequiresStepUp
+{
+    string IPermissionGuarded.Permission => "key.revoke";
+
+    string IAuditedCommand.AuditAction => "key.revoke";
+
+    AuditDetails IAuditedCommand<KeyVersionDto>.Audit(KeyVersionDto response, OrganizationId? organization) => AuditDetails.On("key", Kid);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
+}
+
+public sealed class ApprovePlatformKeyRevocationHandler(
+    PlatformKeyOwnerCheck owners,
+    IKeyStore store,
+    IPlatformKeyApprovals approvals,
+    KeyRevoker revoker,
+    IOrganizationContextAccessor context,
+    IPermissionAuthorizer authorizer,
+    IClock clock) : ICommandHandler<ApprovePlatformKeyRevocationCommand, KeyVersionDto>
+{
+    public async Task<Result<KeyVersionDto>> HandleAsync(ApprovePlatformKeyRevocationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await owners.OwnerAsync(cancellationToken) is not { } caller)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Forbidden("authz.denied", "Only a platform owner may approve this."));
+        }
+
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId;
+        var request = await approvals.FindAsync(organization.Value, command.ApprovalId, cancellationToken);
+        if (request is null || request.Kid != command.Kid)
+        {
+            return Result.Failure<KeyVersionDto>(Error.NotFound("approval.not_found", "No such request for this key."));
+        }
+
+        if (request.RequestedBy == caller)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Forbidden("approval.same_person", "A different platform owner must approve the request."));
+        }
+
+        var now = clock.UtcNow;
+        if (request.Status != "Pending")
+        {
+            return Result.Failure<KeyVersionDto>(Error.Conflict("approval.not_pending", "The request was already used or closed."));
+        }
+
+        if (request.ExpiresAt <= now)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Conflict("approval.expired", "The request has lapsed; ask again."));
+        }
+
+        if (request.SignOutEveryone && !await authorizer.IsAllowedAsync("session.revoke_all", cancellationToken))
+        {
+            return Result.Failure<KeyVersionDto>(Error.Forbidden("authz.denied", "Signing everyone out needs the permission session.revoke_all."));
+        }
+
+        var key = (await store.ListAllAsync(organization.Value, cancellationToken)).FirstOrDefault(k => k.Kid == command.Kid);
+        if (key is null)
+        {
+            return Result.Failure<KeyVersionDto>(Error.NotFound("key.not_found", "No such key."));
+        }
+
+        if (!await approvals.ApproveAsync(organization.Value, request.Id, caller, now, cancellationToken))
+        {
+            return Result.Failure<KeyVersionDto>(Error.Conflict("approval.not_pending", "The request was already used or closed."));
+        }
+
+        // A failure here rolls the approval back with everything else.
+        return await revoker.RevokeAsync(organization, key, request.Reason, request.SignOutEveryone, cancellationToken);
     }
 }

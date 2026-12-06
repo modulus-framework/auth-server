@@ -30,7 +30,7 @@ public partial class ErasureDataTests(PostgresFixture pg)
     /// <summary>Erased after the secrets and keys are destroyed (task E006): the key records, and module 001's own rows at completion.</summary>
     private static readonly string[] ErasedAtCompletion =
     [
-        "keys.key_versions", "keys.key_events",
+        "keys.key_versions", "keys.key_events", "keys.platform_key_approvals",
         "organizations.organization_domains", "organizations.provisioning_runs", "organizations.owner_invitations", "organizations.owner_recoveries", "organizations.erasure_steps",
     ];
 
