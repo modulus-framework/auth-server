@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Compose alert delivery check (FR-AUD-002 and the alert rules of deploy/prometheus): a real Prometheus loads the rule files as shipped and scrapes the real hosts, a real
-Alertmanager mails what fires to the development mail catcher, and three faults are made for real:
+Alertmanager mails what fires to the development mail catcher, and four faults are made for real:
 
  1. An event that has waited an hour is written into the outbox: OutboxLag (AS-OPS-03).
  2. Valkey is stopped and a request is rate limited: RateLimitCountersUnavailable and ReadinessFailing (AS-OPS-03).
  3. A stored audit record is changed with the database owner's rights, in this throwaway database, and the worker is restarted: AuditChainBreak.
+ 4. A sign-out of everyone an hour old is left pending and the table the sweep revokes in is renamed, so the sweep fails on every run: SignOutSweepStalled (AS-SES-31).
 
 Before the faults, both hosts must be scraped, every rule must be loaded and healthy, the metrics the operations rules read must be there under those names, and none of these alerts may be
-firing or mailed. PlatformAdminChanged must be mailed too: first-run setup creates the platform owner. Only these five alerts are shown to be delivered; the others are tested with
+firing or mailed. PlatformAdminChanged must be mailed too: first-run setup creates the platform owner. Only these six alerts are shown to be delivered; the others are tested with
 promtool on made-up series, and the application's tests show that their metrics are counted.
 It proves nothing about any production monitoring. Standard library only; COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. It removes the stack's volumes.
 """
@@ -103,7 +104,7 @@ def scenario(base):
         wait("the metric " + metric, lambda: prometheus("query?query=" + urllib.parse.quote(metric))["result"], 150)
     # Counters must have been scraped at zero before a fault, or increase() cannot see them rise.
     time.sleep(12)
-    for alert in ("RateLimitCountersUnavailable", "AuditChainBreak", "OutboxLag", "ReadinessFailing"):
+    for alert in ("RateLimitCountersUnavailable", "AuditChainBreak", "OutboxLag", "ReadinessFailing", "SignOutSweepStalled"):
         check(alert not in firing() and not mailed(alert), f"{alert} must be quiet before its fault is made")
     print(f"monitoring is connected: 2 targets up, {len(expected)} rules healthy; firing before the faults: {sorted(firing()) or 'nothing'}")
 
@@ -134,6 +135,13 @@ def scenario(base):
     wait("AuditChainBreak by mail", lambda: mailed("AuditChainBreak"), 180)
     print("delivered: AuditChainBreak")
 
+    # Fault 4: a sign-out of everyone from an hour ago is pending and the sweep cannot finish (the table it revokes in is gone), so it fails on every run and the row stays pending (AS-SES-30, AS-SES-31).
+    check(not mailed("SignOutSweepStalled"), "SignOutSweepStalled must not have been sent before the fault")
+    sql("insert into sessions.organization_sign_outs (organization_id, valid_from) select id, now() - interval '1 hour' from organizations.organizations where slug = 'platform'")
+    sql("alter table protocol.oidc_authorizations rename to oidc_authorizations_broken_by_alert_check")
+    wait("SignOutSweepStalled by mail", lambda: mailed("SignOutSweepStalled"), 240)
+    print("delivered: SignOutSweepStalled")
+
 
 def main():
     environment = DIRECTORY / ".env"
@@ -148,7 +156,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}")
-        print("OK: a real Prometheus ran the shipped rules against the real hosts, and a real Alertmanager mailed PlatformAdminChanged (first-run setup), OutboxLag (an old event), RateLimitCountersUnavailable and ReadinessFailing (Valkey stopped) and AuditChainBreak (a record changed)")
+        print("OK: a real Prometheus ran the shipped rules against the real hosts, and a real Alertmanager mailed PlatformAdminChanged (first-run setup), OutboxLag (an old event), RateLimitCountersUnavailable and ReadinessFailing (Valkey stopped), AuditChainBreak (a record changed) and SignOutSweepStalled (a sweep that cannot finish)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
