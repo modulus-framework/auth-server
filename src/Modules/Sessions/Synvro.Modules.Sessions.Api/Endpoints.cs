@@ -78,11 +78,18 @@ public static class SessionEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
-        app.MapPost("/admin/v1/organizations/{organizationId:guid}/sessions:revoke-all", async (Guid organizationId, SignOutRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        app.MapPost("/admin/v1/organizations/{organizationId:guid}/sessions:revoke-all", async (Guid organizationId, SignOutRequest? body, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
-                return NoOrganization();
+                // Another organization: only a caller acting on the platform may name it (FR-SES-013, AS-SES-27); anyone else is told it does not exist.
+                if (!await platform.IsPlatformCallerAsync(ct))
+                {
+                    return NoOrganization();
+                }
+
+                var tenant = await bus.SendAsync(new SignOutTenantCommand(organizationId, body?.Reason), ct);
+                return tenant.IsFailure ? ProblemResults.From(tenant.Error) : Results.Ok(new { sessions = tenant.Value.Sessions, tokenFamilies = tenant.Value.TokenFamilies });
             }
 
             var result = await bus.SendAsync(new SignOutOrganizationCommand(body?.Reason), ct);

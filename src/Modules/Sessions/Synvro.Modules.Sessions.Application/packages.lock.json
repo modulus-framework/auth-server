@@ -26,6 +26,13 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
         }
       },
+      "synvro.modules.platformbootstrap.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
       "synvro.modules.protocol.contracts": {
         "type": "Project",
         "dependencies": {

@@ -20,7 +20,7 @@ During an incident, an authorized administrator ends, in one action, every sign-
 | 5 | Audit | One record for the command with counts, not one per session (every record takes the organization's chain lock). This differs from the per-session records of today's paths. |
 
 ## As built (2026-12-06)
-- Own organization only: a platform owner has the role in the platform organization alone, and the product has no cross-organization session path, so **a platform owner cannot yet sign out a tenant** (question 1 not met). The permission is held by organization owners and security administrators.
+- Own organization only at first; **since 2026-12-06 a platform owner may name another organization** (AS-SES-27, permission `session.revoke_tenant`, same route, 404 for anyone not on the platform, 409 for the Platform Organization, record in both trails). Tested with fakes for the platform checks (handler and trail), the existence check on real PostgreSQL, and the unchanged 404 of the end-to-end tests; **not driven end to end with a real platform owner or on the Compose stack**.
 - The sweep runs inside the request, not in a Worker job (question 4): the time gate is what is immediate, the sweep only tidies. A very large organization makes the request slow; repeating it is safe.
 - One audit record, without counts (the record holds ids only); the counts are in the response.
 - Not covered: access tokens an application verifies offline (up to 10 minutes), `userinfo` for tokens already issued, machine clients.

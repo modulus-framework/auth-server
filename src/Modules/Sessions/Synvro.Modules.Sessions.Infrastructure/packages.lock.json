@@ -58,6 +58,13 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
         }
       },
+      "synvro.modules.platformbootstrap.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
       "synvro.modules.protocol.contracts": {
         "type": "Project",
         "dependencies": {
@@ -71,6 +78,7 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
+          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
           "Synvro.Modules.Sessions.Contracts": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
