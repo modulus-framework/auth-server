@@ -2,12 +2,12 @@
 
 For the **web agent** (for example Codex). Read `AGENTS.md` first. Scope is specs **017 (Identity Console)** and **018 (Account Portal)** only. Everything here is derived from those specs, ADR-007, the OpenAPI contracts and the security baseline; where this brief is silent, ask before inventing.
 
-## Where it stands (2026-11-26)
-- **Console:** dashboard (statistics not built), organizations (list, suspend), users (list) and organization settings. It runs against the real BFF, on the Platform Organization's host and on each tenant's host.
-- **Account Portal:** a shell only; `/account/v1` and its BFF are not built.
-- **Shared:** the client is generated from the contracts; regenerate after any contract change (nothing checks this automatically yet, and CI runs no web step).
+## Where it stands (2026-12-06)
+- **Console** (`console/`): 15 screens, all against the real BFF: dashboard, organizations and their settings, users, applications, roles, keys, audit, notifications, platform administrators, safeguards (legal hold, owner recovery), system client secrets, settings. Checked in Chromium by `compose-console-check.py --browser` (direct, and behind Nginx); the HTTP check also runs behind HAProxy. Not built, so not in the UI: dashboard statistics, units and groups, identity providers, devices and device-lock policy, webhooks and reports (spec 017 lists them).
+- **Account Portal** (`account/`): six of the ten R1 sections have screens and a backend: profile, password, two-step verification, sessions, consents, login history. Still "not available yet" in the UI: devices, linked accounts, data export and account deletion request. The backend check (`compose-account-check.py`) covers the password change; the other screens are covered by unit tests only, not by a browser run.
+- **Shared** (`shared/`): the API client is generated from the contracts with `npm run generate:api` in `shared`. Regenerate after any contract change. The CI job `web` runs the tests, type checks and builds, but not a check that the generated code is current.
 - Code that copies a `Request` must use `rebuildRequest` from `@synvro/shared/api` (see `NOTES.md`, 2026-11-26).
-- The text below is the original brief. Its rules still apply; where it describes the backend as unbuilt, it is out of date.
+- The text below is the original brief. Its rules still apply; where it describes the backend or a screen as unbuilt, it is out of date. The status above is the current one.
 
 ## What you are building
 Two static single-page apps, plus a shared package:
