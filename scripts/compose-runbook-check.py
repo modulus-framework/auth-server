@@ -134,11 +134,14 @@ def scenario(base):
     # As the application's login, which is what an operator of the production definition has to use: the database owner sees no rows there.
     listed = sql(statements[0], "synvro_app")
     check(event in listed and "RehearsedFailure" in listed, f"the runbook's first query must show the dead letter, it shows: {listed[-300:]}")
-    worker = [CLI, "exec", container("worker"), "dotnet", "/app/Synvro.Host.Worker.dll", "requeue-dead-letter", event]
+    operator = sql("select user_ref from platform.platform_admins where status='Active' order by created_at limit 1")
+    check(operator, "no active platform administrator to name as the operator")
+    worker = [CLI, "exec", container("worker"), "dotnet", "/app/Synvro.Host.Worker.dll", "requeue-dead-letter", event, "--operator", operator]
     requeued = subprocess.run(worker, capture_output=True, text=True)
     check(requeued.returncode == 0, f"requeue-dead-letter exited {requeued.returncode}: {requeued.stdout} {requeued.stderr}")
     check(subprocess.run(worker, capture_output=True, text=True).returncode == 1, "a second requeue of an event that is no longer dead must be refused")
     check(sql(f"select count(*) from audit.audit_events where action='outbox.dead_letter.requeue' and target_id='{event}'") == "1", "the requeue must be in the audit trail exactly once")
+    check(sql(f"select actor_id from audit.audit_events where action='outbox.dead_letter.requeue' and target_id='{event}'") == operator, "the requeue must name the operator")
     wait("the event dispatched again", lambda: sql(f"select state from core.outbox_messages where id='{event}'") == "Dispatched")
     check(sql(f"select count(*) from core.consumed_events where event_id='{event}'") == done_before, "a consumer that had handled the event must not handle it again")
     print("rehearsed: dead letter drain (listed, put back by the command, audited, dispatched, not handled twice)")

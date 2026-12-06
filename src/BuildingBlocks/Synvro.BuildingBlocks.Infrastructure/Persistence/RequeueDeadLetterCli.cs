@@ -4,7 +4,7 @@ using Npgsql;
 namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
 
 /// <summary>
-/// The operator's command of the Worker image (FR-OPS-004): <c>requeue-dead-letter &lt;message-id&gt;</c>. It puts one given-up event back and records that in the audit chain. Exit code 0: done.
+/// The operator's command of the Worker image (FR-OPS-004): <c>requeue-dead-letter &lt;message-id&gt; --operator &lt;user-id&gt;</c>. It puts one given-up event back and records that in the audit chain. Exit code 0: done.
 /// 1: refused or failed, with the reason. 2: arguments or settings are missing.
 /// </summary>
 public static class RequeueDeadLetterCli
@@ -22,7 +22,7 @@ public static class RequeueDeadLetterCli
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        if (arguments.Count != 1 || !Guid.TryParse(arguments[0], out var id))
+        if (arguments.Count != 3 || arguments[1] != "--operator" || !Guid.TryParse(arguments[0], out var id) || !Guid.TryParse(arguments[2], out var operatorId))
         {
             await error.WriteLineAsync(Usage);
             return 2;
@@ -38,11 +38,14 @@ public static class RequeueDeadLetterCli
         try
         {
             await using var database = NpgsqlDataSource.Create(configuration[DatabaseSetting]!);
-            switch (await OutboxRequeue.RunAsync(database, id, DateTimeOffset.UtcNow, cancellationToken))
+            switch (await OutboxRequeue.RunAsync(database, id, operatorId, DateTimeOffset.UtcNow, cancellationToken))
             {
                 case RequeueOutcome.Requeued:
                     await output.WriteLineAsync($"Event {id:D} is pending again with its attempts cleared. The act is recorded in the audit trail.");
                     return 0;
+                case RequeueOutcome.UnknownOperator:
+                    await error.WriteLineAsync("Stopped: the operator is not an active platform administrator; nothing was changed.");
+                    return 1;
                 case RequeueOutcome.NotDeadLettered:
                     await error.WriteLineAsync($"Stopped: event {id:D} is not dead-lettered; nothing was changed.");
                     return 1;

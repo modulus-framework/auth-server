@@ -28,6 +28,18 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
         return id;
     }
 
+    private async Task<Guid> OperatorAsync(string status = "Active")
+    {
+        var userRef = Guid.CreateVersion7();
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand("INSERT INTO platform.platform_admins (id, user_ref, role, status) VALUES (@id, @u, 'platform-owner', @s)", c);
+        cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        cmd.Parameters.AddWithValue("u", userRef);
+        cmd.Parameters.AddWithValue("s", status);
+        await cmd.ExecuteNonQueryAsync();
+        return userRef;
+    }
+
     private async Task<(string State, int Attempts, string? Error, bool Due)> RowAsync(Guid id)
     {
         await using var c = await pg.Migrator.OpenConnectionAsync();
@@ -60,11 +72,37 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
         var org = Guid.CreateVersion7();
         var id = await InsertAsync("DeadLettered", org);
 
-        Assert.Equal(RequeueOutcome.Requeued, await OutboxRequeue.RunAsync(pg.App, id, DateTimeOffset.UtcNow, default));
+        var op = await OperatorAsync();
+        Assert.Equal(RequeueOutcome.Requeued, await OutboxRequeue.RunAsync(pg.App, id, op, DateTimeOffset.UtcNow, default));
 
         Assert.Equal(("Pending", 0, null, true), await RowAsync(id));
         var record = Assert.Single(await AuditAsync(id));
-        Assert.Equal((org.ToString(), OutboxRequeue.AuditAction, "outbox_message", "system"), (record.Scope, record.Action, record.TargetType, record.ActorType));
+        Assert.Equal((org.ToString(), OutboxRequeue.AuditAction, "outbox_message", "platform_admin"), (record.Scope, record.Action, record.TargetType, record.ActorType));
+        Assert.Equal(op.ToString(), await ActorIdAsync(id));
+    }
+
+    private async Task<string?> ActorIdAsync(Guid target)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand("SELECT actor_id FROM audit.audit_events WHERE target_id = @t", c);
+        cmd.Parameters.AddWithValue("t", target.ToString());
+        return Convert.ToString(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Theory]
+    [Trait("AS", "AS-OPS-DLQ-07")]
+    [InlineData("unknown")]
+    [InlineData("Disabled")]
+    [InlineData("Invited")]
+    public async Task Only_an_active_platform_administrator_may_requeue_and_otherwise_nothing_changes_or_is_audited(string kind)
+    {
+        var id = await InsertAsync("DeadLettered", Guid.CreateVersion7());
+        var op = kind == "unknown" ? Guid.CreateVersion7() : await OperatorAsync(kind);
+
+        Assert.Equal(RequeueOutcome.UnknownOperator, await OutboxRequeue.RunAsync(pg.App, id, op, DateTimeOffset.UtcNow, default));
+
+        Assert.Equal(("DeadLettered", 8, "boom", false), await RowAsync(id));
+        Assert.Empty(await AuditAsync(id));
     }
 
     [Fact]
@@ -73,7 +111,7 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
     {
         var id = await InsertAsync("DeadLettered", null);
 
-        Assert.Equal(RequeueOutcome.Requeued, await OutboxRequeue.RunAsync(pg.App, id, DateTimeOffset.UtcNow, default));
+        Assert.Equal(RequeueOutcome.Requeued, await OutboxRequeue.RunAsync(pg.App, id, await OperatorAsync(), DateTimeOffset.UtcNow, default));
 
         Assert.Equal("platform", Assert.Single(await AuditAsync(id)).Scope);
     }
@@ -86,7 +124,7 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
     {
         var id = await InsertAsync(state, Guid.CreateVersion7(), attempts: 3, error: null);
 
-        Assert.Equal(RequeueOutcome.NotDeadLettered, await OutboxRequeue.RunAsync(pg.App, id, DateTimeOffset.UtcNow, default));
+        Assert.Equal(RequeueOutcome.NotDeadLettered, await OutboxRequeue.RunAsync(pg.App, id, await OperatorAsync(), DateTimeOffset.UtcNow, default));
 
         Assert.Equal((state, 3, null, false), await RowAsync(id));
         Assert.Empty(await AuditAsync(id));
@@ -98,7 +136,7 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
     {
         var id = Guid.CreateVersion7();
 
-        Assert.Equal(RequeueOutcome.NotFound, await OutboxRequeue.RunAsync(pg.App, id, DateTimeOffset.UtcNow, default));
+        Assert.Equal(RequeueOutcome.NotFound, await OutboxRequeue.RunAsync(pg.App, id, await OperatorAsync(), DateTimeOffset.UtcNow, default));
 
         Assert.Empty(await AuditAsync(id));
     }
@@ -111,7 +149,7 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
         var one = await InsertAsync("DeadLettered", org);
         var other = await InsertAsync("DeadLettered", org);
 
-        await OutboxRequeue.RunAsync(pg.App, one, DateTimeOffset.UtcNow, default);
+        await OutboxRequeue.RunAsync(pg.App, one, await OperatorAsync(), DateTimeOffset.UtcNow, default);
 
         Assert.Equal(("DeadLettered", 8, "boom", false), await RowAsync(other));
     }
@@ -120,9 +158,10 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
     [Trait("AS", "AS-OPS-DLQ-06")]
     public async Task Two_operators_requeueing_at_once_requeue_it_once_and_audit_it_once()
     {
+        var op = await OperatorAsync();
         var id = await InsertAsync("DeadLettered", Guid.CreateVersion7());
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => OutboxRequeue.RunAsync(pg.App, id, DateTimeOffset.UtcNow, default)));
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => OutboxRequeue.RunAsync(pg.App, id, op, DateTimeOffset.UtcNow, default)));
 
         Assert.Equal(1, results.Count(r => r == RequeueOutcome.Requeued));
         Assert.Single(await AuditAsync(id));
