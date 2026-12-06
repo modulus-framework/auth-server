@@ -909,6 +909,37 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload->'data'->>'Kid' = @k", ("o", OrgA), ("k", revoked)));
     }
 
+    // G-44 owner decision: revoking stops the use of a key and never destroys it. The wrapped data key and its vault reference stay, no 'destroyed' event is written, and no route reaches the Destroyed state.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-13")]
+    public async Task Revoking_an_encryption_key_keeps_its_material_and_does_not_destroy_it()
+    {
+        var revoked = await EncryptionKidAsync(OrgA);
+        var wrapped = await ScalarStringAsync("SELECT wrapped_key FROM keys.key_versions WHERE kid = @k", ("k", revoked));
+        var vaultRef = await ScalarStringAsync("SELECT vault_ref FROM keys.key_versions WHERE kid = @k", ("k", revoked));
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{revoked}:revoke", new { reason = "data key exposed" })).StatusCode);
+
+        Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", revoked)));
+        Assert.Equal(wrapped, await ScalarStringAsync("SELECT wrapped_key FROM keys.key_versions WHERE kid = @k", ("k", revoked)));
+        Assert.Equal(vaultRef, await ScalarStringAsync("SELECT vault_ref FROM keys.key_versions WHERE kid = @k", ("k", revoked)));
+        Assert.Equal("", await ScalarStringAsync("SELECT destroyed_at::text FROM keys.key_versions WHERE kid = @k", ("k", revoked)));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM keys.key_events WHERE kid = @k AND event = 'destroyed'", ("k", revoked)));
+    }
+
+    // G-44 owner decision (migration 0006): the platform login changes the revocation columns of a key and nothing else, and deletes nothing.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-12")]
+    public async Task The_platform_login_can_update_only_the_revocation_columns_of_a_key()
+    {
+        Assert.Equal("true", await ScalarStringAsync("SELECT string_agg(DISTINCT has_column_privilege('synvro_platform', 'keys.key_versions', c, 'UPDATE')::text, ',') FROM unnest(ARRAY['state','revoked_at','revoked_reason','updated_at','row_version']) c"));
+        Assert.Equal("false", await ScalarStringAsync("SELECT string_agg(DISTINCT has_column_privilege('synvro_platform', 'keys.key_versions', c, 'UPDATE')::text, ',') FROM unnest(ARRAY['id','organization_id','kid','purpose','algorithm','public_jwk','vault_ref','wrapped_key','destroyed_at','retire_at','activate_at']) c"));
+        Assert.Equal("false", await ScalarStringAsync("SELECT has_table_privilege('synvro_platform', 'keys.key_versions', 'DELETE')::text"));
+        Assert.Equal("false", await ScalarStringAsync("SELECT (has_table_privilege('synvro_platform', 'keys.key_events', 'UPDATE') OR has_table_privilege('synvro_platform', 'keys.key_events', 'DELETE'))::text"));
+    }
+
     private async Task<string> EncryptionKidAsync(Guid org)
     {
         await _host.Services.GetRequiredService<KeyService>().EnsureAsync(org, default, KeyPurposes.Encryption);

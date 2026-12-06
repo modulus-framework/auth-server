@@ -1,6 +1,6 @@
 # Proposal: restore one organization's data
 
-**Status:** Proposed (2026-12-06), waiting for the owner (gap G-44). Nothing is built.
+**Status:** Option A (runbook and script) accepted by the owner on 2026-12-06. Selective database restoration is **not** part of G-44; an automated organization restore is a separate future requirement with its own design. Options B and C stay proposals.
 
 ## Problem
 The only restore is of the whole PostgreSQL and OpenBao (`compose-restore-check.py`, point in time). If one tenant loses data (wrong bulk deletion, a bad import, an administrator's mistake) the choices are to roll back every tenant or to do nothing. The product's `restore` of an organization (archive or delete undone, FR-RLM) restores a **state**, not rows.

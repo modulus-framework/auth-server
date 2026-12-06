@@ -1,6 +1,6 @@
 # Proposal: a second approver for keys of the Platform Organization
 
-**Status:** Proposed (2026-12-06), waiting for the owner (gap G-44). Nothing is built. Not a requirement until accepted and written into spec 006.
+**Status:** Accepted by the owner on 2026-12-06 ("two distinct platform owners; the initiator cannot approve their own request; record both identities, the target key, the operation, timestamps and the result"). Not built yet; to be written into spec 006 and built.
 
 ## Problem
 A platform owner can revoke a tenant's signing key alone (AS-KEY-12). Revoking a key of the **Platform Organization** is refused today, because one compromised or mistaken platform owner could then sign out every platform administrator and the Console, with nobody else involved. The same one-person risk applies to anything else that can end the platform's own access. The incident runbook for a leaked platform key therefore has no product path; it falls back to SQL outside the audit trail.
