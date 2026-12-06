@@ -280,7 +280,7 @@ public sealed class RevokeKeyHandler(
         {
             // First, so a failure leaves the key as it was and the request can be repeated; signing out too much is the safe side of a race.
             await sessions.SignOutAllAsync(organization.Value, cancellationToken);
-            await tokens.RevokeForPersonsAsync(organization.Value, cancellationToken);
+            await tokens.QueueSignOutAsync(organization.Value, cancellationToken);
         }
 
         if (!await activation.RevokeAsync(organization.Value, command.Kid, reason, replacement, now, cancellationToken))
@@ -417,7 +417,7 @@ public sealed class RevokeTenantKeyHandler(
         if (command.SignOutEveryone)
         {
             await sessions.SignOutAllAsync(command.TargetOrganizationId, cancellationToken);
-            await tokens.RevokeForPersonsAsync(command.TargetOrganizationId, cancellationToken);
+            await tokens.QueueSignOutAsync(command.TargetOrganizationId, cancellationToken);
         }
 
         var securityEvent = EventEnvelope.Create(KeyEventTypes.Revoked, new OrganizationId(command.TargetOrganizationId), correlation.Id, actor.Actor, new KeyRevoked(command.Kid, reason, replacement?.Kid, command.SignOutEveryone), clock);

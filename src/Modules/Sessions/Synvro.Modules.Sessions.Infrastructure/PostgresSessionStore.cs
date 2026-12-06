@@ -96,7 +96,8 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
         await using var cmd = new NpgsqlCommand("SELECT valid_from FROM sessions.organization_sign_outs WHERE organization_id = @org", connection, transaction);
         cmd.Parameters.AddWithValue("org", organizationId);
-        return await cmd.ExecuteScalarAsync(cancellationToken) is DateTimeOffset at ? at : null;
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? reader.GetFieldValue<DateTimeOffset>(0) : null;
     }
 
     public async Task<IReadOnlyList<SessionRecord>> ListOpenForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)

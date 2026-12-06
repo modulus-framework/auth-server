@@ -532,7 +532,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
             return Task.FromResult(1);
         }
 
-        public Task<int> RevokeForPersonsAsync(Guid organizationId, CancellationToken cancellationToken)
+        public Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken)
         {
             lock (TokenCalls) { TokenCalls.Add(organizationId); }
             return Task.FromResult(1);

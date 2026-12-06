@@ -31,7 +31,7 @@ public sealed record SignOutOrganizationCommand(string? Reason)
 
 /// <summary>
 /// The sign-out time is set first and is what makes it immediate: sessions, codes and refresh tokens of earlier sign-ins are refused from then on, and the admin API refuses the
-/// admin tokens of earlier sign-ins. The rest only tidies: sessions are ended and token families revoked, with back-channel logouts. After a failure the request is repeated.
+/// admin tokens of earlier sign-ins. The rest only tidies: sessions are ended and the back-channel logouts queued here; the token families are revoked by the Worker's sweep (AS-SES-28). After a failure the request is repeated.
 /// </summary>
 public sealed class SignOutOrganizationHandler(IOrganizationContextAccessor context, IOrganizationSessionSignOut sessions, IOrganizationTokenRevoker tokens)
     : ICommandHandler<SignOutOrganizationCommand, OrganizationSignedOut>
@@ -46,7 +46,7 @@ public sealed class SignOutOrganizationHandler(IOrganizationContextAccessor cont
 
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         var ended = await sessions.SignOutAllAsync(organization, cancellationToken);
-        var families = await tokens.RevokeForPersonsAsync(organization, cancellationToken);
+        var families = await tokens.QueueSignOutAsync(organization, cancellationToken);
         return Result.Success(new OrganizationSignedOut(ended, families));
     }
 }
@@ -114,7 +114,7 @@ public sealed class SignOutTenantHandler(
         }
 
         var ended = await sessions.SignOutAllAsync(command.TargetOrganizationId, cancellationToken);
-        var families = await tokens.RevokeForPersonsAsync(command.TargetOrganizationId, cancellationToken);
+        var families = await tokens.QueueSignOutAsync(command.TargetOrganizationId, cancellationToken);
         return Result.Success(new OrganizationSignedOut(ended, families));
     }
 }

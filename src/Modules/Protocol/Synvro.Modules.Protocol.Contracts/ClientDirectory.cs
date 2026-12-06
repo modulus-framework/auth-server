@@ -70,11 +70,21 @@ public interface IUserApplicationTokenRevoker
     Task<int> RevokeForUserAndApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken);
 }
 
-/// <summary>Ends every token family that a person's sign-in session produced in one organization (FR-SES-013), with the back-channel logouts of their sessions. Machine clients' tokens are not touched.</summary>
+/// <summary>
+/// The part of signing everyone out that needs the issuing process (FR-SES-013): the back-channel logouts of the sessions that are ending, signed with the organization's keys. It revokes nothing; the families
+/// are ended by <see cref="IOrganizationTokenSweep"/> in the Worker, and until then the sign-out gate already refuses what they hold.
+/// </summary>
 public interface IOrganizationTokenRevoker
 {
+    /// <summary>Queues the logouts and returns how many person token families are still to be revoked by the sweep (machine clients' are not counted).</summary>
+    Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken);
+}
+
+/// <summary>The Worker's part of signing everyone out (FR-SES-013, AS-SES-28): revokes the token families of people's sessions and their tokens. Machine clients' tokens are not touched. Idempotent.</summary>
+public interface IOrganizationTokenSweep
+{
     /// <summary>Returns how many families were revoked.</summary>
-    Task<int> RevokeForPersonsAsync(Guid organizationId, CancellationToken cancellationToken);
+    Task<int> SweepPersonsAsync(Guid organizationId, CancellationToken cancellationToken);
 }
 
 public interface IClientTokenRevoker

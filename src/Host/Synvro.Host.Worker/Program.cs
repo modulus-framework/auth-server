@@ -56,6 +56,9 @@ builder.Services.AddSynvroPlatformDependencies();
 builder.Services.AddSynvroPersistence(builder.Configuration.GetSection("Database")["ConnectionString"] ?? throw new InvalidOperationException("Setting 'Database:ConnectionString' is required."));
 builder.Services.AddSingleton<IOrganizationLister, PostgresOrganizationLister>();
 builder.Services.AddProtocolRetention();
+// Finishes a sign-out of everyone: revokes the token families of people's sessions (FR-SES-013, AS-SES-28). The request has already set the gate and queued the logouts.
+builder.Services.AddPersonTokenSweep();
+builder.Services.AddSignOutSweepJob();
 // The daily copies of every audit chain's head, outside the database, and the hourly check of every chain (FR-AUD-002). Without the folder no copies are written and both jobs say so.
 // Also the hourly deletion of client addresses past their period (FR-AUD-001).
 builder.Services.AddAuditJobs(

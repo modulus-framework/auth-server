@@ -49,7 +49,7 @@ public class SignOutTenantTests
             return Task.FromResult(3);
         }
 
-        public Task<int> RevokeForPersonsAsync(Guid organizationId, CancellationToken ct)
+        public Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken ct)
         {
             Revoked.Add(organizationId);
             return Task.FromResult(2);

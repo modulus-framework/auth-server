@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Sign out everyone in the organization
-         * @description For an incident. Needs step-up and a reason (1 to 500 characters, not stored in the audit trail). From now on no session, code, refresh token or admin token of a person who signed in before is accepted, and the open sessions and their token families end, with back-channel logouts. People can sign in again; machine clients' tokens are not touched. One audit record. Repeating it is safe. Access tokens that an application checks offline stay valid until they expire (10 minutes). A platform owner (permission `session.revoke_tenant`, step-up, acting on the Platform Organization) may name another organization in the path; the record then goes into the platform trail and the organization's, and the Platform Organization itself is refused (409). Anyone else naming another organization gets 404.
+         * @description For an incident. Needs step-up and a reason (1 to 500 characters, not stored in the audit trail). From now on no session, code, refresh token or admin token of a person who signed in before is accepted, and the open sessions end at once, the back-channel logouts are queued, and the token families end within seconds (the Worker's sweep, FR-SES-013; `tokenFamilies` is how many were still to be swept when the call returned). People can sign in again; machine clients' tokens are not touched. One audit record. Repeating it is safe. Access tokens that an application checks offline stay valid until they expire (10 minutes). A platform owner (permission `session.revoke_tenant`, step-up, acting on the Platform Organization) may name another organization in the path; the record then goes into the platform trail and the organization's, and the Platform Organization itself is refused (409). Anyone else naming another organization gets 404.
          */
         post: operations["signOutOrganization"];
         delete?: never;
@@ -822,6 +822,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         sessions: number;
+                        /** @description Token families of people's sessions still to be revoked by the Worker's sweep when the call returned. */
                         tokenFamilies: number;
                     };
                 };

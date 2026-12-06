@@ -107,7 +107,11 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
         return families.Count;
     }
 
-    public async Task<int> RevokeForPersonsAsync(Guid organizationId, CancellationToken cancellationToken)
+    /// <summary>
+    /// FR-SES-013, AS-SES-28: the request's part of signing everyone out. One logout for each (session, application) that holds a valid family of a person and registered an endpoint, signed here because the
+    /// keys and the issuer live in this process; nothing is revoked (the Worker's sweep does that, <see cref="IOrganizationTokenSweep"/>). Returns the families still to be swept.
+    /// </summary>
+    public async Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         if (context.Current is not { } current || current.OrganizationId.Value != organizationId)
         {
@@ -115,25 +119,16 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
         }
 
         // Families made under a person's sign-in session: the ones of machine clients have none.
-        var families = await db.Set<OidcAuthorization>().Where(a => a.SessionId != null && a.Status == OpenIddictConstants.Statuses.Valid)
-            .Select(a => new { a.Id, a.SessionId, ClientId = a.Application!.ClientId, a.Subject }).ToListAsync(cancellationToken);
-        foreach (var family in families)
+        var valid = db.Set<OidcAuthorization>().Where(a => a.SessionId != null && a.Status == OpenIddictConstants.Statuses.Valid);
+        var pending = await valid.CountAsync(cancellationToken);
+        var clients = await valid.Where(a => a.Subject != null && a.Application != null)
+            .Select(a => new { a.SessionId, ClientId = a.Application!.ClientId, a.Subject }).Distinct().ToListAsync(cancellationToken);
+        foreach (var session in clients.Where(f => f.ClientId is not null).GroupBy(f => f.SessionId!.Value))
         {
-            var text = family.Id.ToString();
-            if (await authorizations.FindByIdAsync(text, cancellationToken) is { } authorization)
-            {
-                await authorizations.TryRevokeAsync(authorization, cancellationToken);
-            }
-
-            await tokens.RevokeByAuthorizationIdAsync(text, cancellationToken);
+            await QueueBackchannelLogoutsAsync(current, session.Key, session.Select(f => (f.ClientId!, f.Subject!)).ToList(), cancellationToken);
         }
 
-        foreach (var session in families.Where(f => f.ClientId is not null && f.Subject is not null).GroupBy(f => f.SessionId!.Value))
-        {
-            await QueueBackchannelLogoutsAsync(current, session.Key, session.Select(f => (f.ClientId!, f.Subject!)).Distinct().ToList(), cancellationToken);
-        }
-
-        return families.Count;
+        return pending;
     }
 
     public async Task<int> RevokeForUserAndApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken)
