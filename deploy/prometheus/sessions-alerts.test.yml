@@ -1,0 +1,29 @@
+# promtool test rules sessions-alerts.test.yml
+rule_files:
+  - sessions-alerts.yml
+evaluation_interval: 1m
+tests:
+  # Nothing pending (0) and a sweep that catches up quickly raise nothing.
+  - interval: 1m
+    input_series:
+      - series: synvro_sessions_signout_sweep_oldest_pending_age_seconds
+        values: 0 30 0 0 0 0
+    alert_rule_test:
+      - {eval_time: 5m, alertname: SignOutSweepStalled, exp_alerts: []}
+
+  # A sign-out that stays pending past ten minutes fires, also when only one of two workers reports it.
+  - interval: 1m
+    input_series:
+      - series: synvro_sessions_signout_sweep_oldest_pending_age_seconds{instance="a"}
+        values: 0+0x12
+      - series: synvro_sessions_signout_sweep_oldest_pending_age_seconds{instance="b"}
+        values: 0+60x12
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SignOutSweepStalled, exp_alerts: []}
+      - eval_time: 11m
+        alertname: SignOutSweepStalled
+        exp_alerts:
+          - exp_labels: {severity: high}
+            exp_annotations:
+              summary: A sign-out of everyone has not been swept for ten minutes
+              description: People's token families of that organization are still valid, though the gate refuses what they hold. See worker log events "Sign-out sweep failed for organization" (they name the organization and the error type) and check that the worker runs.

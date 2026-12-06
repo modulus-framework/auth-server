@@ -11,6 +11,7 @@ rule_files:
   - /etc/prometheus/rules/platform-admin-alerts.yml
   - /etc/prometheus/rules/rate-limit-alerts.yml
   - /etc/prometheus/rules/refusal-audit-alerts.yml
+  - /etc/prometheus/rules/sessions-alerts.yml
 alerting:
   alertmanagers:
     - static_configs:

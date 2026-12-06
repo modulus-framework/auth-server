@@ -1,0 +1,15 @@
+# Alerts on the sign-out of everyone (FR-SES-013, AS-SES-31). The metrics come from the worker's /metrics (port 9464).
+# Load this file in your Prometheus (rule_files) and route the alerts with Alertmanager: Synvro sends nothing by itself.
+# The request has already refused everything signed in before the sign-out; the worker's sweep ends the token families that remain. This fires when it has not caught up.
+# Test: promtool test rules sessions-alerts.test.yml
+groups:
+  - name: synvro-sessions
+    rules:
+      # The oldest sign-out of everyone still waiting for the sweep is older than ten minutes (the sweep runs every 15 seconds).
+      - alert: SignOutSweepStalled
+        expr: max(synvro_sessions_signout_sweep_oldest_pending_age_seconds) > 600
+        labels:
+          severity: high
+        annotations:
+          summary: A sign-out of everyone has not been swept for ten minutes
+          description: People's token families of that organization are still valid, though the gate refuses what they hold. See worker log events "Sign-out sweep failed for organization" (they name the organization and the error type) and check that the worker runs.
