@@ -131,6 +131,7 @@ public sealed class AuditTargetTests
         // Keys and notifications
         yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");
         yield return Of(new RevokeKeyCommand("old-kid", "r"), Key("old-kid"), "key", "old-kid");
+        yield return Of(new RevokeTenantKeyCommand(Id, "old-kid", "r"), Key("old-kid"), "key", "old-kid");
         yield return Of(new PutEmailSettingsCommand(null!, 1), new EmailSettingsDto("smtp.example", 587, "StartTls", null, null, "a@example.com", null, true), "organization", Current);
         yield return Of(new PutTemplateCommand("some.key", "EN", new TemplateContent("s", "b", null)), new TemplateDto("some.key", "en", "s", "b", null, 2, false), "notification_template", "some.key/en");
     }
@@ -160,7 +161,7 @@ public sealed class AuditTargetTests
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "VerifyAuditChainCommand platform",
-        "RotateKeysCommand", "RevokeKeyCommand", "PutTemplateCommand",
+        "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "PutTemplateCommand",
     ];
 
     [Theory]

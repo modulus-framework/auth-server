@@ -90,13 +90,14 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
 
         string? algorithm = null;
         await using (var revoke = new NpgsqlCommand(
-            "UPDATE keys.key_versions SET state = 'Revoked', revoked_at = @now, revoked_reason = @reason, updated_at = @now, row_version = row_version + 1 WHERE kid = @kid AND state IN ('Active', 'Retiring') RETURNING algorithm",
+            "UPDATE keys.key_versions SET state = 'Revoked', revoked_at = @now, revoked_reason = @reason, updated_at = @now, row_version = row_version + 1 WHERE kid = @kid AND organization_id = @org AND state IN ('Active', 'Retiring') RETURNING algorithm",
             connection,
             transaction))
         {
             revoke.Parameters.AddWithValue("now", now);
             revoke.Parameters.AddWithValue("reason", reason);
             revoke.Parameters.AddWithValue("kid", kid);
+            revoke.Parameters.AddWithValue("org", organizationId);
             algorithm = (string?)await revoke.ExecuteScalarAsync(cancellationToken);
         }
 
@@ -109,7 +110,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         if (replacement is not null)
         {
             await using var insert = new NpgsqlCommand(
-                "INSERT INTO keys.key_versions (id, organization_id, kid, purpose, algorithm, state, public_jwk, vault_ref, activate_at, created_at, updated_at) SELECT @id, @org, @kid, 'signing', @alg, 'Active', @jwk::jsonb, @ref, @now, @now, @now WHERE NOT EXISTS (SELECT 1 FROM keys.key_versions WHERE state = 'Active' AND purpose = 'signing' AND algorithm = @alg)",
+                "INSERT INTO keys.key_versions (id, organization_id, kid, purpose, algorithm, state, public_jwk, vault_ref, activate_at, created_at, updated_at) SELECT @id, @org, @kid, 'signing', @alg, 'Active', @jwk::jsonb, @ref, @now, @now, @now WHERE NOT EXISTS (SELECT 1 FROM keys.key_versions WHERE organization_id = @org AND state = 'Active' AND purpose = 'signing' AND algorithm = @alg)",
                 connection,
                 transaction);
             insert.Parameters.AddWithValue("id", replacement.Id);
@@ -259,4 +260,25 @@ public sealed class SessionKeyActivation(Synvro.BuildingBlocks.Infrastructure.Pe
 
     public Task<bool> RevokeAsync(Guid organizationId, string kid, string reason, StoredKey? replacement, DateTimeOffset now, CancellationToken cancellationToken) =>
         PostgresKeyStore.RevokeCoreAsync(session.Connection, session.Transaction, organizationId, kid, reason, replacement, now, cancellationToken);
+}
+
+/// <summary>
+/// FR-KEY-004, AS-KEY-12: revokes a key of another organization inside the command's unit of work, so the audit records commit with it. Entering the platform scope (audited, ADR-002) makes the rest of
+/// the transaction run as <c>synvro_platform</c>, which sees every organization, so each statement names the organization itself; the audit records of the pipeline are written in the same scope.
+/// </summary>
+public sealed class PlatformKeyRevocation(Synvro.BuildingBlocks.Infrastructure.Persistence.IDbSession session, Synvro.BuildingBlocks.Infrastructure.Persistence.PlatformScope scope) : IPlatformKeyRevocation
+{
+    public async Task<bool> RevokeAsync(Guid organizationId, string kid, string reason, StoredKey? replacement, Synvro.BuildingBlocks.Application.Events.EventEnvelope securityEvent, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(securityEvent);
+        await scope.EnterAsync("key revocation of another organization", cancellationToken);
+
+        var revoked = await PostgresKeyStore.RevokeCoreAsync(session.Connection, session.Transaction, organizationId, kid, reason, replacement, now, cancellationToken);
+        if (revoked)
+        {
+            await Synvro.BuildingBlocks.Infrastructure.Persistence.StoreEvents.AppendAsync(session.Connection, session.Transaction, securityEvent.Type, organizationId, securityEvent.Actor, securityEvent.Data, securityEvent.CorrelationId, securityEvent.OccurredAt, cancellationToken);
+        }
+
+        return revoked;
+    }
 }

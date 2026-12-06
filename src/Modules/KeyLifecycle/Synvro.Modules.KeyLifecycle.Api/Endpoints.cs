@@ -31,8 +31,18 @@ public static class KeyEndpoints
         g.MapPost("/keys:rotate", async (Guid organizationId, RotateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RotateKeysCommand(body?.Reason, body?.Purpose, body?.Algorithm), ct)));
 
-        g.MapPost("/keys/{kid}:revoke", async (Guid organizationId, string kid, RevokeRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RevokeKeyCommand(kid, body?.Reason, body?.SignOutEveryone ?? false), ct)));
+        g.MapPost("/keys/{kid}:revoke", async (Guid organizationId, string kid, RevokeRequest? body, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (!NotOwn(ctx, organizationId))
+            {
+                return Map(await bus.SendAsync(new RevokeKeyCommand(kid, body?.Reason, body?.SignOutEveryone ?? false), ct));
+            }
+
+            // Another organization: only a caller acting on the platform may name it (AS-KEY-12); anyone else is told it does not exist.
+            return await platform.IsPlatformCallerAsync(ct)
+                ? Map(await bus.SendAsync(new RevokeTenantKeyCommand(organizationId, kid, body?.Reason, body?.SignOutEveryone ?? false), ct))
+                : NotFound();
+        });
 
         return app;
     }

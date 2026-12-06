@@ -541,7 +541,27 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
 
     private sealed class Admin : ICurrentActor
     {
-        public Synvro.BuildingBlocks.Application.Events.EventActor Actor { get; } = new("user", Guid.CreateVersion7());
+        public static volatile string Type = "user";
+
+        public static readonly Guid Id = Guid.CreateVersion7();
+
+        public Synvro.BuildingBlocks.Application.Events.EventActor Actor => new(Type, Id);
+    }
+
+    /// <summary>Stands in for modules 002 and 001: whether the caller acts on the platform, the role they hold, and which organizations exist.</summary>
+    private sealed class PlatformProbe : IPlatformCaller, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource, Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence
+    {
+        public volatile bool IsPlatform;
+
+        public volatile string? Role = "platform-owner";
+
+        public Task<bool> IsPlatformCallerAsync(CancellationToken cancellationToken) => Task.FromResult(IsPlatform);
+
+        public Task<string?> RoleOfAsync(Guid organizationId, Guid userRef, CancellationToken cancellationToken) => Task.FromResult(Role);
+
+        public Task<bool> ExistsAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(organizationId != Guid.Empty && organizationId != Unknown);
+
+        public static readonly Guid Unknown = Guid.CreateVersion7();
     }
 
     private sealed class Correlation : ICorrelationContext
@@ -565,6 +585,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
 
     private readonly Policy _policy = new();
     private readonly SignOutProbe _signOut = new();
+    private readonly PlatformProbe _platform = new();
     private IHost _host = null!;
 
     public async Task InitializeAsync()
@@ -582,6 +603,9 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<IPermissionAuthorizer>(_policy);
                     s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(_signOut);
                     s.AddSingleton<IOrganizationTokenRevoker>(_signOut);
+                    s.AddSingleton<IPlatformCaller>(_platform);
+                    s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platform);
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence>(_platform);
                     s.AddSingleton<IStepUpVerifier, StepUp>();
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();
@@ -780,6 +804,88 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(System.Net.HttpStatusCode.OK, (await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys/{kid}:revoke", new { reason = "leaked", signOutEveryone = true })).StatusCode);
     }
 
+    // AS-KEY-12: a platform owner revokes a key of another organization; one transaction holds the change, the event and both audit records.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-12")]
+    public async Task A_platform_owner_revokes_another_organizations_key_and_both_trails_record_it()
+    {
+        _policy.Granted.Add("key.revoke_tenant");
+        var kid = await KidInStateAsync("Active", OrgB);
+        _platform.IsPlatform = true;
+        Admin.Type = "platform_admin";
+        try
+        {
+            var platformTrail = await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.revoke'", ("o", OrgA));
+            var tenantTrail = await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.revoke'", ("o", OrgB));
+
+            var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgB}/keys/{kid}:revoke", new { reason = "tenant incident" });
+
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", ("o", OrgB)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.revoked' AND payload::text LIKE '%' || @k || '%'", ("o", OrgB), ("k", kid)));
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM keys.key_events WHERE organization_id = @o AND kid = @k AND event = 'revoked'", ("o", OrgB), ("k", kid)));
+            Assert.Equal(platformTrail + 1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.revoke'", ("o", OrgA)));
+            Assert.Equal(tenantTrail + 1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'key.revoke'", ("o", OrgB)));
+            Assert.DoesNotContain(_host.Services.GetRequiredService<IKeyStore>().ListPublished(OrgB), k => k.Kid == kid);
+        }
+        finally
+        {
+            _platform.IsPlatform = false;
+            Admin.Type = "user";
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-12")]
+    public async Task Another_organizations_key_is_refused_unless_a_platform_owner_asks_and_nothing_changes()
+    {
+        _policy.Granted.Add("key.revoke_tenant");
+        var kid = await KidInStateAsync("Active", OrgB);
+        var url = $"/admin/v1/organizations/{OrgB}/keys/{kid}:revoke";
+        async Task<System.Net.HttpStatusCode> TryAsync(object body) => (await Client("a").PostAsJsonAsync(url, body)).StatusCode;
+
+        // Not acting on the platform: told the organization does not exist.
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, await TryAsync(new { reason = "x" }));
+
+        _platform.IsPlatform = true;
+        Admin.Type = "platform_admin";
+        try
+        {
+            _platform.Role = "platform-admin";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, await TryAsync(new { reason = "x" }));
+            _platform.Role = "platform-owner";
+            Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, await TryAsync(new { reason = " " }));
+            _policy.Granted.Remove("key.revoke_tenant");
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, await TryAsync(new { reason = "x" }));
+            _policy.Granted.Add("key.revoke_tenant");
+            StepUp.Satisfied = false;
+            try
+            {
+                Assert.NotEqual(System.Net.HttpStatusCode.OK, await TryAsync(new { reason = "x" }));
+            }
+            finally
+            {
+                StepUp.Satisfied = true;
+            }
+
+            var unknown = $"/admin/v1/organizations/{PlatformProbe.Unknown}/keys/{kid}:revoke";
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").PostAsJsonAsync(unknown, new { reason = "x" })).StatusCode);
+            var wrongKid = $"/admin/v1/organizations/{OrgB}/keys/{await KidInStateAsync("Active", OrgA)}:revoke";
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Client("a").PostAsJsonAsync(wrongKid, new { reason = "x" })).StatusCode);
+        }
+        finally
+        {
+            _platform.IsPlatform = false;
+            _platform.Role = "platform-owner";
+            Admin.Type = "user";
+        }
+
+        Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+    }
+
     [Fact]
     [Trait("FR", "FR-KEY-004")]
     public async Task A_retiring_key_can_be_revoked_without_changing_the_active_key()
@@ -911,6 +1017,9 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<IPermissionAuthorizer>(_policy);
                     s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(_signOut);
                     s.AddSingleton<IOrganizationTokenRevoker>(_signOut);
+                    s.AddSingleton<IPlatformCaller>(_platform);
+                    s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platform);
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence>(_platform);
                     s.AddSingleton<IStepUpVerifier, StepUp>();
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();

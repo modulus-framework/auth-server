@@ -313,3 +313,130 @@ public sealed class KeyQueries(IKeyStore store, IPermissionAuthorizer authorizer
         return Result.Success(await store.ListAllAsync(organization.Value, cancellationToken));
     }
 }
+
+/// <summary>The revocation of a key of another organization inside the current command's unit of work, with its security event (FR-KEY-004, AS-KEY-12). False when the key is not Active or Retiring.</summary>
+public interface IPlatformKeyRevocation
+{
+    Task<bool> RevokeAsync(Guid organizationId, string kid, string reason, StoredKey? replacement, EventEnvelope securityEvent, DateTimeOffset now, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// FR-KEY-004, AS-KEY-12: a platform owner revokes a signing key of another organization, for an incident in a tenant whose own administrators cannot act. A platform command: the
+/// target comes from the route. Same rules, reason and effect as <see cref="RevokeKeyCommand"/>; the record goes into the platform's trail and the tenant's. Keys of the Platform
+/// Organization are refused: their second-approver rule is not built.
+/// </summary>
+public sealed record RevokeTenantKeyCommand(Guid TargetOrganizationId, string Kid, string? Reason, bool SignOutEveryone = false)
+    : ICommand<KeyVersionDto>, IPermissionGuarded, IAuditedCommand<KeyVersionDto>, IRequiresStepUp, IAuditedInTwoTrails
+{
+    string IPermissionGuarded.Permission => "key.revoke_tenant";
+
+    string IAuditedCommand.AuditAction => "key.revoke";
+
+    AuditDetails IAuditedCommand<KeyVersionDto>.Audit(KeyVersionDto response, OrganizationId? organization) => AuditDetails.On("key", Kid);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
+}
+
+/// <summary>The tenant's trail of it: only an administrator acting on the platform may write into it, and only for an organization that exists.</summary>
+public sealed class RevokeTenantKeyTrail(ICurrentActor actor, Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence organizations) : ISecondAuditTrail<RevokeTenantKeyCommand>
+{
+    public async Task<OrganizationId?> FindAsync(RevokeTenantKeyCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return actor.Actor.Type == "platform_admin" && await organizations.ExistsAsync(command.TargetOrganizationId, cancellationToken) ? new OrganizationId(command.TargetOrganizationId) : null;
+    }
+}
+
+/// <summary>The permission alone is not enough: the caller must act on the platform and hold <c>platform-owner</c> now, read from the role itself and not from the token.</summary>
+public sealed class RevokeTenantKeyHandler(
+    IPlatformCaller platform,
+    Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource platformRoles,
+    Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence organizations,
+    KeyService keys,
+    IKeyStore store,
+    IPlatformKeyRevocation revocation,
+    IKeyDirectory directory,
+    IOrganizationContextAccessor context,
+    IClock clock,
+    ICurrentActor actor,
+    IPermissionAuthorizer authorizer,
+    Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut sessions,
+    Synvro.Modules.Protocol.Contracts.IOrganizationTokenRevoker tokens,
+    ICorrelationContext correlation) : ICommandHandler<RevokeTenantKeyCommand, KeyVersionDto>
+{
+    public async Task<Result<KeyVersionDto>> HandleAsync(RevokeTenantKeyCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!await platform.IsPlatformCallerAsync(cancellationToken) || actor.Actor.Id is not { } caller || context.Current is not { } current
+            || await platformRoles.RoleOfAsync(current.OrganizationId.Value, caller, cancellationToken) != "platform-owner")
+        {
+            return Result.Failure<KeyVersionDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        if (command.SignOutEveryone && !await authorizer.IsAllowedAsync("session.revoke_tenant", cancellationToken))
+        {
+            return Result.Failure<KeyVersionDto>(Error.Forbidden("authz.denied", "Signing everyone out needs the permission session.revoke_tenant."));
+        }
+
+        var reason = command.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > RotateKeysHandler.MaxReasonLength)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Validation("key.reason_required", $"A reason of 1 to {RotateKeysHandler.MaxReasonLength} characters is required."));
+        }
+
+        if (command.TargetOrganizationId == current.OrganizationId.Value)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Conflict("organization.platform_protected", "Keys of the Platform Organization need a second approver, which is not built yet."));
+        }
+
+        if (!await organizations.ExistsAsync(command.TargetOrganizationId, cancellationToken))
+        {
+            return Result.Failure<KeyVersionDto>(Error.NotFound("organization.not_found", "No such organization."));
+        }
+
+        var key = (await store.ListAllAsync(command.TargetOrganizationId, cancellationToken)).FirstOrDefault(k => k.Kid == command.Kid);
+        if (key is null)
+        {
+            return Result.Failure<KeyVersionDto>(Error.NotFound("key.not_found", "No such key."));
+        }
+
+        if (key.State is not (KeyStates.Active or KeyStates.Retiring))
+        {
+            return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
+        }
+
+        if (key.Purpose != KeyPurposes.Signing)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Validation("key.purpose_unsupported", "Only signing keys can be revoked yet."));
+        }
+
+        var now = clock.UtcNow;
+        StoredKey? replacement = null;
+        if (key.State == KeyStates.Active)
+        {
+            try
+            {
+                replacement = await keys.PrepareNextAsync(command.TargetOrganizationId, now, cancellationToken);
+            }
+            catch (KeysUnavailableException)
+            {
+                return Result.Failure<KeyVersionDto>(Error.Unavailable("keys.unavailable", "The key store is not available. Try again shortly."));
+            }
+        }
+
+        if (command.SignOutEveryone)
+        {
+            await sessions.SignOutAllAsync(command.TargetOrganizationId, cancellationToken);
+            await tokens.RevokeForPersonsAsync(command.TargetOrganizationId, cancellationToken);
+        }
+
+        var securityEvent = EventEnvelope.Create(KeyEventTypes.Revoked, new OrganizationId(command.TargetOrganizationId), correlation.Id, actor.Actor, new KeyRevoked(command.Kid, reason, replacement?.Kid, command.SignOutEveryone), clock);
+        if (!await revocation.RevokeAsync(command.TargetOrganizationId, command.Kid, reason, replacement, securityEvent, now, cancellationToken))
+        {
+            return Result.Failure<KeyVersionDto>(Error.Conflict("key.state_invalid", "Only an Active or Retiring key can be revoked."));
+        }
+
+        directory.Invalidate(command.TargetOrganizationId);
+        return Result.Success(key with { State = KeyStates.Revoked, RevokedAt = now, RevokedReason = reason });
+    }
+}

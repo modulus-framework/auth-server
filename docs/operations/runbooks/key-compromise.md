@@ -1,7 +1,7 @@
 # Runbook: Key compromise (signing or encryption key)
 
 - **Trigger:** suspected or confirmed exposure of a private key or an OpenBao credential, or forged tokens seen.
-- **Roles:** an administrator **of the affected organization** with `key.revoke`, signed in with a second factor in the last 5 minutes. Platform administrators cannot revoke another organization's keys. Platform owner for the platform organization and the infrastructure.
+- **Roles:** an administrator **of the affected organization** with `key.revoke`, signed in with a second factor in the last 5 minutes. A **platform owner** (acting on the platform, step-up) can revoke a signing key of another organization on the same route, when that organization's own administrators cannot act (`key.revoke_tenant`; the record goes into both trails). Keys of the Platform Organization itself need a second approver, which is **not built**: they are refused on that route. Platform owner for the platform organization and the infrastructure.
 - **Last reviewed:** 2026-12-05. The commands marked ✓ run in `scripts/compose-runbook-check.py` on the development stack. Not exercised by a person; validate in a game day before R1.
 
 ## Procedure

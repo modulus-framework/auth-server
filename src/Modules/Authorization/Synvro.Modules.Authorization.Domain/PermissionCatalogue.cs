@@ -37,6 +37,7 @@ public static class PermissionCatalogue
         ("key.policy.update", ["platform-owner", "platform-admin", "security-admin"]),
         ("key.read", ["platform-owner", "platform-admin", "security-admin", "auditor"]),
         ("key.revoke", ["platform-owner", "platform-admin", "security-admin"]),
+        ("key.revoke_tenant", ["platform-owner"]),
         ("key.rotate", ["platform-owner", "platform-admin", "security-admin"]),
         ("mfa.history.read", ["organization-owner", "organization-admin", "security-admin", "auditor"]),
         ("mfa.policy.read", ["organization-owner", "organization-admin", "security-admin", "auditor"]),
