@@ -158,12 +158,22 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
         }
       },
+      "synvro.modules.protocol.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.sessions.application": {
         "type": "Project",
         "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
-          "Synvro.Modules.Sessions.Contracts": "[1.0.0, )"
+          "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Sessions.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.sessions.contracts": {
@@ -182,6 +192,12 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Sessions.Application": "[1.0.0, )",
           "Synvro.Modules.Sessions.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.userscredentials.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {

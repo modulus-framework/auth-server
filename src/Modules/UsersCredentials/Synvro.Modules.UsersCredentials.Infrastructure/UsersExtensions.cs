@@ -29,6 +29,7 @@ public static class UsersExtensions
         services.AddScoped<IUserStore, PostgresUserStore>();
         services.AddScoped<ILoginStore, PostgresLoginStore>(); // scoped: each audit record carries the request's correlation id
         services.AddSingleton<IUserProfileReader, PostgresUserProfileReader>();
+        services.AddSingleton<IUserDirectory, PostgresUserDirectory>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPasswordAuthenticator, PasswordAuthenticator>();
         services.AddSingleton<IKnownBrowsers, PostgresKnownBrowsers>();

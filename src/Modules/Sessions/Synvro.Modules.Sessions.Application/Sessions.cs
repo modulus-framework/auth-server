@@ -54,11 +54,17 @@ public interface ISessionStore
     /// <summary>The user's sessions that are not ended and not past their end of life, newest first. Idle expiry is judged by the caller.</summary>
     Task<IReadOnlyList<SessionRecord>> ListOpenForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The user's sessions that are not ended, were used after <paramref name="seenAfter"/>, created after <paramref name="createdAfter"/> and not past their end of life at
+    /// <paramref name="now"/>, with ids below <paramref name="beforeId"/> when given, highest id first.
+    /// </summary>
+    Task<IReadOnlyList<SessionRecord>> ListLivePageAsync(Guid organizationId, Guid userId, DateTimeOffset now, DateTimeOffset seenAfter, DateTimeOffset createdAfter, Guid? beforeId, int limit, CancellationToken cancellationToken);
+
     /// <summary>False when the session is unknown or ended.</summary>
     Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken cancellationToken);
 }
 
-public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation, IAccountSessions
+public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation, IAccountSessions, IUserSessionAdministration
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
@@ -161,6 +167,26 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         }
 
         return ended;
+    }
+
+    public async Task<IReadOnlyList<UserSession>> ListLiveAsync(Guid organizationId, Guid userId, Guid? beforeId, int limit, CancellationToken cancellationToken)
+    {
+        // The same three rules as IsLiveAsync, applied by the store so that a page is full unless there is nothing more.
+        var now = time.GetUtcNow();
+        var lifetime = await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
+        var records = await store.ListLivePageAsync(organizationId, userId, now, now - policy.IdleTimeout, now - lifetime, beforeId, limit, cancellationToken);
+        return [.. records.Select(r => new UserSession(r.Id, r.CreatedAt, r.LastSeenAt, r.LastSeenAt + policy.IdleTimeout, r.AbsoluteExpiresAt))];
+    }
+
+    public async Task<bool> EndForUserAsync(Guid organizationId, Guid userId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        if (await store.FindByIdAsync(organizationId, sessionId, cancellationToken) is not { } record || record.UserId != userId)
+        {
+            return false;
+        }
+
+        await store.RevokeAsync(organizationId, sessionId, SessionEnd.BySystem, time.GetUtcNow(), cancellationToken);
+        return true;
     }
 
     public async Task<string?> RotateAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken)

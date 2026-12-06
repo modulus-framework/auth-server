@@ -59,6 +59,11 @@ public class SessionTests
         public Task<IReadOnlyList<SessionRecord>> ListOpenForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SessionRecord>>([.. Rows.Where(r => r.Key.Item1 == organizationId && r.Value.UserId == userId && r.Value.RevokedAt is null && r.Value.AbsoluteExpiresAt > now).Select(r => r.Value).OrderByDescending(r => r.CreatedAt)]);
 
+        public Task<IReadOnlyList<SessionRecord>> ListLivePageAsync(Guid organizationId, Guid userId, DateTimeOffset now, DateTimeOffset seenAfter, DateTimeOffset createdAfter, Guid? beforeId, int limit, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SessionRecord>>([.. Rows.Where(r => r.Key.Org == organizationId).Select(r => r.Value)
+                .Where(v => v.UserId == userId && v.RevokedAt is null && v.AbsoluteExpiresAt > now && v.LastSeenAt > seenAfter && v.CreatedAt > createdAfter && (beforeId is not { } before || string.CompareOrdinal(v.Id.ToString("N"), before.ToString("N")) < 0))
+                .OrderByDescending(v => v.Id.ToString("N"), StringComparer.Ordinal).Take(limit)]);
+
         public Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken ct)
         {
             if (!Rows.TryGetValue((organizationId, sessionId), out var row) || row.RevokedAt is not null) { return Task.FromResult(false); }

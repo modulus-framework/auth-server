@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.Sessions.Application;
 using Synvro.Modules.Sessions.Contracts;
 
@@ -19,6 +20,10 @@ public static class SessionsExtensions
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<ISessionRotation>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
         services.AddScoped<IAccountSessions>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
+        services.AddScoped<IUserSessionAdministration>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
+        services.AddScoped<UserSessionQueries>();
+        services.AddScoped<ICommandHandler<RevokeUserSessionCommand, RevokedUserSession>, RevokeUserSessionHandler>();
+        services.AddScoped<ICommandHandler<RevokeAllUserSessionsCommand, RevokedUserSessions>, RevokeAllUserSessionsHandler>();
         return services;
     }
 }

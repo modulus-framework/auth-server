@@ -51,6 +51,7 @@
     <Project Path="src/Modules/Notifications/Synvro.Modules.Notifications.Infrastructure/Synvro.Modules.Notifications.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Sessions/">
+    <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Api/Synvro.Modules.Sessions.Api.csproj" />
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Application/Synvro.Modules.Sessions.Application.csproj" />
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Contracts/Synvro.Modules.Sessions.Contracts.csproj" />
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Synvro.Modules.Sessions.Infrastructure.csproj" />

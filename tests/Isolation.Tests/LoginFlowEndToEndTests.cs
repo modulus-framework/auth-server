@@ -26,6 +26,7 @@ using Synvro.Modules.MfaTotp.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
 using Synvro.Modules.Protocol.Infrastructure;
 using Synvro.Modules.Consent.Infrastructure;
+using Synvro.Modules.Sessions.Api;
 using Synvro.Modules.Sessions.Infrastructure;
 using Synvro.Modules.UsersCredentials.Infrastructure;
 
@@ -46,10 +47,16 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
 
     private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
     {
-        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(true);
+        public HashSet<string> Denied { get; } = [];
 
-        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
+        public bool SteppedUp { get; set; } = true;
+
+        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(!Denied.Contains(permission));
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(SteppedUp);
     }
+
+    private readonly Allow _access = new();
 
     /// <summary>Stands in for module 002: these users are active platform administrators of the organization asked about.</summary>
     private sealed class PlatformAdmins : Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource
@@ -118,7 +125,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddTransitSigningKeys();
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
                     s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
-                    var allow = new Allow();
+                    var allow = _access;
                     s.AddSingleton<IPermissionAuthorizer>(allow);
                     s.AddSingleton<IStepUpVerifier>(allow);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy>(new RequireMfaFor(OrgB));
@@ -156,6 +163,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     {
                         e.MapProtocolEndpoints();
                         e.MapAuthFlowsEndpoints();
+                        e.MapSessionsApi();
                     });
                 }))
             .StartAsync();

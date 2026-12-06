@@ -26,6 +26,7 @@ using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.Sessions.Application;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Contracts;
 
@@ -56,6 +57,10 @@ public sealed class AuditTargetTests
 
     private static IEnumerable<Case> Cases()
     {
+        // Sessions
+        yield return Of(new RevokeUserSessionCommand(Other, Id), new RevokedUserSession(Id), "session", Id);
+        yield return Of(new RevokeAllUserSessionsCommand(Id), new RevokedUserSessions(Id), "user", Id);
+
         // Organizations
         yield return Of(new CreateOrganizationCommand("Acme", "acme", "acme.example", null), Organization(Id), "organization", Id);
         yield return Of(new TransitionOrganizationCommand(Id, OrganizationAction.Suspend, "r"), Organization(Id), "organization", Id);

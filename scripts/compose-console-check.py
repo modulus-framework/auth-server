@@ -306,6 +306,29 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         for name in ("web", "worker"):
             check(client_secret not in logs_of(name), f"the tenant's client secret is in the {name} log")
 
+        # An administrator lists a user's sessions and ends one (AS-SES-21, AS-SES-22): here the owner, signed in on a second browser, ends that browser's session.
+        elsewhere = Recorder(base)
+        page = login_page(elsewhere)
+        return_url = field(page, "return_url")
+        status, _, page = elsewhere.request("/auth/login", {"username": email, "password": TENANT_PASSWORD, "return_url": return_url, "csrf": field(page, "csrf")})
+        check(status == 200 and "return_url" in page, f"the second step was expected ({status}): {page[-500:]}")
+        time.sleep(31 - time.time() % 30)  # an authenticator code works once
+        status, _, answer = elsewhere.request("/auth/login/mfa", {"code": totp(key.group(1).replace(" ", "")), "return_url": return_url, "csrf": field(page, "csrf")})
+        check(status in (200, 302, 303), f"the second step answered {status}: {answer[-500:]}")
+        finish(elsewhere, return_url)
+        check(elsewhere.request("/auth/account/security")[0] == 200, "the second browser must be signed in")
+        sessions = f"organizations/{tenant}/users/{user_id}/sessions"
+        status, _, body = call(sessions)
+        check(status == 200, f"listing sessions answered {status}: {body}")
+        listed = json.loads(body)["items"]
+        check(len(listed) >= 2 and all(set(i) == {"id", "createdAt", "lastSeenAt", "idleExpiresAt", "absoluteExpiresAt", "status", "current"} for i in listed), f"unexpected sessions: {body}")
+        status, _, body = call(f"{sessions}/{listed[0]['id']}", method="DELETE")  # the newest: the second browser's
+        check(status == 204, f"ending a session answered {status}: {body}")
+        check(elsewhere.request("/auth/account/security")[0] == 401, "the ended session must be over")
+        check(elsewhere.request("/bff/api/me/capabilities")[0] == 401, "the Console session behind it must be over")
+        check(owner.request("/auth/account/security")[0] == 200 and call("me/capabilities")[0] == 200, "the other session must stay")
+        check(sql(f"select count(*) from audit.audit_events where scope_key = '{tenant}' and action = 'session.revoke' and actor_type = 'user' and actor_id = '{user_id}' and target_id = '{listed[0]['id']}'") == "1", "the act must be audited with its actor")
+
         # The tenant's session lifetime is in force, for the session already open too (AS-SES-18).
         check(owner.request("/auth/account/security")[0] == 200, "the tenant's sign-in session must be open")
         status, headers, body = call(f"organizations/{tenant}/settings")

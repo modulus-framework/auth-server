@@ -20,6 +20,7 @@ using Synvro.Modules.MfaTotp.Infrastructure;
 using Synvro.Modules.Notifications.Api;
 using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.Consent.Infrastructure;
+using Synvro.Modules.Sessions.Api;
 using Synvro.Modules.Sessions.Infrastructure;
 using Synvro.Modules.AuthFlows.Api;
 using Synvro.Modules.KeyLifecycle.Api;
@@ -197,6 +198,7 @@ if (!string.IsNullOrWhiteSpace(openBao.Address))
     app.MapKeysApi();
 }
 app.MapUsersApi();
+app.MapSessionsApi();
 app.MapAuthorizationApi();
 app.MapMfaAdminApi();
 app.MapAuditApi();

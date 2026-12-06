@@ -90,6 +90,31 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
         return rows;
     }
 
+    public async Task<IReadOnlyList<SessionRecord>> ListLivePageAsync(Guid organizationId, Guid userId, DateTimeOffset now, DateTimeOffset seenAfter, DateTimeOffset createdAfter, Guid? beforeId, int limit, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at FROM sessions.sessions WHERE user_id = @user AND revoked_at IS NULL AND absolute_expires_at > @now AND last_seen_at > @seen AND created_at > @created AND (@before IS NULL OR id < @before) ORDER BY id DESC LIMIT @limit",
+            connection,
+            transaction);
+        cmd.Parameters.AddWithValue("user", userId);
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("seen", seenAfter);
+        cmd.Parameters.AddWithValue("created", createdAfter);
+        cmd.Parameters.Add(new NpgsqlParameter("before", NpgsqlDbType.Uuid) { Value = (object?)beforeId ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("limit", limit);
+        var rows = new List<SessionRecord>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await r.ReadAsync(cancellationToken))
+        {
+            rows.Add(new SessionRecord(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<byte[]>(2), r.GetFieldValue<DateTimeOffset>(3), r.GetFieldValue<DateTimeOffset>(4), r.GetFieldValue<DateTimeOffset>(5), r.GetFieldValue<DateTimeOffset>(6), r.GetFieldValue<string[]>(7), r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8)));
+        }
+
+        return rows;
+    }
+
     public Task TouchAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken) =>
         ExecuteAsync(
             organizationId,

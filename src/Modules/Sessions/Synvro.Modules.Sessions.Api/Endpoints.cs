@@ -1,0 +1,84 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.BuildingBlocks.Web;
+using Synvro.Modules.Sessions.Application;
+
+namespace Synvro.Modules.Sessions.Api;
+
+/// <summary>
+/// Admin API of module 011 (<c>contracts/openapi.yaml</c>): a user's sessions. Endpoints contain no logic; a route organization other than the one of the request context is 404
+/// (AS-RLM-14).
+/// </summary>
+public static class SessionEndpoints
+{
+    public static IEndpointRouteBuilder MapSessionsApi(this IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/users/{userId:guid}");
+
+        g.MapGet("/sessions", async (Guid organizationId, Guid userId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UserSessionQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            Guid? before = null;
+            if (!string.IsNullOrEmpty(cursor))
+            {
+                if (!Guid.TryParseExact(cursor, "N", out var decoded))
+                {
+                    return ProblemResults.From(Error.Validation("request.invalid_cursor", "The cursor is not valid."));
+                }
+
+                before = decoded;
+            }
+
+            var result = await queries.ListAsync(userId, before, limit, ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : Results.Ok(new
+                {
+                    items = result.Value.Items.Select(s => new { id = s.Id, createdAt = s.CreatedAt, lastSeenAt = s.LastSeenAt, idleExpiresAt = s.IdleExpiresAt, absoluteExpiresAt = s.AbsoluteExpiresAt, status = "Active", current = false }),
+                    nextCursor = result.Value.Next?.ToString("N"),
+                });
+        });
+
+        g.MapDelete("/sessions/{sessionId}", async (Guid organizationId, Guid userId, string sessionId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            if (!Guid.TryParse(sessionId, out var id))
+            {
+                return ProblemResults.From(Error.NotFound("session.not_found", "No such session."));
+            }
+
+            var result = await bus.SendAsync(new RevokeUserSessionCommand(userId, id), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
+        g.MapPost("/sessions:revoke-all", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var result = await bus.SendAsync(new RevokeAllUserSessionsCommand(userId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
+        return app;
+    }
+
+    private static IResult NoOrganization() => ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+
+    private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
+}

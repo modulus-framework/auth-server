@@ -50,6 +50,7 @@
     <ProjectReference Include="..\..\src\Modules\Consent\Synvro.Modules.Consent.Infrastructure\Synvro.Modules.Consent.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Consent\Synvro.Modules.Consent.Contracts\Synvro.Modules.Consent.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Sessions\Synvro.Modules.Sessions.Api\Synvro.Modules.Sessions.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Sessions\Synvro.Modules.Sessions.Application\Synvro.Modules.Sessions.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\Sessions\Synvro.Modules.Sessions.Contracts\Synvro.Modules.Sessions.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\MfaTotp\Synvro.Modules.MfaTotp.Api\Synvro.Modules.MfaTotp.Api.csproj" />

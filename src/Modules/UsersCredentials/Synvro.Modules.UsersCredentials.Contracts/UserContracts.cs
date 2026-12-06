@@ -97,6 +97,12 @@ public interface IKnownBrowsers
     Task<string> RememberAsync(Guid organizationId, Guid userId, string? browser, CancellationToken cancellationToken);
 }
 
+/// <summary>Whether the organization has this user, whatever their status: for another module's admin operations on a user.</summary>
+public interface IUserDirectory
+{
+    Task<bool> ExistsAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+}
+
 /// <summary>The attributes a token or userinfo response may carry, by scope (FR-OID-004). The email is the primary one and only counts as verified when it is.</summary>
 public sealed record UserProfile(Guid UserId, string Username, string? DisplayName, string? Locale, string? TimeZone, string? Email, bool EmailVerified);
 

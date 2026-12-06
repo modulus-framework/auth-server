@@ -65,6 +65,19 @@ public interface IAccountSessions
     Task<IReadOnlyList<Guid>> EndOthersAsync(Guid organizationId, Guid userId, Guid keepSessionId, CancellationToken cancellationToken);
 }
 
+/// <summary>A live session of some user, as an administrator sees it (FR-SES-003). No token, hash, device or place.</summary>
+public sealed record UserSession(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt);
+
+/// <summary>Another user's sessions, for the admin API. The caller is authorized by whoever uses this; every call is scoped to one organization and one user.</summary>
+public interface IUserSessionAdministration
+{
+    /// <summary>Up to <paramref name="limit"/> live sessions of the user, newest first, with ids below <paramref name="beforeId"/> when given (ids are UUIDv7, so id order is age order).</summary>
+    Task<IReadOnlyList<UserSession>> ListLiveAsync(Guid organizationId, Guid userId, Guid? beforeId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Ends the session if it is the user's and still open. False when it is unknown, of someone else or of another organization; true for the user's session also when it had already ended.</summary>
+    Task<bool> EndForUserAsync(Guid organizationId, Guid userId, Guid sessionId, CancellationToken cancellationToken);
+}
+
 public static class SessionCookies
 {
     /// <summary>The SSO session cookie. <c>__Host-</c> forces Secure, no Domain and Path=/ (AS-AUT-11).</summary>
