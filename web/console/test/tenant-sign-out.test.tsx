@@ -41,6 +41,13 @@ describe("sign out a tenant [FR=FR-SES-013] [AS=AS-SES-27]", () => {
     expect(screen.queryByRole("button", { name: "Sign out everyone in Platform" })).toBeNull();
   });
 
+  it("does not say the platform owner is signed out of the tenant they act on", async () => {
+    show(["session.revoke_tenant"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out everyone in Acme" }));
+    expect(screen.getByText(/every person in this organization\./)).toBeTruthy();
+    expect(screen.queryByText(/you included/)).toBeNull();
+  });
+
   it("signs the tenant out after typing its name and giving a reason", async () => {
     show(["session.revoke_tenant"]);
     await userEvent.click(await screen.findByRole("button", { name: "Sign out everyone in Acme" }));

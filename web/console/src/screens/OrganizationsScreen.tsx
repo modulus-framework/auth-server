@@ -244,7 +244,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
       )}
       {signOutOf !== null && (
         <section aria-label={`Sign out ${signOutOf.name}`}>
-          <SignOutEveryone key={signOutOf.id} organizationId={signOutOf.id} organizationName={signOutOf.name} getCsrfToken={getCsrfToken} refreshSession={refreshSession} reauthenticate={reauthenticate} />
+          <SignOutEveryone key={signOutOf.id} organizationId={signOutOf.id} organizationName={signOutOf.name} ownOrganization={false} getCsrfToken={getCsrfToken} refreshSession={refreshSession} reauthenticate={reauthenticate} />
           <button type="button" onClick={() => setSignOutOf(null)}>
             Close
           </button>
