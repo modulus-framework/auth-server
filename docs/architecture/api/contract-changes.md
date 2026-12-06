@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-06: module 006, a platform owner can revoke another organization's key (no schema change)
+- **Status:** proposed under gap G-44; **owner confirmation open.** The operation `POST /admin/v1/organizations/{organizationId}/keys/{kid}:revoke` already exists; it now also answers a caller acting on the platform with `platform-owner` for another organization (permission `key.revoke_tenant`, step-up, reason), as `sessions:revoke-all` does. Others still get 404. Request and response unchanged. Keys of the Platform Organization are refused (409 `organization.platform_protected`): their second-approver rule is not built.
+
 ## 2026-12-06: module 006, revoking a key can also sign everyone out (additive)
 - **Status:** proposed under gap G-44 on the owner's instruction to close the incident gaps; **the owner has not yet confirmed this one.** **Added:** optional `signOutEveryone` (default false) on `RevokeRequest` of `POST .../keys/{kid}:revoke`. FR-KEY-004 already lists "invalidation of dependent sessions/tokens (option)". Needs `session.revoke_all` as well as `key.revoke`. Without the flag nothing changes.
 

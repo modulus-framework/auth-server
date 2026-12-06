@@ -133,6 +133,8 @@ paths:
       operationId: revokeKey
       summary: 'Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second
         approver)'
+      description: 'A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant);
+        anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization are not revocable on this route yet.'
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - name: kid

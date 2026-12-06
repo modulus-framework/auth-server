@@ -38,6 +38,7 @@
 | `key.policy.update` | 006 | platform-owner, platform-admin, security-admin |
 | `key.read` | 006 | platform-owner, platform-admin, security-admin, auditor |
 | `key.revoke` | 006 | platform-owner, platform-admin, security-admin |
+| `key.revoke_tenant` | 006 | platform-owner |
 | `key.rotate` | 006 | platform-owner, platform-admin, security-admin |
 | `mfa.history.read` | 010 | organization-owner, organization-admin, security-admin, auditor |
 | `mfa.policy.read` | 010 | organization-owner, organization-admin, security-admin, auditor |
