@@ -4,7 +4,8 @@
 The first owner invites a second platform owner, who accepts by mail and enrols an authenticator. Then, on the Platform Organization's own keys:
 1. the first owner's call opens a request (202) and revokes nothing; a second call for the same key is refused; the requester cannot approve their own request;
 2. a different owner approves with the request's id: the key leaves the published keys, a fresh one takes over, and the audit trail holds the request and the revocation by two different people;
-3. a request whose window has passed (moved into the past with SQL, the only thing written to the database) cannot be approved.
+3. a request whose window has passed (moved into the past with SQL, the only thing written to the database) cannot be approved;
+4. a request is cancelled; 5. the platform route lists a key set as metadata only, recorded, and a platform administrator without `key.read_tenant` is refused and recorded (AS-KEY-21).
 
 Needs the Console stack and the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
@@ -117,6 +118,24 @@ def scenario(base):
     check(status == 409 and "approval.not_pending" in body, f"a cancelled request answered {status}: {body}")
     check(new_kid in published(), "a cancelled request must not revoke the key")
 
+    # 5. A platform owner lists keys on the platform route (AS-KEY-21): metadata only, recorded; a platform administrator without key.read_tenant is refused and the refusal is recorded.
+    status, body = first.call(f"platform/organizations/{platform}/keys")
+    check(status == 200 and new_kid in body and kid in body, f"the tenant key list answered {status}: {body}")
+    check(all(word not in body.lower() for word in ("vault", "jwk", "revokedreason", "the platform key was exposed")), f"the list must hold no reason, vault reference or key material: {body}")
+    listed = sql(f"select count(*) from audit.audit_events where scope_key = '{platform}' and action = 'key.tenant_list' and outcome = 'success'")
+    check(listed == "1", f"the listing must be audited once: {listed}")
+    admin = "admin3@mail.example"
+    status, body = first.call("platform/admins", {"email": admin, "role": "platform-admin"}, "POST", "invite-admin")
+    check(status == 201, f"inviting a platform administrator answered {status}: {body}")
+    third = recovery.Person(base, platform_host)
+    recovery.accept_invitation(third, recovery.token_in(recovery.new_mail(admin, set(), "accept-invitation?token="), platform_host, "accept-invitation"))
+    third.sign_in(admin, recovery.PASSWORD)
+    status, body = third.call(f"platform/organizations/{platform}/keys")
+    check(status == 403, f"a platform administrator without key.read_tenant answered {status}: {body}")
+    refused = sql(f"select count(*) from audit.audit_events where scope_key = '{platform}' and action = 'key.tenant_list' and outcome <> 'success'")
+    check(refused == "1", f"the refused listing must be audited as one failed attempt: {refused}")
+    check(sql(f"select count(*) from audit.audit_events where scope_key = '{platform}' and action = 'key.tenant_list' and outcome = 'success'") == "1", "a refusal must not count as a listing")
+
 
 def main():
     subprocess.run([shutil.which("bash") or "bash", (_here / "dev-cert.sh").as_posix()], check=True)
@@ -137,7 +156,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, a lapsed request is refused (its window was moved with SQL), a cancelled request cannot be approved, and the open requests are listed to the other owner")
+        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, a lapsed request is refused (its window was moved with SQL), a cancelled request cannot be approved, and the open requests are listed to the other owner; a platform owner lists the keys on the platform route (recorded, no reason or key material) and a platform administrator is refused and the refusal recorded")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
