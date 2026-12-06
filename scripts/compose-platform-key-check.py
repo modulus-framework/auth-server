@@ -65,6 +65,9 @@ def scenario(base):
     # AS-KEY-20: the other owner finds the request in the list, with no reason in it.
     status, body = second.call(f"{keys}/revocation-requests")
     check(status == 200 and approval in body and "exposed" not in body, f"the open requests answered {status}: {body}")
+    # The requester is not shown their own request (they cannot approve it).
+    status, body = first.call(f"{keys}/revocation-requests")
+    check(status == 200 and approval not in body, f"the requester must not see their own request in the list: {status} {body}")
     check(sql(f"select status from keys.platform_key_approvals where id='{approval}'") == "Pending", "the request must be pending")
     status, body = first.call(f"{keys}/{kid}:revoke", {"reason": "again"}, "POST", "ask-2")
     check(status == 409 and "approval.already_open" in body, f"a second request answered {status}: {body}")

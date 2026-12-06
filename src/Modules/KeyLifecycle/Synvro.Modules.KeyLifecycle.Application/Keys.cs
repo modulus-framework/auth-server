@@ -686,13 +686,14 @@ public sealed class PlatformKeyRequestQueries(PlatformKeyOwnerCheck owners, IKey
 {
     public async Task<Result<IReadOnlyList<OpenPlatformKeyRequest>>> ListOpenAsync(CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("key.revoke", cancellationToken) || await owners.OwnerAsync(cancellationToken) is null)
+        if (!await authorizer.IsAllowedAsync("key.revoke", cancellationToken) || await owners.OwnerAsync(cancellationToken) is not { } caller)
         {
             return Result.Failure<IReadOnlyList<OpenPlatformKeyRequest>>(Error.Forbidden("authz.denied", "Only a platform owner may see this."));
         }
 
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         var open = await store.ListOpenRequestsAsync(organization, clock.UtcNow, cancellationToken);
-        return Result.Success<IReadOnlyList<OpenPlatformKeyRequest>>([.. open.Select(r => new OpenPlatformKeyRequest(r.Id, r.Kid, r.RequestedBy, r.RequestedAt, r.ExpiresAt, r.SignOutEveryone))]);
+        // Only what this owner can approve: their own requests are left out (the requester cannot approve; owner decision 2026-12-06).
+        return Result.Success<IReadOnlyList<OpenPlatformKeyRequest>>([.. open.Where(r => r.RequestedBy != caller).Select(r => new OpenPlatformKeyRequest(r.Id, r.Kid, r.RequestedBy, r.RequestedAt, r.ExpiresAt, r.SignOutEveryone))]);
     }
 }

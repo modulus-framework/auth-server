@@ -1098,7 +1098,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     [Fact]
     [Trait("FR", "FR-KEY-004")]
     [Trait("AS", "AS-KEY-20")]
-    public async Task A_platform_owner_lists_the_open_requests_without_reasons_and_nobody_else_can()
+    public async Task A_platform_owner_lists_the_open_requests_they_can_approve_without_reasons_and_nobody_else_can()
     {
         var kid = await KidInStateAsync("Active", OrgA);
         var list = $"/admin/v1/organizations/{OrgA}/keys/revocation-requests";
@@ -1112,6 +1112,12 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
             var lapsed = Guid.CreateVersion7();
             await ExecuteAsync("INSERT INTO keys.platform_key_approvals (id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status) VALUES (@i, @o, 'older', 'r', false, @w, now() - interval '20 minutes', now() - interval '5 minutes', 'Pending')", ("i", lapsed), ("o", OrgA), ("w", requester));
 
+            // The requester does not see their own request: they cannot approve it (owner decision 2026-12-06).
+            var ownView = await Client("a").GetAsync(list);
+            Assert.Equal(System.Net.HttpStatusCode.OK, ownView.StatusCode);
+            Assert.Empty(JsonDocument.Parse(await ownView.Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray());
+
+            Admin.Id = Guid.CreateVersion7(); // another platform owner
             var response = await Client("a").GetAsync(list);
             var body = await response.Content.ReadAsStringAsync();
 
