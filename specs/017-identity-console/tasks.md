@@ -64,3 +64,5 @@
 **Slice (2026-12-03): application editing and invitation status (FR-CON-004).** Tests: `application-edit.test.tsx`, `user-management.test.tsx`. **Open:** credential list/rotate/revoke (contract 008 lacks the list).
 
 **Slice (2026-12-03): credentials and layout (FR-CON-004).** Tests: `application-edit.test.tsx`; browser check.
+
+**Slice (2026-12-06): incident actions (FR-CON-004, G-44).** `KeysScreen`: "Also sign everyone out of this organization" on revocation for holders of `session.revoke_all` (unchecked by default; `ConfirmDialog` gained an `option` checkbox; test in `keys-screen.test.tsx`). `OrganizationsScreen`: "Sign out everyone in <name>" for holders of `session.revoke_tenant`, not for the Platform Organization (`tenant-sign-out.test.tsx`). **Open:** key revocation by a platform owner (needs a per-organization key list), the sign-out text "you included" is wrong for a tenant, neither seen in a browser with a real platform owner.
