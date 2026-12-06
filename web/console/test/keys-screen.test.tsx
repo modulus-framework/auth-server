@@ -28,7 +28,7 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-const show = (may = true) => render(<KeysScreen organizationId="t-1" getCsrfToken={() => "tok"} canRotate={may} canRevoke={may} />);
+const show = (may = true, canSignOutAll = false) => render(<KeysScreen organizationId="t-1" getCsrfToken={() => "tok"} canRotate={may} canRevoke={may} canSignOutAll={canSignOutAll} />);
 async function confirm(typed: string, label: string, reason?: string) {
   const dialog = await screen.findByRole("alertdialog");
   await userEvent.type(within(dialog).getByRole("textbox", { name: /to confirm/ }), typed);
@@ -55,12 +55,31 @@ describe("signing keys [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Revoke k2" }));
     await confirm("k2", "Revoke", "leaked");
     expect(await screen.findByText("Key k2 revoked.")).toBeTruthy();
-    expect(calls[1]).toEqual({ path: "keys/k2:revoke", body: { reason: "leaked" } });
+    expect(calls[1]).toEqual({ path: "keys/k2:revoke", body: { reason: "leaked", signOutEveryone: false } });
   });
 
   it("offers no change without the permission", async () => {
     show(false);
     await screen.findByText("k2");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("offers signing everyone out with a revocation only to someone who may, and sends the choice", async () => {
+    show(true, false);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke k2" }));
+    expect(within(await screen.findByRole("alertdialog")).queryByRole("checkbox")).toBeNull();
+    cleanup();
+
+    show(true, true);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke k2" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const box = within(dialog).getByRole("checkbox", { name: /sign everyone out/i }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await userEvent.click(box);
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /to confirm/ }), "k2");
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "leaked");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    expect(await screen.findByText("Key k2 revoked.")).toBeTruthy();
+    expect(calls[0]).toEqual({ path: "keys/k2:revoke", body: { reason: "leaked", signOutEveryone: true } });
   });
 });

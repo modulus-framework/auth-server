@@ -67,7 +67,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second approver) */
+        /**
+         * Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second approver)
+         * @description A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization are not revocable on this route yet.
+         */
         post: operations["revokeKey"];
         delete?: never;
         options?: never;
@@ -144,6 +147,11 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approvalId?: string;
+            /**
+             * @description FR-KEY-004 option: also sign everyone out of the organization and revoke their token families (as sessions:revoke-all) before the key is revoked. Needs the permission session.revoke_all as well.
+             * @default false
+             */
+            signOutEveryone: boolean;
         };
         KeyPolicy: {
             rotationDays: number;

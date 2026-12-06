@@ -13,6 +13,8 @@ export interface KeysScreenProps {
   getCsrfToken: CsrfProvider;
   canRotate: boolean;
   canRevoke: boolean;
+  /** Holds session.revoke_all: may sign everyone out when revoking a key (FR-KEY-004). */
+  canSignOutAll?: boolean;
   reauthenticate?: () => Promise<void>;
   refreshSession?: () => Promise<void>;
 }
@@ -23,7 +25,7 @@ async function signInAgain(): Promise<void> {
 
 const day = (value?: string | null): string => value?.slice(0, 10) ?? "";
 
-export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke, reauthenticate = signInAgain, refreshSession = async () => undefined }: KeysScreenProps): ReactNode {
+export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke, canSignOutAll = false, reauthenticate = signInAgain, refreshSession = async () => undefined }: KeysScreenProps): ReactNode {
   const client = useMemo(
     () => createAdminKeysClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -33,6 +35,7 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<{ rotate: true } | { rotate: false; kid: string } | null>(null);
   const [reason, setReason] = useState("");
+  const [signOutEveryone, setSignOutEveryone] = useState(false);
 
   const fail = (error: unknown, status: number): void => {
     const p = parseProblem(error, status);
@@ -126,6 +129,7 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
                         aria-label={`Revoke ${k.kid}`}
                         onClick={() => {
                           setReason("");
+                          setSignOutEveryone(false);
                           setPending({ rotate: false, kid: k.kid });
                         }}
                       >
@@ -150,12 +154,13 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
           confirmationText={pending.rotate ? "rotate" : pending.kid}
           confirmLabel={pending.rotate ? "Rotate" : "Revoke"}
           {...(pending.rotate ? {} : { extraField: { label: "Reason", value: reason, onValueChange: setReason, required: true } })}
+          {...(pending.rotate || !canSignOutAll ? {} : { option: { label: "Also sign everyone out of this organization", checked: signOutEveryone, onCheckedChange: setSignOutEveryone } })}
           onConfirm={() => {
             if (pending.rotate) {
               void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys:rotate", { params: { path: { organizationId } }, body: { purpose: "signing" } }), "A new signing key is active.");
             } else {
               const { kid } = pending;
-              void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys/{kid}:revoke", { params: { path: { organizationId, kid } }, body: { reason } }), `Key ${kid} revoked.`);
+              void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys/{kid}:revoke", { params: { path: { organizationId, kid } }, body: { reason, signOutEveryone: canSignOutAll && signOutEveryone } }), `Key ${kid} revoked.`);
             }
           }}
         />

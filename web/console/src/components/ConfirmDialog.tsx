@@ -25,6 +25,8 @@ export interface ConfirmDialogProps {
     onValueChange: (value: string) => void;
     required?: boolean;
   };
+  /** Optional unchecked box for a choice that widens the action (never pre-checked). */
+  option?: { label: string; checked: boolean; onCheckedChange: (checked: boolean) => void };
 }
 
 export function ConfirmDialog({
@@ -37,6 +39,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   onConfirm,
   extraField,
+  option,
 }: ConfirmDialogProps): ReactNode {
   const [typed, setTyped] = useState("");
 
@@ -74,6 +77,13 @@ export function ConfirmDialog({
                 onChange={(e) => extraField.onValueChange(e.target.value)}
                 rows={2}
               />
+            </p>
+          )}
+          {option !== undefined && (
+            <p>
+              <label>
+                <input type="checkbox" checked={option.checked} onChange={(e) => option.onCheckedChange(e.target.checked)} /> {option.label}
+              </label>
             </p>
           )}
           <div>
