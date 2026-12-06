@@ -379,6 +379,11 @@ components:
         approvalId:
           type: string
           format: uuid
+        signOutEveryone:
+          type: boolean
+          default: false
+          description: 'FR-KEY-004 option: also sign everyone out of the organization and revoke their token families (as sessions:revoke-all)
+            before the key is revoked. Needs the permission session.revoke_all as well.'
       required:
       - reason
     KeyPolicy:

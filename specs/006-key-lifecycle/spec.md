@@ -44,6 +44,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-KEY-04 [FR-KEY-003] Given a rotation job interrupted after key generation, when restarted, then it resumes idempotently without creating a second Active key.
 - AS-KEY-05 [FR-KEY-004] Given a key revoked with step-up and reason, when tokens signed by it are presented, then rejected within the JWKS TTL and immediately via introspection; a security event and notification are emitted.
 - AS-KEY-06 [FR-KEY-004] Given a platform-level key revocation with a single approver, when executed, then denied until a second distinct approver confirms.
+- AS-KEY-11 [FR-KEY-004] Given a key revoked with `signOutEveryone` true, when the revocation commits, then every person of that organization is signed out and their token families are revoked (FR-SES-013) before the key changes; without the flag, sessions and refresh tokens are left alone. If the sign-out fails, the key is not revoked and the caller may retry.
 - AS-KEY-07 [FR-KEY-005] Given signing operations, when viewing key usage, then sign counts, last-used and failures are reported per kid.
 - AS-KEY-08 [FR-KEY-006] Given an application restart, when the data-protection key ring loads, then it is read from PostgreSQL decrypted via OpenBao Transit and cookies issued before restart remain valid.
 - AS-KEY-09 [FR-KEY-007] Given a documented restore drill, when OpenBao snapshot and PostgreSQL backup are restored on a clean host, then signing resumes with the same kids and issued tokens validate.

@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-06: module 006, revoking a key can also sign everyone out (additive)
+- **Status:** proposed under gap G-44 on the owner's instruction to close the incident gaps; **the owner has not yet confirmed this one.** **Added:** optional `signOutEveryone` (default false) on `RevokeRequest` of `POST .../keys/{kid}:revoke`. FR-KEY-004 already lists "invalidation of dependent sessions/tokens (option)". Needs `session.revoke_all` as well as `key.revoke`. Without the flag nothing changes.
+
 ## 2026-12-06: module 011, sign out everyone in an organization (additive)
 - **Accepted by:** the owner, 2026-12-06 ("accept", the proposal). **Added:** `POST /admin/v1/organizations/{organizationId}/sessions:revoke-all` (`signOutOrganization`), permission `session.revoke_all`. Gate: OK.
 
