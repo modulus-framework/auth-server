@@ -345,7 +345,7 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         status, _, body = call(f"organizations/{tenant}/sessions:revoke-all", body={"reason": "check"}, method="POST")
         check(status == 200 and json.loads(body)["sessions"] >= 2, f"signing everyone out answered {status}: {body}")
         check(owner.request("/auth/account/security")[0] == 401 and elsewhere.request("/auth/account/security")[0] == 401, "every session must be over")
-        check(owner.request("/bff/api/me/capabilities")[0] == 401 and elsewhere.request("/bff/api/me/capabilities")[0] == 401, "the Console sessions must be over")
+        wait("the Console sessions to end (the back-channel logouts are queued, AS-SES-28)", lambda: owner.request("/bff/api/me/capabilities")[0] == 401 and elsewhere.request("/bff/api/me/capabilities")[0] == 401)
         check(sql(f"select count(*) from audit.audit_events where scope_key = '{tenant}' and action = 'session.revoke_organization' and outcome = 'success'") == "1", "one record of the sign-out")
         check(int(sql(f"select count(*) from sessions.sessions where organization_id = '{platform_organization}' and revoked_at is null")) >= 1, "the platform's sessions must not be affected")
         page = login_page(owner)
