@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CreateOrganization, ImportOrganization, OwnerInvitation, ReservedSlugs } from "./OrganizationAdmin.js";
 import { OrganizationSafeguards } from "./OrganizationSafeguards.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { SignOutEveryone } from "./SignOutEveryone.js";
 import { createProxiedAdminOrganizationsClient } from "../adminClient.js";
 import type { CsrfProvider } from "@synvro/shared/api";
 
@@ -48,6 +49,7 @@ export interface OrganizationsScreenProps {
 export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReauthenticate, refreshSession = async () => undefined, capabilities = [] }: OrganizationsScreenProps): ReactNode {
   const [safeguards, setSafeguards] = useState<Organization | null>(null);
   const [secretsOf, setSecretsOf] = useState<Organization | null>(null);
+  const [signOutOf, setSignOutOf] = useState<Organization | null>(null);
   const [invitation, setInvitation] = useState<Organization | null>(null);
   const [tool, setTool] = useState<"import" | "slugs" | null>(null);
   const [action, setAction] = useState<(typeof LIFECYCLE)[number] | null>(null);
@@ -179,6 +181,11 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
                     Client secrets
                   </button>
                 )}
+                {organization.slug !== "platform" && capabilities.includes("session.revoke_tenant") && (
+                  <button type="button" aria-label={`Sign out everyone in ${organization.name}`} onClick={() => setSignOutOf(organization)}>
+                    Sign out everyone
+                  </button>
+                )}
                 {organization.slug !== "platform" && capabilities.some((c) => c === "organization.legal_hold.manage" || c.startsWith("organization.owner_recovery.")) && (
                   <button type="button" aria-label={`Hold and recovery for ${organization.name}`} onClick={() => setSafeguards(organization)}>
                     Hold and recovery
@@ -234,6 +241,14 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
           extraField={{ label: "Reason", value: reason, onValueChange: setReason, required: true }}
           onConfirm={() => transition(confirmOrganization, action?.verb ?? "suspend")}
         />
+      )}
+      {signOutOf !== null && (
+        <section aria-label={`Sign out ${signOutOf.name}`}>
+          <SignOutEveryone key={signOutOf.id} organizationId={signOutOf.id} organizationName={signOutOf.name} getCsrfToken={getCsrfToken} refreshSession={refreshSession} reauthenticate={reauthenticate} />
+          <button type="button" onClick={() => setSignOutOf(null)}>
+            Close
+          </button>
+        </section>
       )}
       {secretsOf !== null && <SystemClientSecrets key={secretsOf.id} organization={secretsOf} {...shared} close={() => setSecretsOf(null)} />}
       {invitation !== null && <OwnerInvitation key={invitation.id} organization={invitation} {...shared} close={() => setInvitation(null)} />}
