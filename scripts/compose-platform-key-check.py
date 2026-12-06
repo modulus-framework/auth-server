@@ -53,9 +53,14 @@ def scenario(base):
     check(kid in published(), "the platform's signing key must be published")
 
     # 1. A request revokes nothing; only one is open; the requester cannot approve.
+    seen = recovery.seen_by(email)
     status, body = first.call(f"{keys}/{kid}:revoke", {"reason": "the platform key was exposed"}, "POST", "ask-1")
     check(status == 202, f"asking answered {status}: {body}")
     approval = json.loads(body)["approvalId"]
+    # AS-KEY-18: the other owner is mailed (the key and the request, no link, no reason); the requester is not.
+    told = recovery.text_of(recovery.new_mail(email, seen, approval))
+    check(kid in told and "://" not in told and "exposed" not in told, f"the notice must name the key, hold no link and not the reason: {told[-500:]}")
+    check(not any(approval in recovery.text_of(m) for m in console.mails_to(OWNER)), "the requester must not be mailed about their own request")
     check(kid in published() and active() == [kid], "asking must not revoke the key")
     check(sql(f"select status from keys.platform_key_approvals where id='{approval}'") == "Pending", "the request must be pending")
     status, body = first.call(f"{keys}/{kid}:revoke", {"reason": "again"}, "POST", "ask-2")
@@ -115,7 +120,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
-        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), and a lapsed request is refused (its window was moved with SQL)")
+        print("OK: a key of the Platform Organization is asked for by one platform owner (nothing revoked), refused to that owner, revoked on a different owner's approval (a fresh key takes over, two people in the audit trail), the other owner mailed and the requester not, and a lapsed request is refused (its window was moved with SQL)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

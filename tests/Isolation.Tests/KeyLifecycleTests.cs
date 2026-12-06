@@ -549,8 +549,12 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     /// <summary>Stands in for modules 002 and 001: whether the caller acts on the platform, the role they hold, and which organizations exist.</summary>
-    private sealed class PlatformProbe : IPlatformCaller, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource, Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence
+    private sealed class PlatformProbe : IPlatformCaller, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource, Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence, Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory
     {
+        public static readonly Guid OtherOwner = Guid.CreateVersion7();
+
+        public Task<IReadOnlyList<Guid>> OwnersAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Guid>>([Admin.Id, OtherOwner]);
+
         public volatile bool IsPlatform;
 
         public volatile string? Role = "platform-owner";
@@ -606,6 +610,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<IPlatformCaller>(_platform);
                     s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platform);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence>(_platform);
+                    s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory>(_platform);
                     s.AddSingleton<IStepUpVerifier, StepUp>();
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();
@@ -963,6 +968,9 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
             Assert.Equal("Active", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
             Assert.Equal(1, await CountAsync(ApprovalsOf, ("k", kid), ("s", "Pending")));
             Assert.Equal(0, await CountAsync("SELECT count(*) FROM keys.key_events WHERE kid = @k AND event = 'revoked'", ("k", kid)));
+            // AS-KEY-18: one event for the request, naming the other owner and not the requester, and no reason.
+            var approvalId = ApprovalIdOf(body).ToString();
+            Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'key.platform_revocation_requested' AND payload->'data'->>'ApprovalId' = @a AND (payload->'data'->'OwnerUserIds')::text LIKE '%' || @w || '%' AND (payload->'data'->'OwnerUserIds')::text NOT LIKE '%' || @s || '%' AND payload::text NOT LIKE '%alone%'", ("o", OrgA), ("a", approvalId), ("w", PlatformProbe.OtherOwner.ToString()), ("s", Admin.Id.ToString())));
 
             Assert.Equal(System.Net.HttpStatusCode.Conflict, (await PostRevokeAsync(OrgA, kid, new { reason = "again" })).Status);
             _platform.Role = "platform-admin";

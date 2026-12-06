@@ -163,6 +163,12 @@
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
         }
       },
+      "synvro.modules.keylifecycle.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.mfatotp.contracts": {
         "type": "Project",
         "dependencies": {
@@ -208,6 +214,7 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
+          "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",
           "Synvro.Modules.Notifications.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",

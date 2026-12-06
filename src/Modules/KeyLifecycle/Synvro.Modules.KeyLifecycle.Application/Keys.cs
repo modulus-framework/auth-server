@@ -502,6 +502,10 @@ public sealed class RequestPlatformKeyRevocationHandler(
     PlatformKeyOwnerCheck owners,
     IKeyStore store,
     IPlatformKeyApprovals approvals,
+    Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory ownerDirectory,
+    IEventOutbox outbox,
+    ICurrentActor actor,
+    ICorrelationContext correlation,
     IOrganizationContextAccessor context,
     IPermissionAuthorizer authorizer,
     IClock clock) : ICommandHandler<RequestPlatformKeyRevocationCommand, PlatformKeyApprovalDto>
@@ -539,9 +543,15 @@ public sealed class RequestPlatformKeyRevocationHandler(
 
         var now = clock.UtcNow;
         var expires = now + PlatformKeyApprovalPolicy.Window;
-        return await approvals.RequestAsync(organization, command.Kid, reason, command.SignOutEveryone, caller, now, expires, cancellationToken) is { } id
-            ? Result.Success(new PlatformKeyApprovalDto(id, command.Kid, now, expires))
-            : Result.Failure<PlatformKeyApprovalDto>(Error.Conflict("approval.already_open", "A request for this key is already open."));
+        if (await approvals.RequestAsync(organization, command.Kid, reason, command.SignOutEveryone, caller, now, expires, cancellationToken) is not { } id)
+        {
+            return Result.Failure<PlatformKeyApprovalDto>(Error.Conflict("approval.already_open", "A request for this key is already open."));
+        }
+
+        // The other owners are told in the same unit of work (AS-KEY-18); the requester is not.
+        var others = (await ownerDirectory.OwnersAsync(organization, cancellationToken)).Where(o => o != caller).ToList();
+        await outbox.EnqueueAsync(EventEnvelope.Create(KeyEventTypes.PlatformRevocationRequested, new OrganizationId(organization), correlation.Id, actor.Actor, new PlatformKeyRevocationRequested(id, command.Kid, expires, others), clock), cancellationToken);
+        return Result.Success(new PlatformKeyApprovalDto(id, command.Kid, now, expires));
     }
 }
 
