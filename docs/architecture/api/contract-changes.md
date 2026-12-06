@@ -2,6 +2,11 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-06: module 011, a user's sessions in the admin API (a response property list relaxed)
+- **Accepted by:** the owner delegated the choice on 2026-12-06 ("decide based on Keycloak/Casdoor"). Neither requires device, browser or anomaly fields: Keycloak's `UserSessionRepresentation` requires nothing and carries only the IP address as client context; Casdoor's session carries IP and user agent.
+- **Changed:** `Session` no longer requires `device`, `browser` and `unusual` (they are given only when stored, which is not yet). `listUserSessions`, `revokeUserSession` and `revokeAllUserSessions` are described and now built (step-up on the two revocations).
+- **Breaking** for a client that relied on those properties; no server ever sent them. **The diff gate answered OK:** it reports a property that becomes required, not one that stops being required.
+
 ## 2026-12-03: 008 draft.5, replacing a platform-managed client secret
 - **Added (not breaking):** `POST /admin/v1/organizations/{organizationId}/system-clients/{client}:rotate-secret`, permission `platform.client_secret.rotate`. Accepted by the owner on 2026-12-03.
 

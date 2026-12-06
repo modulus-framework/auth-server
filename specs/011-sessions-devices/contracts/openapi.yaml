@@ -96,6 +96,7 @@ paths:
       - Sessions
       operationId: listUserSessions
       summary: A user's sessions
+      description: "The user's live sessions in this organization, newest first. `current` is always false here: it marks the caller's own session only in the account API. No token or hash is ever returned. A user unknown here is 404."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - name: userId
@@ -139,6 +140,7 @@ paths:
       - Sessions
       operationId: revokeUserSession
       summary: Revoke a user session
+      description: "Needs step-up. Ends the session, its token families and refresh tokens, and queues its back-channel logouts. For a session of that user that has already ended it answers 204 and ends any tokens still left under it. A session or user unknown here is 404."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - name: userId
@@ -182,6 +184,7 @@ paths:
       - Sessions
       operationId: revokeAllUserSessions
       summary: Revoke all of a user's sessions
+      description: "Needs step-up. Ends every session and every token family of the user, `offline_access` included. It does not stop the user signing in again; suspend the user for that."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - name: userId
@@ -1014,10 +1017,8 @@ components:
       - idleExpiresAt
       - absoluteExpiresAt
       - status
-      - device
-      - browser
       - current
-      - unusual
+      description: "`device`, `browser`, `location`, `deviceId` and `unusual` are given only when the module stores them (not yet)."
     SessionPolicy:
       type: object
       properties:
