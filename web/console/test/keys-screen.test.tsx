@@ -82,4 +82,54 @@ describe("signing keys [FR=FR-CON-004]", () => {
     expect(await screen.findByText("Key k2 revoked.")).toBeTruthy();
     expect(calls[0]).toEqual({ path: "keys/k2:revoke", body: { reason: "leaked", signOutEveryone: true } });
   });
+
+  it("on the platform a revocation only opens a request and says so, then a second owner approves or cancels it by its id [AS=AS-KEY-14] [AS=AS-KEY-15] [AS=AS-KEY-19]", async () => {
+    const id = "0b0c2f6e-1111-4222-8333-444455556666";
+    server.use(
+      http.post(`${base}/k2\\:revoke`, async ({ request }) => {
+        const body = (await request.json()) as { approvalId?: string };
+        calls.push({ path: "keys/k2:revoke", body });
+        return body.approvalId === undefined
+          ? HttpResponse.json({ approvalId: id, kid: "k2", requestedAt: "2026-12-06T10:00:00Z", expiresAt: "2026-12-06T10:15:00Z" }, { status: 202 })
+          : HttpResponse.json(active);
+      }),
+      http.delete(`${base}/k2/revocation-requests/${id}`, () => {
+        calls.push({ path: "cancel", body: null });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    render(<KeysScreen organizationId="t-1" getCsrfToken={() => "tok"} canRotate canRevoke platform />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke k2" }));
+    await confirm("k2", "Revoke", "exposed");
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toContain(id);
+    expect(notice.textContent).toContain("nothing is revoked yet");
+    expect(screen.queryByText("Key k2 revoked.")).toBeNull();
+
+    await userEvent.selectOptions(screen.getByLabelText("Key"), "k2");
+    await userEvent.type(screen.getByLabelText("Request id"), id);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel request" }));
+    expect(await screen.findByText("The request is cancelled.")).toBeTruthy();
+    expect(calls.at(-1)).toEqual({ path: "cancel", body: null });
+
+    await userEvent.click(screen.getByRole("button", { name: "Approve revocation" }));
+    await confirm("k2", "Approve");
+    expect(await screen.findByText("The key is revoked.")).toBeTruthy();
+    expect(calls.at(-1)?.body).toMatchObject({ approvalId: id });
+  });
+
+  it("shows the request section only on the platform and only to someone who may revoke", async () => {
+    show();
+    await screen.findByText("k2");
+    expect(screen.queryByText("Requests to revoke a platform key")).toBeNull();
+    cleanup();
+    const platformView = render(<KeysScreen organizationId="t-1" getCsrfToken={() => "tok"} canRotate canRevoke platform />);
+    expect(await screen.findByText("Requests to revoke a platform key")).toBeTruthy();
+    expect((await axe.run(platformView.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
+    cleanup();
+    render(<KeysScreen organizationId="t-1" getCsrfToken={() => "tok"} canRotate canRevoke={false} platform />);
+    await screen.findByText("k2");
+    expect(screen.queryByText("Requests to revoke a platform key")).toBeNull();
+  });
 });

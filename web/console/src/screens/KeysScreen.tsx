@@ -15,6 +15,8 @@ export interface KeysScreenProps {
   canRevoke: boolean;
   /** Holds session.revoke_all: may sign everyone out when revoking a key (FR-KEY-004). */
   canSignOutAll?: boolean;
+  /** The caller acts on the platform and these are the Platform Organization's own keys: revoking opens a request that a different platform owner approves (FR-KEY-004, AS-KEY-14, AS-KEY-15). */
+  platform?: boolean;
   reauthenticate?: () => Promise<void>;
   refreshSession?: () => Promise<void>;
 }
@@ -25,7 +27,7 @@ async function signInAgain(): Promise<void> {
 
 const day = (value?: string | null): string => value?.slice(0, 10) ?? "";
 
-export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke, canSignOutAll = false, reauthenticate = signInAgain, refreshSession = async () => undefined }: KeysScreenProps): ReactNode {
+export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke, canSignOutAll = false, platform = false, reauthenticate = signInAgain, refreshSession = async () => undefined }: KeysScreenProps): ReactNode {
   const client = useMemo(
     () => createAdminKeysClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -33,9 +35,16 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
   const [keys, setKeys] = useState<Key[] | null>(null);
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ rotate: true } | { rotate: false; kid: string } | null>(null);
+  const [pending, setPending] = useState<{ rotate: true } | { rotate: false; kid: string } | { approve: true; kid: string; approvalId: string } | null>(null);
+  const [requestKid, setRequestKid] = useState("");
+  const [requestId, setRequestId] = useState("");
   const [reason, setReason] = useState("");
   const [signOutEveryone, setSignOutEveryone] = useState(false);
+
+  const opened = (data: unknown): string => {
+    const { approvalId, expiresAt } = data as { approvalId: string; expiresAt: string };
+    return `A request to revoke the key is open: request id ${approvalId}. A different platform owner must approve it before ${expiresAt.slice(11, 16)} UTC; nothing is revoked yet.`;
+  };
 
   const fail = (error: unknown, status: number): void => {
     const p = parseProblem(error, status);
@@ -56,20 +65,20 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
     void load();
   }, [load]);
 
-  async function change(call: () => Promise<{ error?: unknown; response: Response }>, done: string): Promise<void> {
+  async function change(call: () => Promise<{ data?: unknown; error?: unknown; response: Response }>, done: string | ((status: number, data: unknown) => string)): Promise<void> {
     setFailure(null);
     setNotice(null);
     try {
-      const operation = async (): Promise<OperationResult<true>> => {
-        const { error, response } = await call();
-        return response.ok ? { ok: true, value: true } : { ok: false, response, error };
+      const operation = async (): Promise<OperationResult<{ status: number; data: unknown }>> => {
+        const { data, error, response } = await call();
+        return response.ok ? { ok: true, value: { status: response.status, data } } : { ok: false, response, error };
       };
       const result = await runWithStepUp(() => retryOnceOnCsrfInvalid(operation, refreshSession), reauthenticate);
       if (!result.ok) {
         fail(result.error, result.response.status);
         return;
       }
-      setNotice(done);
+      setNotice(typeof done === "string" ? done : done(result.value.status, result.value.data));
       await load();
     } catch {
       fail(null, 0);
@@ -143,14 +152,63 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
           </table>
         </div>
       )}
-      {pending !== null && (
+      {keys !== null && platform && canRevoke && (
+        <fieldset>
+          <legend>Requests to revoke a platform key</legend>
+          <p>Revoking a key of the Platform Organization needs two platform owners. Revoke opens a request; a different platform owner approves it here within 15 minutes with the request id, or either of you cancels it.</p>
+          <label>
+            Key
+            <select value={requestKid} onChange={(event) => setRequestKid(event.target.value)}>
+              <option value="">Choose a key</option>
+              {keys.filter((k) => k.state === "Active" || k.state === "Retiring").map((k) => (
+                <option key={k.kid} value={k.kid}>
+                  {k.kid}
+                </option>
+              ))}
+            </select>
+          </label>{" "}
+          <label>
+            Request id
+            <input value={requestId} onChange={(event) => setRequestId(event.target.value.trim())} spellCheck={false} />
+          </label>{" "}
+          <button type="button" disabled={requestKid === "" || requestId === ""} onClick={() => setPending({ approve: true, kid: requestKid, approvalId: requestId })}>
+            Approve revocation
+          </button>{" "}
+          <button
+            type="button"
+            disabled={requestKid === "" || requestId === ""}
+            onClick={() => {
+              void change(() => client.DELETE("/admin/v1/organizations/{organizationId}/keys/{kid}/revocation-requests/{approvalId}", { params: { path: { organizationId, kid: requestKid, approvalId: requestId } } }), "The request is cancelled.");
+            }}
+          >
+            Cancel request
+          </button>
+        </fieldset>
+      )}
+      {pending !== null && "approve" in pending && (
         <ConfirmDialog
           open
           onOpenChange={(open) => {
             if (!open) setPending(null);
           }}
-          title={pending.rotate ? "Rotate the signing key?" : `Revoke ${pending.kid}?`}
-          body={pending.rotate ? "A new key signs from now on. The earlier one is still accepted for a while." : "Emergency only: tokens signed with this key stop being accepted at once."}
+          title={`Approve the revocation of ${pending.kid}?`}
+          body="Tokens signed with this key stop being accepted at once, yours included: you will sign in again. The reason and the sign-out option are those of the request."
+          confirmationText={pending.kid}
+          confirmLabel="Approve"
+          onConfirm={() => {
+            const { kid, approvalId } = pending;
+            void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys/{kid}:revoke", { params: { path: { organizationId, kid } }, body: { reason: "approval", approvalId, signOutEveryone: false } }), "The key is revoked.");
+          }}
+        />
+      )}
+      {pending !== null && !("approve" in pending) && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPending(null);
+          }}
+          title={pending.rotate ? "Rotate the signing key?" : platform ? `Ask to revoke ${pending.kid}?` : `Revoke ${pending.kid}?`}
+          body={pending.rotate ? "A new key signs from now on. The earlier one is still accepted for a while." : platform ? "Emergency only. This opens a request; nothing is revoked until a different platform owner approves it." : "Emergency only: tokens signed with this key stop being accepted at once."}
           confirmationText={pending.rotate ? "rotate" : pending.kid}
           confirmLabel={pending.rotate ? "Rotate" : "Revoke"}
           {...(pending.rotate ? {} : { extraField: { label: "Reason", value: reason, onValueChange: setReason, required: true } })}
@@ -160,7 +218,7 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
               void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys:rotate", { params: { path: { organizationId } }, body: { purpose: "signing" } }), "A new signing key is active.");
             } else {
               const { kid } = pending;
-              void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys/{kid}:revoke", { params: { path: { organizationId, kid } }, body: { reason, signOutEveryone: canSignOutAll && signOutEveryone } }), `Key ${kid} revoked.`);
+              void change(() => client.POST("/admin/v1/organizations/{organizationId}/keys/{kid}:revoke", { params: { path: { organizationId, kid } }, body: { reason, signOutEveryone: canSignOutAll && signOutEveryone } }), (status, data) => status === 202 ? opened(data) : `Key ${kid} revoked.`);
             }
           }}
         />
