@@ -1,6 +1,6 @@
 # Proposal: the sign-out sweep as a Worker job (FR-SES-013, G-44)
 
-Status: **proposed, owner decision open** (2026-12-06). Nothing is built.
+Status: **accepted by the owner 2026-12-06** (compatible contract, SQL in `Protocol.Infrastructure`, about 15 seconds of delay) with one change found while building: the Worker cannot sign back-channel logout tokens (keys and issuer are the issuing process's), so **the request still queues the logouts** (one set-based read, no revocation) and only the family revocation moved. Built the same day; the migration is `0005`, not `0006`. Also found and fixed: `SignedOutBeforeAsync` always returned null against PostgreSQL (the value was read as `DateTimeOffset` from a scalar), so the sign-out gate had never applied; it is now covered by a test on the real store.
 
 ## Today
 

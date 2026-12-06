@@ -236,3 +236,7 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 ## 2026-12-02: module 011, the person's own sessions through the Account Portal (additive)
 - **Accepted by:** the owner chose sessions as the next portal section on 2026-12-02 (FR-SES-003, AS-SES-04); the 422 `session.current` rule is **proposed, not yet confirmed**.
 - **Described:** `listMySessions`, `revokeMySession` and `revokeMyOtherSessions` accept the Account Portal's token (as `changePassword` does). **Added:** 422 `session.current` on `revokeMySession` (the session behind the token cannot be ended there; signing out does that). `device`, `browser`, `location` and `unusual` are not given yet: the module does not store a user agent or address.
+
+## 2026-12-06: module 011, the sign-out of everyone ends token families in the Worker (description only)
+- **Accepted by:** the owner, 2026-12-06 (`specs/011-sessions-devices/proposal-sign-out-sweep.md`, compatible alternative).
+- **Described:** `signOutOrganization` (and the tenant route): open sessions end at once and back-channel logouts are queued in the request; the token families end within seconds, by the Worker. `tokenFamilies` now counts the families still to be swept when the call returned. No field, status code or type changed. The OpenAPI diff gate reports OK.

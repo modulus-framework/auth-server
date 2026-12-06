@@ -77,7 +77,11 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-SES-23 [FR-SES-003] Given the same administrator, when they end all sessions of a user, then every session and every token family of that user ends, `offline_access` included, other users are untouched, and the act is audited; the user can sign in again.
 - AS-SES-24 [FR-SES-013] Given an organization with signed-in people, when an administrator with `session.revoke_all` and step-up signs everyone out with a reason, then every session, refresh token and admin token of those people stops working, other organizations and machine clients are untouched, people can sign in again, and one audit record exists (not one per session).
 - AS-SES-25 [FR-SES-013] Given no permission, no step-up, no reason or another organization's route, then 403, 403, 422 `session.reason_required`, 404, and nobody is signed out.
-- AS-SES-26 [FR-SES-013] Given a session or token from before the sign-out that the sweep missed, when it is used, then it is refused; running the sign-out again finishes the sweep.
+- AS-SES-26 [FR-SES-013] Given a session or token from before the sign-out that the sweep has not reached, when it is used, then it is refused (the gate); running the sign-out again does no harm.
+- AS-SES-28 [FR-SES-013] Given a sign-out of everyone, when the request returns, then the gate is set, open sessions have ended and the logouts are queued; the Worker then revokes the token families of people's sessions and their tokens, never a machine client's nor another organization's, and a repeat finds nothing.
+- AS-SES-29 [FR-SES-013] Given a sign-out that arrives while a sweep runs, or after one, then the organization is swept again.
+- AS-SES-30 [FR-SES-013] Given a failure while sweeping one organization, then it stays pending and is retried, and the others are swept.
+- AS-SES-31 [FR-SES-013] Given two Worker instances, then only one sweeps at a time; the age of the oldest pending sign-out is reported (`synvro.sessions.signout_sweep.oldest_pending_age.seconds`).
 - AS-SES-17 [FR-SES-012] Given any device lifecycle transition or policy change, when it completes, then an audit event exists, no key material or enrollment code appears in logs or events, and deleting the user removes the device registrations.
 
 ## 5. Non-functional requirements
