@@ -17,7 +17,7 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
         var id = Guid.CreateVersion7();
         await using var c = await pg.Migrator.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(
-            "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, state, attempts, last_error, available_at) VALUES (@id, @o, 'test.requeue', '{}'::jsonb, 'corr-rq', @s, @a, @e, now() + interval '1 day')",
+            "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, state, attempts, last_error, available_at) VALUES (@id, @o, 'test.requeue', '[1]'::jsonb, 'corr-rq', @s, @a, @e, now() + interval '1 day')",
             c);
         cmd.Parameters.AddWithValue("id", id);
         cmd.Parameters.AddWithValue("o", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)organization ?? DBNull.Value);
@@ -165,5 +165,66 @@ public sealed class OutboxRequeueTests(PostgresFixture pg)
 
         Assert.Equal(1, results.Count(r => r == RequeueOutcome.Requeued));
         Assert.Single(await AuditAsync(id));
+    }
+    [Fact]
+    [Trait("AS", "AS-OPS-DLQ-08")]
+    public async Task A_dead_letter_can_be_discarded_its_content_is_erased_and_the_act_is_audited_with_the_operator()
+    {
+        var org = Guid.CreateVersion7();
+        var id = await InsertAsync("DeadLettered", org);
+        var op = await OperatorAsync();
+
+        Assert.Equal(RequeueOutcome.Requeued, await OutboxRequeue.DiscardAsync(pg.App, id, op, DateTimeOffset.UtcNow, default));
+
+        Assert.Equal("Discarded", (await RowAsync(id)).State);
+        Assert.Equal("{}", await PayloadAsync(id));
+        var record = Assert.Single(await AuditAsync(id));
+        Assert.Equal((org.ToString(), OutboxRequeue.DiscardAuditAction, "outbox_message", "platform_admin"), (record.Scope, record.Action, record.TargetType, record.ActorType));
+        Assert.Equal(op.ToString(), await ActorIdAsync(id));
+    }
+
+    [Theory]
+    [Trait("AS", "AS-OPS-DLQ-09")]
+    [InlineData("Pending")]
+    [InlineData("Dispatched")]
+    [InlineData("Discarded")]
+    public async Task Only_a_dead_letter_can_be_discarded_and_otherwise_nothing_changes_or_is_audited(string state)
+    {
+        var id = await InsertAsync(state, Guid.CreateVersion7(), attempts: 3, error: null);
+
+        Assert.Equal(RequeueOutcome.NotDeadLettered, await OutboxRequeue.DiscardAsync(pg.App, id, await OperatorAsync(), DateTimeOffset.UtcNow, default));
+
+        Assert.Equal((state, 3, null, false), await RowAsync(id));
+        Assert.Equal("[1]", await PayloadAsync(id));
+        Assert.Empty(await AuditAsync(id));
+    }
+
+    [Fact]
+    [Trait("AS", "AS-OPS-DLQ-09")]
+    public async Task A_discard_by_someone_who_is_not_an_active_platform_administrator_changes_nothing()
+    {
+        var id = await InsertAsync("DeadLettered", Guid.CreateVersion7());
+
+        Assert.Equal(RequeueOutcome.UnknownOperator, await OutboxRequeue.DiscardAsync(pg.App, id, Guid.CreateVersion7(), DateTimeOffset.UtcNow, default));
+
+        Assert.Equal(("DeadLettered", 8, "boom", false), await RowAsync(id));
+        Assert.Empty(await AuditAsync(id));
+    }
+
+    [Fact]
+    [Trait("AS", "AS-OPS-DLQ-10")]
+    public void A_discarded_event_goes_with_the_organization_when_it_is_erased()
+    {
+        var outbox = Assert.Single(CoreErasure.Step.Tables, t => t.Name == "core.outbox_messages");
+
+        Assert.Contains("'Discarded'", outbox.Only);
+    }
+
+    private async Task<string> PayloadAsync(Guid id)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand("SELECT payload::text FROM core.outbox_messages WHERE id = @id", c);
+        cmd.Parameters.AddWithValue("id", id);
+        return (string)(await cmd.ExecuteScalarAsync())!;
     }
 }

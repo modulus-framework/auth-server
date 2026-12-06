@@ -21,7 +21,16 @@ public static class OutboxRequeue
 
     public const string TargetType = "outbox_message";
 
-    public static async Task<RequeueOutcome> RunAsync(NpgsqlDataSource dataSource, Guid messageId, Guid operatorUserId, DateTimeOffset now, CancellationToken cancellationToken)
+    public const string DiscardAuditAction = "outbox.dead_letter.discard";
+
+    public static Task<RequeueOutcome> RunAsync(NpgsqlDataSource dataSource, Guid messageId, Guid operatorUserId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ChangeAsync(dataSource, messageId, operatorUserId, now, discard: false, cancellationToken);
+
+    /// <summary>Gives a dead-lettered event up for good: state <c>Discarded</c>, content emptied, never dispatched again. Same guards and audit as the requeue.</summary>
+    public static Task<RequeueOutcome> DiscardAsync(NpgsqlDataSource dataSource, Guid messageId, Guid operatorUserId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ChangeAsync(dataSource, messageId, operatorUserId, now, discard: true, cancellationToken);
+
+    private static async Task<RequeueOutcome> ChangeAsync(NpgsqlDataSource dataSource, Guid messageId, Guid operatorUserId, DateTimeOffset now, bool discard, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -44,11 +53,17 @@ public static class OutboxRequeue
         Guid? organization;
         bool found;
         await using (var update = new NpgsqlCommand(
-            "UPDATE core.outbox_messages SET state = 'Pending', attempts = 0, available_at = @now, last_error = NULL WHERE id = @id AND state = 'DeadLettered' RETURNING organization_id",
+            discard
+                ? "UPDATE core.outbox_messages SET state = 'Discarded', payload = '{}'::jsonb WHERE id = @id AND state = 'DeadLettered' RETURNING organization_id"
+                : "UPDATE core.outbox_messages SET state = 'Pending', attempts = 0, available_at = @now, last_error = NULL WHERE id = @id AND state = 'DeadLettered' RETURNING organization_id",
             connection,
             transaction))
         {
-            update.Parameters.AddWithValue("now", now);
+            if (!discard)
+            {
+                update.Parameters.AddWithValue("now", now);
+            }
+
             update.Parameters.AddWithValue("id", messageId);
             await using var reader = await update.ExecuteReaderAsync(cancellationToken);
             found = await reader.ReadAsync(cancellationToken);
@@ -64,7 +79,7 @@ public static class OutboxRequeue
             return known ? RequeueOutcome.NotDeadLettered : RequeueOutcome.NotFound;
         }
 
-        await OutboxAudit.AppendAsync(connection, transaction, organization, new AuditEntry(AuditAction, "platform_admin", operatorUserId, TargetType, messageId), null, now, cancellationToken);
+        await OutboxAudit.AppendAsync(connection, transaction, organization, new AuditEntry(discard ? DiscardAuditAction : AuditAction, "platform_admin", operatorUserId, TargetType, messageId), null, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return RequeueOutcome.Requeued;
     }

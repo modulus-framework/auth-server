@@ -43,6 +43,11 @@ if (args is [RequeueDeadLetterCli.Name, .. var requeueArguments])
     return await RequeueDeadLetterCli.RunAsync(requeueArguments, builder.Configuration, Console.Out, Console.Error, CancellationToken.None);
 }
 
+if (args is [RequeueDeadLetterCli.DiscardName, .. var discardArguments])
+{
+    return await RequeueDeadLetterCli.RunAsync(discardArguments, builder.Configuration, Console.Out, Console.Error, CancellationToken.None, discard: true);
+}
+
 builder.ConfigureSynvroShutdown();
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning); // otherwise every scrape of /metrics writes several lines
 builder.Services.AddSynvroMetrics();

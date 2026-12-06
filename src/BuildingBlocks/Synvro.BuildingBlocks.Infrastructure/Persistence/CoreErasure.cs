@@ -7,7 +7,7 @@ public static class CoreErasure
 {
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("events",
     [
-        new("core.outbox_messages", ["id"], "t.state IN ('Dispatched', 'DeadLettered')"),
+        new("core.outbox_messages", ["id"], "t.state IN ('Dispatched', 'DeadLettered', 'Discarded')"),
         new("core.idempotency_keys", ["key"]),
     ]);
 }

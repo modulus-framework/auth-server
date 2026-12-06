@@ -11,12 +11,14 @@ public static class RequeueDeadLetterCli
 {
     public const string Name = "requeue-dead-letter";
 
+    public const string DiscardName = "discard-dead-letter";
+
     private const string DatabaseSetting = "Database:ConnectionString";
 
-    private const string Usage = $"Usage: {Name} <message-id>\nSetting (environment, prefix SYNVRO_): {DatabaseSetting}. Find the id in the web log (event 50) or in core.outbox_messages; fix the cause first.";
+    private const string Usage = $"Usage: {Name} or {DiscardName} <message-id>\nSetting (environment, prefix SYNVRO_): {DatabaseSetting}. Find the id in the web log (event 50) or in core.outbox_messages; fix the cause first.";
 
     /// <param name="arguments">What follows the command's name.</param>
-    public static async Task<int> RunAsync(IReadOnlyList<string> arguments, IConfiguration configuration, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(IReadOnlyList<string> arguments, IConfiguration configuration, TextWriter output, TextWriter error, CancellationToken cancellationToken, bool discard = false)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -38,10 +40,14 @@ public static class RequeueDeadLetterCli
         try
         {
             await using var database = NpgsqlDataSource.Create(configuration[DatabaseSetting]!);
-            switch (await OutboxRequeue.RunAsync(database, id, operatorId, DateTimeOffset.UtcNow, cancellationToken))
+            switch (discard
+                ? await OutboxRequeue.DiscardAsync(database, id, operatorId, DateTimeOffset.UtcNow, cancellationToken)
+                : await OutboxRequeue.RunAsync(database, id, operatorId, DateTimeOffset.UtcNow, cancellationToken))
             {
                 case RequeueOutcome.Requeued:
-                    await output.WriteLineAsync($"Event {id:D} is pending again with its attempts cleared. The act is recorded in the audit trail.");
+                    await output.WriteLineAsync(discard
+                        ? $"Event {id:D} is discarded for good and its content erased. The act is recorded in the audit trail."
+                        : $"Event {id:D} is pending again with its attempts cleared. The act is recorded in the audit trail.");
                     return 0;
                 case RequeueOutcome.UnknownOperator:
                     await error.WriteLineAsync("Stopped: the operator is not an active platform administrator; nothing was changed.");
