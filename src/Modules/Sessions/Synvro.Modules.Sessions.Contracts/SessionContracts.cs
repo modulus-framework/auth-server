@@ -31,6 +31,19 @@ public interface ISessionService
 
     /// <summary>Ends every session of a user (suspension, password reset). Returns how many were ended.</summary>
     Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// When the organization last signed everyone out (FR-SES-013): a person who signed in at or before then is not accepted, whatever session or token they hold. Null when never. A
+    /// default of null is for test doubles; the real service always answers.
+    /// </summary>
+    Task<DateTimeOffset?> SignedOutBeforeAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<DateTimeOffset?>(null);
+}
+
+/// <summary>Signs everyone out of one organization at once (FR-SES-013).</summary>
+public interface IOrganizationSessionSignOut
+{
+    /// <summary>From now on nothing signed in before is accepted, and every open session ends. Returns how many sessions were open.</summary>
+    Task<int> SignOutAllAsync(Guid organizationId, CancellationToken cancellationToken);
 }
 
 /// <summary>For a user who changes their own password and stays signed in where they did it (FR-USR-003).</summary>

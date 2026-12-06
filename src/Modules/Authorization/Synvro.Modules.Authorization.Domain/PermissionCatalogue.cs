@@ -100,6 +100,7 @@ public static class PermissionCatalogue
         ("session.policy.read", ["organization-owner", "organization-admin", "security-admin", "auditor"]),
         ("session.policy.update", ["organization-owner", "organization-admin", "security-admin"]),
         ("session.read", ["organization-owner", "organization-admin", "security-admin", "unit-admin", "auditor"]),
+        ("session.revoke_all", ["organization-owner", "security-admin"]),
         ("session.revoke", ["organization-owner", "organization-admin", "security-admin", "unit-admin"]),
         ("stats.read", ["organization-owner", "organization-admin", "auditor"]),
         ("user.activate", ["organization-owner", "organization-admin", "security-admin"]),

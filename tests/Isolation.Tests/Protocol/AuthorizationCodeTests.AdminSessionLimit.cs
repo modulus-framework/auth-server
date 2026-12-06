@@ -181,4 +181,23 @@ public sealed partial class AuthorizationCodeTests
         Assert.Equal("auth.invalid_token", (await JsonAsync(refused)).GetProperty("code").GetString());
         Assert.Equal(HttpStatusCode.OK, (await Client().SendAsync(Ping(bot))).StatusCode);
     }
+
+    [Fact]
+    [Trait("FR", "FR-SES-013")]
+    [Trait("AS", "AS-SES-24")]
+    public async Task An_admin_token_of_a_sign_in_before_the_organization_signed_everyone_out_is_refused()
+    {
+        SignedIn(TimeSpan.FromMinutes(10));
+        var token = await AdminTokenAsync();
+        Assert.True((await Client().SendAsync(Ping(token))).IsSuccessStatusCode);
+
+        _sessions.SignedOutAt = DateTimeOffset.UtcNow.AddMinutes(-5); // after that sign-in
+        var refused = await Client().SendAsync(Ping(token));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Contains("auth.invalid_token", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        _sessions.SignedOutAt = DateTimeOffset.UtcNow.AddMinutes(-15); // before it: the sign-in came after the sign-out
+        Assert.True((await Client().SendAsync(Ping(token))).IsSuccessStatusCode);
+    }
 }

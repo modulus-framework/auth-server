@@ -102,6 +102,10 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
         public bool PastItsLifetime { get; set; }
 
+        public DateTimeOffset? SignedOutAt { get; set; }
+
+        public Task<DateTimeOffset?> SignedOutBeforeAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(organizationId == OrgA ? SignedOutAt : null);
+
         public Task<bool> IsWithinLifetimeAsync(Guid organizationId, Guid sessionId, CancellationToken ct) =>
             Task.FromResult(!PastItsLifetime && organizationId == OrgA && sessionId == SessionId);
 

@@ -47,7 +47,7 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at FROM sessions.sessions WHERE " + condition,
+            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at, (SELECT valid_from FROM sessions.organization_sign_outs o WHERE o.organization_id = s.organization_id) FROM sessions.sessions s WHERE " + condition,
             connection,
             transaction);
         cmd.Parameters.Add(key);
@@ -66,7 +66,37 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
             r.GetFieldValue<DateTimeOffset>(5),
             r.GetFieldValue<DateTimeOffset>(6),
             r.GetFieldValue<string[]>(7),
-            r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8));
+            r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8),
+            r.IsDBNull(9) ? null : r.GetFieldValue<DateTimeOffset>(9));
+    }
+
+    public async Task<int> SignOutAllAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetOrganizationAsync(connection, transaction, organizationId, readOnly: false, cancellationToken);
+        await using (var gate = new NpgsqlCommand("INSERT INTO sessions.organization_sign_outs (organization_id, valid_from) VALUES (@org, @now) ON CONFLICT (organization_id) DO UPDATE SET valid_from = GREATEST(sessions.organization_sign_outs.valid_from, EXCLUDED.valid_from)", connection, transaction))
+        {
+            gate.Parameters.AddWithValue("org", organizationId);
+            gate.Parameters.AddWithValue("now", now);
+            await gate.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var update = new NpgsqlCommand("UPDATE sessions.sessions SET revoked_at = @now WHERE revoked_at IS NULL", connection, transaction);
+        update.Parameters.AddWithValue("now", now);
+        var ended = await update.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return ended;
+    }
+
+    public async Task<DateTimeOffset?> SignedOutBeforeAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT valid_from FROM sessions.organization_sign_outs WHERE organization_id = @org", connection, transaction);
+        cmd.Parameters.AddWithValue("org", organizationId);
+        return await cmd.ExecuteScalarAsync(cancellationToken) is DateTimeOffset at ? at : null;
     }
 
     public async Task<IReadOnlyList<SessionRecord>> ListOpenForUserAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)

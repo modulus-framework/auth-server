@@ -13,6 +13,9 @@ namespace Synvro.Modules.Sessions.Api;
 /// Admin API of module 011 (<c>contracts/openapi.yaml</c>): a user's sessions. Endpoints contain no logic; a route organization other than the one of the request context is 404
 /// (AS-RLM-14).
 /// </summary>
+/// <summary>Body of <c>signOutOrganization</c>: the reason, 1 to 500 characters.</summary>
+public sealed record SignOutRequest(string? Reason);
+
 public static class SessionEndpoints
 {
     public static IEndpointRouteBuilder MapSessionsApi(this IEndpointRouteBuilder app)
@@ -73,6 +76,17 @@ public static class SessionEndpoints
 
             var result = await bus.SendAsync(new RevokeAllUserSessionsCommand(userId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
+        app.MapPost("/admin/v1/organizations/{organizationId:guid}/sessions:revoke-all", async (Guid organizationId, SignOutRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var result = await bus.SendAsync(new SignOutOrganizationCommand(body?.Reason), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { sessions = result.Value.Sessions, tokenFamilies = result.Value.TokenFamilies });
         });
 
         return app;

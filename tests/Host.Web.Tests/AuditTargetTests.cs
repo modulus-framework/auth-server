@@ -60,6 +60,7 @@ public sealed class AuditTargetTests
         // Sessions
         yield return Of(new RevokeUserSessionCommand(Other, Id), new RevokedUserSession(Id), "session", Id);
         yield return Of(new RevokeAllUserSessionsCommand(Id), new RevokedUserSessions(Id), "user", Id);
+        yield return Of(new SignOutOrganizationCommand("r"), new OrganizationSignedOut(1, 1), "organization", Current);
 
         // Organizations
         yield return Of(new CreateOrganizationCommand("Acme", "acme", "acme.example", null), Organization(Id), "organization", Id);

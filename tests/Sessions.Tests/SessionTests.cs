@@ -64,6 +64,23 @@ public class SessionTests
                 .Where(v => v.UserId == userId && v.RevokedAt is null && v.AbsoluteExpiresAt > now && v.LastSeenAt > seenAfter && v.CreatedAt > createdAfter && (beforeId is not { } before || string.CompareOrdinal(v.Id.ToString("N"), before.ToString("N")) < 0))
                 .OrderByDescending(v => v.Id.ToString("N"), StringComparer.Ordinal).Take(limit)]);
 
+        public DateTimeOffset? SignedOut { get; set; }
+
+        public Task<DateTimeOffset?> SignedOutBeforeAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(SignedOut);
+
+        public Task<int> SignOutAllAsync(Guid organizationId, DateTimeOffset now, CancellationToken ct)
+        {
+            SignedOut = now;
+            return RevokeAllOfOrganization(organizationId, now);
+        }
+
+        private Task<int> RevokeAllOfOrganization(Guid organizationId, DateTimeOffset now)
+        {
+            var open = Rows.Keys.Where(k => k.Org == organizationId && Rows[k].RevokedAt is null).ToList();
+            open.ForEach(key => Rows[key] = Rows[key] with { RevokedAt = now });
+            return Task.FromResult(open.Count);
+        }
+
         public Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken ct)
         {
             if (!Rows.TryGetValue((organizationId, sessionId), out var row) || row.RevokedAt is not null) { return Task.FromResult(false); }

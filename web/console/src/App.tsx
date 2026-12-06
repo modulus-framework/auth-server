@@ -16,6 +16,7 @@ import { ApplicationsScreen } from "./screens/ApplicationsScreen.js";
 import { DashboardScreen } from "./screens/DashboardScreen.js";
 import { OrganizationsScreen } from "./screens/OrganizationsScreen.js";
 import { SettingsScreen } from "./screens/SettingsScreen.js";
+import { SignOutEveryone } from "./screens/SignOutEveryone.js";
 import { UsersScreen } from "./screens/UsersScreen.js";
 
 const NAV_GROUPS: [string, string[]][] = [
@@ -121,6 +122,9 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
             canUpdate={user.capabilities.includes("organization.settings.update")}
             isPlatform={user.platformCapabilities.length > 0}
           />
+          {user.capabilities.includes("session.revoke_all") && (
+            <SignOutEveryone getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} organizationName={user.organization.name} />
+          )}
         </>
       );
     case "roles":

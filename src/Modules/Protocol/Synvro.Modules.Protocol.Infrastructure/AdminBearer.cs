@@ -154,6 +154,16 @@ public static class AdminBearer
                         return;
                     }
 
+                    // FR-SES-013: an admin token of a sign-in before the organization signed everyone out. Whole seconds, as the claim has no more.
+                    if (http.RequestServices.GetService<Synvro.Modules.Sessions.Contracts.ISessionService>() is { } signOuts
+                        && http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current is { } here
+                        && await signOuts.SignedOutBeforeAsync(here.OrganizationId.Value, http.RequestAborted) is { } signedOut
+                        && authTime < DateTimeOffset.FromUnixTimeSeconds(signedOut.ToUnixTimeSeconds()))
+                    {
+                        await InvalidToken().ExecuteAsync(http);
+                        return;
+                    }
+
                     caller = new AdminCaller(user, authTime, principal.GetClaims(Claims.AuthenticationMethodReference).ToArray());
                 }
             }

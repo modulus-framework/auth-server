@@ -1,0 +1,49 @@
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Protocol.Contracts;
+using Synvro.Modules.Sessions.Contracts;
+
+namespace Synvro.Modules.Sessions.Application;
+
+public sealed record OrganizationSignedOut(int Sessions, int TokenFamilies);
+
+/// <summary>
+/// FR-SES-013, AS-SES-24: every person of the organization is signed out at once, for an incident. Step-up and a reason (kept out of the audit trail: it holds ids only). One audit
+/// record, not one for each session. Machine clients are not touched; people can sign in again.
+/// </summary>
+public sealed record SignOutOrganizationCommand(string? Reason)
+    : ICommand<OrganizationSignedOut>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<OrganizationSignedOut>, IRequiresStepUp
+{
+    public const int MaxReasonLength = 500;
+
+    string IPermissionGuarded.Permission => "session.revoke_all";
+
+    string IAuditedCommand.AuditAction => "session.revoke_organization";
+
+    AuditDetails IAuditedCommand<OrganizationSignedOut>.Audit(OrganizationSignedOut response, OrganizationId? organization) => AuditDetails.OnOrganization(organization);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.OnOrganization(organization);
+}
+
+/// <summary>
+/// The sign-out time is set first and is what makes it immediate: sessions, codes and refresh tokens of earlier sign-ins are refused from then on, and the admin API refuses the
+/// admin tokens of earlier sign-ins. The rest only tidies: sessions are ended and token families revoked, with back-channel logouts. After a failure the request is repeated.
+/// </summary>
+public sealed class SignOutOrganizationHandler(IOrganizationContextAccessor context, IOrganizationSessionSignOut sessions, IOrganizationTokenRevoker tokens)
+    : ICommandHandler<SignOutOrganizationCommand, OrganizationSignedOut>
+{
+    public async Task<Result<OrganizationSignedOut>> HandleAsync(SignOutOrganizationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (string.IsNullOrWhiteSpace(command.Reason) || command.Reason.Trim().Length > SignOutOrganizationCommand.MaxReasonLength)
+        {
+            return Result.Failure<OrganizationSignedOut>(Error.Validation("session.reason_required", $"A reason of 1 to {SignOutOrganizationCommand.MaxReasonLength} characters is required."));
+        }
+
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var ended = await sessions.SignOutAllAsync(organization, cancellationToken);
+        var families = await tokens.RevokeForPersonsAsync(organization, cancellationToken);
+        return Result.Success(new OrganizationSignedOut(ended, families));
+    }
+}

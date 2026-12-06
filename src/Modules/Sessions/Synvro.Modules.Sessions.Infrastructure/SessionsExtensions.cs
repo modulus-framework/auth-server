@@ -21,6 +21,8 @@ public static class SessionsExtensions
         services.AddScoped<ISessionRotation>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
         services.AddScoped<IAccountSessions>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
         services.AddScoped<IUserSessionAdministration>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
+        services.AddScoped<IOrganizationSessionSignOut>(sp => (SessionService)sp.GetRequiredService<ISessionService>());
+        services.AddScoped<ICommandHandler<SignOutOrganizationCommand, OrganizationSignedOut>, SignOutOrganizationHandler>();
         services.AddScoped<UserSessionQueries>();
         services.AddScoped<ICommandHandler<RevokeUserSessionCommand, RevokedUserSession>, RevokeUserSessionHandler>();
         services.AddScoped<ICommandHandler<RevokeAllUserSessionsCommand, RevokedUserSessions>, RevokeAllUserSessionsHandler>();

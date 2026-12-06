@@ -8,5 +8,6 @@ public static class SessionsErasure
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("sessions",
     [
         new("sessions.sessions", ["id"]),
+        new("sessions.organization_sign_outs", ["organization_id"]),
     ]);
 }

@@ -186,3 +186,106 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(HttpStatusCode.OK, (await SessionsCallAsync((await SignInThroughPortalAsync(username)).AccessToken, HttpMethod.Get, "/account/v1/sessions")).Status);
     }
 }
+
+/// <summary>Signing out everyone in an organization (FR-SES-013, AS-SES-24..26).</summary>
+public sealed partial class LoginFlowEndToEndTests
+{
+    private static string SignOutUrl(Guid org) => $"/admin/v1/organizations/{org}/sessions:revoke-all";
+
+    private async Task<(HttpStatusCode Status, string Body)> SignOutAsync(Guid org, string organization, object? body = null)
+    {
+        using var client = new HttpClient(_host.GetTestServer().CreateHandler()) { BaseAddress = new Uri($"https://{organization}.auth.localhost") };
+        using var request = new HttpRequestMessage(HttpMethod.Post, SignOutUrl(org)) { Content = JsonContent.Create(body ?? new { reason = "incident 42" }) };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AdminTokenAsync(organization));
+        using var response = await client.SendAsync(request);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-013")]
+    [Trait("AS", "AS-SES-24")]
+    [Trait("Category", "Isolation")]
+    public async Task Signing_out_an_organization_ends_every_session_and_token_of_its_people_and_nobody_elses_and_they_can_sign_in_again()
+    {
+        var (_, one) = await AccountUserAsync();
+        var (_, two) = await AccountUserAsync();
+        var first = await SignInThroughPortalAsync(one);
+        var second = await SignInThroughPortalAsync(two);
+        var spa = await CreateSpaAsync(OrgA, "offline_access");
+        var offline = await OfflineRefreshTokenAsync(first.Browser, spa);
+        await using var scope = _host.Services.CreateAsyncScope();
+        var elsewhere = await scope.ServiceProvider.GetRequiredService<Synvro.Modules.Sessions.Contracts.ISessionService>().CreateAsync(OrgB, Guid.CreateVersion7(), ["pwd"], default);
+        await AdminTokenAsync("a"); // a machine client: not part of this
+
+        var perSession = "SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'session.revoke'";
+        var recordsBefore = await ScalarAsync(perSession, ("o", OrgA));
+
+        var done = await SignOutAsync(OrgA, "a");
+
+        Assert.True(done.Status == HttpStatusCode.OK, done.Status + " " + done.Body);
+        Assert.True(JsonDocument.Parse(done.Body).RootElement.GetProperty("sessions").GetInt32() >= 2);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SessionsCallAsync(first.AccessToken, HttpMethod.Get, "/account/v1/sessions")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SessionsCallAsync(second.AccessToken, HttpMethod.Get, "/account/v1/sessions")).Status);
+        var refreshed = await new Browser(_host).TokenAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = offline, ["client_id"] = spa });
+        Assert.Equal(HttpStatusCode.BadRequest, refreshed.StatusCode);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM sessions.sessions WHERE organization_id = @o AND revoked_at IS NULL", ("o", OrgA)));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'session.revoke_organization' AND outcome = 'success' AND actor_type = 'user'", ("o", OrgA)));
+        // Not one record for each of the sessions.
+        Assert.Equal(recordsBefore, await ScalarAsync(perSession, ("o", OrgA)));
+
+        // The machine client and the other organization are untouched, and signing in again works.
+        Assert.NotEqual(HttpStatusCode.Unauthorized, (await AdminCallAsync(HttpMethod.Get, SessionsUrl(OrgA, Guid.CreateVersion7()))).Status);
+        Assert.NotNull(await scope.ServiceProvider.GetRequiredService<Synvro.Modules.Sessions.Contracts.ISessionService>().ValidateAsync(OrgB, elsewhere.Token, default));
+        var again = await SignInThroughPortalAsync(one);
+        Assert.Equal(HttpStatusCode.OK, (await SessionsCallAsync(again.AccessToken, HttpMethod.Get, "/account/v1/sessions")).Status);
+
+        // Run again: it succeeds, and the new sign-in is ended too.
+        Assert.Equal(HttpStatusCode.OK, (await SignOutAsync(OrgA, "a")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SessionsCallAsync(again.AccessToken, HttpMethod.Get, "/account/v1/sessions")).Status);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-013")]
+    [Trait("AS", "AS-SES-25")]
+    [Trait("Category", "Isolation")]
+    public async Task Without_the_permission_a_step_up_or_a_reason_or_for_another_organization_nobody_is_signed_out()
+    {
+        var (_, one) = await AccountUserAsync();
+        var mine = await SignInThroughPortalAsync(one);
+
+        _access.Denied.Add("session.revoke_all");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SignOutAsync(OrgA, "a")).Status);
+        _access.Denied.Clear();
+        _access.SteppedUp = false;
+        var refused = await SignOutAsync(OrgA, "a");
+        Assert.True(refused.Status == HttpStatusCode.Forbidden && refused.Body.Contains("auth.step_up_required", StringComparison.Ordinal), refused.Body);
+        _access.SteppedUp = true;
+        var noReason = await SignOutAsync(OrgA, "a", new { reason = " " });
+        Assert.True(noReason.Status == HttpStatusCode.UnprocessableEntity && noReason.Body.Contains("session.reason_required", StringComparison.Ordinal), noReason.Status + noReason.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await SignOutAsync(OrgA, "b")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await SignOutAsync(OrgB, "a")).Status);
+
+        Assert.Equal(HttpStatusCode.OK, (await SessionsCallAsync(mine.AccessToken, HttpMethod.Get, "/account/v1/sessions")).Status);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-013")]
+    [Trait("AS", "AS-SES-26")]
+    public async Task A_sign_in_from_before_the_sign_out_stays_refused_even_if_the_sweep_missed_it()
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<Synvro.Modules.Sessions.Contracts.ISessionService>();
+        var user = Guid.CreateVersion7();
+        var before = await sessions.CreateAsync(OrgA, user, ["pwd"], default);
+        await Task.Delay(20);
+
+        Assert.Equal(HttpStatusCode.OK, (await SignOutAsync(OrgA, "a")).Status);
+        // A session that a concurrent sign-in made, or a sweep that failed halfway, would leave behind.
+        await ScalarAsync("UPDATE sessions.sessions SET revoked_at = NULL WHERE id = @s RETURNING 1", ("s", before.Session.SessionId));
+
+        Assert.Null(await sessions.ValidateAsync(OrgA, before.Token, default));
+        Assert.False(await sessions.IsWithinLifetimeAsync(OrgA, before.Session.SessionId, default));
+        var after = await sessions.CreateAsync(OrgA, user, ["pwd"], default);
+        Assert.NotNull(await sessions.ValidateAsync(OrgA, after.Token, default));
+    }
+}

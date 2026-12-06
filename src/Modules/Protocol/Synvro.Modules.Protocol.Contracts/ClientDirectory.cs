@@ -70,6 +70,13 @@ public interface IUserApplicationTokenRevoker
     Task<int> RevokeForUserAndApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken);
 }
 
+/// <summary>Ends every token family that a person's sign-in session produced in one organization (FR-SES-013), with the back-channel logouts of their sessions. Machine clients' tokens are not touched.</summary>
+public interface IOrganizationTokenRevoker
+{
+    /// <summary>Returns how many families were revoked.</summary>
+    Task<int> RevokeForPersonsAsync(Guid organizationId, CancellationToken cancellationToken);
+}
+
 public interface IClientTokenRevoker
 {
     Task<int> RevokeForClientAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);

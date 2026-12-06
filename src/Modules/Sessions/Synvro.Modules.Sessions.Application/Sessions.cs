@@ -25,7 +25,8 @@ public sealed record SessionRecord(
     DateTimeOffset LastSeenAt,
     DateTimeOffset AbsoluteExpiresAt,
     IReadOnlyList<string> Amr,
-    DateTimeOffset? RevokedAt);
+    DateTimeOffset? RevokedAt,
+    DateTimeOffset? SignedOutBefore = null);
 
 /// <summary>Who ends a session: whoever presented its token (logout, replacement at a new sign-in), or the system on another's behalf.</summary>
 public enum SessionEnd
@@ -60,11 +61,16 @@ public interface ISessionStore
     /// </summary>
     Task<IReadOnlyList<SessionRecord>> ListLivePageAsync(Guid organizationId, Guid userId, DateTimeOffset now, DateTimeOffset seenAfter, DateTimeOffset createdAfter, Guid? beforeId, int limit, CancellationToken cancellationToken);
 
+    /// <summary>Sets the organization's sign-out time to <paramref name="now"/> (never earlier than it was) and ends every open session, in one transaction. Returns how many were open. Not audited per session: the command is.</summary>
+    Task<int> SignOutAllAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<DateTimeOffset?> SignedOutBeforeAsync(Guid organizationId, CancellationToken cancellationToken);
+
     /// <summary>False when the session is unknown or ended.</summary>
     Task<bool> ReplaceTokenHashAsync(Guid organizationId, Guid sessionId, byte[] tokenHash, CancellationToken cancellationToken);
 }
 
-public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation, IAccountSessions, IUserSessionAdministration
+public sealed class SessionService(ISessionStore store, TimeProvider time, SessionPolicy policy, IOrganizationSessionPolicy lifetimes) : ISessionService, ISessionRotation, IAccountSessions, IUserSessionAdministration, IOrganizationSessionSignOut
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
@@ -189,6 +195,10 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         return true;
     }
 
+    public Task<int> SignOutAllAsync(Guid organizationId, CancellationToken cancellationToken) => store.SignOutAllAsync(organizationId, time.GetUtcNow(), cancellationToken);
+
+    public Task<DateTimeOffset?> SignedOutBeforeAsync(Guid organizationId, CancellationToken cancellationToken) => store.SignedOutBeforeAsync(organizationId, cancellationToken);
+
     public async Task<string?> RotateAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken)
     {
         var token = NewToken();
@@ -201,7 +211,8 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
     /// AS-SES-18: the earlier of the end fixed at sign-in (so a lengthened setting extends nothing) and sign-in plus the organization's lifetime of now (so a shortened one applies at once).
     /// </summary>
     private async Task<bool> WithinLifetimeAsync(Guid organizationId, SessionRecord record, DateTimeOffset now, CancellationToken cancellationToken) =>
-        now < record.AbsoluteExpiresAt && now < record.CreatedAt + await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
+        (record.SignedOutBefore is not { } signedOut || record.CreatedAt > signedOut) // FR-SES-013
+        && now < record.AbsoluteExpiresAt && now < record.CreatedAt + await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
 
     private static byte[] Hash(string token) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));
 
