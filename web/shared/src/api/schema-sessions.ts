@@ -71,7 +71,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A user's sessions */
+        /**
+         * A user's sessions
+         * @description The user's live sessions in this organization, newest first. `current` is always false here: it marks the caller's own session only in the account API. No token or hash is ever returned. A user unknown here is 404.
+         */
         get: operations["listUserSessions"];
         put?: never;
         post?: never;
@@ -91,7 +94,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke a user session */
+        /**
+         * Revoke a user session
+         * @description Needs step-up. Ends the session, its token families and refresh tokens, and queues its back-channel logouts. For a session of that user that has already ended it answers 204 and ends any tokens still left under it. A session or user unknown here is 404.
+         */
         delete: operations["revokeUserSession"];
         options?: never;
         head?: never;
@@ -107,7 +113,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke all of a user's sessions */
+        /**
+         * Revoke all of a user's sessions
+         * @description Needs step-up. Ends every session and every token family of the user, `offline_access` included. It does not stop the user signing in again; suspend the user for that.
+         */
         post: operations["revokeAllUserSessions"];
         delete?: never;
         options?: never;
@@ -360,6 +369,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description `device`, `browser`, `location`, `deviceId` and `unusual` are given only when the module stores them (not yet). */
         Session: {
             /** Format: uuid */
             id: string;
@@ -373,13 +383,13 @@ export interface components {
             absoluteExpiresAt: string;
             /** @enum {string} */
             status: "Active" | "Idle-Expired" | "Expired" | "Revoked";
-            device: string;
-            browser: string;
+            device?: string;
+            browser?: string;
             location?: string;
             current: boolean;
             /** Format: uuid */
             deviceId?: string;
-            unusual: boolean;
+            unusual?: boolean;
         };
         SessionPolicy: {
             idleMinutes: number;

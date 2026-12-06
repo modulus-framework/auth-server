@@ -6,6 +6,7 @@ import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@sy
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../adminClient.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { UserSessions } from "./UserSessions.js";
 
 export interface ManagedUser {
   id: string;
@@ -27,7 +28,7 @@ export interface UserActionContext {
 type Call<T> = () => Promise<{ data?: T; error?: unknown; response: Response }>;
 type Failure = { title: string; correlationId?: string };
 
-function useUserApi({ getCsrfToken, reauthenticate, refreshSession }: UserActionContext) {
+export function useUserApi({ getCsrfToken, reauthenticate, refreshSession }: UserActionContext) {
   const clients = useMemo(() => {
     const options = { getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) };
     return { users: createAdminUsersClient(options), roles: createAdminRolesClient(options), mfa: createMfaClient(options) };
@@ -297,6 +298,7 @@ export function ManageUser({ user, close, ...context }: UserActionContext & { us
       </h3>
       {messages}
       {capabilities.includes("role.read") && capabilities.includes("role.assign") && <UserRoles {...context} userId={user.id} />}
+      {capabilities.includes("session.read") && <UserSessions {...context} userId={user.id} username={user.username} />}
       {capabilities.includes("user.update") && (
         <form onSubmit={(e) => void rename(e)}>
           <label>

@@ -17,7 +17,7 @@ export interface UsersScreenProps {
   refreshSession?: () => Promise<void>;
 }
 
-const MANAGE = ["user.mfa.reset", "role.assign", "user.invite", "user.update", "user.suspend", "user.activate", "user.deactivate", "user.archive", "user.restore", "user.unlock", "user.require_password_change"];
+const MANAGE = ["session.read", "user.mfa.reset", "role.assign", "user.invite", "user.update", "user.suspend", "user.activate", "user.deactivate", "user.archive", "user.restore", "user.unlock", "user.require_password_change"];
 
 async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
