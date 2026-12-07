@@ -67,5 +67,8 @@ All owner decisions D1–D5 are now decided.
 
 - **003 Organization default notification language (FR-NTF-003):** the fallback chain names an "organization default", but no organization setting (module 001) holds a language. Proposed: add `settings.defaultLocale` (BCP 47, default `en`) to module 001 and implement `IOrganizationDefaultLocale` from it. Until then the chain is user locale, its language, `en`.
 
+## 2026-12-07
+- **004 Tokens across an organization's suspension (state-machines.md, FR-OID-010) [NEEDS CLARIFICATION]:** while an organization is `Suspended` every request to its host is refused (403), introspection included, so a resource server using `RevocationCheck: Introspect` refuses. Suspension revokes nothing, though: once the organization is activated again, an access token issued before the suspension is active again until its `exp` (at most 10 minutes; refresh tokens and sessions likewise), shown by `compose-introspection-check.py`. state-machines.md says existing sessions are not valid while `Suspended` and is silent about after. Options: (a) accept: suspension is a pause; (b) on suspension, sign everyone in the organization out (the existing per-organization sign-out gate and Worker sweep, FR-SES-013), so nothing from before comes back. Recommendation: (b), since a suspension is usually a response to abuse or a compromise and the mechanism exists.
+
 ## 2026-11-25
 - The R1 questions waiting on the owner were decided by the architect at the owner's request: see the table in `implementation-status.md`. 003 `retryDelivery`: option (a), no endpoint. R2 and R3 questions stay open.

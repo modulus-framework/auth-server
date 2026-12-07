@@ -66,6 +66,7 @@ scripts/compose-smoke.sh               # dev stack end to end (docker compose; C
 scripts/compose-tenant-check.sh        # also compose-mail-check.sh, compose-invitation-check.sh, compose-mfa-check.py, compose-registration-check.py and compose-console-check.py (--browser): real workflows through the stack
 python3 scripts/compose-owner-recovery-check.py # platform admins activate by mail; an owner recovery end to end (the 72 h wait is skipped with SQL); legal hold
 python3 scripts/compose-platform-key-check.py # a Platform Organization key revoked by two platform owners (request, refused self-approval, approval, lapsed request, cancel, the tenant key list and its refusal record)
+python3 scripts/compose-introspection-check.py # what introspection says after a tenant's signing key is revoked and while the tenant is suspended (T023c; on Windows run the checks with `py`)
 python3 scripts/compose-erasure-check.py # a deleted organization erased end to end, one under legal hold untouched (the 30 day grace period is skipped with SQL)
 python3 scripts/compose-rotation-check.py # Console and Account Portal client secrets replaced; sign-in goes on or recovers
 python3 scripts/compose-restore-check.py # backup, destroy, point-in-time restore of PostgreSQL and OpenBao (removes the stack's volumes)
