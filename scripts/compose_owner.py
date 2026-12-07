@@ -46,10 +46,22 @@ class Browser:
         elif body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        try:
-            response = OPENER.open(urllib.request.Request(self.base + path, data=data, headers=headers, method=method), timeout=20)
-        except urllib.error.HTTPError as error:
-            response = error
+        # The proxy answers its own 503 page ("No server is available") while its health check has not yet
+        # (or briefly no longer) marked the web host up. That request never reached the application, so
+        # repeating it is safe, even a POST. Any other answer, a 503 from the application included, is returned.
+        for attempt in range(30):
+            try:
+                response = OPENER.open(urllib.request.Request(self.base + path, data=data, headers=headers, method=method), timeout=20)
+            except urllib.error.HTTPError as error:
+                response = error
+            if response.status != 503:
+                break
+            content = response.read().decode(errors="replace")
+            if "No server is available to handle this request" not in content:
+                return response.status, response.headers, content
+            time.sleep(2)
+        else:
+            return response.status, response.headers, content
         for header in response.headers.get_all("Set-Cookie") or []:
             name, _, value = header.split(";")[0].partition("=")
             if value and "01 Jan 1970" not in header:
