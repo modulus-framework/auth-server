@@ -44,6 +44,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-OID-007** Revocation checks: disabled app (BR-011), suspended user (BR-012), revoked session, consent revoked (BR-022), deny-listed `kid`, and a suspended or revoked device when the session or refresh-token family is device-bound (FR-SES-008). ⇢ BR rules *(also ⇢ BR-011, BR-012, BR-013, BR-017, BR-022, SEC-015)*
 - **FR-OID-008** Token storage via OpenIddict stores with organization column, pruning job per retention policy, audit of issue/revoke (hashes/ids only, never token values). ⇢ §5.7, §9.3
 - **FR-OID-009** Resource-server helper package `Synvro.ResourceServer` (validation of signature, `iss` allow-list, `aud`, lifetime, with cached JWKS and `kid`-miss refresh), published as a NuGet from the repo. ⇢ AC-009
+- **FR-OID-010** Check of a sensitive operation (owner decision 2026-12-06, `docs/requirements/proposal-offline-token-window.md`, option B): the access-token lifetime stays 10 minutes, and a resource server decides which of its operations are sensitive. For those, `Synvro.ResourceServer` asks the introspection endpoint (RFC 7662) and accepts only `active:true` for its own audience. A positive answer may be reused for at most 30 seconds and never past the token's `exp`; a negative answer is never reused. If introspection cannot be reached, the sensitive operation is refused (fail closed); ordinary operations go on with the signature check. No change to the token lifetime or to any contract. ⇢ G-44, ADR-005
 
 ## 4. Acceptance scenarios (Given / When / Then)
 Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
@@ -65,6 +66,10 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-OID-15 [FR-OID-007] Given a refresh-token family bound to a device, when the device is suspended or revoked, then the next refresh, introspection and userinfo calls fail (`active=false` / 401) even if Valkey is unavailable.
 - AS-OID-16 [FR-OID-002] Given a confidential client whose secret was verified in 60 token requests within a minute, from any addresses, when it asks again, then 429 with `Retry-After`; requests with a wrong secret use up none of that allowance. A public client has 60 a minute for each address, and a refused request does not use up its code or refresh token.
 - AS-OID-17 [FR-OID-002] Given 120 authorization requests from one address within a minute, valid or not, when another arrives, then 429 with `Retry-After` and no redirect; other addresses and other organizations are unaffected.
+- AS-OID-18 [FR-OID-010] Given a token whose session, family, user or application was ended after it was issued (and, separately, after a sign-out of everyone, before any sweep), when a sensitive operation of a resource server using `RevocationCheck: Introspect` receives it before `exp`, then the operation is refused; the same token passes the ordinary signature check.
+- AS-OID-19 [FR-OID-010] Given a positive introspection answer, when the same token is presented again within 30 seconds, then no second call is made; after 30 seconds, or at `exp` if sooner, a new call is made; a negative answer is not kept.
+- AS-OID-20 [FR-OID-010] Given introspection that times out, answers 5xx or 429, when a sensitive operation is attempted, then it is refused (fail closed) and a stale positive answer older than 30 seconds is not used; ordinary operations are not affected.
+- AS-OID-21 [FR-OID-010] Given a token for organization A or another audience presented to a sensitive operation of a server configured for organization B, when checked, then it is refused without a call to B's introspection endpoint.
 
 **Conformance:** OpenID Foundation conformance suite (Basic OP, Config OP, Dynamic-less), plus a test SPA and a confidential web app in `tests/Conformance.Tests`.
 
@@ -97,6 +102,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
   - Only failures count. A used-up limit answers **429** with `Retry-After` to every request it covers, the right secret included.
   - Without Valkey each instance allows half, as for the sign-in limits (spec 009 section 9).
 - **Implementation choices, not owner decisions:** a failure is an `invalid_client` answer, so unknown client ids count. Each failure that was checked is audited as `client.authentication` (`failure`), with the application when the id names an active one and never with a presented value; refused requests are counted in a metric and not audited. So that requests arriving together cannot all pass, at most 50 for one client from one address, and 150 for one address, may be waiting for their outcome: a failure limit can be passed by at most that many, less one, and more requests than that at once are refused even when all would succeed.
+- **[NEEDS CLARIFICATION] Introspection load from resource servers (FR-OID-010):** the proposal says introspection should run on a read path without a write lock and be limited per resource server, so that a spike of sensitive calls cannot use the token endpoint's budget. The current limits count failed client authentications only (AB-10), not successes. Proposed: a separate allowance for successful introspection calls per client, with the figure for the owner to choose (the token endpoint's 60 a minute is the nearest precedent), and `429` + `Retry-After` handled as "unreachable" by the helper. Owner to confirm the figure.
 - Otherwise none open. Spike S1 passed (2026-11-21): the single-instance design (ADR-003 option a) is confirmed; results and residual verification are in `research.md` and ADR-003.
 ## 10. BRS coverage
 | FR | BRS reference |
@@ -110,3 +116,4 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | FR-OID-007 | BR rules; BR-011, BR-012, BR-013, BR-017, BR-022, SEC-015 |
 | FR-OID-008 | §5.7, §9.3 |
 | FR-OID-009 | AC-009 |
+| FR-OID-010 | G-44; ADR-005 |
