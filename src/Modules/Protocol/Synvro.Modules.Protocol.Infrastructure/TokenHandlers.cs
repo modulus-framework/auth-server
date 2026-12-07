@@ -254,7 +254,7 @@ public sealed class HandleTokenRequest(
 /// Introspection needs a confidential client; revocation also accepts a public client (it can only revoke its own tokens, which OpenIddict checks). Unknown client and wrong
 /// secret look the same.
 /// </summary>
-public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor context, IProtocolClientDirectory clients, Stores.ApplicationMirror mirror) :
+public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor context, IProtocolClientDirectory clients, Stores.ApplicationMirror mirror, RequestLimits limits) :
     IOpenIddictServerHandler<ValidateIntrospectionRequestContext>,
     IOpenIddictServerHandler<ValidateRevocationRequestContext>
 {
@@ -281,6 +281,17 @@ public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor
         }
 
         await mirror.EnsureAsync(organization, application!, handlerContext.CancellationToken);
+
+        // Introspection only (a client that revokes is not a resource server asking about every request), once the secret is verified.
+        if (requireSecret)
+        {
+            var http = handlerContext.Transaction.GetHttpRequest()?.HttpContext ?? throw new InvalidOperationException("No HTTP request to limit.");
+            var decision = await limits.IntrospectionAsync(organization, application!.ClientId, handlerContext.CancellationToken);
+            if (!decision.Allowed)
+            {
+                RequestLimits.Refuse(handlerContext, http, decision.RetryAfter, "Too many introspection requests. Try again later.");
+            }
+        }
     }
 }
 

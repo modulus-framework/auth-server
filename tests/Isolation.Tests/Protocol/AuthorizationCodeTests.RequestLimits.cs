@@ -105,6 +105,53 @@ public sealed partial class AuthorizationCodeTests
     }
 
     [Fact]
+    [Trait("FR", "FR-OID-003")]
+    [Trait("AS", "AS-OID-22")]
+    public async Task A_confidential_client_gets_six_hundred_introspections_a_minute_of_its_own_and_the_refusal_is_counted()
+    {
+        var refusals = new ConcurrentQueue<string>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, l) =>
+            {
+                if (instrument.Name == "synvro.rate_limit.refused.total")
+                {
+                    l.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            var labels = tags.ToArray().ToDictionary(t => t.Key, t => t.Value?.ToString());
+            for (var i = 0; i < value; i++)
+            {
+                refusals.Enqueue($"{labels["limit"]} {labels["organization"]}");
+            }
+        });
+        listener.Start();
+
+        // Failures, which anyone who knows the id can cause, use up nothing of the client's allowance (AB-10 keeps its own, separate limit).
+        await FailAsync(From("198.51.100.99"), 10, "/connect/introspect");
+
+        await SucceedAsync(() => Right(From(Home), "/connect/introspect"), 300);
+        await SucceedAsync(() => Right(From(Elsewhere), "/connect/introspect"), 300);
+
+        // The allowance is the client's, not the address's.
+        await AssertTooManyAsync(await Right(From(Home), "/connect/introspect"), "temporarily_unavailable");
+        await AssertTooManyAsync(await Right(From("198.51.100.9"), "/connect/introspect"), "temporarily_unavailable");
+        Assert.Contains($"introspection {OrgA}", refusals);
+
+        // Separate from the token endpoint's sixty, from revocation, from other clients and from other organizations.
+        Assert.True((await Right(From(Home))).IsSuccessStatusCode);
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await Right(From(Home), "/connect/revocation")).StatusCode);
+        Assert.True((await AuthenticateAtAsync(From(Home), "/connect/introspect", "web-app", "web-secret")).IsSuccessStatusCode);
+
+        // The refusal says nothing of the token or the secret, and is not an authentication failure.
+        var refused = await Right(From(Home), "/connect/introspect");
+        Assert.DoesNotContain("bot-secret", await refused.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     [Trait("FR", "FR-API-004")]
     [Trait("AS", "AS-API-05")]
     public async Task One_principal_gets_six_hundred_admin_requests_a_minute_and_the_refusal_is_counted_for_the_organization()
