@@ -65,6 +65,7 @@ dotnet test --filter "FR=FR-FND-003"   # tests of one requirement (tests carry F
 scripts/compose-smoke.sh               # dev stack end to end (docker compose; COMPOSE="podman compose" for Podman), see deploy/compose/README.md
 scripts/compose-tenant-check.sh        # also compose-mail-check.sh, compose-invitation-check.sh, compose-mfa-check.py, compose-registration-check.py and compose-console-check.py (--browser): real workflows through the stack
 python3 scripts/compose-owner-recovery-check.py # platform admins activate by mail; an owner recovery end to end (the 72 h wait is skipped with SQL); legal hold
+python3 scripts/compose-platform-key-check.py # a Platform Organization key revoked by two platform owners (request, refused self-approval, approval, lapsed request, cancel, the tenant key list and its refusal record)
 python3 scripts/compose-erasure-check.py # a deleted organization erased end to end, one under legal hold untouched (the 30 day grace period is skipped with SQL)
 python3 scripts/compose-rotation-check.py # Console and Account Portal client secrets replaced; sign-in goes on or recovers
 python3 scripts/compose-restore-check.py # backup, destroy, point-in-time restore of PostgreSQL and OpenBao (removes the stack's volumes)
@@ -72,7 +73,7 @@ python3 scripts/compose-proxy-check.py haproxy # also nginx; PROXY=haproxy|nginx
 python3 scripts/compose-production-check.py # installs deploy/production with production settings (own Compose project; needs openssl)
 python3 scripts/compose-multi-instance-check.py # three web instances behind HAProxy: sign-in, key revocation and rotation, suspension; SCALE=3 PROXY=haproxy runs compose-console-check.py on them
 python3 scripts/compose-runbook-check.py # performs the runbooks' steps with each fault made for real (removes the stack's volumes)
-python3 scripts/compose-alert-check.py # real Prometheus and Alertmanager deliver five alerts (removes the stack's volumes, like the others)
+python3 scripts/compose-alert-check.py # real Prometheus and Alertmanager deliver six alerts (removes the stack's volumes, like the others)
 (cd web && npm run test -w console)    # web tests; also -w shared and -w account, and `npm run typecheck`
 dotnet run --project tools/Synvro.Gates -- license    # licence gate
 ```

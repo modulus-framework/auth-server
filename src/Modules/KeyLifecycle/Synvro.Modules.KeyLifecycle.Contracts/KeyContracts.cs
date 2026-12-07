@@ -49,6 +49,9 @@ public static class KeyEventTypes
 {
     public const string Rotated = "key.rotated";
     public const string Revoked = "key.revoked";
+
+    /// <summary>A request to revoke a key of the Platform Organization was opened (FR-KEY-004, AS-KEY-18).</summary>
+    public const string PlatformRevocationRequested = "key.platform_revocation_requested";
 }
 
 /// <summary>Event data: ids only (Constitution IV).</summary>
@@ -56,6 +59,9 @@ public sealed record KeyRotated(string Kid, string? PreviousKid);
 
 /// <summary>Security event of an emergency revocation (FR-KEY-004): ids and the administrator's reason; the notification of module 003 is built from it.</summary>
 public sealed record KeyRevoked(string Kid, string Reason, string? ReplacementKid, bool SignedOutEveryone = false);
+
+/// <summary>Event data of a request to revoke a platform key: ids and the expiry; the reason stays out. <c>OwnerUserIds</c> are the other active platform owners, who are to be told.</summary>
+public sealed record PlatformKeyRevocationRequested(Guid ApprovalId, string Kid, DateTimeOffset ExpiresAt, IReadOnlyList<Guid> OwnerUserIds);
 
 /// <summary>A key as the admin API shows it: metadata only, never private material and no vault reference.</summary>
 public sealed record KeyVersionDto(string Kid, string Purpose, string Algorithm, string State, DateTimeOffset? ActivateAt, DateTimeOffset? RetireAt, DateTimeOffset? RetiredAt, DateTimeOffset CreatedAt, DateTimeOffset? RevokedAt = null, string? RevokedReason = null);

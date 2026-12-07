@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.Modules.Notifications.Contracts;
+using Synvro.Modules.KeyLifecycle.Contracts;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 
 namespace Synvro.Modules.UsersCredentials.Application;
@@ -54,6 +55,28 @@ public sealed class OwnerRecoveryInvitedConsumer(
             + "want this, an owner must sign in and cancel the recovery now, and you should contact your platform operator. It was sent";
         await OwnerRecoveryOwnerNotices.SendAsync(contacts, notifications, invited.OrganizationId, invited.OwnerUserIds, "owner-recovery-invited:" + invited.RecoveryId.ToString("N"), text, message.OccurredAt, cancellationToken);
         await invitations.SendRecoveryAsync(invited.OrganizationId, open, cancellationToken);
+    }
+}
+
+/// <summary>
+/// FR-KEY-004, AS-KEY-18: tells the other platform owners that a revocation of a key of the Platform Organization waits for a second owner. No link, no reason and nobody's address:
+/// approving needs a signed-in session with step-up inside the window. The system template ends the text with "at {time}.".
+/// </summary>
+public sealed class PlatformKeyRevocationRequestedConsumer(IUserContactStore contacts, INotificationSender notifications) : IIntegrationEventConsumer
+{
+    public string Consumer => "users.platform-key-revocation-notice";
+
+    public string EventType => KeyEventTypes.PlatformRevocationRequested;
+
+    public async Task HandleAsync(EventMessage message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var organization = message.OrganizationId ?? throw new InvalidOperationException(message.Type + " without an organization");
+        var requested = message.Data.Deserialize<PlatformKeyRevocationRequested>(JsonSerializerOptions.Web) ?? throw new InvalidOperationException(message.Type + " without data");
+        var text =
+            $"A platform owner asked to revoke the platform signing or encryption key {requested.Kid} (request {requested.ApprovalId}). Nothing has changed yet: a different platform owner must approve it, signed in " +
+            $"with a recent second step, before {requested.ExpiresAt.ToString("u", CultureInfo.InvariantCulture)}, or it lapses. If you did not expect this, do not approve it and contact the other platform owners. The request was made";
+        await OwnerRecoveryOwnerNotices.SendAsync(contacts, notifications, organization, requested.OwnerUserIds, "platform-key-revocation:" + requested.ApprovalId.ToString("N"), text, message.OccurredAt, cancellationToken);
     }
 }
 

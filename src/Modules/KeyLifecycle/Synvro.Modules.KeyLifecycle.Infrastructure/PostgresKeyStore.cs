@@ -79,6 +79,26 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         return list;
     }
 
+    public async Task<IReadOnlyList<PlatformKeyApproval>> ListOpenRequestsAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        Scope(connection, transaction, organizationId);
+        await using var command = new NpgsqlCommand(
+            "SELECT id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status, approved_by FROM keys.platform_key_approvals WHERE status = 'Pending' AND expires_at > @now ORDER BY requested_at",
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("now", now);
+        var found = new List<PlatformKeyApproval>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            found.Add(new PlatformKeyApproval(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7), reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetGuid(9)));
+        }
+
+        return found;
+    }
+
     /// <summary>Revokes inside a transaction the caller owns; the replacement (for an Active key) is inserted Active after the old key left that state, so the one-Active index holds.</summary>
     internal static async Task<bool> RevokeCoreAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid organizationId, string kid, string reason, StoredKey? replacement, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -282,5 +302,81 @@ public sealed class PlatformKeyRevocation(Synvro.BuildingBlocks.Infrastructure.P
         }
 
         return revoked;
+    }
+}
+
+/// <summary>AS-KEY-21: the audited entry into the platform scope for the tenant key list.</summary>
+public sealed class PlatformKeyAccess(Synvro.BuildingBlocks.Infrastructure.Persistence.PlatformScope scope) : IPlatformKeyAccess
+{
+    public Task EnterAsync(string reason, CancellationToken cancellationToken) => scope.EnterAsync(reason, cancellationToken);
+}
+
+/// <summary>The requests to revoke a platform key (FR-KEY-004, AS-KEY-14..17), inside the running command's unit of work (<c>IDbSession</c>): organization scope and transaction come from the pipeline.</summary>
+public sealed class SessionPlatformKeyApprovals(Synvro.BuildingBlocks.Infrastructure.Persistence.IDbSession session) : IPlatformKeyApprovals
+{
+    public async Task<Guid?> RequestAsync(Guid organizationId, string kid, string reason, bool signOutEveryone, Guid requestedBy, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    {
+        await using (var lapse = new NpgsqlCommand("UPDATE keys.platform_key_approvals SET status = 'Expired', row_version = row_version + 1 WHERE organization_id = @org AND kid = @kid AND status = 'Pending' AND expires_at <= @now", session.Connection, session.Transaction))
+        {
+            lapse.Parameters.AddWithValue("org", organizationId);
+            lapse.Parameters.AddWithValue("kid", kid);
+            lapse.Parameters.AddWithValue("now", now);
+            await lapse.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var id = Guid.CreateVersion7();
+        await using var insert = new NpgsqlCommand(
+            "INSERT INTO keys.platform_key_approvals (id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status) VALUES (@id, @org, @kid, @reason, @signout, @by, @now, @expires, 'Pending') ON CONFLICT DO NOTHING",
+            session.Connection,
+            session.Transaction);
+        insert.Parameters.AddWithValue("id", id);
+        insert.Parameters.AddWithValue("org", organizationId);
+        insert.Parameters.AddWithValue("kid", kid);
+        insert.Parameters.AddWithValue("reason", reason);
+        insert.Parameters.AddWithValue("signout", signOutEveryone);
+        insert.Parameters.AddWithValue("by", requestedBy);
+        insert.Parameters.AddWithValue("now", now);
+        insert.Parameters.AddWithValue("expires", expiresAt);
+        return await insert.ExecuteNonQueryAsync(cancellationToken) == 1 ? id : null;
+    }
+
+    public async Task<PlatformKeyApproval?> FindAsync(Guid organizationId, Guid id, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT id, organization_id, kid, reason, sign_out_everyone, requested_by, requested_at, expires_at, status, approved_by FROM keys.platform_key_approvals WHERE organization_id = @org AND id = @id",
+            session.Connection,
+            session.Transaction);
+        command.Parameters.AddWithValue("org", organizationId);
+        command.Parameters.AddWithValue("id", id);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new PlatformKeyApproval(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7), reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetGuid(9))
+            : null;
+    }
+
+    public async Task<bool> CancelAsync(Guid organizationId, Guid id, Guid by, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "UPDATE keys.platform_key_approvals SET status = 'Cancelled', cancelled_by = @by, cancelled_at = @now, row_version = row_version + 1 WHERE organization_id = @org AND id = @id AND status = 'Pending'",
+            session.Connection,
+            session.Transaction);
+        command.Parameters.AddWithValue("org", organizationId);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("by", by);
+        command.Parameters.AddWithValue("now", now);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    public async Task<bool> ApproveAsync(Guid organizationId, Guid id, Guid approver, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "UPDATE keys.platform_key_approvals SET status = 'Approved', approved_by = @by, approved_at = @now, row_version = row_version + 1 WHERE organization_id = @org AND id = @id AND status = 'Pending' AND expires_at > @now AND requested_by <> @by",
+            session.Connection,
+            session.Transaction);
+        command.Parameters.AddWithValue("org", organizationId);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("by", approver);
+        command.Parameters.AddWithValue("now", now);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 }

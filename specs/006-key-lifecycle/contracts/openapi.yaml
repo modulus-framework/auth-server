@@ -134,7 +134,9 @@ paths:
       summary: 'Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second
         approver)'
       description: 'A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant);
-        anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization are not revocable on this route yet.'
+        anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization need two platform owners (FR-KEY-004): the first call, without approvalId, opens a request and answers
+        202 with its approvalId and expiry (nothing is revoked); a different platform owner repeats the call with that approvalId and step-up within 15 minutes, and the key is revoked with the request''s reason and
+        sign-out option (200). Errors: 403 approval.same_person, 404 approval.not_found, 409 approval.expired, approval.not_pending, approval.already_open.'
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - name: kid
@@ -163,6 +165,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KeyVersion'
+        '202':
+          description: A request to revoke a key of the Platform Organization was opened; nothing is revoked until a different platform owner approves.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformKeyApproval'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -177,6 +185,146 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/keys/revocation-requests:
+    get:
+      tags:
+      - Keys
+      operationId: listKeyRevocationRequests
+      summary: Open requests to revoke a key of the Platform Organization
+      description: 'FR-KEY-004, AS-KEY-20. For a platform owner: the requests that are pending and have not lapsed and that the caller did not open (they cannot approve their own), oldest first, with ids and times only (no reason, no address). The route exists only for the Platform Organization''s own keys: anyone else is answered 404, a caller who is not a platform owner 403.'
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: key.revoke
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OpenKeyRevocationRequest'
+                  nextCursor:
+                    type: string
+                    nullable: true
+                required:
+                - items
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/platform/organizations/{organizationId}/keys:
+    get:
+      tags:
+      - Keys
+      operationId: listTenantKeys
+      summary: List the key versions of another organization (platform owner)
+      description: 'FR-KEY-004, AS-KEY-21. For a platform owner holding `key.read_tenant`: the key versions of any organization, metadata only (no revocation reason, no vault reference, no key material). Every call is audited in the platform trail and the target organization''s, a refusal too. A caller not acting on the platform is answered 404; a platform caller without the permission or not a platform owner 403.'
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: purpose
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - signing
+          - encryption
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - Generated
+          - Active
+          - Retiring
+          - Retired
+          - Revoked
+          - Destroyed
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: key.read_tenant
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TenantKeyVersion'
+                  nextCursor:
+                    type: string
+                    nullable: true
+                required:
+                - items
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/keys/{kid}/revocation-requests/{approvalId}:
+    delete:
+      tags:
+      - Keys
+      operationId: cancelKeyRevocationRequest
+      summary: Withdraw an open request to revoke a key of the Platform Organization
+      description: 'FR-KEY-004, AS-KEY-19. Any platform owner (the requester or another) cancels an open request with step-up; nothing is revoked and the request cannot be approved afterwards. The route exists only for the Platform Organization''s own keys: anyone else is answered 404.'
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: kid
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: approvalId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: key.revoke
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: The request is cancelled.
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/key-policy:
@@ -373,6 +521,93 @@ components:
           type: string
       required:
       - purpose
+    OpenKeyRevocationRequest:
+      type: object
+      properties:
+        approvalId:
+          type: string
+          format: uuid
+        kid:
+          type: string
+        requestedBy:
+          type: string
+          format: uuid
+        requestedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        signOutEveryone:
+          type: boolean
+      required:
+      - approvalId
+      - kid
+      - requestedBy
+      - requestedAt
+      - expiresAt
+      - signOutEveryone
+    TenantKeyVersion:
+      type: object
+      properties:
+        kid:
+          type: string
+        purpose:
+          type: string
+          enum:
+          - signing
+          - encryption
+        algorithm:
+          type: string
+        state:
+          type: string
+          enum:
+          - Generated
+          - Active
+          - Retiring
+          - Retired
+          - Revoked
+          - Destroyed
+        activateAt:
+          type: string
+          format: date-time
+          nullable: true
+        retireAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - kid
+      - purpose
+      - algorithm
+      - state
+      - createdAt
+    PlatformKeyApproval:
+      type: object
+      properties:
+        approvalId:
+          type: string
+          format: uuid
+        kid:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - approvalId
+      - kid
+      - requestedAt
+      - expiresAt
     RevokeRequest:
       type: object
       properties:

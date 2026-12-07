@@ -142,6 +142,7 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           canRotate={user.capabilities.includes("key.rotate")}
           canRevoke={user.capabilities.includes("key.revoke")}
           canSignOutAll={user.capabilities.includes("session.revoke_all")}
+          platform={user.platformCapabilities.length > 0}
         />
       );
     case "notifications":

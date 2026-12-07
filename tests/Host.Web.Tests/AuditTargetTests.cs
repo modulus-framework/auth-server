@@ -132,6 +132,10 @@ public sealed class AuditTargetTests
         yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");
         yield return Of(new RevokeKeyCommand("old-kid", "r"), Key("old-kid"), "key", "old-kid");
         yield return Of(new RevokeTenantKeyCommand(Id, "old-kid", "r"), Key("old-kid"), "key", "old-kid");
+        yield return Of(new ListTenantKeysCommand(Id, null, null), (IReadOnlyList<TenantKeyVersionDto>)[], "organization", Id);
+        yield return Of(new RequestPlatformKeyRevocationCommand("old-kid", "r"), new PlatformKeyApprovalDto(Id, "old-kid", At, At), "key", "old-kid");
+        yield return Of(new ApprovePlatformKeyRevocationCommand("old-kid", Id), Key("old-kid"), "key", "old-kid");
+        yield return Of(new CancelPlatformKeyRevocationCommand("old-kid", Id), new CancelledPlatformKeyRequest(Id, "old-kid"), "key", "old-kid");
         yield return Of(new PutEmailSettingsCommand(null!, 1), new EmailSettingsDto("smtp.example", 587, "StartTls", null, null, "a@example.com", null, true), "organization", Current);
         yield return Of(new PutTemplateCommand("some.key", "EN", new TemplateContent("s", "b", null)), new TemplateDto("some.key", "en", "s", "b", null, 2, false), "notification_template", "some.key/en");
     }
@@ -161,7 +165,7 @@ public sealed class AuditTargetTests
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "VerifyAuditChainCommand platform",
-        "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "PutTemplateCommand",
+        "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 
     [Theory]

@@ -9,6 +9,7 @@
 - [Recovering an organization whose owner lost access](owner-recovery.md)
 - [PostgreSQL failover or restore](postgres-failover.md)
 - [Organization restore or recovery from PendingDeletion](organization-restore.md)
+- [Restoring one organization's rows from a backup](organization-data-restore.md) (a procedure only; no script, never rehearsed)
 - [Upgrade and rollback](upgrade-rollback.md)
 - [Valkey outage](valkey-outage.md)
 

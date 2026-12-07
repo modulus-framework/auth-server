@@ -11,13 +11,15 @@ export interface SignOutEveryoneProps {
   getCsrfToken: CsrfProvider;
   refreshSession: () => Promise<void>;
   reauthenticate?: () => Promise<void>;
+  /** False when a platform owner signs out another organization: they are not one of its people, so "you included" would be wrong. Default true. */
+  ownOrganization?: boolean;
 }
 
 async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-export function SignOutEveryone({ organizationId, organizationName, getCsrfToken, refreshSession, reauthenticate = signInAgain }: SignOutEveryoneProps): ReactNode {
+export function SignOutEveryone({ organizationId, organizationName, getCsrfToken, refreshSession, reauthenticate = signInAgain, ownOrganization = true }: SignOutEveryoneProps): ReactNode {
   const { send, setNotice, busy, messages } = useUserApi({ organizationId, getCsrfToken, capabilities: [], reauthenticate, refreshSession, changed: () => undefined });
   const client = useMemo(
     () => createSessionsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
@@ -36,7 +38,7 @@ export function SignOutEveryone({ organizationId, organizationName, getCsrfToken
   return (
     <section aria-labelledby="sign-out-heading">
       <h3 id="sign-out-heading">Sign out everyone</h3>
-      <p>Ends every session and token of every person in this organization, you included. They can sign in again. Applications that check access tokens themselves accept them for up to 10 minutes.</p>
+      <p>Ends every session and token of every person in this organization{ownOrganization ? ", you included" : ""}. They can sign in again. Applications that check access tokens themselves accept them for up to 10 minutes.</p>
       {messages}
       <button
         type="button"

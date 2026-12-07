@@ -202,6 +202,8 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                         e.MapProtocolEndpoints();
                         e.MapGet("/admin/v1/ping", (IAdminCallerAccessor caller, IStepUpVerifier stepUp, CancellationToken ct) => stepUp.IsSatisfiedAsync(ct).ContinueWith(t => Results.Ok(new { user = caller.Current?.UserId, client = caller.Current?.IsClient, amr = caller.Current?.Amr, stepUp = t.Result }), ct));
                         e.MapPost("/test/revoke-user", async (IUserTokenRevoker revoker) => Results.Ok(await revoker.RevokeForUserAsync(OrgA, User, default)));
+                        e.MapPost("/test/revoke-session", async (ISessionTokenRevoker revoker) => Results.Ok(await revoker.RevokeForSessionAsync(OrgA, SessionId, default)));
+                        e.MapPost("/test/sweep-organization", async () => Results.Ok(await new PersonTokenSweep(pg.App).SweepPersonsAsync(OrgA, default)));
                         e.MapPost("/test/revoke-client/{clientId}", async (string clientId, IClientTokenRevoker revoker) => Results.Ok(await revoker.RevokeForClientAsync(OrgA, clientId, default)));
                     });
                 }))
@@ -675,6 +677,44 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
         var after = await JsonAsync(await PostAsync(Client(), "/connect/introspect", access, "web-app", "web-secret"));
         Assert.False(after.GetProperty("active").GetBoolean());
+    }
+
+    // G-44, proposal-offline-token-window.md: option B relies on introspection answering "inactive" for every way a token can be ended. One case per way.
+    [Theory]
+    [Trait("FR", "FR-OID-003")]
+    [Trait("AS", "AS-OID-05")]
+    [InlineData("/test/revoke-user")]            // a user is suspended or their tokens are ended by an administrator
+    [InlineData("/test/revoke-session")]         // a session ends (logout, password reset)
+    [InlineData("/test/revoke-client/web-app")]  // the application is disabled
+    [InlineData("/test/sweep-organization")]     // the Worker's part of signing everyone out
+    public async Task Introspection_is_inactive_for_an_access_token_ended_in_any_way(string ending)
+    {
+        var (access, refresh) = await WebTokensAsync();
+        Assert.True(await IsActiveAsync(access));
+        Assert.True(await IsActiveAsync(refresh));
+
+        Assert.True((await JsonAsync(await Client().PostAsync(ending, null))).GetInt32() >= 1);
+
+        Assert.False(await IsActiveAsync(access));
+        Assert.False(await IsActiveAsync(refresh));
+    }
+
+    // Between the sign-out of everyone (the gate is set at once) and the Worker's sweep, introspection must already say "inactive".
+    [Fact]
+    [Trait("FR", "FR-SES-013")]
+    [Trait("AS", "AS-SES-26")]
+    public async Task Introspection_is_inactive_after_the_sign_out_gate_even_before_the_sweep()
+    {
+        var (access, refresh) = await WebTokensAsync();
+        Assert.True(await IsActiveAsync(access));
+
+        _sessions.SignedOutAt = DateTimeOffset.UtcNow.AddHours(-3); // a sign-out before this sign-in: nothing changes
+        Assert.True(await IsActiveAsync(access));
+
+        _sessions.SignedOutAt = DateTimeOffset.UtcNow.AddMinutes(1);
+
+        Assert.False(await IsActiveAsync(access));
+        Assert.False(await IsActiveAsync(refresh));
     }
 
     [Fact]

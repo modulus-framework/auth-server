@@ -35,6 +35,18 @@ public static class KeyEndpoints
         {
             if (!NotOwn(ctx, organizationId))
             {
+                // The Platform Organization's own keys: a request, then a second platform owner repeats the call with its approvalId (FR-KEY-004, AS-KEY-14, AS-KEY-15).
+                if (await platform.IsPlatformCallerAsync(ct))
+                {
+                    if (body?.ApprovalId is { } approval)
+                    {
+                        return Map(await bus.SendAsync(new ApprovePlatformKeyRevocationCommand(kid, approval), ct));
+                    }
+
+                    var asked = await bus.SendAsync(new RequestPlatformKeyRevocationCommand(kid, body?.Reason, body?.SignOutEveryone ?? false), ct);
+                    return asked.IsFailure ? ProblemResults.From(asked.Error) : Results.Json(asked.Value, statusCode: StatusCodes.Status202Accepted);
+                }
+
                 return Map(await bus.SendAsync(new RevokeKeyCommand(kid, body?.Reason, body?.SignOutEveryone ?? false), ct));
             }
 
@@ -44,8 +56,48 @@ public static class KeyEndpoints
                 : NotFound();
         });
 
+        // The open requests to revoke a platform key (AS-KEY-20): only for the caller's own (the Platform) organization, otherwise the route does not exist.
+        g.MapGet("/keys/revocation-requests", async (Guid organizationId, IOrganizationContextAccessor ctx, IPlatformCaller platform, PlatformKeyRequestQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId) || !await platform.IsPlatformCallerAsync(ct))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.ListOpenAsync(ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
+        });
+
+        // Withdraws an open request to revoke a key of the Platform Organization (AS-KEY-19); only for the caller's own (the Platform) organization, otherwise the route does not exist.
+        g.MapDelete("/keys/{kid}/revocation-requests/{approvalId:guid}", async (Guid organizationId, string kid, Guid approvalId, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId) || !await platform.IsPlatformCallerAsync(ct))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new CancelPlatformKeyRevocationCommand(kid, approvalId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
+        // The keys of another organization, for a platform owner (AS-KEY-21; owner decision 2026-12-06): a platform-level route beside the organization-scoped one, which is unchanged. Anyone not acting on the platform
+        // is told the route does not exist (counted, not written to the platform's trail: a tenant could fill it); a platform caller without key.read_tenant is refused and audited by the pipeline.
+        app.MapGet("/admin/v1/platform/organizations/{organizationId:guid}/keys", async (Guid organizationId, string? purpose, string? state, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (!await platform.IsPlatformCallerAsync(ct))
+            {
+                Refused.Add(1);
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new ListTenantKeysCommand(organizationId, purpose, state), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
+        });
+
         return app;
     }
+
+    private static readonly System.Diagnostics.Metrics.Counter<long> Refused = new System.Diagnostics.Metrics.Meter("Synvro.Keys").CreateCounter<long>("synvro.keys.tenant_list.refused", description: "Calls of the tenant key list by someone not acting on the platform");
 
     private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
 
@@ -54,8 +106,8 @@ public static class KeyEndpoints
     private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
 }
 
-/// <summary>Body of <c>revokeKey</c>. <c>approvalId</c> is for platform-level keys (second approver), which do not exist yet, and is ignored.</summary>
-public sealed record RevokeRequest(string? Reason, string? ApprovalId, bool? SignOutEveryone = null);
+/// <summary>Body of <c>revokeKey</c>. <c>approvalId</c> is for keys of the Platform Organization: without it a request is opened (202), with it a different platform owner approves.</summary>
+public sealed record RevokeRequest(string? Reason, Guid? ApprovalId, bool? SignOutEveryone = null);
 
 /// <summary>Body of <c>rotateKeys</c>. Only ES256 signing keys exist in this slice: any other purpose or algorithm is a 422.</summary>
 public sealed record RotateRequest(string? Purpose, string? Algorithm, string? Reason);

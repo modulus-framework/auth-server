@@ -342,10 +342,17 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         check(status == 422 and code_of(body) == "session.reason_required" and owner.request("/auth/account/security")[0] == 200, f"signing out without a reason answered {status}: {body}")
         status, _, body = call(f"organizations/{platform_organization}/sessions:revoke-all", body={"reason": "check"}, method="POST")
         check(status == 404, f"another organization's sign-out answered {status}: {body}")
+        families = f"select count(*) from protocol.oidc_authorizations where organization_id = '{tenant}' and session_id is not null and status = 'valid'"
+        check(int(sql(families)) >= 1, "the people's token families must be valid before the sign-out")
         status, _, body = call(f"organizations/{tenant}/sessions:revoke-all", body={"reason": "check"}, method="POST")
         check(status == 200 and json.loads(body)["sessions"] >= 2, f"signing everyone out answered {status}: {body}")
         check(owner.request("/auth/account/security")[0] == 401 and elsewhere.request("/auth/account/security")[0] == 401, "every session must be over")
-        check(owner.request("/bff/api/me/capabilities")[0] == 401 and elsewhere.request("/bff/api/me/capabilities")[0] == 401, "the Console sessions must be over")
+        wait("the Console sessions to end (the back-channel logouts are queued, AS-SES-28)", lambda: owner.request("/bff/api/me/capabilities")[0] == 401 and elsewhere.request("/bff/api/me/capabilities")[0] == 401)
+        # The Worker's sweep ends the token families and their tokens (AS-SES-28); machine clients' and other organizations' are not touched.
+        wait("the Worker to revoke the token families", lambda: sql(families) == "0")
+        check(sql(f"select count(*) from protocol.oidc_tokens t join protocol.oidc_authorizations a on a.id = t.authorization_id where t.organization_id = '{tenant}' and a.session_id is not null and t.status is distinct from 'revoked'") == "0", "the tokens of the swept families must be revoked")
+        check(sql(f"select count(*) from sessions.organization_sign_outs where organization_id = '{tenant}' and swept_through >= valid_from") == "1", "the sign-out must be marked swept")
+        check(int(sql(f"select count(*) from protocol.oidc_authorizations where organization_id = '{platform_organization}' and session_id is not null and status = 'valid'")) >= 1, "the platform's token families must not be affected")
         check(sql(f"select count(*) from audit.audit_events where scope_key = '{tenant}' and action = 'session.revoke_organization' and outcome = 'success'") == "1", "one record of the sign-out")
         check(int(sql(f"select count(*) from sessions.sessions where organization_id = '{platform_organization}' and revoked_at is null")) >= 1, "the platform's sessions must not be affected")
         page = login_page(owner)

@@ -69,10 +69,70 @@ export interface paths {
         put?: never;
         /**
          * Emergency revoke: removed from JWKS at once, kid deny-listed (platform-organization keys also need a second approver)
-         * @description A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization are not revocable on this route yet.
+         * @description A caller acting on the platform with the platform-owner role may name another organization (permission key.revoke_tenant); anyone else naming an organization that is not their own is answered 404. Keys of the Platform Organization need two platform owners (FR-KEY-004): the first call, without approvalId, opens a request and answers 202 with its approvalId and expiry (nothing is revoked); a different platform owner repeats the call with that approvalId and step-up within 15 minutes, and the key is revoked with the request's reason and sign-out option (200). Errors: 403 approval.same_person, 404 approval.not_found, 409 approval.expired, approval.not_pending, approval.already_open.
          */
         post: operations["revokeKey"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organizationId}/keys/revocation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open requests to revoke a key of the Platform Organization
+         * @description FR-KEY-004, AS-KEY-20. For a platform owner: the requests that are pending and have not lapsed and that the caller did not open (they cannot approve their own), oldest first, with ids and times only (no reason, no address). The route exists only for the Platform Organization's own keys: anyone else is answered 404, a caller who is not a platform owner 403.
+         */
+        get: operations["listKeyRevocationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/platform/organizations/{organizationId}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the key versions of another organization (platform owner)
+         * @description FR-KEY-004, AS-KEY-21. For a platform owner holding `key.read_tenant`: the key versions of any organization, metadata only (no revocation reason, no vault reference, no key material). Every call is audited in the platform trail and the target organization's, a refusal too. A caller not acting on the platform is answered 404; a platform caller without the permission or not a platform owner 403.
+         */
+        get: operations["listTenantKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organizationId}/keys/{kid}/revocation-requests/{approvalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw an open request to revoke a key of the Platform Organization
+         * @description FR-KEY-004, AS-KEY-19. Any platform owner (the requester or another) cancels an open request with step-up; nothing is revoked and the request cannot be approved afterwards. The route exists only for the Platform Organization's own keys: anyone else is answered 404.
+         */
+        delete: operations["cancelKeyRevocationRequest"];
         options?: never;
         head?: never;
         patch?: never;
@@ -142,6 +202,43 @@ export interface components {
             purpose: "signing" | "encryption";
             algorithm?: string;
             reason?: string;
+        };
+        OpenKeyRevocationRequest: {
+            /** Format: uuid */
+            approvalId: string;
+            kid: string;
+            /** Format: uuid */
+            requestedBy: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            signOutEveryone: boolean;
+        };
+        TenantKeyVersion: {
+            kid: string;
+            /** @enum {string} */
+            purpose: "signing" | "encryption";
+            algorithm: string;
+            /** @enum {string} */
+            state: "Generated" | "Active" | "Retiring" | "Retired" | "Revoked" | "Destroyed";
+            /** Format: date-time */
+            activateAt?: string | null;
+            /** Format: date-time */
+            retireAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            revokedAt?: string | null;
+        };
+        PlatformKeyApproval: {
+            /** Format: uuid */
+            approvalId: string;
+            kid: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         RevokeRequest: {
             reason: string;
@@ -430,6 +527,15 @@ export interface operations {
                     "application/json": components["schemas"]["KeyVersion"];
                 };
             };
+            /** @description A request to revoke a key of the Platform Organization was opened; nothing is revoked until a different platform owner approves. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformKeyApproval"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -437,6 +543,107 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listKeyRevocationRequests: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OpenKeyRevocationRequest"][];
+                        nextCursor?: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listTenantKeys: {
+        parameters: {
+            query?: {
+                purpose?: "signing" | "encryption";
+                state?: "Generated" | "Active" | "Retiring" | "Retired" | "Revoked" | "Destroyed";
+            };
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TenantKeyVersion"][];
+                        nextCursor?: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelKeyRevocationRequest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                kid: string;
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request is cancelled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
