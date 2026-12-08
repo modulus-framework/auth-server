@@ -242,7 +242,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
             if (!open) setConfirmOrganization(null);
           }}
           title={`${action?.label ?? "Suspend"} ${confirmOrganization.name}`}
-          body={action?.body ?? "All authentication for this organization will be refused and its sessions invalidated."}
+          body={action?.body ?? "All authentication for this organization will be refused, and everyone in it is signed out; they sign in again after it is activated."}
           confirmationText={confirmOrganization.slug}
           confirmLabel={action?.label ?? "Suspend"}
           extraField={{ label: "Reason", value: reason, onValueChange: setReason, required: true }}
