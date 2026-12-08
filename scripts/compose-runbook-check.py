@@ -197,17 +197,15 @@ def scenario(base):
     check(kid in published(), "the token's key must be published before the revocation")
     listed = expect(200, api + "/keys", method="GET")
     check(any(k["kid"] == kid for k in (listed["items"] if isinstance(listed, dict) else listed)), "the key list must show the key")
-    expect(200, f"{api}/keys/{kid}:revoke", {"reason": "rehearsed compromise"})
-    check(kid not in published(), "a revoked key must leave the published keys at once")
-    status, _ = call(api + "/keys", method="GET", token=old_token)
-    check(status == 401, f"a token signed with the revoked key must be refused by the platform, got {status}")
-    status, _, body = machine_token()
-    check(status == 200, f"a new token must be issued after the revocation, got {status}: {body[-300:]}")
-    new_kid = signed_with(json.loads(body)["access_token"])
-    check(new_kid != kid and new_kid in published(), "new tokens must use another, published key")
-    owner.sign_in()
-    expect(200, api + "/audit-events?action=key.revoke", method="GET")
-    print("rehearsed: key compromise (revoked, unpublished, old tokens refused, new key signs)")
+    # AS-KEY-14: the Platform Organization's key needs a second platform owner. One owner's request is answered 202 and changes nothing; the approval, the
+    # refusal of the tokens of the revoked key and the new key are checked by compose-platform-key-check.py, which runs two owners.
+    asked = expect(202, f"{api}/keys/{kid}:revoke", {"reason": "rehearsed compromise"})
+    check(asked.get("approvalId"), f"the request must name its approval: {asked}")
+    check(kid in published(), "asking for a revocation must not revoke the key")
+    open_requests = expect(200, api + "/keys/revocation-requests", method="GET")
+    check(asked["approvalId"] not in json.dumps(open_requests), "the requester must not be shown their own request, which they cannot approve (AS-KEY-20)")
+    expect(200, api + "/audit-events?action=key.revoke_request", method="GET")
+    print("rehearsed: key compromise of the platform is asked for (202, audited, not shown to its requester) and changes nothing until a second platform owner approves")
 
 
 def main():
