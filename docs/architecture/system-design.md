@@ -254,7 +254,7 @@ sequenceDiagram
   R-->>C: rotated refresh (reuse => family revoked, security event)
 ```
 
-Applications are synced into the protocol store transactionally, with a reconciliation job (FR-APP-007). A `Synvro.ResourceServer` helper package validates tokens (FR-OID-009).
+Applications are synced into the protocol store transactionally, with a reconciliation job (FR-APP-007). A `Synvro.ResourceServer` helper package validates tokens (FR-OID-009) and, for operations the API calls sensitive, asks introspection with the resource's linked client (FR-OID-010; built 2026-12-08, `src/ResourceServer`); access tokens carry `aud` from the resources owning their scopes.
 
 ---
 
