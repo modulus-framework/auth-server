@@ -55,7 +55,9 @@ public sealed class TransitionOrganizationHandler(
     ICorrelationContext correlation,
     OrganizationLifecycleOptions options,
     OrganizationResolver resolver,
-    Ownership.OwnerRecoveryStateChange recoveries) : ICommandHandler<TransitionOrganizationCommand, OrganizationDto>
+    Ownership.OwnerRecoveryStateChange recoveries,
+    Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut sessions,
+    Synvro.Modules.Protocol.Contracts.ITenantTokenSignOut tokens) : ICommandHandler<TransitionOrganizationCommand, OrganizationDto>
 {
     public async Task<Result<OrganizationDto>> HandleAsync(TransitionOrganizationCommand command, CancellationToken cancellationToken)
     {
@@ -87,6 +89,15 @@ public sealed class TransitionOrganizationHandler(
         if (result.IsFailure)
         {
             return Result.Failure<OrganizationDto>(result.Error);
+        }
+
+        // AS-RLM-50 (owner decision 2026-12-07, option b): suspending signs everyone in the organization out first, so no session or token from before the suspension is valid after
+        // re-activation. Done after the transition is known to be valid and before anything is stored: a failure here leaves the organization Active and the request can be repeated.
+        // Each part is its own transaction (as in key revocation), which is the same order and the same failure behaviour as FR-SES-013.
+        if (command.Action is OrganizationAction.Suspend)
+        {
+            await sessions.SignOutAllAsync(organization.Id.Value, cancellationToken);
+            await tokens.QueueSignOutAsync(organization.Id.Value, cancellationToken);
         }
 
         await repository.UpdateStatusAsync(organization, cancellationToken);

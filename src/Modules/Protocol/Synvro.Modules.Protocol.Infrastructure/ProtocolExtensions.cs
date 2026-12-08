@@ -54,6 +54,7 @@ public static class ProtocolExtensions
         services.AddScoped<IUserApplicationTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
         services.AddScoped<IOrganizationTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
         services.AddScoped<IClientTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
+        services.AddScoped<ITenantTokenSignOut, TenantTokenSignOut>();
         var openIddict = services.AddOpenIddict();
         openIddict.AddCore(core => core.UseEntityFrameworkCore().UseDbContext<ProtocolDbContext>().ReplaceDefaultEntities<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>());
         openIddict.AddServer(server =>

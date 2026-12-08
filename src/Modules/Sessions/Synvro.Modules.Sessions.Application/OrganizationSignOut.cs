@@ -86,7 +86,7 @@ public sealed class SignOutTenantTrail(ICurrentActor actor, IOrganizationExisten
 /// </summary>
 public sealed class SignOutTenantHandler(
     IPlatformCaller platform, IPlatformAdminRoleSource platformRoles, IOrganizationContextAccessor context, ICurrentActor actor, IOrganizationExistence organizations,
-    IOrganizationSessionSignOut sessions, IOrganizationTokenRevoker tokens)
+    IOrganizationSessionSignOut sessions, ITenantTokenSignOut tokens)
     : ICommandHandler<SignOutTenantCommand, OrganizationSignedOut>
 {
     public async Task<Result<OrganizationSignedOut>> HandleAsync(SignOutTenantCommand command, CancellationToken cancellationToken)

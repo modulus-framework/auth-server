@@ -80,6 +80,18 @@ public interface IOrganizationTokenRevoker
     Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// The same part of signing everyone out, for a platform command that acts on another organization (FR-SES-013: AS-SES-27, AS-KEY-12 with <c>signOutEveryone</c>, AS-RLM-50 suspension).
+/// <see cref="IOrganizationTokenRevoker"/> refuses any organization but the request's (it fails closed), and the request of a platform command belongs to the Platform Organization: this one acts
+/// in the target's own scope, on its rows and with its issuer. It checks no authority: the calling command has done that. An organization that is not <c>Active</c> gets no logouts (its issuer
+/// is not served) and 0 is returned; its sign-out gate and the Worker's sweep still apply.
+/// </summary>
+public interface ITenantTokenSignOut
+{
+    /// <summary>Queues the target's logouts; returns how many of its person token families are still to be revoked by the sweep.</summary>
+    Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken);
+}
+
 /// <summary>The Worker's part of signing everyone out (FR-SES-013, AS-SES-28): revokes the token families of people's sessions and their tokens. Machine clients' tokens are not touched. Idempotent.</summary>
 public interface IOrganizationTokenSweep
 {

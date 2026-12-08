@@ -380,7 +380,7 @@ public sealed class RevokeTenantKeyHandler(
     ICurrentActor actor,
     IPermissionAuthorizer authorizer,
     Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut sessions,
-    Synvro.Modules.Protocol.Contracts.IOrganizationTokenRevoker tokens,
+    Synvro.Modules.Protocol.Contracts.ITenantTokenSignOut tokens,
     ICorrelationContext correlation) : ICommandHandler<RevokeTenantKeyCommand, KeyVersionDto>
 {
     public async Task<Result<KeyVersionDto>> HandleAsync(RevokeTenantKeyCommand command, CancellationToken cancellationToken)
