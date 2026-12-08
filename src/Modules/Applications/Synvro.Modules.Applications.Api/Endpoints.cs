@@ -116,7 +116,60 @@ public static class ApplicationEndpoints
             return Map(result);
         });
 
+        MapResources(app);
         return app;
+    }
+
+    /// <summary>Resources (audiences), FR-APP-005, contract draft.6. The write is a whole new resource; the update needs <c>If-Match</c> (422 without, 412 stale).</summary>
+    private static void MapResources(IEndpointRouteBuilder app)
+    {
+        var r = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/resources");
+
+        r.MapPost("/", async (Guid organizationId, ResourceWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new CreateResourceCommand(body?.Identifier, body?.Name, body?.Scopes, body?.Sensitive, body?.IntrospectionClientId), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : new EtagResult<ResourceDto>(result.Value, result.Value.RowVersion, $"/admin/v1/organizations/{organizationId}/resources/{result.Value.Id}");
+        });
+
+        r.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ResourceQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+
+        r.MapGet("/{resourceId:guid}", async (Guid organizationId, Guid resourceId, IOrganizationContextAccessor ctx, ResourceQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : ResourceWithEtag(await queries.GetAsync(resourceId, ct)));
+
+        r.MapPatch("/{resourceId:guid}", async (Guid organizationId, Guid resourceId, ResourceWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId)
+                ? NotFound()
+                : ResourceWithEtag(await bus.SendAsync(new UpdateResourceCommand(resourceId, body?.Identifier, body?.Name, body?.Scopes, body?.Sensitive, body?.IntrospectionClientId, IfMatch(http)), ct)));
+
+        r.MapDelete("/{resourceId:guid}", async (Guid organizationId, Guid resourceId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new DeleteResourceCommand(resourceId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+    }
+
+    private static IResult ResourceWithEtag(Result<ResourceDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult<ResourceDto>(result.Value, result.Value.RowVersion);
+
+    private sealed class EtagResult<T>(T body, int version, string? location = null) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.ETag = $"\"{version.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"";
+            await (location is null ? Results.Ok(body) : Results.Created(location, body)).ExecuteAsync(httpContext);
+        }
     }
 
     private static IResult WithEtag(Result<ApplicationDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult(result.Value);
@@ -169,3 +222,6 @@ public sealed record CredentialCreateRequest(int? OverlapHours);
 public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, string Secret);
 
 public sealed record SystemClientSecretRequest(int? OverlapHours);
+
+/// <summary>Body of <c>createResource</c> and <c>updateResource</c> (<c>ResourceWrite</c>).</summary>
+public sealed record ResourceWriteRequest(string? Identifier, string? Name, IReadOnlyList<string>? Scopes, bool? Sensitive, string? IntrospectionClientId);

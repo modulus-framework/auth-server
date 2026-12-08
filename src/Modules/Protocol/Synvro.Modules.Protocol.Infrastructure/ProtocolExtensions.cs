@@ -36,6 +36,7 @@ public static class ProtocolExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<LogoutTokenFactory>();
         services.TryAddSingleton<IProtocolClientDirectory, DenyAllClientDirectory>();
+        services.TryAddSingleton<IResourceDirectory, NoResourceDirectory>();
         services.TryAddSingleton<Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader, DenyAllProfileReader>();
         services.AddSingleton<OrganizationOptionsCache>();
         services.AddSingleton(ProtocolMigrations.Source);
@@ -123,6 +124,13 @@ public static class ProtocolExtensions
             server.RemoveEventHandler(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor);
             server.AddEventHandler<HandleRevocationRequestContext>(b => b.UseScopedHandler<RevokeTokenWithAudit>().SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<ValidateTokenRequest>());
+            // Resources (owner decision 2026-12-08): no resource parameter in R1; a resource's introspection client is answered (replaces OpenIddict's authorized-party step).
+            server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(b => b.UseScopedHandler<ResourceAudiences>().SetOrder(ResourceAudiences.Order));
+            server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseSingletonHandler<RefuseResourceParameter>().SetOrder(RefuseResourceParameter.AuthorizationOrder));
+            server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseSingletonHandler<RefuseResourceParameter>().SetOrder(RefuseResourceParameter.TokenOrder));
+            server.RemoveEventHandler(OpenIddictServerHandlers.Introspection.ValidateAuthorizedParty.Descriptor);
+            server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<AuthorizeIntrospectingParty>().SetOrder(AuthorizeIntrospectingParty.Order));
+            server.AddEventHandler<OpenIddictServerEvents.HandleIntrospectionRequestContext>(b => b.UseSingletonHandler<AttachResourceScopes>().SetOrder(AttachResourceScopes.Order));
             server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<HandleTokenRequest>());
             server.AddEventHandler<ValidateTokenContext>(b => b.UseScopedHandler<EndSessionOnRefreshReuse>().SetOrder(EndSessionOnRefreshReuse.Order));
             server.AddEventHandler<ValidateTokenContext>(b => b.UseScopedHandler<SignOutGateOnTokens>().SetOrder(SignOutGateOnTokens.Order));

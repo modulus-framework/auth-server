@@ -104,3 +104,11 @@ public interface IPortalClientPort
 {
     Task<ProvisionedClient> EnsurePortalClientAsync(Guid organizationId, string name, IReadOnlyList<string> redirectUris, Func<string, string, CancellationToken, Task> storeSecret, CancellationToken cancellationToken);
 }
+
+/// <summary>A resource (audience) as the admin API shows it (<c>Resource</c>, contract 008 draft.6). <c>Sensitive</c> is always false until reference tokens exist.</summary>
+public sealed record ResourceDto(Guid Id, string Identifier, string Name, IReadOnlyList<string> Scopes, bool Sensitive, string? IntrospectionClientId, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0);
+
+public sealed record ResourcePage(IReadOnlyList<ResourceDto> Items, string? NextCursor);
+
+/// <summary>The answer of a deletion: which resource is gone.</summary>
+public sealed record DeletedResourceDto(Guid Id);

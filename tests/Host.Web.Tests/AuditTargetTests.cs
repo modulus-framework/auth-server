@@ -53,6 +53,8 @@ public sealed class AuditTargetTests
 
     private static ApplicationDto App() => new(Id, "client-1", "App", "web", "Active", [], [], []);
 
+    private static ResourceDto Resource() => new(Id, "https://orders.example", "Orders", [], false, null);
+
     private static KeyVersionDto Key(string kid) => new(kid, "signing", "ES256", "Active", null, null, null, At);
 
     private static IEnumerable<Case> Cases()
@@ -123,6 +125,9 @@ public sealed class AuditTargetTests
         yield return Of(new SetApplicationMfaPolicyCommand(Id, true), new MfaPolicyDto(true), "application", Id);
         yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);
         yield return Of(new SetApplicationStatusCommand(Id, false), App(), "application", Id);
+        yield return Of(new CreateResourceCommand("https://orders.example", "Orders", [], null, null), Resource(), "resource", Id);
+        yield return Of(new UpdateResourceCommand(Id, "https://orders.example", "Orders", [], null, null, 1), Resource(), "resource", Id);
+        yield return Of(new DeleteResourceCommand(Id), new DeletedResourceDto(Id), "resource", Id);
 
         // Audit: the integrity check is itself audited. The platform chain has no id, and its record has its own action.
         yield return Of(new VerifyAuditChainCommand(false, null, null), new VerifyResultDto(true, At, At, 0, null, false), "organization", Current);
@@ -164,7 +169,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 

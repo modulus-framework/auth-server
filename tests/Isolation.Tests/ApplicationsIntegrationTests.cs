@@ -432,6 +432,199 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         Assert.Equal(System.Net.HttpStatusCode.NotFound, (await ApiClient("b").PostAsJsonAsync($"{baseUrl}/{id}/credentials/{secondId}:rotate", new { })).StatusCode);
     }
 
+    // ----- Resources (audiences), owner decision 2026-12-08 -----
+
+    private static string NewScope(string prefix) => $"{prefix}.{Guid.NewGuid():N}";
+
+    private static async Task<HttpResponseMessage> SendJsonAsync(HttpClient client, HttpMethod method, string url, object body, string? etag)
+    {
+        using var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
+        if (etag is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", etag);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-22")]
+    [Trait("AS", "AS-APP-23")]
+    [Trait("Category", "Isolation")]
+    public async Task The_admin_api_creates_reads_updates_and_deletes_resources_of_its_own_organization_only()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/resources";
+        var linked = await CreateM2mAsync(OrgA);
+        var scope = NewScope("orders");
+        var identifier = $"https://orders-{Guid.NewGuid():N}.example";
+
+        var created = await client.PostAsJsonAsync(baseUrl, new { identifier, name = "Orders API", scopes = (string[])[scope], introspectionClientId = linked.Application.ClientId });
+        var createdText = await created.Content.ReadAsStringAsync();
+        Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
+        var json = JsonDocument.Parse(createdText).RootElement;
+        var id = json.GetProperty("id").GetString()!;
+        Assert.Equal(identifier, json.GetProperty("identifier").GetString());
+        Assert.Equal(linked.Application.ClientId, json.GetProperty("introspectionClientId").GetString());
+        Assert.False(json.GetProperty("sensitive").GetBoolean());
+        Assert.False(json.TryGetProperty("rowVersion", out _));
+        Assert.NotNull(created.Headers.Location);
+
+        var read = await client.GetAsync($"{baseUrl}/{id}");
+        Assert.Equal(System.Net.HttpStatusCode.OK, read.StatusCode);
+        var etag = read.Headers.ETag!.Tag;
+        Assert.Contains(JsonDocument.Parse(await (await client.GetAsync(baseUrl)).Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetString() == id);
+
+        // Update: If-Match required (422), the stale one refused (412), the identifier cannot change (422), a whole new write clears the link.
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await SendJsonAsync(client, HttpMethod.Patch, $"{baseUrl}/{id}", new { identifier, name = "x" }, null)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await SendJsonAsync(client, HttpMethod.Patch, $"{baseUrl}/{id}", new { identifier = identifier + "/v2", name = "x" }, etag)).StatusCode);
+        var updated = await SendJsonAsync(client, HttpMethod.Patch, $"{baseUrl}/{id}", new { identifier, name = "Orders", scopes = (string[])[scope] }, etag);
+        Assert.Equal(System.Net.HttpStatusCode.OK, updated.StatusCode);
+        Assert.NotEqual(etag, updated.Headers.ETag!.Tag);
+        Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(await updated.Content.ReadAsStringAsync()).RootElement.GetProperty("introspectionClientId").ValueKind);
+        Assert.Equal(System.Net.HttpStatusCode.PreconditionFailed, (await SendJsonAsync(client, HttpMethod.Patch, $"{baseUrl}/{id}", new { identifier, name = "Lost" }, etag)).StatusCode);
+
+        // The database keeps a scope to one resource and an identifier to one resource; sensitive and reserved scopes are refused; a public client cannot be linked.
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/other", name = "Other", scopes = (string[])[scope] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsJsonAsync(baseUrl, new { identifier, name = "Same", scopes = (string[])[NewScope("same")] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/s", name = "S", sensitive = true })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/r", name = "R", scopes = (string[])["openid"] })).StatusCode);
+        var spa = await SendAsync(OrgA, new CreateApplicationCommand("Front", "spa", ["https://front.example/cb"], ["openid"], null, false, null));
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/p", name = "P", introspectionClientId = spa.Value.Application.ClientId })).StatusCode);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM apps.resources WHERE organization_id = @o AND identifier LIKE @i || '%'", ("o", OrgA), ("i", identifier)));
+
+        // Another organization: 404 by route and by host, and B's own route cannot see or change A's resource.
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.GetAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.GetAsync($"/admin/v1/organizations/{OrgB}/resources/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.DeleteAsync($"/admin/v1/organizations/{OrgB}/resources/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await SendJsonAsync(other, HttpMethod.Patch, $"/admin/v1/organizations/{OrgB}/resources/{id}", new { identifier, name = "hijack" }, "\"2\"")).StatusCode);
+        // The same identifier and scope are free in another organization.
+        Assert.Equal(System.Net.HttpStatusCode.Created, (await other.PostAsJsonAsync($"/admin/v1/organizations/{OrgB}/resources", new { identifier, name = "B's", scopes = (string[])[scope] })).StatusCode);
+
+        // Each change is audited in the same transaction (the outbox holds the audit rows here).
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND payload::text LIKE '%resource.create%' AND payload::text LIKE '%' || @id || '%'", ("o", OrgA), ("id", id)));
+
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await client.DeleteAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.DeleteAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM apps.resource_scopes WHERE resource_id = @id", ("id", Guid.Parse(id))));
+    }
+
+    private async Task<string> ResourceAsync(Guid org, string identifier, string scope, string? introspectionClient)
+    {
+        var created = await SendAsync(org, new CreateResourceCommand(identifier, "Orders API", [scope], null, introspectionClient));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
+        return created.Value.Id.ToString();
+    }
+
+    private static async Task<JsonElement> ClaimsOfAsync(HttpResponseMessage tokenResponse)
+    {
+        var body = await tokenResponse.Content.ReadAsStringAsync();
+        Assert.True(tokenResponse.IsSuccessStatusCode, body);
+        var token = JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
+        return JsonDocument.Parse(Base64UrlEncoder.Decode(token.Split('.')[1])).RootElement;
+    }
+
+    private static IReadOnlyList<string> Audiences(JsonElement claims) =>
+        !claims.TryGetProperty("aud", out var aud) ? [] : aud.ValueKind == JsonValueKind.Array ? [.. aud.EnumerateArray().Select(a => a.GetString()!)] : [aud.GetString()!];
+
+    [Fact]
+    [Trait("FR", "FR-OID-004")]
+    [Trait("AS", "AS-OID-23")]
+    public async Task An_access_token_is_meant_for_the_resources_that_own_its_scopes_read_at_issue()
+    {
+        var orders = NewScope("orders");
+        var plain = NewScope("plain");
+        var app = await CreateM2mAsync(OrgA, orders, plain);
+        var identifier = $"https://orders-{Guid.NewGuid():N}.example";
+
+        // Before the resource exists: no audience.
+        Assert.Empty(Audiences(await ClaimsOfAsync(await TokenAsync("a", app.Application.ClientId, app.ClientSecret!, orders))));
+
+        var id = await ResourceAsync(OrgA, identifier, orders, null);
+        Assert.Equal([identifier], Audiences(await ClaimsOfAsync(await TokenAsync("a", app.Application.ClientId, app.ClientSecret!, orders + " " + plain))));
+        Assert.Empty(Audiences(await ClaimsOfAsync(await TokenAsync("a", app.Application.ClientId, app.ClientSecret!, plain))));
+
+        // A resource of another organization with the same scope gives nothing here.
+        var bApp = await CreateM2mAsync(OrgB, orders);
+        Assert.Empty(Audiences(await ClaimsOfAsync(await TokenAsync("b", bApp.Application.ClientId, bApp.ClientSecret!, orders))));
+
+        // Deleted: the next token has no such audience.
+        Assert.True((await SendAsync(OrgA, new DeleteResourceCommand(Guid.Parse(id)))).IsSuccess);
+        Assert.Empty(Audiences(await ClaimsOfAsync(await TokenAsync("a", app.Application.ClientId, app.ClientSecret!, orders))));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OID-004")]
+    [Trait("AS", "AS-OID-23")]
+    public async Task A_token_request_that_names_a_resource_is_refused_with_invalid_target()
+    {
+        var orders = NewScope("orders");
+        var app = await CreateM2mAsync(OrgA, orders);
+        var identifier = $"https://orders-{Guid.NewGuid():N}.example";
+        await ResourceAsync(OrgA, identifier, orders, null);
+
+        var client = _host.GetTestClient();
+        client.BaseAddress = new Uri("https://a.auth.localhost");
+        var response = await client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = app.Application.ClientId, ["client_secret"] = app.ClientSecret!, ["scope"] = orders, ["resource"] = identifier,
+        }));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_target", JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("error").GetString());
+    }
+
+    private async Task<JsonElement> IntrospectAsync(string token, string clientId, string secret)
+    {
+        var client = _host.GetTestClient();
+        client.BaseAddress = new Uri("https://a.auth.localhost");
+        var response = await client.PostAsync("/connect/introspect", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["token"] = token, ["token_type_hint"] = "access_token", ["client_id"] = clientId, ["client_secret"] = secret,
+        }));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, body);
+        return JsonDocument.Parse(body).RootElement;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-OID-003")]
+    [Trait("FR", "FR-OID-010")]
+    [Trait("AS", "AS-OID-24")]
+    public async Task The_linked_client_of_a_resource_introspects_tokens_meant_for_it_and_no_other_client_does()
+    {
+        var orders = NewScope("orders");
+        var billing = NewScope("billing");
+        var issuer = await CreateM2mAsync(OrgA, orders);
+        var api = await CreateM2mAsync(OrgA);
+        var stranger = await CreateM2mAsync(OrgA);
+        var billingApi = await CreateM2mAsync(OrgA);
+        var identifier = $"https://orders-{Guid.NewGuid():N}.example";
+        var id = await ResourceAsync(OrgA, identifier, orders, api.Application.ClientId);
+        await ResourceAsync(OrgA, $"https://billing-{Guid.NewGuid():N}.example", billing, billingApi.Application.ClientId);
+
+        var tokenBody = await (await TokenAsync("a", issuer.Application.ClientId, issuer.ClientSecret!, orders)).Content.ReadAsStringAsync();
+        var token = JsonDocument.Parse(tokenBody).RootElement.GetProperty("access_token").GetString()!;
+
+        var answer = await IntrospectAsync(token, api.Application.ClientId, api.ClientSecret!);
+        Assert.True(answer.GetProperty("active").GetBoolean(), answer.ToString());
+        Assert.Equal(issuer.Application.ClientId, answer.GetProperty("sub").GetString());
+        Assert.Contains(identifier, Audiences(answer));
+        Assert.Equal(orders, answer.GetProperty("scope").GetString());
+
+        Assert.False((await IntrospectAsync(token, stranger.Application.ClientId, stranger.ClientSecret!)).GetProperty("active").GetBoolean());
+        Assert.False((await IntrospectAsync(token, billingApi.Application.ClientId, billingApi.ClientSecret!)).GetProperty("active").GetBoolean());
+        Assert.True((await IntrospectAsync(token, issuer.Application.ClientId, issuer.ClientSecret!)).GetProperty("active").GetBoolean()); // the presenter, as before
+
+        // Once the link is cleared the resource's client is refused at once.
+        var current = await SendAsync(OrgA, new UpdateResourceCommand(Guid.Parse(id), identifier, "Orders API", [orders], null, null, IfMatch: 1));
+        Assert.True(current.IsSuccess, current.IsFailure ? current.Error.Code : null);
+        Assert.False((await IntrospectAsync(token, api.Application.ClientId, api.ClientSecret!)).GetProperty("active").GetBoolean());
+    }
+
     [Fact]
     [Trait("FR", "FR-APP-001")]
     [Trait("AS", "AS-APP-01")]

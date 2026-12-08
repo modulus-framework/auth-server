@@ -75,6 +75,13 @@ public static class ApplicationsExtensions
         services.AddSingleton<IAdminSignInClientPort, AdminSignInClientPort>();
         services.RemoveAll<IProtocolClientDirectory>();
         services.AddSingleton<IProtocolClientDirectory, PostgresClientDirectory>();
+        services.RemoveAll<IResourceDirectory>();
+        services.AddSingleton<IResourceDirectory, PostgresResourceDirectory>();
+        services.AddScoped<IResourceStore, PostgresResourceStore>();
+        services.AddScoped<ResourceQueries>();
+        services.AddScoped<ICommandHandler<CreateResourceCommand, ResourceDto>, CreateResourceHandler>();
+        services.AddScoped<ICommandHandler<UpdateResourceCommand, ResourceDto>, UpdateResourceHandler>();
+        services.AddScoped<ICommandHandler<DeleteResourceCommand, DeletedResourceDto>, DeleteResourceHandler>();
         services.AddScoped<ICommandHandler<CreateApplicationCommand, CreatedApplicationDto>, CreateApplicationHandler>();
         services.AddScoped<ICommandHandler<RotateClientSecretCommand, RotatedSecretDto>, RotateClientSecretHandler>();
         services.AddScoped<ICommandHandler<RevokeCredentialCommand, CredentialInfoDto>, RevokeCredentialHandler>();

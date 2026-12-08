@@ -175,6 +175,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     private readonly Sessions _sessions = new();
     private readonly Profiles _profiles = new();
     private readonly Apps _apps = new();
+    private readonly Resources _resources = new();
     private readonly Issuers _issuers = new();
 
     public async Task InitializeAsync()
@@ -207,6 +208,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                         .SetOrder(int.MinValue + 100_000)));
                     s.AddSingleton<Synvro.BuildingBlocks.Web.RateLimiting.IRateCounterStore>(new Synvro.BuildingBlocks.Web.RateLimiting.InMemoryRateCounterStore(TimeProvider.System));
                     s.AddSingleton<IProtocolClientDirectory>(_apps);
+                    s.AddSingleton<IResourceDirectory>(_resources);
                     s.AddSingleton<NpgsqlDataSource>(pg.App);
                 })
                 .Configure(app =>
