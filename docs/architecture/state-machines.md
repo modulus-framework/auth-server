@@ -7,7 +7,7 @@ Every spec must use these state names and transitions.
 
 **Organization:** `Provisioning → Active ⇄ Suspended → Archived → PendingDeletion → Deleted`
 - `Provisioning→Active` requires: hostname validated and unique, issuer set, initial signing and encryption keys created, default policies written, default roles seeded. Failure leaves `Provisioning` and is retried or rolled back (saga with compensations).
-- `Suspended`: all auth, token, introspection and userinfo requests refused. Existing sessions are not valid. Admin read access is retained. Reversible.
+- `Suspended`: all auth, token, introspection and userinfo requests refused. Suspending signs everyone in the organization out (FR-SES-013, AS-RLM-50), so no session or token from before it is valid again after re-activation; people sign in again. Admin read access is retained. Reversible.
 - `Archived`: read-only, no auth. Reversible by platform admin.
 - `PendingDeletion`: grace period (default 30 days **(proposed)**), slug and hostnames reserved, restore possible. Then erasure (FR-RLM-010; once started, restore is refused): data is removed, secrets and keys are destroyed last by an operator, and only then it becomes `Deleted` with a tombstone `{organization_id, slug, deleted_at}`. Slug stays reserved for `slug_reservation_days` (default 365 **(proposed)**).
 
