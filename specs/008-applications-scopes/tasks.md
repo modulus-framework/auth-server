@@ -72,3 +72,8 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Slice (2026-12-03): sign-out settings returned (AS-APP-18).** Tests: `ApplicationsIntegrationTests`, console `application-edit.test.tsx`.
 
 - [x] FR-APP-009 replace platform-managed client secrets (AS-APP-19, 20, 21): command, route, permission, Console button, one retried sign-in when the held secret was replaced, tests, and `scripts/compose-rotation-check.py` (passed 2026-12-05).
+
+## Resources (audiences), owner decision 2026-12-08 (`docs/requirements/proposal-resource-audiences.md`)
+- [ ] T015a [P] Test: AS-APP-22, AS-APP-23 `[FR-APP-005]` (domain rules with fakes; the admin API on real PostgreSQL, isolation by route and host, audit). *Done-check:* tests exist, tagged `FR=FR-APP-005`, and fail for the right reason
+- [ ] T015b Implement the resource part of `FR-APP-005`: migration `apps.resources`, `apps.resource_scopes` (unique scope per organization), RLS, erasure and no-new-data policies; commands create, update (`If-Match`), delete; queries list and get; endpoints of contract draft.6; `IResourceDirectory` for module 007. *Done-check:* `dotnet test --filter "FR=FR-APP-005"` green, OpenAPI gate OK
+- [ ] T015c Console Resources screen (after the resource-server helper, owner decision 2026-12-08).
