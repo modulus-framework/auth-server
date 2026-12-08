@@ -8,8 +8,8 @@ secret read from OpenBao), and the same client introspects them. Then:
    not introspection failing); the revoked key leaves the published keys;
 2. the platform owner suspends the tenant: introspection on the tenant's host answers 403 `organization.unavailable` and never `active:true`, so the helper, which accepts only
    `active:true`, refuses (fail closed); the token endpoint is refused too;
-3. the platform owner activates the tenant again; what introspection then says about the token from before the suspension is printed, not asserted (state-machines.md says
-   sessions are not valid while Suspended and is silent about after; question for the owner).
+3. the platform owner activates the tenant again: the token from before the suspension is inactive (AS-RLM-50, owner decision 2026-12-07: suspension signs everyone out, and the
+   sign-out gate answers before the Worker's sweep), and so is the one from the revoked key.
 
 Not covered: a suspended device, because device registration (spec 011, T015 to T025) is not built.
 
@@ -133,14 +133,15 @@ def scenario(base):
     check(status == 403, f"the token endpoint of a suspended organization answered {status}: {body}")
     check(sql(f"select count(*) from audit.audit_events where action = 'organization.suspend' and target_id = '{tenant}' and outcome = 'success'") == "1", "the suspension must be audited once")
 
-    # 3. Activated again: recorded, not asserted (the spec is silent).
+    # 3. Activated again: what was issued before the suspension stays ended (AS-RLM-50).
     platform.sign_in_again()
     status, body = platform.call(f"organizations/{tenant}:activate", {"reason": "introspection check over"}, "POST", "activate-" + slug)
     check(status == 200, f"activating the tenant answered {status}: {body}")
     wait("the tenant's host to serve again", lambda: introspect(second)[0] == 200, 15)
     status, answer = introspect(second)
-    observed.append(f"after activation, the token issued before the suspension introspects as {answer} (spec silent: question for the owner)")
+    check(status == 200 and answer == {"active": False}, f"a token issued before the suspension must be inactive after activation, and say nothing else: {status} {answer}")
     check(not active(first), "the token of the revoked key must stay inactive after activation")
+    check(sql(f"select count(*) from sessions.organization_sign_outs where organization_id = '{tenant}'") == "1", "the sign-out gate of the suspension must be set")
 
 
 def main():
