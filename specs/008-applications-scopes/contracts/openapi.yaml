@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Applications, scopes and resources API
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   description: 'OAuth client registration and credentials, redirect/logout URIs and origins (exact match, no wildcards),
     per-application policy, scopes and resources (audiences).
 
@@ -1154,6 +1154,44 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/resources/{resourceId}:
+    get:
+      tags:
+      - Resources
+      operationId: getResource
+      summary: Get a resource
+      description: The `ETag` is the version an update needs in `If-Match`.
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: resourceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: resource.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+          headers:
+            ETag:
+              $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/headers/ETag
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
     patch:
       tags:
       - Resources
@@ -1602,6 +1640,11 @@ components:
             type: string
         sensitive:
           type: boolean
+        introspectionClientId:
+          type:
+          - string
+          - 'null'
+          description: Client id of a confidential application of this organization that may introspect tokens whose `aud` holds this resource's identifier, and receives their scopes (FR-OID-010, AS-OID-24). Null or absent means none.
       required:
       - id
       - identifier
@@ -1614,14 +1657,23 @@ components:
         identifier:
           type: string
           format: uri
+          description: Absolute `https` or `urn` URI without query or fragment, at most 200 characters, unique in the organization; the access token's `aud`. Cannot be changed after creation (422 `resource.identifier_immutable`).
         name:
           type: string
         scopes:
           type: array
+          maxItems: 50
           items:
             type: string
+          description: Scopes this resource owns. A scope belongs to at most one resource (409 `resource.scope_taken`); reserved scopes are refused (422 `resource.scope_reserved`).
         sensitive:
           type: boolean
+          description: Refused when true until reference tokens exist (422 `resource.sensitive_unsupported`).
+        introspectionClientId:
+          type:
+          - string
+          - 'null'
+          description: Client id of a confidential application of this organization that may introspect tokens whose `aud` holds this resource's identifier, and receives their scopes (FR-OID-010, AS-OID-24). Null or absent means none.
       required:
       - identifier
       - name

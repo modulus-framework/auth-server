@@ -253,3 +253,8 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 ## 2026-12-06: module 011, the sign-out of everyone ends token families in the Worker (description only)
 - **Accepted by:** the owner, 2026-12-06 (`specs/011-sessions-devices/proposal-sign-out-sweep.md`, compatible alternative).
 - **Described:** `signOutOrganization` (and the tenant route): open sessions end at once and back-channel logouts are queued in the request; the token families end within seconds, by the Worker. `tokenFamilies` now counts the families still to be swept when the call returned. No field, status code or type changed. The OpenAPI diff gate reports OK.
+
+## 2026-12-08: module 008, resources link an introspection client; a resource can be read alone (additive)
+- **Accepted by:** the owner, 2026-12-08 ("accept all", `docs/requirements/proposal-resource-audiences.md`).
+- **Added:** `Resource.introspectionClientId` and `ResourceWrite.introspectionClientId` (string or null); `GET /admin/v1/organizations/{organizationId}/resources/{resourceId}` (`getResource`, `resource.read`, `ETag`), because `updateResource` needs `If-Match` and nothing else gave the version. Descriptions of `identifier`, `scopes` and `sensitive` state the rules (immutable, one resource per scope, reserved scopes, `sensitive` refused). Contract version `1.0.0-draft.6`.
+- **Behaviour without a contract change:** `sensitive: true` is answered 422 until reference tokens exist; spec 007: the access token's `aud` comes from the scopes resources own, and `resource` at authorize or token is `invalid_target`.
