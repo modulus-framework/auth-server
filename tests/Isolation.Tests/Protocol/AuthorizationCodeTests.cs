@@ -34,9 +34,14 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
-    private sealed class HostAccessor(IHttpContextAccessor http) : IOrganizationContextAccessor
+    /// <summary>The request's organization by host, unless a job or a platform command set one for its own scope (as the production accessor allows).</summary>
+    private sealed class HostAccessor(IHttpContextAccessor http) : IOrganizationContextAccessor, Synvro.BuildingBlocks.Infrastructure.Persistence.IOrganizationContextSetter
     {
-        public IOrganizationContext? Current => http.HttpContext?.Request.Host.Host switch
+        private IOrganizationContext? _set;
+
+        public void Set(IOrganizationContext context) => _set = context;
+
+        public IOrganizationContext? Current => _set ?? http.HttpContext?.Request.Host.Host switch
         {
             "a.auth.localhost" => new Ctx(new OrganizationId(OrgA), "a", new Uri("https://a.auth.localhost/")),
             "b.auth.localhost" => new Ctx(new OrganizationId(OrgB), "b", new Uri("https://b.auth.localhost/")),
@@ -47,6 +52,9 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     private sealed class Apps : IProtocolClientDirectory
     {
         public HashSet<string> Disabled { get; } = [];
+
+        /// <summary>When set, <c>web-app</c> registered this back-channel logout endpoint.</summary>
+        public string? WebAppBackchannelLogoutUri { get; set; }
 
         /// <summary>The directory cannot answer, as when the database is down.</summary>
         public bool Broken { get; set; }
@@ -80,7 +88,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
             ProtocolApplication? app = clientId switch
             {
                 "spa-app" => new ProtocolApplication("spa-app", false, true, [Redirect], scopes, Code.ToHashSet(), [PostLogout]),
-                "web-app" => new ProtocolApplication("web-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet(), MayActAsAdministrator: WebAppMayActAsAdministrator),
+                "web-app" => new ProtocolApplication("web-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet(), BackchannelLogoutUri: WebAppBackchannelLogoutUri, MayActAsAdministrator: WebAppMayActAsAdministrator),
                 "third-party" => new ProtocolApplication("third-party", false, false, [Redirect], scopes, Code.ToHashSet()),
                 "m2m-app" => new ProtocolApplication("m2m-app", true, true, [], scopes, new HashSet<string> { "client_credentials" }),
                 "ops-bot" => new ProtocolApplication("ops-bot", true, true, [], scopes, new HashSet<string> { "client_credentials" }),
@@ -133,6 +141,15 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
         public Task<int> RevokeAllForUserAsync(Guid organizationId, Guid userId, CancellationToken ct) => Task.FromResult(0);
     }
 
+    /// <summary>Module 001's issuer lookup: organization A is served at its host unless the test makes it inactive.</summary>
+    private sealed class Issuers : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers
+    {
+        public bool Inactive { get; set; }
+
+        public Task<Uri?> FindActiveAsync(Guid organizationId, CancellationToken ct) =>
+            Task.FromResult<Uri?>(!Inactive && organizationId == OrgA ? new Uri("https://a.auth.localhost/") : null);
+    }
+
     private sealed class Profiles : IUserProfileReader
     {
         public bool Active { get; set; } = true;
@@ -158,6 +175,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     private readonly Sessions _sessions = new();
     private readonly Profiles _profiles = new();
     private readonly Apps _apps = new();
+    private readonly Issuers _issuers = new();
 
     public async Task InitializeAsync()
     {
@@ -169,7 +187,10 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                     s.AddRouting();
                     s.AddHttpContextAccessor();
                     s.AddSingleton<TimeProvider>(_clock);
-                    s.AddScoped<IOrganizationContextAccessor, HostAccessor>();
+                    s.AddScoped<HostAccessor>();
+                    s.AddScoped<IOrganizationContextAccessor>(sp => sp.GetRequiredService<HostAccessor>());
+                    s.AddScoped<Synvro.BuildingBlocks.Infrastructure.Persistence.IOrganizationContextSetter>(sp => sp.GetRequiredService<HostAccessor>());
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers>(_issuers);
                     s.AddSingleton<ISessionService>(_sessions);
                     s.AddSingleton<IUserProfileReader>(_profiles);
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
@@ -204,6 +225,8 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                         e.MapPost("/test/revoke-user", async (IUserTokenRevoker revoker) => Results.Ok(await revoker.RevokeForUserAsync(OrgA, User, default)));
                         e.MapPost("/test/revoke-session", async (ISessionTokenRevoker revoker) => Results.Ok(await revoker.RevokeForSessionAsync(OrgA, SessionId, default)));
                         e.MapPost("/test/sweep-organization", async () => Results.Ok(await new PersonTokenSweep(pg.App).SweepPersonsAsync(OrgA, default)));
+                        e.MapPost("/test/tenant-sign-out", async (ITenantTokenSignOut tenant) => Results.Ok(await tenant.QueueSignOutAsync(OrgA, default)));
+                        e.MapPost("/test/own-sign-out-of-a", async (IOrganizationTokenRevoker own) => Results.Ok(await own.QueueSignOutAsync(OrgA, default)));
                         e.MapPost("/test/revoke-client/{clientId}", async (string clientId, IClientTokenRevoker revoker) => Results.Ok(await revoker.RevokeForClientAsync(OrgA, clientId, default)));
                     });
                 }))

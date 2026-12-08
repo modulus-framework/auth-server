@@ -57,6 +57,7 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
+        s.AddTenantSignOutForTests(); // real: suspension writes the sign-out gate of AS-RLM-50
         s.AddSingleton<IErasureVerifier, NothingOutstanding>();
         var allow = new AllowAll();
         s.AddSingleton<IPermissionAuthorizer>(allow);
@@ -129,6 +130,28 @@ public class LifecycleIntegrationTests(PostgresFixture pg)
         // The slug stays reserved: a new organization with the same slug is refused with 409.
         var again = await SendAsync(sp, new CreateOrganizationCommand("Again", slug, $"{slug}-2.auth.localhost", null, "owner@example.test"));
         Assert.Equal("organization.slug_taken", again.Error.Code);
+    }
+
+    // AS-RLM-50 on PostgreSQL: suspending writes the organization's sign-out time (the gate every session, code and token is checked against), and reactivating keeps it.
+    [Fact]
+    [Trait("FR", "FR-RLM-003")]
+    [Trait("AS", "AS-RLM-50")]
+    public async Task Suspending_sets_the_organization_sign_out_gate_and_reactivating_keeps_it()
+    {
+        await using var sp = Services();
+        var slug = "gate-" + Guid.NewGuid().ToString("N")[..8];
+        var created = await SendAsync(sp, new CreateOrganizationCommand("Gate", slug, $"{slug}.auth.localhost", null, "owner@example.test"));
+        var id = created.Value.Id;
+        await ExecuteAsync("UPDATE organizations.organizations SET status = 'Active' WHERE id = @id", id);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM sessions.organization_sign_outs WHERE organization_id = @id", id));
+
+        Assert.True((await SendAsync(sp, new TransitionOrganizationCommand(id, OrganizationAction.Suspend, "abuse"))).IsSuccess);
+        var suspendedAt = await ScalarAsync("SELECT valid_from FROM sessions.organization_sign_outs WHERE organization_id = @id", id);
+        Assert.False(string.IsNullOrEmpty(suspendedAt));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @id AND type = 'organization.status_changed'", id));
+
+        Assert.True((await SendAsync(sp, new TransitionOrganizationCommand(id, OrganizationAction.Activate, "resolved"))).IsSuccess);
+        Assert.Equal(suspendedAt, await ScalarAsync("SELECT valid_from FROM sessions.organization_sign_outs WHERE organization_id = @id", id));
     }
 
     [Fact]

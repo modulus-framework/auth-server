@@ -19,7 +19,7 @@ public class SignOutTenantTests
 
     private sealed record Context(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
-    private sealed class World : IPlatformCaller, IPlatformAdminRoleSource, IOrganizationContextAccessor, ICurrentActor, IOrganizationExistence, IOrganizationSessionSignOut, IOrganizationTokenRevoker
+    private sealed class World : IPlatformCaller, IPlatformAdminRoleSource, IOrganizationContextAccessor, ICurrentActor, IOrganizationExistence, IOrganizationSessionSignOut, ITenantTokenSignOut
     {
         public bool OnPlatform { get; set; } = true;
 

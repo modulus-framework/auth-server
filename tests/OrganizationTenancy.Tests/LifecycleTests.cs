@@ -87,6 +87,28 @@ public class LifecycleTests
         public Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(true);
     }
 
+    /// <summary>Records what suspension signs out, in the order it happens against the journal (AS-RLM-50).</summary>
+    private sealed class SignOuts(Journal journal) : Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut, Synvro.Modules.Protocol.Contracts.ITenantTokenSignOut
+    {
+        public List<Guid> Sessions { get; } = [];
+
+        public List<Guid> Tokens { get; } = [];
+
+        public Task<int> SignOutAllAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            Sessions.Add(organizationId);
+            journal.Steps.Add("sign-out");
+            return Task.FromResult(1);
+        }
+
+        public Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            Tokens.Add(organizationId);
+            journal.Steps.Add("queue-logouts");
+            return Task.FromResult(1);
+        }
+    }
+
     private sealed class Verifier : IErasureVerifier
     {
         public List<string> Outstanding { get; } = [];
@@ -121,6 +143,8 @@ public class LifecycleTests
             services.AddSingleton<IOwnerRecoveryParties, NoPlatform>();
             services.AddScoped<OwnerRecoveryStateChange>();
             services.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
+            services.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(SignOuts);
+            services.AddSingleton<Synvro.Modules.Protocol.Contracts.ITenantTokenSignOut>(SignOuts);
             services.AddSingleton<IErasureVerifier>(Verifier);
             services.AddScoped<ICommandHandler<CompleteErasureCommand, ErasureCompletion>, CompleteErasureHandler>();
             Provider = services.BuildServiceProvider();
@@ -134,6 +158,10 @@ public class LifecycleTests
         public IServiceProvider Provider { get; private set; } = null!;
 
         public Verifier Verifier { get; } = new();
+
+        public SignOuts SignOuts => _signOuts ??= new SignOuts(Journal);
+
+        private SignOuts? _signOuts;
 
         public InMemoryOrganizationRepository Repository { get; } = new();
 
@@ -177,13 +205,53 @@ public class LifecycleTests
         var evt = Assert.Single(h.Outbox.Events);
         Assert.Equal(OrganizationEventTypes.StatusChanged, evt.Type);
         Assert.Equal("organization.suspend", Assert.Single(h.Journal.Audit).Action);
-        Assert.Equal(["begin", "commit"], h.Journal.Steps);
+        Assert.Equal(["begin", "sign-out", "queue-logouts", "commit"], h.Journal.Steps);
         Assert.Equal(ResolutionKind.NotServing, (await h.Resolver.ResolveAsync(o.PrimaryHostname.Value, default)).Kind);
 
         var back = await h.Bus.SendAsync(new TransitionOrganizationCommand(o.Id.Value, OrganizationAction.Activate, "resolved"));
 
         Assert.Equal("Active", back.Value.Status);
         Assert.Equal(ResolutionKind.Resolved, (await h.Resolver.ResolveAsync(o.PrimaryHostname.Value, default)).Kind);
+    }
+
+    // AS-RLM-50: suspension signs everyone out first, before the status is stored; a refused suspension signs nobody out; activation does not sign out.
+    [Fact]
+    [Trait("FR", "FR-RLM-003")]
+    [Trait("AS", "AS-RLM-50")]
+    public async Task Suspending_signs_everyone_out_before_the_status_is_stored()
+    {
+        var h = new Harness();
+        var o = h.Seed(OrganizationStatus.Active);
+
+        var result = await h.Bus.SendAsync(new TransitionOrganizationCommand(o.Id.Value, OrganizationAction.Suspend, "abuse report 4711"));
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        Assert.Equal([o.Id.Value], h.SignOuts.Sessions);
+        Assert.Equal([o.Id.Value], h.SignOuts.Tokens);
+        Assert.Equal(["begin", "sign-out", "queue-logouts", "commit"], h.Journal.Steps);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-003")]
+    [Trait("AS", "AS-RLM-50")]
+    public async Task A_refused_suspension_signs_nobody_out_and_activation_does_not()
+    {
+        var h = new Harness();
+        var o = h.Seed(OrganizationStatus.Active);
+
+        var noReason = await h.Bus.SendAsync(new TransitionOrganizationCommand(o.Id.Value, OrganizationAction.Suspend, " "));
+        Assert.Equal("organization.reason_required", noReason.Error.Code);
+        var platform = h.Seed(OrganizationStatus.Active, "platform");
+        Assert.Equal("organization.platform_protected", (await h.Bus.SendAsync(new TransitionOrganizationCommand(platform.Id.Value, OrganizationAction.Suspend, "no"))).Error.Code);
+        Assert.Empty(h.SignOuts.Sessions);
+        Assert.Empty(h.SignOuts.Tokens);
+
+        Assert.True((await h.Bus.SendAsync(new TransitionOrganizationCommand(o.Id.Value, OrganizationAction.Suspend, "abuse"))).IsSuccess);
+        h.SignOuts.Sessions.Clear();
+        h.SignOuts.Tokens.Clear();
+        Assert.True((await h.Bus.SendAsync(new TransitionOrganizationCommand(o.Id.Value, OrganizationAction.Activate, "resolved"))).IsSuccess);
+        Assert.Empty(h.SignOuts.Sessions);
+        Assert.Empty(h.SignOuts.Tokens);
     }
 
     [Fact]

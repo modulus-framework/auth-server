@@ -48,6 +48,7 @@ public class ErasureStoreTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
+        s.AddTenantSignOutForTests();
         var allow = new AllowAll();
         s.AddSingleton<IPermissionAuthorizer>(allow);
         s.AddSingleton<IStepUpVerifier>(allow);

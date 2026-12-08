@@ -85,6 +85,7 @@ public partial class OwnerRecoveryCommandTests(PostgresFixture pg)
         s.AddSynvroCommands();
         s.AddSynvroPersistence(pg.AppConnectionString);
         s.AddOrganizationTenancy();
+        s.AddTenantSignOutForTests();
         s.AddRefusalAudit();
         s.AddSingleton(TimeProvider.System);
         s.Replace(ServiceDescriptor.Singleton<IRateCounterStore>(new InMemoryRateCounterStore(TimeProvider.System)));

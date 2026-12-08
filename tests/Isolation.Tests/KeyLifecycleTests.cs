@@ -517,7 +517,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     /// <summary>Stands in for modules 011 and 008: records the organizations signed out, and can be made to fail.</summary>
-    private sealed class SignOutProbe : Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut, IOrganizationTokenRevoker
+    private sealed class SignOutProbe : Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut, IOrganizationTokenRevoker, ITenantTokenSignOut
     {
         public List<Guid> SessionCalls { get; } = [];
 
@@ -535,6 +535,15 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         public Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken)
         {
             lock (TokenCalls) { TokenCalls.Add(organizationId); }
+            return Task.FromResult(1);
+        }
+
+        /// <summary>The platform's path for another organization (AS-SES-27), recorded apart: the organization's own revoker refuses any organization but the request's.</summary>
+        public List<Guid> TenantTokenCalls { get; } = [];
+
+        Task<int> ITenantTokenSignOut.QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            lock (TenantTokenCalls) { TenantTokenCalls.Add(organizationId); }
             return Task.FromResult(1);
         }
     }
@@ -607,6 +616,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<IPermissionAuthorizer>(_policy);
                     s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(_signOut);
                     s.AddSingleton<IOrganizationTokenRevoker>(_signOut);
+                    s.AddSingleton<ITenantTokenSignOut>(_signOut);
                     s.AddSingleton<IPlatformCaller>(_platform);
                     s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platform);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence>(_platform);
@@ -847,6 +857,37 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
         {
             _platform.IsPlatform = false;
             Admin.Type = "user";
+        }
+    }
+
+    // AS-KEY-12 with signOutEveryone (AS-SES-27): the tenant's people are signed out through the platform's path for another organization, never the request's own revoker.
+    [Fact]
+    [Trait("FR", "FR-KEY-004")]
+    [Trait("AS", "AS-KEY-12")]
+    public async Task A_platform_owner_revoking_another_organizations_key_with_sign_out_signs_out_that_organization()
+    {
+        _policy.Granted.Add("key.revoke_tenant");
+        _policy.Granted.Add("session.revoke_tenant");
+        var kid = await KidInStateAsync("Active", OrgB);
+        _platform.IsPlatform = true;
+        Admin.Type = "platform_admin";
+        try
+        {
+            var own = _signOut.TokenCalls.Count;
+
+            var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgB}/keys/{kid}:revoke", new { reason = "tenant incident", signOutEveryone = true });
+
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("Revoked", await ScalarStringAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", kid)));
+            Assert.Contains(OrgB, _signOut.SessionCalls);
+            Assert.Equal([OrgB], _signOut.TenantTokenCalls);
+            Assert.Equal(own, _signOut.TokenCalls.Count);
+        }
+        finally
+        {
+            _platform.IsPlatform = false;
+            Admin.Type = "user";
+            _signOut.TenantTokenCalls.Clear();
         }
     }
 
@@ -1412,6 +1453,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<IPermissionAuthorizer>(_policy);
                     s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut>(_signOut);
                     s.AddSingleton<IOrganizationTokenRevoker>(_signOut);
+                    s.AddSingleton<ITenantTokenSignOut>(_signOut);
                     s.AddSingleton<IPlatformCaller>(_platform);
                     s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platform);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationExistence>(_platform);

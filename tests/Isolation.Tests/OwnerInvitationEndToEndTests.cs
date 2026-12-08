@@ -98,6 +98,7 @@ public sealed partial class OwnerInvitationEndToEndTests(PostgresFixture pg) : I
                 s.AddSynvroCommands();
                 s.AddSynvroPersistence(pg.AppConnectionString);
                 s.AddOrganizationTenancy();
+                s.AddNoTenantSignOutForTests(); // this host fakes the sessions (ISessionService)
                 s.AddAuthorizationModule();
                 s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
                 var allow = new AllowAll();

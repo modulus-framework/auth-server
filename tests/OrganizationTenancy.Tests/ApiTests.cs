@@ -36,6 +36,14 @@ namespace Synvro.Modules.OrganizationTenancy.Tests;
 /// <summary>The admin API over HTTP with in-memory ports: routes, status codes, ETag/If-Match, 404 on foreign ids (AS-RLM-14), fail-closed default.</summary>
 public class ApiTests
 {
+    /// <summary>Suspension signs everyone out (AS-RLM-50); these tests do not exercise sessions, so it does nothing.</summary>
+    private sealed class NoSignOut : Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut, Synvro.Modules.Protocol.Contracts.ITenantTokenSignOut
+    {
+        public Task<int> SignOutAllAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(0);
+
+        public Task<int> QueueSignOutAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(0);
+    }
+
     private sealed class Uow : IUnitOfWork
     {
         public Task BeginAsync(CancellationToken ct) => Task.CompletedTask;
@@ -168,6 +176,8 @@ public class ApiTests
                 s.AddScoped<ICommandHandler<CreateOrganizationCommand, OrganizationDto>, CreateOrganizationHandler>();
                 s.AddScoped<ICommandHandler<Synvro.Modules.OrganizationTenancy.Application.Ownership.ResendOwnerInvitationCommand, OwnerInvitationDto>, Synvro.Modules.OrganizationTenancy.Application.Ownership.ResendOwnerInvitationHandler>();
                 s.AddScoped<ICommandHandler<Synvro.Modules.OrganizationTenancy.Application.Ownership.ReplaceOwnerInvitationCommand, OwnerInvitationDto>, Synvro.Modules.OrganizationTenancy.Application.Ownership.ReplaceOwnerInvitationHandler>();
+                s.AddSingleton<Synvro.Modules.Sessions.Contracts.IOrganizationSessionSignOut, NoSignOut>();
+                s.AddSingleton<Synvro.Modules.Protocol.Contracts.ITenantTokenSignOut, NoSignOut>();
                 s.AddScoped<ICommandHandler<TransitionOrganizationCommand, OrganizationDto>, TransitionOrganizationHandler>();
                 s.AddScoped<ICommandHandler<UpdateOrganizationSettingsCommand, SettingsResult>, UpdateOrganizationSettingsHandler>();
                 s.AddScoped<ICommandHandler<RenameOrganizationCommand, OrganizationResource>, RenameOrganizationHandler>();
