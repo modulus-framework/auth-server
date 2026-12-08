@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Multi-instance check (FR-OPS-005, AS-OPS-05 in part, AC-024): three web instances and one worker behind HAProxy, which sends each request to the next instance.
 
-Checked: all three serve; a sign-in whose steps land on different instances works; a signing key revoked through one instance is at once gone from the published keys of every instance, tokens
-signed with it are refused by every instance and no instance signs with it again (FR-KEY-004, ADR-005: PostgreSQL decides kid state); a rotated signing key is used and accepted by every instance at once; a suspended organization is refused by every instance
+Checked: all three serve; a sign-in whose steps land on different instances works; a tenant's signing key revoked through one instance is at once gone from the published keys of every instance; a platform key asked to be revoked is only requested, and stays published on every instance until a second platform owner approves (AS-KEY-14; compose-platform-key-check.py covers the approval on one instance) (FR-KEY-004, ADR-005: PostgreSQL decides kid state); a rotated signing key is used and accepted by every instance at once; a suspended organization is refused by every instance
 within 5 seconds. The Console's own flows on three instances are `SCALE=3 PROXY=haproxy python3 scripts/compose-console-check.py`.
 
 What it does not show: load, an instance failing in the middle of a flow, or the whole .NET suite, which runs against one in-process host. COMPOSE="podman compose" for Podman, KEEP=1 to leave
@@ -132,21 +131,43 @@ def scenario(base):
     published = lambda: {k["kid"] for k in json.loads(Browser(base).request(keys_path)[2])["keys"]}
 
     kid = kid_of(admin)
-    # Every instance has the key in its caches before it is revoked.
+    # Every instance has the platform's key in its caches before anything is asked of it.
     for _ in range(ROUNDS):
         check(kid in published(), "the signing key must be published")
         check(call(api + "/keys", admin)[0] == 200, "the token must be accepted by every instance before the revocation")
         check(machine_kid() == kid, "every instance must sign with the Active key before the revocation")
 
-    status, answer = call(f"{api}/keys/{kid}:revoke", admin, {"reason": "multi-instance check"}, "POST")
-    check(status == 200, f"revoke answered {status}: {answer}")
+    # A tenant's signing key revoked through one instance is at once gone from the published keys of every instance. The tenant is created here, and suspended further down.
+    status, answer = call("/admin/v1/organizations", admin, {"name": "Acme", "slug": "acme", "primaryHostname": "acme.auth.localhost", "ownerEmail": "owner@acme.example"}, "POST")
+    check(status == 202, f"create organization answered {status}: {answer}")
+    wait("the organization Active", lambda: sql("select status from organizations.organizations where slug='acme'") == "Active")
+    acme = sql("select id from organizations.organizations where slug='acme'")
+    host = {"Host": "acme.auth.localhost"}
+    wait("every instance serving the organization", lambda: all(Browser(base).request("/.well-known/openid-configuration", headers=host)[0] == 200 for _ in range(ROUNDS)), 90)
 
-    still_published = sum(kid in published() for _ in range(ROUNDS))
-    still_accepted = sum(call(api + "/keys", admin)[0] != 401 for _ in range(ROUNDS))
-    still_signing = sum(machine_kid() == kid for _ in range(ROUNDS))
-    check((still_published, still_accepted, still_signing) == (0, 0, 0),
-          f"after the revocation, of {ROUNDS} requests each: {still_published} still listed the revoked key, {still_accepted} still accepted a token signed with it, {still_signing} still signed with it")
-    print("revoked key: gone, refused and unused on every instance at once")
+    def tenant_published():
+        config = json.loads(Browser(base).request("/.well-known/openid-configuration", headers=host)[2])
+        path = urllib.parse.urlparse(config["jwks_uri"]).path
+        return {k["kid"] for k in json.loads(Browser(base).request(path, headers=host)[2])["keys"]}
+
+    status, answer = call(f"/admin/v1/platform/organizations/{acme}/keys", admin)
+    check(status == 200, f"listing the tenant's keys answered {status}: {answer}")
+    tenant_kid = next(k["kid"] for k in json.loads(answer)["items"] if k["purpose"] == "signing" and k["state"] == "Active")
+    for _ in range(ROUNDS):
+        check(tenant_kid in tenant_published(), "the tenant's signing key must be published on every instance before it is revoked")
+
+    status, answer = call(f"/admin/v1/organizations/{acme}/keys/{tenant_kid}:revoke", admin, {"reason": "multi-instance check"}, "POST")
+    check(status == 200, f"revoke answered {status}: {answer}")
+    still_published = sum(tenant_kid in tenant_published() for _ in range(ROUNDS))
+    check(still_published == 0, f"after the revocation, of {ROUNDS} requests {still_published} still listed the revoked tenant key")
+    print("revoked tenant key: gone from the published keys of every instance at once")
+
+    # The platform's own key needs a second platform owner (AS-KEY-14): asking for it must change nothing on any instance.
+    status, answer = call(f"{api}/keys/{kid}:revoke", admin, {"reason": "multi-instance check"}, "POST")
+    check(status == 202, f"asking to revoke the platform key answered {status}: {answer}")
+    missing = sum(kid not in published() for _ in range(ROUNDS))
+    check(missing == 0, f"after the request, of {ROUNDS} requests {missing} did not list the platform key")
+    print("platform key: a revocation is requested on one instance and changes nothing on any instance until a second platform owner approves")
 
     # Rotation: tokens signed with the new key are accepted by every instance, including those that had not seen it (AS-KEY-03).
     time.sleep(31)  # the authenticator accepts a code once
@@ -169,12 +190,6 @@ def scenario(base):
     print("rotated key: used by every instance at once, old and new tokens accepted")
 
     # A tenant organization suspended through one instance is refused by all within 5 seconds (AS-RLM-05).
-    status, answer = call("/admin/v1/organizations", admin, {"name": "Acme", "slug": "acme", "primaryHostname": "acme.auth.localhost", "ownerEmail": "owner@acme.example"}, "POST")
-    check(status == 202, f"create organization answered {status}: {answer}")
-    wait("the organization Active", lambda: sql("select status from organizations.organizations where slug='acme'") == "Active")
-    acme = sql("select id from organizations.organizations where slug='acme'")
-    host = {"Host": "acme.auth.localhost"}
-    wait("every instance serving the organization", lambda: all(Browser(base).request("/.well-known/openid-configuration", headers=host)[0] == 200 for _ in range(ROUNDS)), 90)
     status, answer = call(f"/admin/v1/organizations/{acme}:suspend", admin, {"reason": "multi-instance check"}, "POST")
     check(status == 200, f"suspend answered {status}: {answer}")
     time.sleep(5)
