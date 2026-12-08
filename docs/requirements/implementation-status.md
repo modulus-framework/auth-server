@@ -6,12 +6,12 @@
 
 ### Resume here (handoff, 2026-12-08, end of session)
 
-**Where things stand.** `main` is 9 commits ahead of `origin/main` (`3e68465`), nothing pushed; the last commit is the docs update after `7d5ae83`. Working tree clean except `global.json` (local 10.0.400, **never commit it**). Done today, in order: resources and audiences (owner "accept all", `proposal-resource-audiences.md`; 008 T015a/b, 007 T022a/b), then the resource-server helper `Synvro.ResourceServer` (007 T022, T023, T023a, T023b). Details in the two entries below.
+**Where things stand.** Everything is pushed to `origin/main` (2026-12-08, up to `d07d1cf` and this note); CI's result for that push has not been read. Working tree clean except `global.json` (local 10.0.400, **never commit it**). Done today, in order: resources and audiences (owner "accept all", `proposal-resource-audiences.md`; 008 T015a/b, 007 T022a/b), then the resource-server helper `Synvro.ResourceServer` (007 T022, T023, T023a, T023b). Details in the two entries below.
 
 **Next steps, in this order:**
 1. **008 T015c, Console Resources screen.** First regenerate the web client for contract draft.6 (`npm run generate:api -w shared` in `web/`), then list, create, edit (send `If-Match` from the `ETag` of `GET .../resources/{resourceId}`), delete; show the error codes `resource.identifier_invalid`, `resource.identifier_taken`, `resource.identifier_immutable`, `resource.name_invalid`, `resource.scope_invalid`, `resource.scope_reserved`, `resource.scope_taken`, `resource.sensitive_unsupported`, `resource.introspection_client_invalid`, `resource.not_found`, `resource.stale_version`, `resource.if_match_required`. Permissions: `resource.read`, `resource.create`, `resource.update`, `resource.delete`. Web tests: `cd web && npm run test -w console`, `npm run typecheck`.
 2. **Compose run** of the new behaviour (not done): a resource created through the admin API, a person's token with its `aud`, introspection by the linked client; then the helper against the stack. Extending `scripts/compose-introspection-check.py` is the natural place.
-3. **Push and CI** (ask the owner first; CI has never been seen green, G-03/G-04).
+3. **CI**: read the result of the 2026-12-08 push (GitHub Actions; no `gh` here) and fix what fails; CI has never been seen green (G-03/G-04).
 4. Then the wider production blockers in `security-integration-gaps.md`: G-39 backups and restore drill, G-28/G-33 monitoring and anchor storage, G-32 hashing tuning, G-34 breached-password list, G-24 CAPTCHA, rollback/failover rehearsal (plan approved, nothing run), MFA and Account Portal gaps.
 
 **Waiting for the owner:**
