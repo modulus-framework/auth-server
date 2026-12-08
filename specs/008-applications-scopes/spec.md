@@ -84,6 +84,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- **Resources (audiences) and who may introspect for them (FR-APP-005, 2026-12-08).** [NEEDS CLARIFICATION: proposal `docs/requirements/proposal-resource-audiences.md`, awaiting the owner: identifier immutable, one resource per scope, reserved scopes refused, `sensitive` refused until reference tokens exist, optional `introspectionClientId` (additive contract change), AS-APP-22 and AS-APP-23.]
 - Who may receive the `admin` scope in a user sign-in: decided by the owner on 2026-11-25, see FR-APP-008. A tenant's own *approved admin application* (a client a tenant chooses itself) is not part of R1. The earlier decision that tenants "administer through the platform's applications" was **wrong and is withdrawn** (2026-11-25): nothing allowed it. Instead each organization has a platform-provisioned admin sign-in client (see FR-APP-008 above). [NEEDS CLARIFICATION: how organizations created before this get their client (there is no upgrade path), and how an installation without the Console lets tenant administrators use the admin API.]
 
 ## 10. BRS coverage

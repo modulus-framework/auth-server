@@ -92,6 +92,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
+- **Audience of access tokens and introspection by an API (FR-OID-004, FR-OID-009, FR-OID-010; 2026-12-08).** User access tokens carry no `aud`, and introspection answers only the token's presenter, so an API cannot use FR-OID-010 yet. [NEEDS CLARIFICATION: proposal `docs/requirements/proposal-resource-audiences.md`, awaiting the owner: `aud` from the scopes a resource owns, `resource` parameter refused (`invalid_target`) in R1, the resource's linked confidential client may introspect, AS-OID-23 and AS-OID-24. T022 to T023b wait for it.]
 - **Decided 2026-11-28, request limits** (security baseline, "Rate limits"; gap G-33), per organization, answered 429 with `Retry-After`:
   - **Token endpoint, 60 a minute (owner decision on how a client is counted):** a **confidential** client has one allowance, counted only after its secret is verified, so that nobody who merely knows the id can use it up; a **public** client has one for each address. The baseline says "per client".
   - **Authorization endpoint:** 120 a minute for one address (baseline). **Admin API:** 600 a minute for one principal, wherever it calls from (baseline; AS-API-05).
