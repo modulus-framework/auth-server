@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FR-OID-009, FR-OID-010: the helper an organization's own API uses to check Synvro access tokens. It references nothing of the server. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Synvro.ResourceServer</PackageId>
+    <Description>Checks Synvro Identity access tokens in a resource server: signature, issuer allow-list, audience, lifetime; introspection for sensitive operations.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ResourceServer.Tests" />
+  </ItemGroup>
+</Project>
