@@ -258,3 +258,6 @@ Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accep
 - **Accepted by:** the owner, 2026-12-08 ("accept all", `docs/requirements/proposal-resource-audiences.md`).
 - **Added:** `Resource.introspectionClientId` and `ResourceWrite.introspectionClientId` (string or null); `GET /admin/v1/organizations/{organizationId}/resources/{resourceId}` (`getResource`, `resource.read`, `ETag`), because `updateResource` needs `If-Match` and nothing else gave the version. Descriptions of `identifier`, `scopes` and `sensitive` state the rules (immutable, one resource per scope, reserved scopes, `sensitive` refused). Contract version `1.0.0-draft.6`.
 - **Behaviour without a contract change:** `sensitive: true` is answered 422 until reference tokens exist; spec 007: the access token's `aud` comes from the scopes resources own, and `resource` at authorize or token is `invalid_target`.
+
+## 2026-12-14, contract 004: account deletion and data export (accepted with `proposal-account-deletion-export.md`)
+Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data-export/{jobId}`, optional fields `currentPassword` and `code` of `DeletionRequest` (the server requires them), the 202 body `PendingDeletion` and a 422 response.

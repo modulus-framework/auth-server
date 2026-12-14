@@ -1,6 +1,6 @@
 # Proposal: account deletion and data export (FR-USR-009, FR-ACC-001)
 
-**Status: proposed 2026-12-14, not decided. Nothing is built.**
+**Status: accepted by the owner 2026-12-14 ("accept all", all 12 points).** Scenarios AS-USR-47 to AS-USR-51 of spec 004.
 
 Already decided: a user requests deletion, may cancel within a 14 day grace period (owner delegation 2026-11-20), then personal data is anonymised, a tombstone stays, `user.deleted` is published; audit rows keep ids only; legal hold overrides deletion; the export covers profile, consents, sessions and activity (spec 004, ADR-018).
 
