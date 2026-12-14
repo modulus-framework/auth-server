@@ -324,7 +324,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get a resource
+         * @description The `ETag` is the version an update needs in `If-Match`.
+         */
+        get: operations["getResource"];
         put?: never;
         post?: never;
         /** Delete */
@@ -477,13 +481,22 @@ export interface components {
             name: string;
             scopes: string[];
             sensitive: boolean;
+            /** @description Client id of a confidential application of this organization that may introspect tokens whose `aud` holds this resource's identifier, and receives their scopes (FR-OID-010, AS-OID-24). Null or absent means none. */
+            introspectionClientId?: string | null;
         };
         ResourceWrite: {
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Absolute `https` or `urn` URI without query or fragment, at most 200 characters, unique in the organization; the access token's `aud`. Cannot be changed after creation (422 `resource.identifier_immutable`).
+             */
             identifier: string;
             name: string;
+            /** @description Scopes this resource owns. A scope belongs to at most one resource (409 `resource.scope_taken`); reserved scopes are refused (422 `resource.scope_reserved`). */
             scopes?: string[];
+            /** @description Refused when true until reference tokens exist (422 `resource.sensitive_unsupported`). */
             sensitive?: boolean;
+            /** @description Client id of a confidential application of this organization that may introspect tokens whose `aud` holds this resource's identifier, and receives their scopes (FR-OID-010, AS-OID-24). Null or absent means none. */
+            introspectionClientId?: string | null;
         };
         UsageReport: {
             items: {
@@ -1580,6 +1593,39 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getResource: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Resource"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
         };

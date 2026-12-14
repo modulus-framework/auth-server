@@ -47,6 +47,7 @@ export function createConsentClient(options: BffClientOptions) {
   return createBffClient<consentPaths>(options);
 }
 export type Application = adminApplicationsComponents["schemas"]["Application"];
+export type Resource = adminApplicationsComponents["schemas"]["Resource"];
 export function createAdminApplicationsClient(options: BffClientOptions) {
   return createBffClient<adminApplicationsPaths>(options);
 }

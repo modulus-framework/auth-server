@@ -6,6 +6,7 @@ import { visibleRoutes } from "./nav.js";
 import { OrganizationBanner } from "./OrganizationBanner.js";
 import { redirectToLogin, useSession, type BffUser, type Session } from "./session.js";
 import { RolesScreen } from "./screens/RolesScreen.js";
+import { ResourcesScreen } from "./screens/ResourcesScreen.js";
 import { PlatformAdminsScreen } from "./screens/PlatformAdminsScreen.js";
 import { KeysScreen } from "./screens/KeysScreen.js";
 import { NotificationsScreen } from "./screens/NotificationsScreen.js";
@@ -22,7 +23,7 @@ import { UsersScreen } from "./screens/UsersScreen.js";
 const NAV_GROUPS: [string, string[]][] = [
   ["Platform", ["dashboard", "organizations", "admins"]],
   ["Identity", ["users", "roles"]],
-  ["Access", ["applications", "keys"]],
+  ["Access", ["applications", "resources", "keys"]],
   ["Organization", ["settings", "notifications", "audit"]],
 ];
 
@@ -168,6 +169,17 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           canCreate={user.capabilities.includes("app.create")}
           canUpdate={user.capabilities.includes("app.update")}
           canRotate={user.capabilities.includes("app.secret.rotate")}
+        />
+      );
+    case "resources":
+      return (
+        <ResourcesScreen
+          getCsrfToken={getCsrfToken}
+          refreshSession={refreshSession}
+          organizationId={user.organization.id}
+          canCreate={user.capabilities.includes("resource.create")}
+          canUpdate={user.capabilities.includes("resource.update")}
+          canDelete={user.capabilities.includes("resource.delete")}
         />
       );
     case "users":

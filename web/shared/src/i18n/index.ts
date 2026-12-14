@@ -27,6 +27,7 @@ export const en: Catalog = {
   "nav.settings": "Settings",
   "nav.units": "Units",
   "nav.applications": "Applications",
+  "nav.resources": "Resources",
   "nav.roles": "Roles & permissions",
   "nav.identityProviders": "Identity providers",
   "nav.sessions": "Sessions & devices",
