@@ -11,6 +11,7 @@ public static class SessionsExtensions
     /// <summary>Registers module 011's session service (requires <c>AddSynvroPersistence</c>, which provides the data source).</summary>
     public static IServiceCollection AddSessionsModule(this IServiceCollection services, SessionPolicy? policy = null)
     {
+        services.AddSingleton(SessionsPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(SessionsMigrations.Source);
         services.AddSingleton(SessionsErasure.Step);

@@ -68,6 +68,32 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
 
     private readonly PlatformAdmins _platformAdmins = new();
 
+    /// <summary>Stands in for module 013's directory: nobody is an owner unless a test says so.</summary>
+    private sealed class Owners : Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory
+    {
+        public HashSet<(Guid Organization, Guid User)> Holders { get; } = [];
+
+        public Task<IReadOnlyList<Guid>> UserOwnersAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>([.. Holders.Where(h => h.Organization == organizationId).Select(h => h.User)]);
+    }
+
+    private readonly Owners _owners = new();
+
+    /// <summary>Stands in for module 001: which organizations exist and which are under legal hold.</summary>
+    private sealed class Holds : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLegalHold
+    {
+        public HashSet<Guid> Held { get; } = [];
+
+        public Task<bool> IsHeldAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Held.Contains(organizationId));
+    }
+
+    private readonly Holds _holds = new();
+
+    private sealed class Organizations : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLister
+    {
+        public Task<IReadOnlyList<Guid>> ListIdsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Guid>>([OrgA, OrgB]);
+    }
+
     private sealed class RequireMfaFor(params Guid[] organizations) : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy
     {
         public Task<bool> IsMfaRequiredAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(organizations.Contains(organizationId));
@@ -113,7 +139,11 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddUsersModule(new Synvro.Modules.UsersCredentials.Infrastructure.BreachedPasswordOptions(null));
-                    s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, NoOwners>();
+                    s.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory>(_owners);
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLegalHold>(_holds);
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLister, Organizations>();
+                    s.AddAccountDeletionJob();
+                    s.AddSingleton(Synvro.Modules.Authorization.Infrastructure.AuthorizationPersonalData.Step);
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();
                     s.AddConsentModule();

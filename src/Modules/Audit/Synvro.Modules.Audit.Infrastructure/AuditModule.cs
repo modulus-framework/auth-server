@@ -25,6 +25,7 @@ public static class AuditExtensions
     /// <summary>Registers module 015 in the web host: its migrations, so that readiness waits for the audit store, the search and the integrity check. Needs <c>AddSynvroPersistence</c> and the command bus.</summary>
     public static IServiceCollection AddAuditModule(this IServiceCollection services, AuditAnchorOptions anchors)
     {
+        services.AddSingleton(AuditPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(anchors);
         services.AddSingleton(AuditMigrations.Source);

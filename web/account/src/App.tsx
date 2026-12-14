@@ -4,6 +4,8 @@ import { createTranslator, getCatalog } from "@synvro/shared/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { ConsentsScreen } from "./ConsentsScreen.js";
+import { DataExportScreen } from "./DataExportScreen.js";
+import { DeletionScreen } from "./DeletionScreen.js";
 import { LoginHistoryScreen } from "./LoginHistoryScreen.js";
 import { MfaScreen } from "./MfaScreen.js";
 import { ProfileScreen } from "./ProfileScreen.js";
@@ -90,6 +92,10 @@ export function App(): ReactNode {
           <MfaScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "sessions" ? (
           <SessionsScreen getCsrfToken={session.getCsrfToken} />
+        ) : active === "data-export" ? (
+          <DataExportScreen getCsrfToken={session.getCsrfToken} />
+        ) : active === "account-deletion" ? (
+          <DeletionScreen getCsrfToken={session.getCsrfToken} />
         ) : (
           <p>{t("account.sectionUnavailable")}</p>
         )}

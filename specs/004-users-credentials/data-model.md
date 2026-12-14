@@ -192,16 +192,19 @@ Account deletion grace (FR-USR-009).
 | `requested_at` | timestamptz | NOT NULL | OPS |
 | `scheduled_for` | timestamptz | NOT NULL (default +14 d *(proposed)*) | OPS |
 | `cancelled_at` | timestamptz | NULL | OPS |
+| `completed_at` | timestamptz | NULL; set in the transaction that removes the data | OPS |
 
-### `users.user_tombstones`
-Remains after anonymisation.
+### `users.data_exports`
+Only the fact that an export was asked for; the document is built on download and never stored.
 
 | Column | Type | Constraints | Class |
 |---|---|---|---|
-| `user_id` | uuid | PK | ID |
+| `id` | uuid | PK | ID |
 | `organization_id` | uuid | NOT NULL | ID |
-| `deleted_at` | timestamptz | NOT NULL | OPS |
-| `reason` | text | NULL | OPS |
+| `user_id` | uuid | NOT NULL | ID |
+| `requested_at` | timestamptz | NOT NULL | OPS |
+| `expires_at` | timestamptz | NOT NULL (24 h) | OPS |
 
-No personal data; audit rows reference the id only.
+### Tombstone
+No separate table: the `users.users` row stays, emptied, with status `Deleted` and `deleted_at`; its address and credential rows are overwritten (the hosts may not delete them, FR-FND-009). Audit rows reference the id only.
 

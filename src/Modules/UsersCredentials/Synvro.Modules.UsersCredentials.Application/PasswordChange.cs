@@ -30,6 +30,47 @@ public interface IPasswordChangeStore
 }
 
 /// <summary>
+/// The current password of a signed-in user, asked again before something that cannot be taken back lightly. A wrong one counts as a failed sign-in; a lock and an account that may not sign in
+/// answer the same way. Null when it is not accepted.
+/// </summary>
+internal static class CurrentPassword
+{
+    public static async Task<ChangeTarget?> CheckAsync(IPasswordChangeStore store, ILoginStore logins, IPasswordHasher hasher, Guid organizationId, Guid userId, string? password, string? browser, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length > PasswordPolicy.MaxLength)
+        {
+            await logins.RecordRejectedAsync(organizationId, userId, "invalid_input", cancellationToken);
+            return null;
+        }
+
+        var target = await store.FindAsync(organizationId, userId, [.. KnownBrowserCookie.Values(browser).Select(KnownBrowserCookie.Hash)], now, cancellationToken);
+        var verified = await hasher.VerifyAsync(target?.PasswordHash ?? hasher.UnmatchableHash, password, cancellationToken);
+        if (target?.PasswordHash is null)
+        {
+            await logins.RecordRejectedAsync(organizationId, userId, "no_password", cancellationToken);
+            return null;
+        }
+
+        // As at sign-in (AS-USR-24, AS-USR-25): a known browser is held by its own count and lock instead of the account's.
+        var known = target.Browser;
+        if (target.Status != UserStatus.Active || (known is null ? target.LockedUntil : known.LockedUntil) > now)
+        {
+            await logins.RecordRejectedAsync(organizationId, userId, target.Status != UserStatus.Active ? "not_active" : "locked", cancellationToken);
+            return null;
+        }
+
+        if (!verified)
+        {
+            var attempts = (known?.FailedAttempts ?? target.FailedAttempts) + 1;
+            await logins.RecordFailureAsync(organizationId, userId, known?.TokenHash, attempts, LockoutPolicy.LockedUntil(attempts, now), cancellationToken);
+            return null;
+        }
+
+        return target;
+    }
+}
+
+/// <summary>
 /// FR-USR-003, change by the user (owner decisions 2026-12-01). The current password is always asked for, and a wrong one counts as a failed sign-in. Every other session and all refresh
 /// tokens are ended before the password is saved and again after: they belong to other modules, so one transaction cannot hold both. The caller keeps its own session.
 /// </summary>
@@ -50,33 +91,10 @@ public sealed class PasswordChangeService(
 
     public async Task<Result> ChangeAsync(Guid organizationId, Guid userId, Guid keepSessionId, string? currentPassword, string? newPassword, string? browser, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(currentPassword) || currentPassword.Length > PasswordPolicy.MaxLength)
-        {
-            await logins.RecordRejectedAsync(organizationId, userId, "invalid_input", cancellationToken);
-            return Result.Failure(Wrong);
-        }
-
         var now = time.GetUtcNow();
-        var target = await store.FindAsync(organizationId, userId, [.. KnownBrowserCookie.Values(browser).Select(KnownBrowserCookie.Hash)], now, cancellationToken);
-        var verified = await hasher.VerifyAsync(target?.PasswordHash ?? hasher.UnmatchableHash, currentPassword, cancellationToken);
-        if (target?.PasswordHash is null)
+        var checkedPassword = await CurrentPassword.CheckAsync(store, logins, hasher, organizationId, userId, currentPassword, browser, now, cancellationToken);
+        if (checkedPassword is not { PasswordHash: not null } target)
         {
-            await logins.RecordRejectedAsync(organizationId, userId, "no_password", cancellationToken);
-            return Result.Failure(Wrong);
-        }
-
-        // As at sign-in (AS-USR-24, AS-USR-25): a known browser is held by its own count and lock instead of the account's.
-        var known = target.Browser;
-        if (target.Status != UserStatus.Active || (known is null ? target.LockedUntil : known.LockedUntil) > now)
-        {
-            await logins.RecordRejectedAsync(organizationId, userId, target.Status != UserStatus.Active ? "not_active" : "locked", cancellationToken);
-            return Result.Failure(Wrong);
-        }
-
-        if (!verified)
-        {
-            var attempts = (known?.FailedAttempts ?? target.FailedAttempts) + 1;
-            await logins.RecordFailureAsync(organizationId, userId, known?.TokenHash, attempts, LockoutPolicy.LockedUntil(attempts, now), cancellationToken);
             return Result.Failure(Wrong);
         }
 

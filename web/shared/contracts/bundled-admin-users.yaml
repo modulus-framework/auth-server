@@ -1104,6 +1104,7 @@ paths:
         - Account
       operationId: requestDeletion
       summary: Request account deletion (14 d grace, then anonymise)
+      description: Needs the current password and, when an authenticator is set up, a code. A repeat keeps the first date.
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
       security:
@@ -1116,15 +1117,55 @@ paths:
               $ref: '#/components/schemas/DeletionRequest'
       responses:
         '202':
-          description: Success
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingDeletion'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+    get:
+      tags:
+        - Account
+      operationId: getDeletionRequest
+      summary: The pending deletion request
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingDeletion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - Account
+      operationId: cancelDeletion
+      summary: Cancel the pending deletion request (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: No pending request remains
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /account/v1/data-export:
     get:
       tags:
@@ -1147,6 +1188,36 @@ paths:
               $ref: '#/components/headers/ETag'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /account/v1/data-export/{jobId}:
+    get:
+      tags:
+        - Account
+      operationId: downloadDataExport
+      summary: Download a requested export (built on download, nothing is stored; 24 hours)
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The person's own data
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 components:
@@ -1471,8 +1542,28 @@ components:
       properties:
         confirm:
           type: boolean
+        currentPassword:
+          type: string
+          description: Required by the server; 422 `user.current_password_wrong` without it.
+        code:
+          type:
+            - string
+            - 'null'
+          description: Authenticator or recovery code; required when an authenticator is set up (422 `mfa.code_invalid`).
       required:
         - confirm
+    PendingDeletion:
+      type: object
+      properties:
+        requestedAt:
+          type: string
+          format: date-time
+        scheduledFor:
+          type: string
+          format: date-time
+      required:
+        - requestedAt
+        - scheduledFor
     DataExport:
       type: object
       properties:

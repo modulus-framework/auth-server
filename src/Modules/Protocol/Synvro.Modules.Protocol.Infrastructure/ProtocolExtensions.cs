@@ -28,6 +28,7 @@ public static class ProtocolExtensions
     /// </summary>
     public static IServiceCollection AddProtocolModule(this IServiceCollection services, ProtocolOptions? options = null)
     {
+        services.AddSingleton(ProtocolPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         options ??= new ProtocolOptions();
         services.AddSingleton(options);

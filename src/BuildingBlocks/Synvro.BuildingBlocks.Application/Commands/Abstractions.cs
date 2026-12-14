@@ -272,6 +272,13 @@ public interface IOrganizationErasureStep
 public sealed record OrganizationErasureStep(string Name, IReadOnlyList<ErasureTable> Tables) : IOrganizationErasureStep;
 
 /// <summary>
+/// One module's part in a person's export and deletion (FR-USR-009). Both kinds of SQL name the person as <c>@u</c> and run with <c>app.organization_id</c> set, so that row-level security keeps
+/// them to one organization. <paramref name="ExportSql"/> returns one JSON value as text and never a password hash, secret, token or code; <paramref name="RemoveSql"/> runs in order, in the
+/// transaction that marks the person deleted.
+/// </summary>
+public sealed record PersonalDataStep(string Name, string? ExportSql, IReadOnlyList<string> RemoveSql);
+
+/// <summary>
 /// Runs once a command's transaction has committed, without the caller's cancellation: for what has to be done in other modules after they can see the change, and done again after it was
 /// done before. A failure reaches the caller although the command committed, so sending the command again must be safe.
 /// </summary>

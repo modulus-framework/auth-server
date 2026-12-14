@@ -8,6 +8,8 @@ public static class UserEventTypes
     public const string UserLocked = "user.locked";
 
     public const string PasswordChanged = "user.password_changed";
+    public const string DeletionRequested = "user.deletion_requested";
+    public const string Deleted = "user.deleted";
 }
 
 /// <summary>A user chose a new password while signed in (<c>AtSignIn</c> false), or before a sign-in could complete. The id and that only.</summary>

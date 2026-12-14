@@ -13,6 +13,7 @@ public static class AuthorizationExtensions
     /// <summary>Registers module 013 (requires <c>AddSynvroPersistence</c> and <c>AddSynvroCommands</c>). Replaces the deny-all permission authorizer with the RBAC one.</summary>
     public static IServiceCollection AddAuthorizationModule(this IServiceCollection services)
     {
+        services.AddSingleton(AuthorizationPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(AuthorizationMigrations.Source);
         services.AddSingleton(AuthorizationErasure.Step);

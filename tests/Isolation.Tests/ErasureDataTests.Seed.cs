@@ -20,6 +20,8 @@ public partial class ErasureDataTests
         $"INSERT INTO users.user_emails (id, organization_id, user_id, email, email_normalized, is_primary) VALUES (gen_random_uuid(), @o, {User}, 'ann@example.test', 'ann@example.test', true)",
         $"INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm) VALUES ({User}, @o, 'h', 'argon2id')",
         $"INSERT INTO users.password_history (id, organization_id, user_id, hash, replaced_at) VALUES (gen_random_uuid(), @o, {User}, 'h', now())",
+        $"INSERT INTO users.deletion_requests (user_id, organization_id, requested_at, scheduled_for) VALUES ({User}, @o, now(), now())",
+        $"INSERT INTO users.data_exports (id, organization_id, user_id, requested_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, now(), now())",
         $"INSERT INTO users.password_change_challenges (token_hash, organization_id, user_id, amr, password_changed_at, user_version, created_at, expires_at) VALUES (sha256(convert_to(@o::text, 'UTF8')), @o, {User}, ARRAY['pwd'], now(), 1, now(), now())",
         $"INSERT INTO users.known_browsers (user_id, token_hash, organization_id, created_at, expires_at) VALUES ({User}, {Hash}, @o, now(), now())",
         $"INSERT INTO users.lockout_notices (user_id, lock_type, organization_id, event_id, locked_at) VALUES ({User}, 'account_password', @o, gen_random_uuid(), now())",

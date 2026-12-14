@@ -280,7 +280,35 @@ def scenario(base):
         check(portal_user(person) == {"authenticated": False} and ACCOUNT not in person.cookies, "the portal's session must be gone")
         check(cc.sql(f"select count(*) from bff.sessions where organization_id = '{tenant}' and profile = 'account'") == "1", "only the fresh session is left")
 
-        # 10. Nothing secret is in clear in the browser, the logs, the events or the database.
+        # 10. Data export and account deletion (FR-USR-009, AS-USR-47, AS-USR-50, AS-USR-51), through the portal's backend and the Worker.
+        status, _, body = fresh.request("/account/bff/api/data-export")
+        check(status == 202, f"asking for an export answered {status}: {body}")
+        status, headers, body = fresh.request(f"/account/bff/api/data-export/{json.loads(body)['jobId']}")
+        document = json.loads(body) if status == 200 else {}
+        check(status == 200 and email in json.dumps(document.get("emails")) and document.get("activity"), f"the download answered {status}: {body[:400]}")
+        check(cc.sql(f"select hash from users.password_credentials where user_id = '{user}'") not in body, "the export must hold no password hash")
+        deleting = {"X-CSRF-Token": portal_user(fresh)["csrfToken"], "Origin": origin, "Sec-Fetch-Site": "same-origin"}
+        def ask():
+            return fresh.request("/account/bff/api/deletion-request", body={"confirm": True, "currentPassword": CHANGED}, headers=deleting, method="POST")
+        status, _, body = ask()
+        check(status == 409 and cc.code_of(body) == "owner.last_owner", f"the only owner must not delete their account, got {status}: {body}")
+        heir = str(uuid.uuid4())
+        cc.sql(f"insert into users.users (id, organization_id, username, status) values ('{heir}', '{tenant}', 'heir-{slug}', 'Active')")
+        cc.sql(f"insert into authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) values (gen_random_uuid(), '{tenant}', 'user', '{heir}', 'organization-owner', '{heir}')")
+        status, _, body = ask()
+        check(status == 202, f"asking for deletion answered {status}: {body}")
+        check(cc.sql(f"select status from users.users where id = '{user}'") == "Active", "nothing is removed during the 14 days")
+        # The 14 days are not waited for; the Worker looks at start and hourly, so it is restarted.
+        cc.sql(f"update users.deletion_requests set scheduled_for = now() - interval '1 minute' where user_id = '{user}'")
+        worker = cc.container("worker")
+        cc.run(CLI, "stop", worker)
+        cc.run(CLI, "start", worker)  # not "restart": Podman refuses it while the one-shot services the worker depends on have exited
+        cc.wait("the account to be deleted", lambda: cc.sql(f"select status from users.users where id = '{user}'") == "Deleted", 90)
+        check(cc.sql(f"select count(*) from users.user_emails where user_id = '{user}' and email = '{email}'") == "0", "the address must be gone")
+        check(cc.sql(f"select count(*) from consent.user_consents where user_id = '{user}'") == "0", "the consents must be gone")
+        cc.wait("the deletion's audit record", lambda: cc.sql(f"select count(*) from audit.audit_events where organization_id = '{tenant}' and action = 'user.delete' and target_id = '{user}'") == "1")
+
+        # 11. Nothing secret is in clear in the browser, the logs, the events or the database.
         for name, browser in (("the person's", person), ("the second", second), ("the fresh", fresh)):
             # The sign-out redirect carries the ID token as the logout hint, as OpenID Connect says; no other token may be there.
             received = [re.sub(r"id_token_hint=[^&\s\"]+", "id_token_hint=", seen) for seen in browser.received]

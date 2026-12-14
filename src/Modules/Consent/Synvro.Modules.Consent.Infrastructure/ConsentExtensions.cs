@@ -10,6 +10,7 @@ public static class ConsentExtensions
     /// <summary>Registers module 012 (requires <c>AddSynvroPersistence</c>, which provides the data source).</summary>
     public static IServiceCollection AddConsentModule(this IServiceCollection services)
     {
+        services.AddSingleton(ConsentPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(ConsentMigrations.Source);
         services.AddSingleton(ConsentErasure.Step);

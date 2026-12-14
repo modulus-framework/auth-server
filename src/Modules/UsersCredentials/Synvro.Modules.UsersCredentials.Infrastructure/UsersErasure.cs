@@ -7,6 +7,8 @@ public static class UsersErasure
 {
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("users",
     [
+        new("users.deletion_requests", ["user_id"]),
+        new("users.data_exports", ["id"]),
         new("users.password_reset_tokens", ["id"]),
         new("users.invitation_tokens", ["id"]),
         new("users.registration_tokens", ["id"]),

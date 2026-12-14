@@ -11,6 +11,7 @@ public static partial class MfaTotpExtensions
     /// <summary>Registers module 010's TOTP service (requires <c>AddSynvroPersistence</c>, which provides the data source).</summary>
     public static IServiceCollection AddMfaTotpModule(this IServiceCollection services, MfaSecretKeyOptions key, MfaPolicy? policy = null)
     {
+        services.AddSingleton(MfaPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(key);
         services.AddSingleton(MfaTotpMigrations.Source);

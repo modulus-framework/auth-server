@@ -81,6 +81,15 @@ public static class UsersExtensions
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PasswordLockNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, SecondStepLockNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PasswordChangedNoticeConsumer>();
+        // Account deletion and data export (FR-USR-009).
+        services.AddSingleton(UsersPersonalData.Profile);
+        services.AddSingleton(UsersPersonalData.Emails);
+        services.AddSingleton(UsersPersonalData.Removal);
+        services.AddScoped<IAccountDeletionStore, PostgresAccountDeletionStore>();
+        services.AddScoped<IAccountDeletionPort, AccountDeletionService>();
+        services.AddSingleton<IDataExportStore, PostgresDataExportStore>();
+        services.AddScoped<IDataExportPort, DataExportService>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, DeletionRequestedNoticeConsumer>();
         return services;
     }
 }
