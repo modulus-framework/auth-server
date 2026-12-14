@@ -3,6 +3,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Not used directly: lifts the version IdentityModel asks for past advisory GHSA-jhxf-6qff-p2jg (Directory.Packages.props). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="OpenIddict.AspNetCore" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

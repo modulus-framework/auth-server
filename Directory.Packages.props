@@ -22,6 +22,8 @@
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
     <!-- Synvro.ResourceServer only (FR-OID-009); the same version OpenIddict 7.9.0 brings in. -->
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <!-- Microsoft.IdentityModel 8.23.0 asks for 10.0.2, which has advisory GHSA-jhxf-6qff-p2jg (CVE-2026-128145); pinned to the patched servicing version. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
