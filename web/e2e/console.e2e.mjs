@@ -221,7 +221,7 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Roles & permissions", "Applications", "Settings", "Email", "Security events & audit"], "no screen of the platform");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Roles & permissions", "Applications", "Resources", "Settings", "Email", "Security events & audit"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
@@ -310,6 +310,25 @@ try {
   await page.getByRole("button", { name: "Activate Orders", exact: true }).waitFor();
   await page.getByRole("cell", { name: "Disabled" }).waitFor();
 
+  // FR-CON-004, AS-APP-22: the resources screen creates, updates (If-Match through the BFF) and deletes a resource.
+  step = "the tenant owner creates, renames and deletes a resource";
+  await page.getByRole("link", { name: "Resources" }).click();
+  await page.getByRole("heading", { name: "Resources", exact: true }).waitFor();
+  await page.getByLabel("Name", { exact: true }).fill("Orders API");
+  await page.getByLabel("Identifier (cannot be changed later)").fill("https://orders.example");
+  await page.getByLabel("Scopes (separated by spaces)").fill("orders.read");
+  await page.getByRole("button", { name: "Create resource" }).click();
+  await page.getByRole("cell", { name: "Orders API", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit Orders API" }).click();
+  await page.getByLabel("Resource name").fill("Invoices API");
+  await snapshot("12a-resources");
+  await page.getByRole("button", { name: "Save resource" }).click();
+  await page.getByText("Resource saved.").waitFor();
+  await page.getByRole("button", { name: "Delete Invoices API" }).click();
+  await page.getByRole("alertdialog").getByRole("textbox").fill("Invoices API");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await page.getByText("No resources yet.").waitFor();
+
   // FR-CON-004: the roles screen creates and deletes a custom role.
   step = "the tenant owner creates and deletes a role";
   await page.getByRole("link", { name: "Roles & permissions" }).click();
@@ -352,7 +371,7 @@ try {
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
   assert.deepEqual(unexpected, [], "no page error and no policy violation");
   assert.deepEqual(accessibility, [], "no WCAG violation in a real browser");
-  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users, settings and applications screens, manages a user, registers and deactivates an application, creates and deletes a role, checks the audit log, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
+  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users, settings and applications screens, manages a user, registers and deactivates an application, creates and deletes a role and a resource, checks the audit log, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
 } catch (failure) {
   if (shots) await page.screenshot({ path: `${shots}/failure.png`, fullPage: true }).catch(() => {});
   console.log(`FAIL at step "${step}" (${page.url().split("?")[0]}): ${failure.message.split("\n").slice(0, 12).join("\n")}`);
