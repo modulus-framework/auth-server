@@ -45,8 +45,13 @@ It holds the shared rate-limit counters only (lockouts are in PostgreSQL). Start
 | `backup.sh openbao` | one Raft snapshot into `$BACKUP_DIR/openbao/<time>.snap`; token with the policy `deploy/openbao/policies/synvro-backup-operator.hcl` only |
 | `restore.sh postgres <base> <wal> <empty data directory> [time]` | prepares a data directory for point-in-time recovery; removes the settings an earlier restore left |
 | `restore.sh openbao <snapshot>` | restores into a new, initialised and unsealed cluster; then unseal with the original shares |
+| `ship.sh` | *(2026-12-15)* runs your `SHIP_COMMAND` for each base backup, snapshot and WAL segment not yet shipped (`$1` the path, `$2` the name below `BACKUP_DIR`); records an item in `shipped.list` only when the command succeeds; a failing item is retried, the others go. Run it on the backup side, as an account the web host and Worker are not |
+| `prune.sh` | *(2026-12-15)* removes local copies that are shipped and older than `RETENTION_DAYS` (30, proposed); keeps the newest `KEEP_MIN` (2) base backups and snapshots; removes WAL only when shipped and older than the oldest kept base backup by a day |
+| `backup-status.sh` | *(2026-12-15)* writes `synvro_backup_*` metrics for the node exporter's textfile collector: newest **shipped** base backup and snapshot, files and age waiting to leave the host, failed WAL archiving; rules in `deploy/prometheus/backup-alerts.yml` |
 
-**Not provided:** scheduling, moving backups off the host, storage that refuses changes, encryption of base backups and WAL, removal after the retention period, and alerts for a failed or old backup. `pg_stat_archiver.failed_count` and the age of the newest backup are what to watch.
+`sh scripts/ops/test-ops.sh` tests the three new scripts (run in CI); `backup-alerts.test.yml` tests the rules with `promtool`. Neither has run against a real off-host store.
+
+**Not provided:** scheduling (cron or timers for backup, ship, prune and status), the storage itself and the rule that it refuses changes by the hosts (object lock, a write-only account), encryption of base backups and WAL, and routing of the alerts. The scripts only move, count and remove.
 
 ## 2. Recovery procedures
 

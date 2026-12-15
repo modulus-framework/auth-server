@@ -52,6 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Backup scripts (ship, prune, status)
+        run: sh scripts/ops/test-ops.sh
       - name: promtool tests of every alert rule file
         run: >
           docker run --rm -v "$PWD/deploy/prometheus:/rules:ro" -w /rules --entrypoint sh docker.io/prom/prometheus:v3.16.0

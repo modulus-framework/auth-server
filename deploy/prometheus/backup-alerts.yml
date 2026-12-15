@@ -1,0 +1,50 @@
+# Backup alerts (FR-OPS-002, gap G-39). The metrics come from scripts/ops/backup-status.sh on the backup host (node exporter textfile collector), not from Synvro.
+# Only SHIPPED backups count: a copy that sits on the host an attacker holds is not a backup. Thresholds follow backup-recovery-dr.md (RPO 5 min, a daily base
+# backup, OpenBao snapshots every 5 minutes) and are proposed starting points, not measured. Test: promtool test rules backup-alerts.test.yml
+groups:
+  - name: synvro-backup
+    rules:
+      - alert: BaseBackupStale
+        expr: time() - max(synvro_backup_newest_shipped_timestamp_seconds{kind="base"}) > 26 * 3600
+        labels:
+          severity: high
+        annotations:
+          summary: "No base backup has been shipped for 26 hours"
+          description: "A restore would replay more WAL than planned, or fail if the WAL is short. Check backup.sh and ship.sh on the backup host."
+      - alert: OpenBaoSnapshotStale
+        expr: time() - max(synvro_backup_newest_shipped_timestamp_seconds{kind="openbao"}) > 900
+        labels:
+          severity: high
+        annotations:
+          summary: "No OpenBao snapshot has been shipped for 15 minutes"
+          description: "A restored database would name keys that a restored OpenBao may not have (backup-recovery-dr.md 1.1)."
+      - alert: BackupUnshipped
+        expr: max by (kind) (synvro_backup_oldest_unshipped_age_seconds) > 900
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "{{ $labels.kind }} files have waited over 15 minutes to leave the host"
+          description: "The storage the hosts cannot change is not receiving them. Their loss on this host would be a loss of the backup."
+      - alert: WalArchiveFailing
+        expr: increase(synvro_wal_archive_failed_count[15m]) > 0
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL could not archive a WAL segment"
+          description: "PostgreSQL keeps the segment and retries, so its disk fills until archiving works. See pg_stat_archiver."
+      - alert: BackupStatusStale
+        expr: time() - max(synvro_backup_status_last_run_timestamp_seconds) > 300
+        labels:
+          severity: high
+        annotations:
+          summary: "Backup health has not been written for 5 minutes"
+          description: "backup-status.sh is not running, so the other backup alerts show old values."
+      - alert: BackupStatusMissing
+        expr: absent(synvro_backup_status_last_run_timestamp_seconds)
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: "No backup health is reported"
+          description: "The backup host is not scraped, or backup-status.sh has never run."
