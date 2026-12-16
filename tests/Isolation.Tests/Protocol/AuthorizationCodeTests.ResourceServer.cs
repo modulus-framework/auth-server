@@ -39,7 +39,9 @@ public sealed partial class AuthorizationCodeTests
         var (access, _) = await OrdersTokensAsync();
         Assert.True((await OrdersApi().ValidateSensitiveAsync(access)).IsValid);
 
-        _sessions.SignedOutAt = _clock.GetUtcNow(); // the organization signed everyone out after this sign-in; nothing swept yet
+        // The organization signed everyone out after this sign-in; nothing swept yet. The gate compares whole seconds (auth_time has no more), so a sign-out in the very second of the
+        // sign-in is not "after" it; two seconds on keeps the test from racing the wall clock.
+        _sessions.SignedOutAt = _clock.GetUtcNow().AddSeconds(2);
 
         var api = OrdersApi();
         Assert.Equal(TokenCheckError.Inactive, (await api.ValidateSensitiveAsync(access)).Error);
