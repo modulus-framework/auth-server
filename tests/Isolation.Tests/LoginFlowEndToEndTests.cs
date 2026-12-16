@@ -143,6 +143,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLegalHold>(_holds);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLister, Organizations>();
                     s.AddAccountDeletionJob();
+                    s.AddSingleton<RegistrationCleanupJob>(); // the job alone: the hourly schedule would race the tests
                     s.AddSingleton(Synvro.Modules.Authorization.Infrastructure.AuthorizationPersonalData.Step);
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();

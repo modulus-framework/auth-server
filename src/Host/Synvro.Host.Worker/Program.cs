@@ -71,6 +71,8 @@ foreach (var step in new[] { MfaPersonalData.Step, AuthorizationPersonalData.Ste
 }
 
 builder.Services.AddAccountDeletionJob();
+// Empties registrations nobody confirmed, 7 days after their link ended (FR-USR-002, G-24).
+builder.Services.AddRegistrationCleanupJob();
 // The daily copies of every audit chain's head, outside the database, and the hourly check of every chain (FR-AUD-002). Without the folder no copies are written and both jobs say so.
 // Also the hourly deletion of client addresses past their period (FR-AUD-001).
 builder.Services.AddAuditJobs(
