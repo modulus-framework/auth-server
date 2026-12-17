@@ -302,8 +302,15 @@ public sealed class MfaTotpIntegrationTests(PostgresFixture pg)
         _clock.Now = _clock.Now.AddMinutes(16);
         var fresh = (await service.RegenerateRecoveryCodesAsync(_a, _user, default))!;
         Assert.Equal(10, await service.RemainingRecoveryCodesAsync(_a, _user, default));
-        // The counter is consecutive and already past the threshold, so one more wrong (old) code locks again, now for longer.
-        Assert.Equal(MfaOutcome.Locked, await service.VerifyRecoveryCodeAsync(_a, _user, codes[1], default));
+        // How many of the seven wrong codes still count depends on when the winner's success reset the counter, so the test does not rely on it: wrong (old) codes, one at a time,
+        // lock the factor again within the threshold (5).
+        var outcome = MfaOutcome.Invalid;
+        for (var attempt = 0; attempt < 5 && outcome != MfaOutcome.Locked; attempt++)
+        {
+            outcome = await service.VerifyRecoveryCodeAsync(_a, _user, codes[1], default);
+        }
+
+        Assert.Equal(MfaOutcome.Locked, outcome);
         _clock.Now = _clock.Now.AddMinutes(16);
         Assert.Equal(MfaOutcome.Success, await service.VerifyRecoveryCodeAsync(_a, _user, fresh[0], default));
     }

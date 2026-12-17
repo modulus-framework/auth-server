@@ -72,6 +72,12 @@ public sealed partial class SharedRateLimitTests
     {
         var budget = Budget(Key(), maxPending: 20);
         var instance = unavailable ? Instance(port: 1) : Instance();
+        if (!unavailable)
+        {
+            // Connected before the burst: a connection that is still being made when 90 calls arrive can time out on a slow machine, and a call that times out falls back to this
+            // instance's own places, which is designed behaviour but not what this test measures.
+            await (await instance.BeginAttemptAsync([Budget(Key())], default)).EndAsync(failed: false);
+        }
 
         var attempts = await Task.WhenAll(Enumerable.Range(0, 90).Select(_ => instance.BeginAttemptAsync([budget], default)));
 
