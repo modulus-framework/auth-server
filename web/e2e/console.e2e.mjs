@@ -36,10 +36,10 @@ page.on("console", (m) => {
   if (m.type() === "error" || /content security policy/i.test(m.text())) problems.push(`console ${m.type()} at ${page.url().split("?")[0]}: ${m.text()}`);
 });
 
-async function snapshot(name) {
-  if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
-  await page.evaluate(axe); // evaluated through the debugging protocol, so the page's own policy stays as it is
-  const found = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
+async function snapshot(name, target = page) {
+  if (shots) await target.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+  await target.evaluate(axe); // evaluated through the debugging protocol, so the page's own policy stays as it is
+  const found = await target.evaluate(async () => (await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
   accessibility.push(...found.map((f) => `${name}: ${f}`));
 }
 
@@ -240,6 +240,13 @@ try {
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.getByText("Settings saved.").waitFor();
   assert.equal(await registerPage(), 200, "visitors may now register");
+  // AS-AUT-07: the pages a visitor sees are scanned too, in a page of their own so that the console stays where it is.
+  const visitor = await context.newPage();
+  for (const [name, path] of [["register", "/auth/register"], ["forgot-password", "/auth/forgot-password"]]) {
+    await visitor.goto(tenantOrigin + path);
+    await snapshot(`visitor-${name}`, visitor);
+  }
+  await visitor.close();
 
   // AS-CON-06: another administrator saves in between.
   step = "a concurrent change opens the conflict dialog and merging keeps both";
