@@ -212,6 +212,8 @@ Load `deploy/prometheus/rate-limit-alerts.yml` and route the alerts with Alertma
 ### Refused change alerts (web host)
 Attempted changes that are refused for access are stored in the audit trail, at most 10 a minute for one caller in one organization. Load `deploy/prometheus/refusal-audit-alerts.yml`, scraping as above.
 
+Backups: load `deploy/prometheus/backup-alerts.yml`. Its metrics come from `scripts/ops/backup-status.sh`, which you run on the backup host (cron or a timer) and whose file the node exporter's textfile collector must read; Synvro writes none of them itself. It alerts when no **shipped** base backup is newer than 26 hours, no shipped OpenBao snapshot newer than 15 minutes, files wait too long to leave the host, WAL archiving fails, or the status file is old or absent. Thresholds are proposed starting points, not measured. See `backup-recovery-dr.md` section 1.4; the storage that refuses changes from the hosts, and where the alerts go, are yours (gap G-39).
+
 | Alert | Fires when |
 |---|---|
 | `AuditRefusalRecordsFailed` (high) | any record could not be stored in the last 5 minutes (log event 96) |
