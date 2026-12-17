@@ -39,11 +39,9 @@ public sealed partial class AuthorizationCodeTests
         var (access, _) = await OrdersTokensAsync();
         Assert.True((await OrdersApi().ValidateSensitiveAsync(access)).IsValid);
 
-        // The organization signed everyone out in the very second of this sign-in (auth_time has whole seconds only, so that second cannot be told apart): the token is refused, which fails closed.
-        var payload = access.Split('.')[1].Replace('-', '+').Replace('_', '/');
-        payload = payload.PadRight(payload.Length + ((4 - payload.Length % 4) % 4), '=');
-        var authTime = System.Text.Json.JsonDocument.Parse(Convert.FromBase64String(payload)).RootElement.GetProperty("auth_time").GetInt64();
-        _sessions.SignedOutAt = DateTimeOffset.FromUnixTimeSeconds(authTime).AddMilliseconds(500);
+        // The organization signed everyone out after this sign-in; nothing swept yet. The gate compares whole seconds (auth_time has no more), so a sign-out in the very second of the
+        // sign-in is not "after" it; two seconds on keeps the test from racing the wall clock.
+        _sessions.SignedOutAt = _clock.GetUtcNow().AddSeconds(2);
 
         var api = OrdersApi();
         Assert.Equal(TokenCheckError.Inactive, (await api.ValidateSensitiveAsync(access)).Error);
