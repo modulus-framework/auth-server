@@ -43,6 +43,20 @@ async function snapshot(name, target = page) {
   accessibility.push(...found.map((f) => `${name}: ${f}`));
 }
 
+/** The newest mailed link to <address> for /auth/<path>. */
+async function mailedLink(address, path) {
+  const wanted = new RegExp(`https:\\/\\/acme-browser\\.auth\\.localhost\\/auth\\/${path}\\?token=[A-Za-z0-9_-]+`);
+  for (const end = Date.now() + 90000; Date.now() < end; await new Promise((r) => setTimeout(r, 2000))) {
+    const { messages } = await (await fetch(process.env.MAILPIT_URL + "/api/v1/messages?limit=100")).json();
+    for (const found of messages.filter((m) => m.To.some((t) => t.Address === address))) {
+      const mail = await (await fetch(`${process.env.MAILPIT_URL}/api/v1/message/${found.ID}`)).json();
+      const link = `${mail.Text}${mail.HTML}`.match(wanted)?.[0];
+      if (link) return link;
+    }
+  }
+  assert.fail(`no ${path} link reached Mailpit for ${address}`);
+}
+
 let step = "start";
 try {
   step = "first-run setup";
@@ -244,6 +258,16 @@ try {
   const visitor = await context.newPage();
   for (const [name, path] of [["register", "/auth/register"], ["forgot-password", "/auth/forgot-password"]]) {
     await visitor.goto(tenantOrigin + path);
+    await snapshot(`visitor-${name}`, visitor);
+  }
+  // The pages behind the mailed links: ask for each link as a visitor would, then open it. The password field shows that the link was accepted, not the "not valid" page.
+  for (const [name, form, address, linkPath] of [["reset-password", "forgot-password", "tenant-owner@mail.example", "reset-password"], ["verify-email", "register", "visitor@mail.example", "verify-email"]]) {
+    await visitor.goto(`${tenantOrigin}/auth/${form}`);
+    await visitor.fill('input[name="email"]', address);
+    await visitor.click('button[type="submit"]');
+    const mailed = await mailedLink(address, linkPath);
+    await visitor.goto(mailed.replace("https://acme-browser.auth.localhost", tenantOrigin));
+    await visitor.locator('input[name="password"]').waitFor();
     await snapshot(`visitor-${name}`, visitor);
   }
   await visitor.close();
