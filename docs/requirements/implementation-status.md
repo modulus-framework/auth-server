@@ -12,7 +12,7 @@
 
 **Next steps, in this order:**
 1. Push what is not pushed (needs the owner; the development session has no SSH key), then read the **CI** result and fix what fails (no `gh` here: paste the failing job's log).
-2. Owner review of the `clientId` behaviour change of 2026-12-19 (`contract-changes.md`).
+2. (Done 2026-12-19: the owner accepted the `clientId` behaviour change.)
 3. The wider production blockers in `security-integration-gaps.md`, most of which need an operator or a real server: G-39 write-protected backup storage and a restore drill, G-28/G-33 monitoring and anchor storage, G-32 hashing tuning, G-34 breached-password list, G-24 CAPTCHA, rollback/failover rehearsal (plan approved, nothing run), MFA and Account Portal gaps.
 
 **Also waiting for the owner (added 2026-12-19):**
