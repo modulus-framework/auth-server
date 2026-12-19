@@ -20,7 +20,7 @@ public sealed class NoBreachedPasswords : IBreachedPasswords
 /// <summary>
 /// A file in the Pwned Passwords "ordered by hash" text format: a line is the SHA-1 of a password's UTF-8 bytes as 40 hexadecimal digits, optionally <c>:</c> and a number, and the lines
 /// ascend by hash. It is searched in place by bisection, so the full list costs no memory. The file is opened once, at start. A lookup that meets a line that is not of the format, or
-/// out of order, or finds the file's size changed, fails rather than answer "not listed".
+/// out of order, or finds the file's size changed, fails rather than answer "not listed". A file too large to read at start is read whole afterwards (<see cref="CheckAllAsync"/>).
 /// </summary>
 public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
 {
@@ -36,6 +36,9 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
 
     private readonly SafeFileHandle _file;
     private readonly long _length;
+
+    /// <summary>What the full check found; from then on no lookup answers.</summary>
+    private volatile string? _fault;
 
     private BreachedPasswordList(SafeFileHandle file, long length) => (_file, _length) = (file, length);
 
@@ -55,11 +58,12 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
 
             if (list._length <= wholeReadLimit)
             {
-                list.CheckWhole();
+                list.CheckWhole(CancellationToken.None);
             }
             else
             {
                 list.CheckSamples();
+                list.NeedsFullCheck = true;
             }
 
             return list;
@@ -80,6 +84,11 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
 #pragma warning disable CA5350 // SHA-1 is the key of the list's format, not a protection of anything: the password is stored with Argon2id.
         var wanted = SHA1.HashData(Encoding.UTF8.GetBytes(password));
 #pragma warning restore CA5350
+        if (_fault is { } fault)
+        {
+            throw new BreachedListUnavailableException(fault);
+        }
+
         try
         {
             CheckLength();
@@ -94,6 +103,30 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
     }
 
     public void Dispose() => _file.Dispose();
+
+    /// <summary>Whether the start looked at only some lines of the file (AS-USR-53).</summary>
+    public bool NeedsFullCheck { get; private set; }
+
+    /// <summary>
+    /// Reads every line, on another thread. A fault throws, and from then on every lookup fails: a search of such a file may answer "not listed" for a listed password. Cancelling says
+    /// nothing about the file.
+    /// </summary>
+    public Task CheckAllAsync(CancellationToken cancellationToken) => Task.Run(
+        () =>
+        {
+            try
+            {
+                CheckLength();
+                CheckWhole(cancellationToken);
+                CheckLength();
+            }
+            catch (Exception failure) when (failure is BreachedListUnavailableException or IOException or UnauthorizedAccessException)
+            {
+                _fault = failure is BreachedListUnavailableException ? failure.Message : "the file cannot be read";
+                throw new BreachedListUnavailableException(_fault, failure);
+            }
+        },
+        cancellationToken);
 
     private void CheckLength()
     {
@@ -184,6 +217,13 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
 
     private static byte[] Parse(ReadOnlySpan<byte> line)
     {
+        var hash = new byte[HashBytes];
+        Parse(line, hash);
+        return hash;
+    }
+
+    private static void Parse(ReadOnlySpan<byte> line, Span<byte> hash)
+    {
         if (line is [.. var body, (byte)'\r'])
         {
             line = body;
@@ -194,13 +234,10 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
             throw NotTheFormat();
         }
 
-        var hash = new byte[HashBytes];
         for (var i = 0; i < HashBytes; i++)
         {
             hash[i] = (byte)((Digit(line[2 * i]) << 4) | Digit(line[(2 * i) + 1]));
         }
-
-        return hash;
     }
 
     private static bool IsCount(ReadOnlySpan<byte> rest) => rest.Length > 1 && rest[0] == (byte)':' && rest[1..].IndexOfAnyExceptInRange((byte)'0', (byte)'9') < 0;
@@ -215,14 +252,17 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
 
     private static int Compare(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) => a.SequenceCompareTo(b);
 
-    private void CheckWhole()
+    private void CheckWhole(CancellationToken cancellationToken)
     {
         var buffer = new byte[1 << 20];
-        byte[]? previous = null;
+        // Two hashes, used in turn: nothing is allocated for a line.
+        byte[] hash = new byte[HashBytes], previous = new byte[HashBytes];
+        var first = true;
         var held = 0;
         long offset = 0;
         while (offset < _length || held > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var take = (int)Math.Min(buffer.Length - held, _length - offset);
             Read(buffer.AsSpan(held, take), offset);
             offset += take;
@@ -238,13 +278,18 @@ public sealed class BreachedPasswordList : IBreachedPasswords, IDisposable
                 }
 
                 var line = end < 0 ? rest : rest[..end];
-                var hash = line.Length < MaxLine ? Parse(line) : throw NotTheFormat();
-                if (previous is not null && Compare(hash, previous) <= 0)
+                if (line.Length >= MaxLine)
+                {
+                    throw NotTheFormat();
+                }
+
+                Parse(line, hash);
+                if (!first && Compare(hash, previous) <= 0)
                 {
                     throw NotInOrder();
                 }
 
-                previous = hash;
+                (hash, previous, first) = (previous, hash, false);
                 at += line.Length + (end < 0 ? 0 : 1);
             }
 

@@ -70,6 +70,39 @@ public sealed class BreachedPasswordMetricsTests : IDisposable
 
     [Fact]
     [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-53")]
+    public async Task A_large_list_that_fails_the_full_check_after_the_start_is_logged_counted_and_no_longer_reported_as_loaded()
+    {
+        // Ascending hashes but for two neighbours, which the sample at start does not compare.
+        var lines = Enumerable.Range(1, 20000).Select(i => i.ToString("X40", CultureInfo.InvariantCulture)).ToList();
+        (lines[7003], lines[7004]) = (lines[7004], lines[7003]);
+        await File.WriteAllTextAsync(_list, string.Join('\n', lines) + "\n");
+        var log = new Log();
+        using var host = new HostBuilder().ConfigureLogging(l => l.AddProvider(log)).ConfigureServices(s =>
+        {
+            s.AddSynvroMetrics();
+            s.AddSingleton<IBreachedPasswords>(BreachedPasswordList.Open(_list, wholeReadLimit: 0));
+            s.AddSingleton<BreachedPasswordReport>();
+            s.AddHostedService(sp => sp.GetRequiredService<BreachedPasswordReport>());
+        }).Build();
+        var registry = host.Services.GetRequiredService<PrometheusRegistry>();
+        await host.StartAsync();
+
+        for (var i = 0; i < 100 && !log.Lines.Any(l => l.Level == LogLevel.Error); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        var error = Assert.Single(log.Lines, l => l.Level == LogLevel.Error);
+        Assert.Contains("not in ascending order", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(lines[7003], error.Message, StringComparison.Ordinal);
+        Assert.Matches("(?m)^synvro_passwords_breached_list_loaded 0\r?$", registry.Render());
+        Assert.True(Failures(registry) >= 1);
+        await host.StopAsync();
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-32")]
     public async Task Without_a_list_the_host_warns_at_start_and_a_check_that_fails_is_logged_and_counted()
     {

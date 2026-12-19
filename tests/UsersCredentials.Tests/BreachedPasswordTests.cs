@@ -183,6 +183,58 @@ public sealed class BreachedPasswordTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => BreachedPasswordList.Open(Write([.. lines.Take(2000), .. Enumerable.Repeat("junk", 2000), .. lines.Skip(2000)]), wholeReadLimit: 0));
     }
 
+    // ----- AS-USR-53: the rest of a large file is checked after the start -----
+    private static List<string> WithTwoNeighboursSwapped(List<string> lines, int at)
+    {
+        List<string> swapped = [.. lines];
+        (swapped[at], swapped[at + 1]) = (swapped[at + 1], swapped[at]);
+        return swapped;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-53")]
+    public async Task A_fault_the_sample_missed_is_found_by_the_full_check_and_no_password_is_answered_after_it()
+    {
+        var passwords = Many(20000);
+        using var list = BreachedPasswordList.Open(Write(WithTwoNeighboursSwapped(Sorted(passwords), 7003)), wholeReadLimit: 0);
+        Assert.True(list.NeedsFullCheck);
+        Assert.False(await list.ContainsAsync("absent", default)); // the start saw nothing wrong
+
+        await Assert.ThrowsAsync<BreachedListUnavailableException>(() => list.CheckAllAsync(default));
+
+        await Assert.ThrowsAsync<BreachedListUnavailableException>(() => list.ContainsAsync("absent", default));
+        await Assert.ThrowsAsync<BreachedListUnavailableException>(() => list.ContainsAsync(passwords[0], default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-53")]
+    public async Task A_sound_large_file_passes_the_full_check_and_stays_usable()
+    {
+        var passwords = Many(20000);
+        using var list = BreachedPasswordList.Open(Write(Sorted(passwords).Select(h => h + ":3"), "\r\n"), wholeReadLimit: 0);
+
+        await list.CheckAllAsync(default);
+
+        Assert.True(await list.ContainsAsync(passwords[123], default));
+        Assert.False(await list.ContainsAsync("absent", default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-USR-003")]
+    [Trait("AS", "AS-USR-53")]
+    public async Task A_stopped_full_check_says_nothing_about_the_file_and_a_file_read_whole_needs_none()
+    {
+        var lines = Sorted(Many(200));
+        using var whole = BreachedPasswordList.Open(Write(lines));
+        Assert.False(whole.NeedsFullCheck);
+
+        using var large = BreachedPasswordList.Open(Write(lines), wholeReadLimit: 0);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => large.CheckAllAsync(new CancellationToken(canceled: true)));
+        Assert.False(await large.ContainsAsync("absent", default));
+    }
+
     [Fact]
     [Trait("FR", "FR-USR-003")]
     [Trait("AS", "AS-USR-31")]
