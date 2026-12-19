@@ -94,6 +94,11 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         public Task<IReadOnlyList<Guid>> ListIdsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Guid>>([OrgA, OrgB]);
     }
 
+    private sealed class Issuers : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers
+    {
+        public Task<Uri?> FindActiveAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<Uri?>(new Uri($"https://{(organizationId == OrgA ? "a" : "b")}.auth.localhost/"));
+    }
+
     private sealed class RequireMfaFor(params Guid[] organizations) : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy
     {
         public Task<bool> IsMfaRequiredAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(organizations.Contains(organizationId));
@@ -143,6 +148,9 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLegalHold>(_holds);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLister, Organizations>();
                     s.AddAccountDeletionJob();
+                    s.AddSingleton(Synvro.Modules.Protocol.Infrastructure.ProtocolPersonalData.Step);
+                    s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers, Issuers>();
+                    s.AddSingleton<Synvro.Modules.Protocol.Infrastructure.DeletionLogoutSigner>(); // the signer alone: its schedule would race the tests
                     s.AddSingleton<RegistrationCleanupJob>(); // the job alone: the hourly schedule would race the tests
                     s.AddSingleton(Synvro.Modules.Authorization.Infrastructure.AuthorizationPersonalData.Step);
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));

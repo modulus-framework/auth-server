@@ -330,6 +330,15 @@ internal sealed partial class BackchannelLogoutService(BackchannelLogoutDelivery
 
 public static class BackchannelLogoutExtensions
 {
+    /// <summary>Signs the notices the Worker recorded (AS-USR-54); for hosts that hold the signing keys. Needs the protocol module, an <see cref="IOrganizationLister"/> and the organizations' issuers.</summary>
+    public static IServiceCollection AddDeletionLogoutSigning(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<DeletionLogoutSigner>();
+        services.AddHostedService<DeletionLogoutSchedule>();
+        return services;
+    }
+
     /// <summary>Registers the delivery worker. Needs <c>NpgsqlDataSource</c> and an <see cref="IOrganizationLister"/>; for worker hosts only.</summary>
     public static IServiceCollection AddBackchannelLogoutDelivery(this IServiceCollection services)
     {

@@ -7,6 +7,7 @@ public static class ProtocolErasure
 {
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("protocol",
     [
+        new("protocol.pending_logouts", ["id"]),
         new("protocol.backchannel_logout_deliveries", ["id"]),
         new("protocol.consumed_tokens", ["token_id"]),
         new("protocol.oidc_tokens", ["id"]),

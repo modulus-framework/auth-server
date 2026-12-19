@@ -24,9 +24,10 @@ public sealed class TenantTokenSignOut(IServiceScopeFactory scopes, IOrganizatio
         scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new TargetOrganization(new OrganizationId(organizationId), issuer));
         return await scope.ServiceProvider.GetRequiredService<IOrganizationTokenRevoker>().QueueSignOutAsync(organizationId, cancellationToken);
     }
+}
 
-    private sealed record TargetOrganization(OrganizationId OrganizationId, Uri Issuer) : IOrganizationContext
-    {
-        public string Slug => "sign-out";
-    }
+/// <summary>Another organization's context, for work done on its behalf outside its requests.</summary>
+internal sealed record TargetOrganization(OrganizationId OrganizationId, Uri Issuer) : IOrganizationContext
+{
+    public string Slug => "sign-out";
 }

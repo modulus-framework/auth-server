@@ -52,6 +52,7 @@ public partial class ErasureDataTests
         "INSERT INTO protocol.oidc_tokens (id, organization_id, application_id, authorization_id, payload) SELECT gen_random_uuid(), @o, application_id, id, 'p' FROM protocol.oidc_authorizations WHERE organization_id = @o",
         "INSERT INTO protocol.oidc_scopes (id, organization_id, name) VALUES (gen_random_uuid(), @o, 'openid')",
         "INSERT INTO protocol.consumed_tokens (organization_id, token_id, expires_at) VALUES (@o, 't', now())",
+        "INSERT INTO protocol.pending_logouts (organization_id, session_id, client_id, subject) VALUES (@o, gen_random_uuid(), 'c', 's')",
         "INSERT INTO protocol.backchannel_logout_deliveries (id, organization_id, session_id, client_id, endpoint, logout_token, status, next_attempt_at, expires_at) VALUES (gen_random_uuid(), @o, gen_random_uuid(), 'c', 'https://a.test/bc', 'x', 'Pending', now(), now())",
 
         // Roles three deep: a parent can go only after the role that names it.

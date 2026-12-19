@@ -75,6 +75,41 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
         }
     }
 
+    /// <summary>
+    /// AS-USR-54: turns the organization's pending logouts into signed tokens in the delivery queue. A row leaves the table in the same save as its token enters the queue; a failure to sign
+    /// throws and keeps it.
+    /// </summary>
+    internal async Task<int> SignPendingLogoutsAsync(CancellationToken cancellationToken)
+    {
+        var current = context.Current ?? throw new OrganizationContextMissingException();
+        var pending = await db.Set<PendingLogoutRow>().OrderBy(r => r.CreatedAt).Take(500).ToListAsync(cancellationToken);
+        foreach (var row in pending)
+        {
+            var application = await directory.FindAsync(current.OrganizationId.Value, row.ClientId, cancellationToken);
+            if (application?.BackchannelLogoutUri is { } endpoint
+                && !await db.Set<BackchannelLogoutRow>().AnyAsync(r => r.SessionId == row.SessionId && r.ClientId == row.ClientId, cancellationToken))
+            {
+                var now = time.GetUtcNow();
+                db.Set<BackchannelLogoutRow>().Add(new BackchannelLogoutRow
+                {
+                    Id = Guid.CreateVersion7(),
+                    SessionId = row.SessionId,
+                    ClientId = row.ClientId,
+                    Endpoint = endpoint,
+                    LogoutToken = logoutTokens.Create(current.OrganizationId.Value, current.Issuer, row.ClientId, row.Subject, row.SessionId.ToString()),
+                    NextAttemptAt = now,
+                    ExpiresAt = now + LogoutTokenFactory.Lifetime,
+                    CreatedAt = now,
+                });
+            }
+
+            db.Set<PendingLogoutRow>().Remove(row);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return pending.Count;
+    }
+
     [LoggerMessage(EventId = 30, Level = LogLevel.Warning, Message = "Could not queue a back-channel logout for organization {OrganizationId}: {ErrorType}")]
     private static partial void LogQueueFailed(ILogger logger, Guid organizationId, string errorType);
 

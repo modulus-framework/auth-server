@@ -300,12 +300,18 @@ def scenario(base):
         check(cc.sql(f"select status from users.users where id = '{user}'") == "Active", "nothing is removed during the 14 days")
         # The 14 days are not waited for; the Worker looks at start and hourly, so it is restarted.
         cc.sql(f"update users.deletion_requests set scheduled_for = now() - interval '1 minute' where user_id = '{user}'")
+        # AS-USR-54: the portal's session is alive on the day of deletion, so its application is told. The Worker notes it and the web host signs the logout token; the address does not exist.
+        cc.sql(f"update apps.applications set backchannel_logout_uri = 'https://rp.invalid/logout' where organization_id = '{tenant}' and system_purpose = 'account-portal'")
+        queued = f"select count(*) from protocol.backchannel_logout_deliveries where organization_id = '{tenant}' and endpoint = 'https://rp.invalid/logout'"
+        check(cc.sql(queued) == "0", "no logout may be queued before the deletion")
         worker = cc.container("worker")
         cc.run(CLI, "stop", worker)
         cc.run(CLI, "start", worker)  # not "restart": Podman refuses it while the one-shot services the worker depends on have exited
         cc.wait("the account to be deleted", lambda: cc.sql(f"select status from users.users where id = '{user}'") == "Deleted", 90)
         check(cc.sql(f"select count(*) from users.user_emails where user_id = '{user}' and email = '{email}'") == "0", "the address must be gone")
         check(cc.sql(f"select count(*) from consent.user_consents where user_id = '{user}'") == "0", "the consents must be gone")
+        cc.wait("the deleted person's logout notice to be signed", lambda: cc.sql(queued) == "1", 90)
+        check(cc.sql(f"select count(*) from protocol.pending_logouts where organization_id = '{tenant}'") == "0", "a signed notice is no longer pending")
         cc.wait("the deletion's audit record", lambda: cc.sql(f"select count(*) from audit.audit_events where organization_id = '{tenant}' and action = 'user.delete' and target_id = '{user}'") == "1")
 
         # 11. Nothing secret is in clear in the browser, the logs, the events or the database.

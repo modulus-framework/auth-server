@@ -65,6 +65,12 @@ public sealed class ProtocolDbContext(DbContextOptions<ProtocolDbContext> option
             e.HasQueryFilter(s => s.OrganizationId == CurrentOrganization);
         });
         modelBuilder.Entity<OidcToken>().HasQueryFilter(t => t.OrganizationId == CurrentOrganization);
+        modelBuilder.Entity<PendingLogoutRow>(e =>
+        {
+            e.ToTable("pending_logouts");
+            e.HasKey(r => r.Id);
+            e.HasQueryFilter(r => r.OrganizationId == CurrentOrganization);
+        });
         modelBuilder.Entity<BackchannelLogoutRow>(e =>
         {
             e.ToTable("backchannel_logout_deliveries");

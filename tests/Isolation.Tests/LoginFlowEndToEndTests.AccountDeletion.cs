@@ -206,6 +206,41 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal("1", await EventsAsync("user.deleted", userId));
     }
 
+    // ----- AS-USR-54: applications are told when a deleted person's session ends -----
+    private Task<string> PendingLogoutsAsync(Guid user) => ScalarAsync("SELECT count(*) FROM protocol.pending_logouts WHERE subject = @u", ("u", user.ToString()));
+
+    private Task<int> SignPendingLogoutsAsync() => _host.Services.GetRequiredService<Synvro.Modules.Protocol.Infrastructure.DeletionLogoutSigner>().RunOnceAsync(default);
+
+    [Fact]
+    [Trait("FR", "FR-AUT-004")]
+    [Trait("AS", "AS-USR-54")]
+    public async Task A_deleted_persons_live_session_is_recorded_by_the_worker_and_signed_out_at_its_applications_by_the_web_host()
+    {
+        var (userId, username) = await AccountUserAsync();
+        var mine = await SignInThroughPortalAsync(username);
+        var sessionId = await ScalarAsync("SELECT id::text FROM sessions.sessions WHERE user_id = @u AND revoked_at IS NULL", ("u", userId));
+        await ExecAsync("UPDATE apps.applications SET backchannel_logout_uri = 'https://rp.example/bcl' WHERE organization_id = @o AND system_purpose = 'account-portal'", ("o", OrgA));
+        const string Queued = "SELECT count(*) FROM protocol.backchannel_logout_deliveries WHERE session_id = @s::uuid";
+        Assert.Equal(HttpStatusCode.Accepted, (await MfaCallAsync(mine.AccessToken, HttpMethod.Post, DeletionPath, Deletion())).Status);
+        await DueAsync(userId);
+
+        await RunDeletionJobAsync();
+
+        // The job has no key: it only notes what has to be told.
+        Assert.Equal("Deleted", await StatusOfAsync(userId));
+        Assert.Equal("1", await PendingLogoutsAsync(userId));
+        Assert.Equal("0", await ScalarAsync(Queued, ("s", sessionId)));
+
+        Assert.True(await SignPendingLogoutsAsync() >= 1); // other tests of the class leave notices too
+
+        Assert.Equal("0", await PendingLogoutsAsync(userId));
+        var token = await ScalarAsync("SELECT logout_token FROM protocol.backchannel_logout_deliveries WHERE session_id = @s::uuid AND status = 'Pending'", ("s", sessionId));
+        var claims = JsonDocument.Parse(Microsoft.IdentityModel.Tokens.Base64UrlEncoder.Decode(token.Split('.')[1])).RootElement;
+        Assert.Equal((userId.ToString(), sessionId, "https://a.auth.localhost/"), (claims.GetProperty("sub").GetString(), claims.GetProperty("sid").GetString(), claims.GetProperty("iss").GetString()));
+        Assert.Equal(0, await SignPendingLogoutsAsync());
+        Assert.Equal("1", await ScalarAsync(Queued, ("s", sessionId)));
+    }
+
     [Fact]
     [Trait("FR", "FR-USR-009")]
     [Trait("AS", "AS-USR-50")]

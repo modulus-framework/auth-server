@@ -51,11 +51,12 @@ public static class ProtocolExtensions
         services.AddScoped<ClientAuthenticationAttempt>();
         services.AddScoped<RequestLimits>();
         services.AddZeroAtStart(LimitClientAuthentication.PublishZero);
-        services.AddScoped<ISessionTokenRevoker, SessionTokenRevoker>();
-        services.AddScoped<IUserTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
-        services.AddScoped<IUserApplicationTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
-        services.AddScoped<IOrganizationTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
-        services.AddScoped<IClientTokenRevoker>(sp => (SessionTokenRevoker)sp.GetRequiredService<ISessionTokenRevoker>());
+        services.AddScoped<SessionTokenRevoker>();
+        services.AddScoped<ISessionTokenRevoker>(sp => sp.GetRequiredService<SessionTokenRevoker>());
+        services.AddScoped<IUserTokenRevoker>(sp => sp.GetRequiredService<SessionTokenRevoker>());
+        services.AddScoped<IUserApplicationTokenRevoker>(sp => sp.GetRequiredService<SessionTokenRevoker>());
+        services.AddScoped<IOrganizationTokenRevoker>(sp => sp.GetRequiredService<SessionTokenRevoker>());
+        services.AddScoped<IClientTokenRevoker>(sp => sp.GetRequiredService<SessionTokenRevoker>());
         services.AddScoped<ITenantTokenSignOut, TenantTokenSignOut>();
         var openIddict = services.AddOpenIddict();
         openIddict.AddCore(core => core.UseEntityFrameworkCore().UseDbContext<ProtocolDbContext>().ReplaceDefaultEntities<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>());

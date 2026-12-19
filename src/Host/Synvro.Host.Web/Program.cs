@@ -116,6 +116,7 @@ builder.Services.AddAuthPageRateLimit(
     TimeSpan.FromSeconds(builder.Configuration.GetValue("AuthFlows:PageRateLimit:BurstWindowSeconds", (int)AuthPageRateLimit.DefaultBurstWindow.TotalSeconds)));
 // HTTPS is required outside Development. `Protocol:RequireHttps=false` exists only for the development Compose stack, which has no TLS in front of it; never set it in production.
 builder.Services.AddProtocolModule(new ProtocolOptions(RequireHttps: builder.Configuration.GetValue("Protocol:RequireHttps", !builder.Environment.IsDevelopment())));
+builder.Services.AddDeletionLogoutSigning(); // the Worker deletes accounts and has no key (AS-USR-54)
 
 // The outbox dispatcher runs here, in the one host that has every module's consumers: a message counts as dispatched when all consumers of its process succeeded, so consumers must not be split
 // across hosts. Several web instances are fine (messages are claimed with SKIP LOCKED).

@@ -27,6 +27,22 @@ public sealed class OidcToken : OpenIddictEntityFrameworkCoreToken<Guid, OidcApp
     public Guid OrganizationId { get; set; }
 }
 
+/// <summary>A live session of a deleted person whose application is still to be told (migration 0009). The Worker writes it with SQL; the web host signs and removes it.</summary>
+public sealed class PendingLogoutRow
+{
+    public Guid Id { get; set; }
+
+    public Guid OrganizationId { get; set; }
+
+    public Guid SessionId { get; set; }
+
+    public string ClientId { get; set; } = string.Empty;
+
+    public string Subject { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 /// <summary>A queued logout token of OIDC Back-Channel Logout 1.0 (migration 0005); the worker reads and updates it with SQL of its own, this entity only writes the row inside the request.</summary>
 public sealed class BackchannelLogoutRow
 {
