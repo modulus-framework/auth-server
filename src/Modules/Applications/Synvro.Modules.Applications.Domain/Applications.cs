@@ -142,6 +142,30 @@ public static class AccountAccess
         Error.Validation("application.account_scope_reserved", "Only the platform's Account Portal client may have the account scope.");
 }
 
+/// <summary>A client id an administrator chooses (FR-APP-001, AS-APP-24), for example to keep the one an application already has. The platform's own clients do not pass through here.</summary>
+public static class ClientIds
+{
+    public const int MaxLength = 128;
+
+    /// <summary>Kept for the platform: the admin sign-in client has a fixed id, which must stay free until it is provisioned.</summary>
+    private const string PlatformPrefix = "synvro";
+
+    /// <summary>The refusal, or null. Only the unreserved URI characters, so that the id reads the same in a URL, a form and a Basic header.</summary>
+    public static Error? Check(string clientId)
+    {
+        ArgumentNullException.ThrowIfNull(clientId);
+        if (clientId.Length is 0 or > MaxLength || !clientId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '~'))
+        {
+            return Error.Validation("application.client_id_invalid", "A client id has 1 to 128 letters, digits and - . _ ~ only.");
+        }
+
+        // A machine token's sub is its client id (RFC 9068 section 5): one shaped like a user id could be taken for that user by an application that reads sub.
+        return clientId.StartsWith(PlatformPrefix, StringComparison.OrdinalIgnoreCase) || Guid.TryParse(clientId, out _)
+            ? Error.Validation("application.client_id_reserved", "This client id is reserved: it may not start with 'synvro' or have the form of a UUID.")
+            : null;
+    }
+}
+
 /// <summary>Why the platform itself owns a client. A client with a purpose is managed by the platform, not by the organization's administrators.</summary>
 public static class SystemPurposes
 {

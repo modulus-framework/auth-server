@@ -198,6 +198,23 @@ public sealed class AdminApiEndToEndTests(PostgresFixture pg) : IAsyncLifetime
         Assert.True(patched.StatusCode == System.Net.HttpStatusCode.OK, patched.StatusCode + " " + await patched.Content.ReadAsStringAsync());
         Assert.Equal(1L, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' = 'application.update' AND lower(payload->'actor'->>'Type') = 'client' AND payload->'actor'->>'Id' = @a", ("o", OrgA), ("a", bot.Id.ToString())));
 
+        // AS-APP-24: the client id it sends is the one stored; a second use is a conflict and a reserved one is refused.
+        async Task<(System.Net.HttpStatusCode Status, JsonElement Body)> CreateAsync(string clientId)
+        {
+            var request = Request(HttpMethod.Post, apps, token, new { name = "Chosen", type = "m2m", clientId });
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            var response = await Client("a").SendAsync(request);
+            return (response.StatusCode, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone());
+        }
+
+        var made = await CreateAsync("orders.api-v2");
+        Assert.Equal(System.Net.HttpStatusCode.Created, made.Status);
+        Assert.Equal("orders.api-v2", made.Body.GetProperty("application").GetProperty("clientId").GetString());
+        var again = await CreateAsync("orders.api-v2");
+        Assert.Equal((System.Net.HttpStatusCode.Conflict, "application.client_id_taken"), (again.Status, again.Body.GetProperty("code").GetString()));
+        var reserved = await CreateAsync("synvro-admin-console");
+        Assert.Equal((System.Net.HttpStatusCode.UnprocessableEntity, "application.client_id_reserved"), (reserved.Status, reserved.Body.GetProperty("code").GetString()));
+
         // ...but not what it does not hold (role.assign belongs to owners and admins), and never a step-up action: a client cannot satisfy step-up.
         var roles = await Client("a").SendAsync(Request(HttpMethod.Get, $"/admin/v1/organizations/{OrgA}/roles", token)); // role.read is app-admin's
         Assert.True(roles.StatusCode == System.Net.HttpStatusCode.OK, await roles.Content.ReadAsStringAsync());

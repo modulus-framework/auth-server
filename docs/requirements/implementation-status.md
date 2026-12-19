@@ -12,7 +12,7 @@
 
 **Next steps, in this order:**
 1. Push what is not pushed (needs the owner; the development session has no SSH key), then read the **CI** result and fix what fails (no `gh` here: paste the failing job's log).
-2. Decide the `clientId` difference found on 2026-12-19 (`security-integration-gaps.md`, Other).
+2. Owner review of the `clientId` behaviour change of 2026-12-19 (`contract-changes.md`).
 3. The wider production blockers in `security-integration-gaps.md`, most of which need an operator or a real server: G-39 write-protected backup storage and a restore drill, G-28/G-33 monitoring and anchor storage, G-32 hashing tuning, G-34 breached-password list, G-24 CAPTCHA, rollback/failover rehearsal (plan approved, nothing run), MFA and Account Portal gaps.
 
 **Also waiting for the owner (added 2026-12-19):**
@@ -30,6 +30,8 @@
 - Full check: `dotnet build Synvro.slnx` (0 warnings), `dotnet test Synvro.slnx -c Release`, `pwsh scripts/check-all.ps1`, `dotnet run --project tools/Synvro.Gates -- license`. OpenAPI gate on a contract change: export the old tree with `git archive HEAD` and use `openapi-diff-dir` (copying the file alone breaks `$ref`s).
 - OpenIddict 7.9.0 is customised in `ResourceAudiences.cs` (Protocol.Infrastructure): `AuthorizeIntrospectingParty` **replaces** `Introspection.ValidateAuthorizedParty`, and the audience is set as OpenIddict *resources* after `RestoreInternalClaims`. **Compare both on every OpenIddict upgrade.**
 - A new audited command needs a case in `tests/Host.Web.Tests/AuditTargetTests.cs`; a new table needs seed rows in `tests/Isolation.Tests/ErasureDataTests.Seed.cs` and an erasure step.
+
+**2026-12-19, a chosen `clientId` is honoured (FR-APP-001, AS-APP-24).** The contract offered it and the server ignored it. Decided by the Keycloak/Casdoor rule; character set and reserved forms are the implementer's (spec 008). **Verified:** build 0 warnings, Applications.Tests 136, the admin API and applications integration tests 17, Architecture 41, OpenAPI gate. **Not run:** the rest of the .NET tests, web tests, Compose checks, CI.
 
 **2026-12-19, axe scan of the consent page (AS-AUT-07).** The browser check now registers a third-party application, shows and scans `/auth/consent`, allows it and sees a code sent to the application. **Verified:** `compose-console-check.py --browser` passes on rootless Podman, no axe or CSP violation. No product code changed. **Not run:** .NET and web unit tests (no change to them), CI. **Found:** the server ignores the contract's `clientId` at application registration.
 

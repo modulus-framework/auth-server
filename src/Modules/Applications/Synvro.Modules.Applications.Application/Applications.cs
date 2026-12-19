@@ -102,7 +102,7 @@ internal static class AppMapper
 }
 
 /// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
-public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null)
+public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null, string? ClientId = null)
     : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "app.create";
@@ -137,7 +137,12 @@ public sealed class CreateApplicationHandler(
         }
 
         var organization = AppMapper.Org(context);
-        var clientId = ClientSecrets.Base64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
+        if (!string.IsNullOrEmpty(command.ClientId) && ClientIds.Check(command.ClientId) is { } refused)
+        {
+            return Result.Failure<CreatedApplicationDto>(refused);
+        }
+
+        var clientId = string.IsNullOrEmpty(command.ClientId) ? NewClientId() : command.ClientId;
         var created = OAuthApplication.Create(organization, clientId, command.Name, type, command.GrantTypes, command.RedirectUris, command.AllowedScopes, command.FirstParty, command.PostLogoutUris, consentMode: command.ConsentMode);
         if (created.IsFailure)
         {
@@ -164,6 +169,19 @@ public sealed class CreateApplicationHandler(
 
         await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationCreated, new ApplicationCreated(application.Id, application.ClientId, ApplicationTypes.ToWire(type)), organization, correlation, actor, clock, cancellationToken);
         return Result.Success(new CreatedApplicationDto(AppMapper.ToDto(application), secret));
+    }
+
+    /// <summary>Drawn again in the rare case that it has a reserved form.</summary>
+    private static string NewClientId()
+    {
+        string id;
+        do
+        {
+            id = ClientSecrets.Base64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
+        }
+        while (ClientIds.Check(id) is not null);
+
+        return id;
     }
 }
 

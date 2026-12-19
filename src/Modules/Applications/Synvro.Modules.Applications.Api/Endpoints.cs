@@ -38,7 +38,7 @@ public static class ApplicationEndpoints
             }
 
             var result = await bus.SendAsync(
-                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris, body?.ConsentMode),
+                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris, body?.ConsentMode, body?.ClientId),
                 ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
@@ -212,7 +212,7 @@ public sealed record MfaPolicyRequest(bool Required);
 
 public sealed record BackchannelLogoutRequest(string? Uri, bool? SessionRequired);
 
-public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris, string? ConsentMode = null);
+public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris, string? ConsentMode = null, string? ClientId = null);
 
 public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, string? ConsentMode = null);
 

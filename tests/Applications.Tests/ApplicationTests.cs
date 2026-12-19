@@ -354,6 +354,70 @@ public class ApplicationTests
         Assert.Equal(ErrorKind.Conflict, result.Error.Kind);
     }
 
+    // ----- AS-APP-24: the caller may choose the client id -----
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-24")]
+    public async Task A_chosen_client_id_is_kept_and_one_is_generated_without_it()
+    {
+        var rig = new Rig();
+        var chosen = (await rig.Create.HandleAsync(Cmd("m2m") with { ClientId = "Orders.api_v2~eu-1" }, default)).Value.Application;
+        var generated = (await rig.Create.HandleAsync(Cmd("m2m"), default)).Value.Application;
+        var empty = (await rig.Create.HandleAsync(Cmd("m2m") with { ClientId = "" }, default)).Value.Application;
+
+        Assert.Equal("Orders.api_v2~eu-1", chosen.ClientId);
+        Assert.Equal(24, generated.ClientId.Length);
+        Assert.Equal(24, empty.ClientId.Length);
+        Assert.NotEqual(generated.ClientId, empty.ClientId);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-24")]
+    [InlineData(" ")]
+    [InlineData("two words")]
+    [InlineData("a:b")]
+    [InlineData("a/b")]
+    [InlineData("a%41")]
+    [InlineData("tab\there")]
+    [InlineData("\u00fcber")]
+    [InlineData("trailing\n")]
+    public async Task A_client_id_outside_the_unreserved_characters_is_refused(string clientId)
+    {
+        var rig = new Rig();
+        var result = await rig.Create.HandleAsync(Cmd("m2m") with { ClientId = clientId }, default);
+
+        Assert.Equal("application.client_id_invalid", result.Error.Code);
+        Assert.Empty(rig.Store.Apps);
+        Assert.Empty(rig.Outbox.Events);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-24")]
+    public async Task A_client_id_has_at_most_128_characters()
+    {
+        var rig = new Rig();
+        Assert.True((await rig.Create.HandleAsync(Cmd("m2m") with { ClientId = new string('a', 128) }, default)).IsSuccess);
+        Assert.Equal("application.client_id_invalid", (await rig.Create.HandleAsync(Cmd("m2m") with { ClientId = new string('a', 129) }, default)).Error.Code);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-24")]
+    [InlineData("synvro-admin-console")]
+    [InlineData("Synvro-anything")]
+    [InlineData("01980000-0000-7000-8000-000000000001")] // a machine token's sub is the client id: it must not look like a user's
+    [InlineData("01980000000070008000000000000001")]
+    public async Task A_client_id_kept_for_the_platform_or_shaped_like_a_user_id_is_refused(string clientId)
+    {
+        var rig = new Rig();
+        var result = await rig.Create.HandleAsync(Cmd("m2m") with { ClientId = clientId }, default);
+
+        Assert.Equal("application.client_id_reserved", result.Error.Code);
+        Assert.Empty(rig.Store.Apps);
+    }
+
     [Fact]
     [Trait("FR", "FR-APP-001")]
     public async Task Creation_announces_the_application_with_ids_only()
