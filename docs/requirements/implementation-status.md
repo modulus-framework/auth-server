@@ -6,13 +6,13 @@
 
 ### Resume here (handoff, 2026-12-19)
 
-**Where things stand.** Not production ready, and the UI is not complete (see "What does not exist yet" and the gaps register). Since the 2026-12-14 handoff (all on Linux, rootless Podman; entries below): backup ship, prune and age-check scripts with alert rules (G-39, part); clean-up of unconfirmed registrations (AS-USR-52); four intermittent or CI-failing tests made deterministic; the Compose alert check fixed for the new rules; axe scans of the visitor register, forgot-password, reset-password and verify-email pages. `main` is pushed except the newest commits (`git status -sb` says how many).
+**Where things stand.** Not production ready, and the UI is not complete (see "What does not exist yet" and the gaps register). Since the 2026-12-14 handoff (all on Linux, rootless Podman; entries below): backup ship, prune and age-check scripts with alert rules (G-39, part); clean-up of unconfirmed registrations (AS-USR-52); four intermittent or CI-failing tests made deterministic; the Compose alert check fixed for the new rules; axe scans of the visitor register, forgot-password, reset-password and verify-email pages. The consent page was scanned on 2026-12-19, the last page of AS-AUT-07. `git status -sb` says what is not pushed.
 
 **Tests.** Last full `dotnet test Synvro.slnx` (Debug, 2026-12-17): 2,126 tests in 15 projects, 0 failures. Changed after that run: two tests (MFA recovery codes, rate limit) and the revert of the fail-closed sign-out; only their groups were re-run (30 tests, 3 of 3). CI has run and failed (pasted by the owner: three Isolation tests and the alert check, both since fixed); **no green CI run has been seen**.
 
 **Next steps, in this order:**
-1. Push the newest commits (needs the owner; the development session has no SSH key), then read the **CI** result and fix what fails (no `gh` here: paste the failing job's log).
-2. AS-AUT-07: the consent page is the one page left to scan (needs a third-party application and a consent flow in the browser check).
+1. Push what is not pushed (needs the owner; the development session has no SSH key), then read the **CI** result and fix what fails (no `gh` here: paste the failing job's log).
+2. Decide the `clientId` difference found on 2026-12-19 (`security-integration-gaps.md`, Other).
 3. The wider production blockers in `security-integration-gaps.md`, most of which need an operator or a real server: G-39 write-protected backup storage and a restore drill, G-28/G-33 monitoring and anchor storage, G-32 hashing tuning, G-34 breached-password list, G-24 CAPTCHA, rollback/failover rehearsal (plan approved, nothing run), MFA and Account Portal gaps.
 
 **Also waiting for the owner (added 2026-12-19):**
@@ -30,6 +30,8 @@
 - Full check: `dotnet build Synvro.slnx` (0 warnings), `dotnet test Synvro.slnx -c Release`, `pwsh scripts/check-all.ps1`, `dotnet run --project tools/Synvro.Gates -- license`. OpenAPI gate on a contract change: export the old tree with `git archive HEAD` and use `openapi-diff-dir` (copying the file alone breaks `$ref`s).
 - OpenIddict 7.9.0 is customised in `ResourceAudiences.cs` (Protocol.Infrastructure): `AuthorizeIntrospectingParty` **replaces** `Introspection.ValidateAuthorizedParty`, and the audience is set as OpenIddict *resources* after `RestoreInternalClaims`. **Compare both on every OpenIddict upgrade.**
 - A new audited command needs a case in `tests/Host.Web.Tests/AuditTargetTests.cs`; a new table needs seed rows in `tests/Isolation.Tests/ErasureDataTests.Seed.cs` and an erasure step.
+
+**2026-12-19, axe scan of the consent page (AS-AUT-07).** The browser check now registers a third-party application, shows and scans `/auth/consent`, allows it and sees a code sent to the application. **Verified:** `compose-console-check.py --browser` passes on rootless Podman, no axe or CSP violation. No product code changed. **Not run:** .NET and web unit tests (no change to them), CI. **Found:** the server ignores the contract's `clientId` at application registration.
 
 **2026-12-15, backup shipping, pruning and age alerts (G-39, spec 021 T006 partial).** `scripts/ops/ship.sh`, `prune.sh`, `backup-status.sh` and `deploy/prometheus/backup-alerts.yml` (six rules: base backup 26 h, OpenBao snapshot 15 min, files waiting to leave the host, failed WAL archiving, status stale or missing). **Verified:** `sh scripts/ops/test-ops.sh` 18 checks pass (also in CI); `promtool` check and test pass, and a changed threshold fails the test. **Not run:** against a real off-host store, in the Compose restore check, `check-all`, CI. **Still open for G-39:** the write-protected storage and its credentials, scheduling, encryption, alert routing, and the recorded drill (`drill-log.md` does not exist yet), all on a real installation.
 

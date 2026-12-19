@@ -1,7 +1,7 @@
 // The Identity Console in a real browser against the running Compose stack (FR-CON-001, FR-CON-002, FR-CON-005, AS-CON-01, AS-CON-05).
 // Run it with scripts/compose-console-check.py --browser (a fresh stack: it performs first-run setup). Environment: CONSOLE_ORIGIN, SETUP_TOKEN, MAILPIT_URL, optional CHROMIUM_PATH and SCREENSHOTS.
 import { chromium } from "@playwright/test";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -392,6 +392,29 @@ try {
   await page.getByText("Details").first().click();
   await snapshot("13-audit");
 
+  // AS-AUT-07: the consent screen. A third-party application is registered through the BFF and its authorization request opened with the owner's sign-in; allowing it ends at the application.
+  step = "a third-party application asks for consent";
+  const redirectUri = "https://app.example/cb";
+  const [registered, clientId] = await page.evaluate(async (body) => {
+    const user = await (await fetch("/bff/user")).json();
+    const response = await fetch(`/bff/api/organizations/${user.organization}/applications`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": user.csrfToken, "Idempotency-Key": "browser-check-consent" }, body });
+    return [response.status, (await response.json()).application?.clientId]; // the server chooses the client id
+  }, JSON.stringify({ name: "Consented App", type: "spa", firstParty: false, grantTypes: ["authorization_code"], scopes: ["openid", "profile"], redirectUris: [redirectUri] }));
+  assert.equal(registered, 201);
+  const consent = await context.newPage();
+  consent.on("console", (m) => { if (/content security policy/i.test(m.text())) problems.push("consent: " + m.text()); });
+  const challenge = createHash("sha256").update("browser-check-verifier-browser-check-verifier").digest("base64url");
+  const authorize = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "code", scope: "openid profile", state: "s", code_challenge: challenge, code_challenge_method: "S256" });
+  await consent.goto(`${tenantOrigin}/connect/authorize?${authorize}`);
+  await consent.getByText("Consented App").waitFor();
+  assert.equal(new URL(consent.url()).pathname, "/auth/consent");
+  await snapshot("14-consent", consent);
+  // The application does not exist, and a redirected request cannot be answered here: that the browser sends it, with a code, is what is checked.
+  const atApplication = consent.waitForRequest((r) => r.url().startsWith(`${redirectUri}?`));
+  await consent.getByRole("button", { name: "Allow" }).click();
+  assert.ok(new URL((await atApplication).url()).searchParams.get("code"), "consent ends with a code at the application");
+  await consent.close();
+
   await page.getByRole("link", { name: "Sign out" }).click();
   await page.getByText("You have been signed out.").waitFor();
 
@@ -402,7 +425,7 @@ try {
   const unexpected = problems.filter((p) => !p.includes("status of 404") && !p.includes("status of 409"));
   assert.deepEqual(unexpected, [], "no page error and no policy violation");
   assert.deepEqual(accessibility, [], "no WCAG violation in a real browser");
-  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users, settings and applications screens, manages a user, registers and deactivates an application, creates and deletes a role and a resource, checks the audit log, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
+  console.log("OK: in Chromium the owner signs in, sets up MFA, uses the dashboard, organizations and users screens and signs out; a tenant owner accepts the invitation and does the same on the tenant's host, seeing only the users, settings and applications screens, manages a user, registers and deactivates an application, creates and deletes a role and a resource, checks the audit log, allows a third-party application on the consent screen, turns self-registration on and merges a concurrent settings change; no CSP violation, page error or axe violation");
 } catch (failure) {
   if (shots) await page.screenshot({ path: `${shots}/failure.png`, fullPage: true }).catch(() => {});
   console.log(`FAIL at step "${step}" (${page.url().split("?")[0]}): ${failure.message.split("\n").slice(0, 12).join("\n")}`);
