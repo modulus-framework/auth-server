@@ -366,6 +366,7 @@ export interface components {
         Application: {
             /** Format: uuid */
             id: string;
+            /** @description Optional; generated when absent or empty. 1 to 128 letters, digits and - . _ ~; not starting with synvro, not a UUID; unique in the organization. */
             clientId: string;
             name: string;
             /** @enum {string} */
