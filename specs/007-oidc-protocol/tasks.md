@@ -110,3 +110,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Touched 2026-12-01 by spec 000 FR-FND-009 (task T024 there):** migration 0008: the hosts delete no protocol client or scope.
 
 **Slice (2026-12-01, spec 004 FR-USR-003, password change):** the `account` scope goes only to the Account Portal client in a user sign-in, and to no service client; `AccountBearer` authenticates `/account/v1/*` and requires the token's session to be live (AS-USR-46, AS-APP-17).
+
+**Fix (2026-12-19, FR-OID-007, AS-OID-04; G-27).** Refresh-token reuse ended the session and the reused family only. `EndSessionOnRefreshReuse` now also calls `ISessionTokenRevoker`, so the session's other families are revoked and their applications get a back-channel logout. Test in `AuthorizationCodeTests`.

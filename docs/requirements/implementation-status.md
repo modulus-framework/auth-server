@@ -31,6 +31,8 @@
 - OpenIddict 7.9.0 is customised in `ResourceAudiences.cs` (Protocol.Infrastructure): `AuthorizeIntrospectingParty` **replaces** `Introspection.ValidateAuthorizedParty`, and the audience is set as OpenIddict *resources* after `RestoreInternalClaims`. **Compare both on every OpenIddict upgrade.**
 - A new audited command needs a case in `tests/Host.Web.Tests/AuditTargetTests.cs`; a new table needs seed rows in `tests/Isolation.Tests/ErasureDataTests.Seed.cs` and an erasure step.
 
+**2026-12-19, refresh-token reuse ends every token family of the session (FR-OID-007, AS-OID-04, G-27).** Another application's tokens from the same session stayed active after a detected reuse; they are revoked now and the application gets a logout notice.
+
 **2026-12-19, applications are told when a deleted person's session ends (AS-USR-54, G-46).** The Worker records live sessions while deleting; the web host signs the logout tokens. The Worker gets no key. Upgrading needs the migrator (protocol `0009`). Verified: all .NET tests (Isolation 968, run on its own) and `compose-account-check.py`; web tests and the browser check not re-run (no web change).
 
 **2026-12-19, the contract gate sees relaxed response properties (FR-FND-007, AS-FND-09).** A response property that stops being `required` is now breaking. **Verified:** Gates.Tests 19; the gate replayed over every contract commit reports four earlier relaxations, all already recorded. **Not run:** CI.

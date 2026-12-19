@@ -1222,4 +1222,30 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
         Assert.Equal([SessionId], _sessions.RevokedIds);
     }
+
+    [Fact]
+    [Trait("FR", "FR-OID-007")]
+    [Trait("AS", "AS-OID-04")]
+    public async Task Reuse_of_a_refresh_token_ends_every_token_family_of_that_session()
+    {
+        _apps.WebAppBackchannelLogoutUri = "https://web.example.com/bcl";
+        var (access, other) = await WebTokensAsync(); // another application, signed in under the same session
+        var first = await RefreshTokenAsync();
+        await RefreshAsync(Client(), first);
+
+        Assert.False((await RefreshAsync(Client(), first)).IsSuccessStatusCode);
+
+        foreach (var token in new[] { access, other })
+        {
+            var introspected = await JsonAsync(await PostAsync(Client(), "/connect/introspect", token, "web-app", "web-secret"));
+            Assert.False(introspected.GetProperty("active").GetBoolean());
+        }
+
+        Assert.False((await RefreshAsync(Client(), other, "web-app", "web-secret")).IsSuccessStatusCode);
+        await using var connection = new Npgsql.NpgsqlConnection(pg.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var queued = new Npgsql.NpgsqlCommand("SELECT count(*) FROM protocol.backchannel_logout_deliveries WHERE session_id = @s AND client_id = 'web-app'", connection);
+        queued.Parameters.AddWithValue("s", SessionId);
+        Assert.Equal(1L, await queued.ExecuteScalarAsync());
+    }
 }

@@ -297,13 +297,14 @@ public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor
 
 /// <summary>
 /// AS-OID-04, second half: a refresh token that was already redeemed is being presented (reuse). OpenIddict revokes the family; this also ends the SSO session the family was created
-/// under, so the thief and the owner both have to sign in again. Runs after the token was decrypted and before OpenIddict's own entry check rejects it.
+/// under, with every other family of that session (FR-OID-007) and a logout notice to its applications, so the thief and the owner both have to sign in again. Runs after the token was decrypted and before OpenIddict's own entry check rejects it.
 /// </summary>
 public sealed class EndSessionOnRefreshReuse(
     IOrganizationContextAccessor context,
     IOpenIddictTokenManager tokens,
     IServiceProvider services,
-    Stores.ProtocolDbContext db) : IOpenIddictServerHandler<ValidateTokenContext>
+    Stores.ProtocolDbContext db,
+    Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker revoker) : IOpenIddictServerHandler<ValidateTokenContext>
 {
     /// <summary>Between OpenIddict's <c>ValidateIdentityModelToken</c> and <c>ValidateTokenEntry</c>.</summary>
     public const int Order = -2_147_371_649;
@@ -334,6 +335,7 @@ public sealed class EndSessionOnRefreshReuse(
         if (sessionId is { } session)
         {
             await sessions.RevokeByIdAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
+            await revoker.RevokeForSessionAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
         }
     }
 }
