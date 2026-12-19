@@ -141,6 +141,12 @@ public static class OpenApiDiff
         }
 
         var newProps = Dict(newS, "properties");
+        // A client may count on a required property being there. One that was removed altogether is reported below.
+        foreach (var name in StringList(oldS, "required").Except(StringList(newS, "required")).Where(n => newProps.ContainsKey(n) || !Dict(oldS, "properties").ContainsKey(n)))
+        {
+            issues.Add($"{where}: property '{name}' is no longer required in the response.");
+        }
+
         foreach (var (name, oldProp) in Dict(oldS, "properties"))
         {
             if (!newProps.TryGetValue(name, out var newProp))

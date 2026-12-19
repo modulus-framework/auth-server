@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-19: the diff gate reports a response property that stops being required (no contract change)
+- Until now it reported only the opposite, so four earlier changes passed it unseen: 011 `Session` (`device`, `browser`, `unusual`; 2026-12-06, recorded below), 002 `PlatformAdmin.email` (2026-12-03, its "Gate: OK" below is from the old gate), 004 `User.attributes` (2026-12-03) and 010 `totp:begin` `enrollmentId` (2026-12-02). All four are recorded in their entries; the contracts are unchanged.
+
 ## 2026-12-19: module 008, `clientId` at registration is honoured (behaviour; description only)
 - **Decided** under the owner's rule of 2026-12-06 (follow Keycloak and Casdoor); **accepted by the owner, 2026-12-19** ("keep it", after review). `ApplicationCreate.clientId` was in the contract and silently ignored. It is now stored (AS-APP-24). Only a description was added to the schema. **Behaviour change:** a caller that already sent an unusable or used value was answered 201 with another id, and is now answered 422 or 409.
 

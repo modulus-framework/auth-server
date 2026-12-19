@@ -166,6 +166,34 @@ public class OpenApiDiffTests
     [Fact]
     [Trait("FR", "FR-FND-007")]
     [Trait("AS", "AS-FND-09")]
+    public void A_response_property_that_stops_being_required_is_breaking_and_a_request_property_that_does_is_not()
+    {
+        var relaxed = Old.Replace("required: [id, name]", "required: [id]", StringComparison.Ordinal);
+        var dropped = Old.Replace("      required: [id, name]\n", string.Empty, StringComparison.Ordinal);
+        var easierRequest = Old.Replace("      required: [name]\n", string.Empty, StringComparison.Ordinal);
+        var stricterResponse = Old.Replace("required: [id, name]", "required: [id, name, status]", StringComparison.Ordinal);
+
+        var found = Assert.Single(OpenApiDiff.FindBreakingChanges(Old, relaxed));
+        Assert.Contains("'name' is no longer required", found, StringComparison.Ordinal);
+        Assert.Equal(2, OpenApiDiff.FindBreakingChanges(Old, dropped).Count);
+        Assert.Empty(OpenApiDiff.FindBreakingChanges(Old, easierRequest));
+        Assert.Empty(OpenApiDiff.FindBreakingChanges(Old, stricterResponse));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-007")]
+    [Trait("AS", "AS-FND-09")]
+    public void A_removed_response_property_is_reported_once()
+    {
+        var removed = Old.Replace("required: [id, name]", "required: [id]", StringComparison.Ordinal)
+            .Replace("        name: { type: string }\n        status:", "        status:", StringComparison.Ordinal);
+
+        Assert.Contains("was removed", Assert.Single(OpenApiDiff.FindBreakingChanges(Old, removed)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-007")]
+    [Trait("AS", "AS-FND-09")]
     public void Adding_a_response_field_or_an_optional_parameter_is_not_breaking()
     {
         var changed = Old.Replace("        status: { type: string, enum: [a, b] }", "        status: { type: string, enum: [a, b] }\n        extra: { type: string }", StringComparison.Ordinal)
