@@ -24,6 +24,7 @@ Implementation of R1 is under way (M0 complete; ADR-002, ADR-003, ADR-006 and AD
 | Traceability | `docs/requirements/traceability.csv` |
 | What is built, test counts, open decisions, next steps | `docs/requirements/implementation-status.md` (update every session) |
 | Open security and integration gaps, prioritized | `docs/requirements/security-integration-gaps.md` |
+| Built but not yet verified: check first, tick when run | `docs/requirements/verification-backlog.md` |
 | Accepted OpenAPI contract changes | `docs/architecture/api/contract-changes.md` |
 
 ## Workflow (Spec Kit style)
