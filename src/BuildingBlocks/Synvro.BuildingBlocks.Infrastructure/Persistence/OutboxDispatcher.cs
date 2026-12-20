@@ -10,9 +10,11 @@ namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
 public sealed record OutboxDispatchSummary(int Dispatched, int Retried, int DeadLettered, int Dropped = 0);
 
 /// <summary>
-/// Publishes the transactional outbox (Constitution V): claims due <c>Pending</c> messages that some handler subscribes to, with <c>FOR UPDATE SKIP LOCKED</c> so several worker
+/// Publishes the transactional outbox (Constitution V): claims due <c>Pending</c> messages that some handler subscribes to, with <c>FOR UPDATE SKIP LOCKED</c> so several
 /// instances never take the same message, and gives each to every subscribed handler once (<c>core.consumed_events</c>). A failure schedules a retry with a growing delay and ends in
-/// <c>DeadLettered</c> after <see cref="MaxAttempts"/>. Messages nobody subscribes to are left alone. Runs as <c>synvro_platform</c> (it reads every organization's events); only the error
+/// <c>DeadLettered</c> after <see cref="MaxAttempts"/>. A message nobody subscribes to (the audit records, which the database has copied to the audit store at commit, among them) is
+/// marked <c>Dispatched</c> once it is <see cref="UnsubscribedGrace"/> old, so that what stays <c>Pending</c> is a real backlog (FR-OPS-003). The delay leaves it to a newer instance that does
+/// subscribe, during an upgrade. Runs as <c>synvro_platform</c> (it reads every organization's events); only the error
 /// type name is stored, never a message that could hold a secret.
 /// <para>Every pending message of an organization whose erasure has started is dropped, subscribed or not (FR-RLM-010): it is marked <c>Dispatched</c> and given to no one. That is done in bulk
 /// and apart from delivery, so that its backlog holds up no other organization's messages, and it is what lets the erasure remove the messages.</para>
@@ -22,6 +24,9 @@ public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServi
     public const int MaxAttempts = 8;
 
     private const int DropBatch = 1000;
+
+    /// <summary>Shorter than the outbox-lag alert (300 s), far longer than a dispatcher pass.</summary>
+    public static readonly TimeSpan UnsubscribedGrace = TimeSpan.FromMinutes(2);
 
     private static bool TryGet(JsonElement element, string name, out JsonElement value)
     {
@@ -61,6 +66,8 @@ public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServi
         var now = time.GetUtcNow();
         var erasing = await ErasingAsync(connection, transaction, cancellationToken);
         var dropped = erasing.Length == 0 ? 0 : await DropAsync(connection, transaction, erasing, now, cancellationToken);
+        // A host with no consumer at all says nothing about what others subscribe to.
+        dropped += types.Length == 0 ? 0 : await CloseUnsubscribedAsync(connection, transaction, types, now, cancellationToken);
         var due = new List<(Guid Id, Guid? Org, string Type, string Payload, string Correlation, DateTimeOffset Created, int Attempts)>();
         await using (var claim = new NpgsqlCommand(
             "SELECT id, organization_id, type, payload::text, correlation_id, created_at, attempts FROM core.outbox_messages WHERE state = 'Pending' AND available_at <= @now AND type = ANY(@types) AND (organization_id IS NULL OR organization_id <> ALL(@erasing)) ORDER BY created_at, id LIMIT @n FOR UPDATE SKIP LOCKED",
@@ -129,6 +136,19 @@ public sealed partial class OutboxDispatcher(NpgsqlDataSource dataSource, IServi
             transaction);
         command.Parameters.AddWithValue("now", now);
         command.Parameters.AddWithValue("erasing", erasing);
+        command.Parameters.AddWithValue("n", DropBatch);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task<int> CloseUnsubscribedAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string[] types, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "UPDATE core.outbox_messages SET state = 'Dispatched', dispatched_at = @now WHERE id IN (SELECT id FROM core.outbox_messages WHERE state = 'Pending' AND type <> ALL(@types) AND created_at < @before LIMIT @n FOR UPDATE SKIP LOCKED)",
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("now", now);
+        command.Parameters.AddWithValue("types", types);
+        command.Parameters.AddWithValue("before", now - UnsubscribedGrace);
         command.Parameters.AddWithValue("n", DropBatch);
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }

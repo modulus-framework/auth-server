@@ -41,6 +41,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-OPS-03 [FR-OPS-003] Given the observability pack, when a failure-injection test raises auth failures, refresh reuse, outbox lag or key age, then the corresponding alert fires.
 - AS-OPS-04 [FR-OPS-004] Given each runbook, when executed in a game day (key compromise, OpenBao sealed, Valkey outage, PostgreSQL failover, mass lockout, device lock rollout and recovery), then steps are accurate and recorded.
 - AS-OPS-05 [FR-OPS-005] Given three web instances and one worker, when the full integration suite runs through the proxy, then all tests pass with no instance-local state (AC-024).
+- AS-OPS-06 [FR-OPS-003] Given events that no component subscribes to (the audit records among them), when the dispatcher runs after a 2 minute grace period, then they are marked `Dispatched`, so that the outbox lag and its alert measure a real backlog only.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-AVAIL-001, NFR-DR-001, NFR-DR-002, NFR-OPS-001.

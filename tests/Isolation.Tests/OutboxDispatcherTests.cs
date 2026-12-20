@@ -113,6 +113,28 @@ public sealed class OutboxDispatcherTests(PostgresFixture pg)
         Assert.Equal(("Pending", 0), (row.State, row.Attempts));
     }
 
+    /// <summary>Audit records and other events without a consumer stayed Pending for ever, so the outbox-lag alert fired for good and a real backlog could not be seen.</summary>
+    [Fact]
+    [Trait("FR", "FR-OPS-003")]
+    [Trait("AS", "AS-OPS-06")]
+    public async Task A_message_nobody_subscribes_to_is_closed_after_the_grace_period_and_given_to_no_one()
+    {
+        var audit = Guid.CreateVersion7();
+        await ExecAsync("INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id) VALUES (@id, @o, 'audit.recorded', '{\"action\":\"user.update\",\"actor\":{\"type\":\"system\"}}', 'corr-1')", ("id", audit), ("o", Guid.CreateVersion7()));
+        var other = await EnqueueAsync(NewType());
+        var consumer = new Consumer(NewType(), "test.other");
+        var clock = new Clock { Now = DateTimeOffset.UtcNow.Add(OutboxDispatcher.UnsubscribedGrace).AddSeconds(30) };
+
+        var dispatcher = Dispatcher(clock, consumer);
+        while ((await dispatcher.RunOnceAsync(10, default)).Dropped > 0)
+        {
+        }
+
+        Assert.Equal("Dispatched", (await RowAsync(audit)).State);
+        Assert.Equal("Dispatched", (await RowAsync(other)).State);
+        Assert.Empty(consumer.Seen);
+    }
+
     [Fact]
     [Trait("Rule", "Constitution-V")]
     public async Task A_failing_consumer_is_retried_with_backoff_then_dead_lettered_and_only_the_error_type_is_kept()
