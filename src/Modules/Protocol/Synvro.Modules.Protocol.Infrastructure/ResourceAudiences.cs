@@ -67,8 +67,9 @@ public sealed class RefuseResourceParameter :
 }
 
 /// <summary>
-/// AS-OID-24. Replaces OpenIddict's <c>Introspection.ValidateAuthorizedParty</c> (7.9.0) at its order and keeps its rules: an access token with an audience and a presenter is answered
-/// only to one of them, a refresh token with a presenter only to it. Added: the introspection client of a resource named in the token's audience is answered too. **On every OpenIddict
+/// AS-OID-24, AS-OID-25. Replaces OpenIddict's <c>Introspection.ValidateAuthorizedParty</c> (7.9.0) at its order and keeps its rules: an access token with an audience and a presenter is
+/// answered only to one of them, a refresh token with a presenter only to it. Added: the introspection client of a resource named in the token's audience is answered too. Stricter than
+/// the built-in step (owner, 2026-12-20): an access token with a presenter and **no** audience is answered only to its presenter, not to any confidential client. **On every OpenIddict
 /// upgrade, compare it with the built-in step.**
 /// </summary>
 public sealed class AuthorizeIntrospectingParty(IOrganizationContextAccessor context, IResourceDirectory resources) : IOpenIddictServerHandler<ValidateIntrospectionRequestContext>
@@ -88,7 +89,7 @@ public sealed class AuthorizeIntrospectingParty(IOrganizationContextAccessor con
 
         var clientId = handlerContext.ClientId;
         if (principal.HasTokenType(TokenTypeIdentifiers.AccessToken)
-            && principal.HasClaim(Claims.Private.Audience) && !principal.HasAudience(clientId)
+            && !principal.HasAudience(clientId)
             && principal.HasClaim(Claims.Private.Presenter) && !principal.HasPresenter(clientId))
         {
             var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;

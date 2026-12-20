@@ -112,3 +112,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Slice (2026-12-01, spec 004 FR-USR-003, password change):** the `account` scope goes only to the Account Portal client in a user sign-in, and to no service client; `AccountBearer` authenticates `/account/v1/*` and requires the token's session to be live (AS-USR-46, AS-APP-17).
 
 **Fix (2026-12-19, FR-OID-007, AS-OID-04; G-27).** Refresh-token reuse ended the session and the reused family only. `EndSessionOnRefreshReuse` now also calls `ISessionTokenRevoker`, so the session's other families are revoked and their applications get a back-channel logout. Test in `AuthorizationCodeTests`.
+
+**Slice (2026-12-20): a token without `aud` is introspected by its own client only (AS-OID-25, owner decision).** `AuthorizeIntrospectingParty`; test through the real OpenIddict pipeline.

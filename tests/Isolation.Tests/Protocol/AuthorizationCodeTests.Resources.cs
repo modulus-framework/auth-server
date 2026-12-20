@@ -87,4 +87,19 @@ public sealed partial class AuthorizationCodeTests
         _resources.IntrospectionClient = null;
         Assert.False((await JsonAsync(await PostAsync(Client(), "/connect/introspect", access, "ops-bot", "bot-secret", "access_token"))).GetProperty("active").GetBoolean());
     }
+
+    [Fact]
+    [Trait("FR", "FR-OID-003")]
+    [Trait("AS", "AS-OID-25")]
+    public async Task A_token_without_an_audience_is_answered_to_its_own_client_only()
+    {
+        var (access, _) = await WebTokensAsync();
+        Assert.Empty(AudiencesOf(access));
+
+        var other = await JsonAsync(await PostAsync(Client(), "/connect/introspect", access, "ops-bot", "bot-secret", "access_token"));
+
+        Assert.False(other.GetProperty("active").GetBoolean(), other.ToString());
+        Assert.False(other.TryGetProperty("sub", out _));
+        Assert.True((await JsonAsync(await PostAsync(Client(), "/connect/introspect", access, "web-app", "web-secret", "access_token"))).GetProperty("active").GetBoolean());
+    }
 }
