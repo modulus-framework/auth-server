@@ -5,8 +5,8 @@ namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
 
 /// <summary>
 /// The one place that writes audit records into the transactional outbox (architecture test <c>AuditWriterTests</c>). The client's address is not part of the record: it is given to the
-/// audit store as a setting of this transaction, which the store's trigger reads as the transaction commits. The outbox is never pruned, so an address written there could not be erased
-/// (ADR-018).
+/// audit store as a setting of this transaction, which the store's trigger reads as the transaction commits. Outbox rows are kept for a period of their own and longer under legal hold, so an
+/// address written there could not be erased when its period ends (ADR-018).
 /// </summary>
 public static class AuditOutbox
 {

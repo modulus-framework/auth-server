@@ -83,6 +83,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-SES-29 [FR-SES-013] Given a sign-out that arrives while a sweep runs, or after one, when the Worker next runs, then the organization is swept again.
 - AS-SES-30 [FR-SES-013] Given a failure while sweeping one organization, when the Worker runs, then it stays pending and is retried, and the others are swept.
 - AS-SES-31 [FR-SES-013] Given two Worker instances, when both reach a pending sign-out, then only one sweeps at a time; the age of the oldest pending sign-out is reported (`synvro.sessions.signout_sweep.oldest_pending_age.seconds`).
+- AS-SES-32 [FR-FND-010] Given live sessions, sessions that ended recently and long ago, and one of an organization under legal hold, when the retention job runs, then only those that ended before the period, outside the hold, are deleted; the retention role cannot delete a live session or read a token hash.
 - AS-SES-17 [FR-SES-012] Given any device lifecycle transition or policy change, when it completes, then an audit event exists, no key material or enrollment code appears in logs or events, and deleting the user removes the device registrations.
 
 ## 5. Non-functional requirements

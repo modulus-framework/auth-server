@@ -75,12 +75,13 @@ builder.Services.AddAccountDeletionJob();
 builder.Services.AddRegistrationCleanupJob();
 // The daily copies of every audit chain's head, outside the database, and the hourly check of every chain (FR-AUD-002). Without the folder no copies are written and both jobs say so.
 // Also the hourly deletion of client addresses past their period (FR-AUD-001).
-builder.Services.AddAuditJobs(
-    new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]),
-    // Without it client addresses would be kept for ever, so the worker does not start (FR-AUD-001).
-    builder.Configuration.GetSection("Database")["RetentionConnectionString"] is { Length: > 0 } retention
-        ? retention
-        : throw new InvalidOperationException("Setting 'Database:RetentionConnectionString' is required: the synvro_retention connection that deletes client addresses past their period."));
+// Without it client addresses would be kept for ever, so the worker does not start (FR-AUD-001).
+var retentionConnection = builder.Configuration.GetSection("Database")["RetentionConnectionString"] is { Length: > 0 } retention
+    ? retention
+    : throw new InvalidOperationException("Setting 'Database:RetentionConnectionString' is required: the synvro_retention connection that deletes client addresses past their period.");
+builder.Services.AddAuditJobs(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]), retentionConnection);
+// Deletes delivered outbox events and ended sessions after their period (FR-FND-010).
+builder.Services.AddOperationalRetention(retentionConnection);
 var openBao = builder.Configuration.GetSection(OpenBaoOptions.Section).Get<OpenBaoOptions>() ?? new OpenBaoOptions();
 if (!string.IsNullOrWhiteSpace(openBao.Address))
 {
