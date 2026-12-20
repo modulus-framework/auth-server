@@ -1,8 +1,16 @@
 # Implementation status
 
-> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-19**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
+> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-20**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Start here
+
+### 2026-12-20: hardening (owner: harden what is built; no new major feature)
+
+**Fixed.** (1) `OutboxLag` would have fired for good on any installation: events nobody subscribes to, audit records among them, stayed `Pending` (AS-OPS-06). (2) Operational retention: finished outbox rows and ended sessions are deleted after 30 days, never under legal hold (FR-FND-010; owner: 30 days, on by default). Upgrading needs the migrator (organizations `0011`, audit `0008`, sessions `0006`). (3) A token without `aud` is introspected by its own client only (AS-OID-25, owner decision).
+
+**Verified (Linux, rootless Podman).** Before the changes, on `75fbd6d`: 2,368 .NET tests, web tests (29, 148, 41) and type checks, backup scripts, `promtool`, gitleaks, Spectral (0 errors) and every Compose step of CI **except `compose-production-check.py`** (not run: the session's rule on prod Podman operations) passed. After the changes: build 0 warnings, Isolation 974, Host.Web 365, Architecture 41, licence gate. **Not yet:** one whole-solution run on the final code (the other 12 projects ran before the last edits to the retention job and its migrations), the Compose checks on the new code including a live look at the outbox, CI (private repository, no `gh`).
+
+**Left for production.** The operator items and code gaps of `security-integration-gaps.md`; `core.consumed_events` and notification history have no retention; the token retention does not check legal hold.
 
 ### Resume here (handoff, 2026-12-19)
 
