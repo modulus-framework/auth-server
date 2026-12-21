@@ -77,6 +77,7 @@ python3 scripts/compose-production-check.py # installs deploy/production with pr
 python3 scripts/compose-multi-instance-check.py # three web instances behind HAProxy: sign-in, key revocation and rotation, suspension; SCALE=3 PROXY=haproxy runs compose-console-check.py on them
 python3 scripts/compose-runbook-check.py # performs the runbooks' steps with each fault made for real (removes the stack's volumes)
 python3 scripts/compose-rollback-rehearsal.py # dry run of the plan's scenario A: the previous release (PREVIOUS=<commit>) upgraded to this tree, then its images started again over the migrated database; own Compose project, refuses to run next to the others (docs/operations/rehearsals/)
+python3 scripts/compose-failover-rehearsal.py # scenario B: a streaming standby promoted after the primary is killed (SYNC=1 for remote_apply); own Compose project; the rollback script also runs A4 (INCOMPATIBLE=1) and A5 (RESTORE=1)
 python3 scripts/compose-alert-check.py # real Prometheus and Alertmanager deliver six alerts (removes the stack's volumes, like the others)
 (cd web && npm run test -w console)    # web tests; also -w shared and -w account, and `npm run typecheck`
 dotnet run --project tools/Synvro.Gates -- license    # licence gate

@@ -2,7 +2,7 @@
 
 - **Trigger:** Primary unavailable; replication lag; corruption.
 - **Roles:** Database operator.
-- **Last reviewed:** 2026-12-05 (draft; the restore command has run only in the development drill, failover never; validate in a game day before R1)
+- **Last reviewed:** 2026-12-05 (draft; the restore command has run only in the development drill, a failover to a streaming standby was rehearsed once on 2026-12-21 on one machine, see [`../rehearsals/2026-12-21-scenario-B-failover.md`](../rehearsals/2026-12-21-scenario-B-failover.md): the application recovered in 4 s with a scripted promotion and lost no rows, but that machine says nothing about lag, detection or a partition, and **the old primary, restarted, accepted writes: never restart it, rebuild it as a standby**; validate in a game day before R1)
 
 ## Procedure
 1. Stop writes: stop the web instances and the worker (`docker compose stop web1 web2 worker`). There is no maintenance mode.
