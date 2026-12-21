@@ -438,6 +438,28 @@ try {
   assert.ok(new URL((await atApplication).url()).searchParams.get("code"), "consent ends with a code at the application");
   await consent.close();
 
+  // The tenant owner's own Account Portal (spec 018): the sign-in session of the tenant's host carries over. The two screens added with FR-USR-009 are scanned; nothing is deleted.
+  step = "the Account Portal's data export and delete account screens";
+  const portal = await context.newPage();
+  portal.on("pageerror", (e) => problems.push("portal page error: " + e.message));
+  portal.on("console", (m) => {
+    if (m.type() === "error" || /content security policy/i.test(m.text())) problems.push(`portal console ${m.type()} at ${portal.url().split("?")[0]}: ${m.text()}`);
+  });
+  await portal.goto(tenantOrigin + "/account/");
+  await portal.getByRole("navigation").first().waitFor();
+  await portal.evaluate(() => { window.location.hash = "#data-export"; });
+  await portal.getByRole("heading", { name: "Data export" }).waitFor();
+  await portal.getByRole("button", { name: "Prepare my data" }).click();
+  await portal.getByRole("link", { name: "Download my data (JSON)" }).waitFor();
+  await snapshot("15-portal-data-export", portal);
+  await portal.evaluate(() => { window.location.hash = "#account-deletion"; });
+  await portal.getByRole("heading", { name: "Delete account" }).waitFor();
+  await portal.getByRole("button", { name: "Delete my account" }).click(); // nothing filled in: it is refused on the page, nothing is sent
+  await portal.getByRole("alert").waitFor();
+  await snapshot("16-portal-delete-account", portal);
+  assert.equal(await portal.getByRole("status").count(), 0, "no deletion is pending: nothing was asked for");
+  await portal.close();
+
   await page.getByRole("link", { name: "Sign out" }).click();
   await page.getByText("You have been signed out.").waitFor();
 

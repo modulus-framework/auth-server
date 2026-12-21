@@ -24,7 +24,9 @@ PROXY = os.environ.get("PROXY", "")  # "haproxy" or "nginx": the same scenario t
 # SCALE=3 with PROXY=haproxy: the same scenario on three web instances (FR-OPS-005). The parts that read one instance's own counters are left out: each instance counts for itself.
 SCALE = int(os.environ.get("SCALE", "1"))
 assert SCALE == 1 or PROXY == "haproxy", "several instances need PROXY=haproxy"
-COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml", *(["-f", f"compose.{PROXY}.yaml"] if PROXY else []),
+COMPOSE = [*shlex.split(os.environ.get("COMPOSE", "docker compose")), "-f", "compose.yaml", "-f", "compose.console.yaml",
+           *(["-f", "compose.account.yaml"] if "--browser" in sys.argv[1:] else []),  # the browser run also drives the tenant owner's Account Portal
+           *(["-f", f"compose.{PROXY}.yaml"] if PROXY else []),
            *(["-f", "compose.scale.yaml"] if SCALE > 1 else [])]
 CLI = COMPOSE[0]
 SESSION, SSO = "__Host-synvro_console", "__Host-synvro_session"
