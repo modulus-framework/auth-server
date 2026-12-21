@@ -1,0 +1,27 @@
+# Notes for integrators
+
+What an application or API that uses Synvro has to know and cannot read from the OpenAPI files alone. Only facts that are built and checked are listed, each with where it comes from. Gap G-46 asked for the first two. Last updated 2026-12-21.
+
+## When a person's account is deleted
+- **An application that registered a back-channel logout address** is told when a person's live session ends because the account was deleted: the web host signs a logout token and sends it, once, within a run or two of the Worker (spec 004 AS-USR-54). Deletion does not wait for it.
+- **An application without a back-channel logout address is not told.** It keeps its own session for that person until that session ends by itself. If your application keeps people signed in for long, register a logout address (`PUT .../applications/{id}/backchannel-logout`) so that it can end the session at once. Sessions and tokens at Synvro itself end in any case.
+
+## Data export of a person
+- The export a person downloads in the Account Portal holds the person's own data. Its `activity` section is the person's sign-in and account events, **newest first, at most 1,000** (`AuditPersonalData`); for a very active account older events are not in it. Records hold ids only: no network address and no event data.
+- An export is built when it is downloaded and is available for 24 hours; a person may ask five a day (spec 004, FR-USR-009).
+
+## Access tokens and revocation
+- An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
+- A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).
+
+## Limits you may meet (429 with `Retry-After`)
+| Where | Limit | Counted |
+|---|---|---|
+| `/connect/token` | 60 a minute | per confidential client (after its secret is checked); per client and address for a public one |
+| `/connect/authorize` | 120 a minute | per address, per organization |
+| `/connect/introspect` | 600 a minute | per confidential client |
+| Admin API | 600 a minute | per principal (a user or a client application) |
+| Admin API | 3,000 a minute | per organization, all principals together (an operator may change it) |
+| Failed client authentication (token, introspection and revocation endpoints together) | 10 failures a minute and 30 in 10 minutes for one client id from one address; 30 and 90 for one address | per organization; a used-up limit answers 429 even to the right secret (spec 007 section 9, AB-10) |
+
+Fixed one-minute windows, shared between instances; while the counters are down each instance allows half (`docs/operations/deployment.md`, "Sign-in rate limits" and "Admin API request limits"). Do not retry before `Retry-After`.

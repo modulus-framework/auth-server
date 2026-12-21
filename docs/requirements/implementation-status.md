@@ -32,7 +32,7 @@
 3. The wider production blockers in `security-integration-gaps.md`, most of which need an operator or a real server: G-39 write-protected backup storage and a restore drill, G-28/G-33 monitoring and anchor storage, G-32 hashing tuning, G-34 breached-password list, G-24 CAPTCHA, rollback/failover rehearsal (plan approved, nothing run), MFA and Account Portal gaps.
 
 **Also waiting for the owner (added 2026-12-19):**
-- A sign-out of everyone leaves open the tokens of a sign-in made in the very same second (`auth_time` has whole seconds). Closing it (`<=`) refuses a person who signs in again within that second, which AS-SES-25's test requires to work; reverted 2026-12-17.
+- **Decided 2026-12-21 (owner accepted the recommendation): accepted as documented, one second, fail-open; the 10 minute access tokens bound it.** A sign-out of everyone leaves open the tokens of a sign-in made in the very same second (`auth_time` has whole seconds). Closing it (`<=`) refuses a person who signs in again within that second, which AS-SES-25's test requires to work; reverted 2026-12-17.
 - Unconfirmed-registration clean-up: the row is overwritten, not deleted (FR-FND-009), and each user gets one audit event, not a daily count (spec 004 section 9). Confirm, or ask for counts in the audit store.
 - **Closed 2026-12-21:** while Valkey is unreachable an instance allows half of each failure budget's pending places too (spec 009 section 9; tests `SharedRateLimiterOutageTests` and `SharedRateLimitTests`); before, one instance admitted all of them by itself.
 

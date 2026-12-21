@@ -19,6 +19,7 @@ Implementation of R1 is under way (M0 complete; ADR-002, ADR-003, ADR-006 and AD
 | What is ready to implement, what is conditional | `docs/requirements/implementation-readiness.md` |
 | HTTP contracts (OpenAPI 3.1) and permission catalogue | `specs/NNN-slug/contracts/openapi.yaml`, `docs/architecture/api/openapi-common.yaml`, `specs/013-authorization/contracts/permission-catalogue.md` |
 | Threats and abuse cases (AB-nn) | `docs/architecture/threat-model.md` |
+| What an integrating application or API must know | `docs/architecture/integrator-notes.md`, `src/ResourceServer/README.md` |
 | Per-module spec, plan, tasks | `specs/NNN-slug/` |
 | Other coding agents, split of work | `AGENTS.md`; web brief and commands in `web/README.md` |
 | Traceability | `docs/requirements/traceability.csv` |
