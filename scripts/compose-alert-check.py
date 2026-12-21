@@ -108,8 +108,8 @@ def scenario(base):
         check(alert not in firing() and not mailed(alert), f"{alert} must be quiet before its fault is made")
     print(f"monitoring is connected: 2 targets up, {len(expected)} rules healthy; firing before the faults: {sorted(firing()) or 'nothing'}")
 
-    # An event an hour old that is not due for a day, so that nothing dispatches it away.
-    sql("insert into core.outbox_messages (id, type, payload, correlation_id, available_at, created_at) values (gen_random_uuid(), 'check.alert', '{}', 'alert-check', now() + interval '1 day', now() - interval '1 hour')")
+    # An event an hour old that is not due for a day, so that nothing dispatches it away. Its type has consumers: the dispatcher closes a pending event nobody subscribes to after 2 minutes (AS-OPS-06), which would remove the fault.
+    sql("insert into core.outbox_messages (id, type, payload, correlation_id, available_at, created_at) values (gen_random_uuid(), 'organization.created', '{}', 'alert-check', now() + interval '1 day', now() - interval '1 hour')")
     wait("OutboxLag by mail", lambda: mailed("OutboxLag"), 180)
     print("delivered: OutboxLag")
 
