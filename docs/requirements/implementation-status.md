@@ -32,7 +32,7 @@
 **Also waiting for the owner (added 2026-12-19):**
 - A sign-out of everyone leaves open the tokens of a sign-in made in the very same second (`auth_time` has whole seconds). Closing it (`<=`) refuses a person who signs in again within that second, which AS-SES-25's test requires to work; reverted 2026-12-17.
 - Unconfirmed-registration clean-up: the row is overwritten, not deleted (FR-FND-009), and each user gets one audit event, not a daily count (spec 004 section 9). Confirm, or ask for counts in the audit store.
-- While Valkey is unreachable, one instance admits the full pending places of the failed-attempt budgets by itself (failure limits are halved, pending places are not).
+- **Closed 2026-12-21:** while Valkey is unreachable an instance allows half of each failure budget's pending places too (spec 009 section 9; tests `SharedRateLimiterOutageTests` and `SharedRateLimitTests`); before, one instance admitted all of them by itself.
 
 **Waiting for the owner:**
 - A token **without `aud`** is still answered by introspection to any confidential client of the organization (OpenIddict's default, `active:true` with `sub`). Option: answer such tokens only to their own client. Recorded in spec 007 section 9 and the proposal's "Found, not part of this proposal".

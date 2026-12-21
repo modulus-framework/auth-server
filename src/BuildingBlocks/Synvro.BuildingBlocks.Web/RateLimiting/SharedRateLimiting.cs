@@ -248,7 +248,7 @@ public sealed partial class SharedRateLimiter(IRateCounterStore shared, TimeProv
 
     private static List<RateRule> Half(IReadOnlyList<RateRule> rules) => [.. rules.Select(r => r with { Permits = Math.Max(1, r.Permits / 2) })];
 
-    private static List<FailureBudget> Half(IReadOnlyList<FailureBudget> budgets) => [.. budgets.Select(b => b with { Failures = Half(b.Failures) })];
+    private static List<FailureBudget> Half(IReadOnlyList<FailureBudget> budgets) => [.. budgets.Select(b => b with { Failures = Half(b.Failures), MaxPending = Math.Max(1, b.MaxPending / 2) })];
 
     private void FellBack(RateCounterUnavailableException ex)
     {

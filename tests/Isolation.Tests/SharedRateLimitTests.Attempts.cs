@@ -82,7 +82,8 @@ public sealed partial class SharedRateLimitTests
         var attempts = await Task.WhenAll(Enumerable.Range(0, 90).Select(_ => instance.BeginAttemptAsync([budget], default)));
 
         var through = attempts.Where(a => a.Allowed).ToList();
-        Assert.Equal(20, through.Count);
+        // Without the shared counters an instance allows half of each limit, its pending places included (2026-12-21): left whole, every instance would admit all of them by itself.
+        Assert.Equal(unavailable ? 10 : 20, through.Count);
         Assert.All(attempts.Where(a => !a.Allowed), a => Assert.InRange(a.RetryAfter, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(1)));
 
         // The places come back when the attempts end, and ending one twice gives back and counts nothing more.
