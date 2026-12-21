@@ -2,7 +2,7 @@
 
 - **Trigger:** planned release.
 - **Roles:** operator.
-- **Last reviewed:** 2026-12-05 against the code and `../deployment.md`. **An upgrade by these steps and an images-only rollback were rehearsed once, on 2026-12-21, for one release pair (dry run, [`../rehearsals/2026-12-21-scenario-A-dry-run.md`](../rehearsals/2026-12-21-scenario-A-dry-run.md)). A rollback over a migration that narrows a role or breaks the old code, a restore and a rolling rollback of several instances have not been rehearsed.**
+- **Last reviewed:** 2026-12-05 against the code and `../deployment.md`. **An upgrade by these steps and an images-only rollback were rehearsed once, on 2026-12-21, for one release pair (dry run, [`../rehearsals/2026-12-21-scenario-A-dry-run.md`](../rehearsals/2026-12-21-scenario-A-dry-run.md)). A rollback over a migration that renames a column the old code uses was rehearsed on 2026-12-21 ([A4](../rehearsals/2026-12-21-scenario-A4-incompatible-migration.md)): the old images start and report ready, but every sign-in fails with HTTP 500 (`42703`). **After any rollback sign in as a person and read the web log; never roll the images back over a migration that drops or renames a column, restore or fix forward.** A migration that narrows a role, a restore and a rolling rollback of several instances have not been rehearsed.**
 
 ## Procedure
 1. Read the release's upgrade notes (`../deployment.md` sections 4 to 6b): new mandatory settings, migrations and anything to review.
