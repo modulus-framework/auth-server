@@ -169,6 +169,29 @@ try {
   await page.getByText("A new signing key is active.").waitFor();
   await snapshot("5c-keys");
 
+  step = "asking to revoke a platform key opens a request and revokes nothing, and the request can be cancelled";
+  const revokeButton = page.getByRole("button", { name: /^Revoke / }).first();
+  const kid = (await revokeButton.getAttribute("aria-label")).replace(/^Revoke /, "");
+  await revokeButton.click();
+  const revoke = page.getByRole("alertdialog");
+  await revoke.getByText(`Ask to revoke ${kid}?`).waitFor();
+  await revoke.getByLabel("Reason").fill("browser check");
+  await revoke.getByLabel("Also sign everyone out of this organization").check();
+  await snapshot("5d-key-revoke-dialog");
+  await revoke.getByLabel(`Type ${kid} to confirm`).fill(kid);
+  await revoke.getByRole("button", { name: "Revoke" }).click();
+  const opened = page.getByRole("status").filter({ hasText: "A request to revoke the key is open" });
+  await opened.waitFor();
+  const requestId = (await opened.innerText()).match(/request id ([0-9a-f-]{36})/)[1];
+  assert.match(await opened.innerText(), /nothing is revoked yet/);
+  assert.equal(await page.getByRole("button", { name: `Revoke ${kid}` }).count(), 1, "the key is still there to be revoked: nothing was revoked");
+  await snapshot("5e-key-revocation-requested");
+  const approvals = page.locator("fieldset").filter({ hasText: "Requests to revoke a platform key" });
+  await approvals.locator("select").selectOption(kid);
+  await approvals.locator("input").fill(requestId);
+  await page.getByRole("button", { name: "Cancel request" }).click();
+  await page.getByRole("status").filter({ hasText: "The request is cancelled." }).waitFor();
+
   step = "users screen";
   await page.getByRole("link", { name: "nav.users" }).or(page.getByRole("link", { name: "Users" })).first().click();
   await page.getByRole("cell", { name: OWNER }).first().waitFor();
