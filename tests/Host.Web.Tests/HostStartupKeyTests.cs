@@ -161,6 +161,25 @@ public sealed class HostStartupKeyTests
         Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
     }
 
+    /// <summary>An organization quota of 0, or one nobody could ever reach, would refuse every admin request or protect nothing; the web host does not start with either.</summary>
+    [Theory]
+    [Trait("FR", "FR-API-004")]
+    [Trait("AS", "AS-API-10")]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("1000001")]
+    [InlineData("many")]
+    public async Task A_web_host_refuses_an_organization_quota_out_of_bounds(string value)
+    {
+        var settings = Valid();
+        settings["Protocol__AdminRequestsPerOrganizationPerMinute"] = value;
+
+        var (exitCode, output) = await StartAsync(Web, settings);
+
+        Assert.True(exitCode is not null and not 0, $"the web host must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains("AdminRequestsPerOrganizationPerMinute", output, StringComparison.Ordinal);
+    }
+
     /// <summary>A period outside 1 to 3650 days would delete finished outbox rows or ended sessions at once, or never, without anyone knowing.</summary>
     [Theory]
     [Trait("FR", "FR-FND-010")]

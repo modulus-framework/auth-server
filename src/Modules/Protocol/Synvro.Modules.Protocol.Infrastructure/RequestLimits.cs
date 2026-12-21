@@ -17,7 +17,7 @@ namespace Synvro.Modules.Protocol.Infrastructure;
 /// reaches one counts, whatever becomes of it. Per organization; counted by <see cref="SharedRateLimiter"/>, so shared between instances, and half per instance without Valkey. A refused
 /// request is not audited, so a flood cannot grow the audit chain; it is counted in a metric, by limit and organization.
 /// </summary>
-public sealed partial class RequestLimits(SharedRateLimiter limiter, Microsoft.Extensions.Logging.ILogger<RequestLimits> logger)
+public sealed partial class RequestLimits(SharedRateLimiter limiter, ProtocolOptions options, Microsoft.Extensions.Logging.ILogger<RequestLimits> logger)
 {
     internal static readonly RateRule[] Token = [new(60, TimeSpan.FromMinutes(1))];
     internal static readonly RateRule[] Authorization = [new(120, TimeSpan.FromMinutes(1))];
@@ -64,6 +64,13 @@ public sealed partial class RequestLimits(SharedRateLimiter limiter, Microsoft.E
     /// <summary>The principal is the user or the client application the access token stands for, wherever it calls from.</summary>
     internal Task<RateDecision> AdminAsync(Guid organization, Guid principal, CancellationToken cancellationToken) =>
         AcquireAsync("admin", organization, principal.ToString("N"), Admin, cancellationToken);
+
+    /// <summary>
+    /// The organization's own quota on the admin API, all principals together (FR-API-004, AS-API-10; <see cref="ProtocolOptions.AdminOrganizationPerMinute"/>). Asked only after the principal's own
+    /// limit let the request through, so one principal that keeps asking over its limit cannot use up what the others have.
+    /// </summary>
+    internal Task<RateDecision> AdminOrganizationAsync(Guid organization, CancellationToken cancellationToken) =>
+        AcquireAsync("admin_organization", organization, "all", [new RateRule(options.AdminOrganizationPerMinute, TimeSpan.FromMinutes(1))], cancellationToken);
 
     private async Task<RateDecision> AcquireAsync(string limit, Guid organization, string who, RateRule[] rules, CancellationToken cancellationToken)
     {

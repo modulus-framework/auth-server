@@ -166,6 +166,9 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Ahead;
     }
 
+    /// <summary>The organization quota of the admin API in these tests: above the 600 of one principal, low enough to reach with two (AS-API-10). The product default is 3,000.</summary>
+    private const int AdminOrganizationQuota = 700;
+
     private readonly Clock _clock = new();
 
     /// <summary>When set, the lifetime of the access tokens issued from then on, whatever the product decided.</summary>
@@ -194,7 +197,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers>(_issuers);
                     s.AddSingleton<ISessionService>(_sessions);
                     s.AddSingleton<IUserProfileReader>(_profiles);
-                    s.AddProtocolModule(new ProtocolOptions(RequireHttps: false));
+                    s.AddProtocolModule(new ProtocolOptions(RequireHttps: false, AdminOrganizationPerMinute: AdminOrganizationQuota));
                     s.AddOpenIddict().AddServer(server => server.AddEventHandler<OpenIddict.Server.OpenIddictServerEvents.ProcessSignInContext>(handler => handler
                         .UseInlineHandler(context =>
                         {

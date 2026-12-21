@@ -18,7 +18,14 @@ namespace Synvro.Modules.Protocol.Infrastructure;
 /// <param name="RequireHttps">Production: true. Only tests (TestServer) turn it off.</param>
 /// <param name="RefreshTokenLifetime">Default 30 days.</param>
 /// <param name="AccessTokenLifetime">Default 10 minutes (plan section 5); per-application settings within ceilings come with FR-OID-005.</param>
-public sealed record ProtocolOptions(bool RequireHttps = true, TimeSpan? AccessTokenLifetime = null, TimeSpan? RefreshTokenLifetime = null);
+/// <summary>
+/// <paramref name="AdminOrganizationPerMinute"/>: admin API requests a minute for the whole organization, all principals together (FR-API-004, AS-API-10; 3,000 unless the operator sets
+/// <c>Protocol:AdminRequestsPerOrganizationPerMinute</c>, 1 to 1,000,000).
+/// </summary>
+public sealed record ProtocolOptions(bool RequireHttps = true, TimeSpan? AccessTokenLifetime = null, TimeSpan? RefreshTokenLifetime = null, int AdminOrganizationPerMinute = ProtocolOptions.DefaultAdminOrganizationPerMinute)
+{
+    public const int DefaultAdminOrganizationPerMinute = 3000;
+}
 
 public static class ProtocolExtensions
 {
@@ -31,6 +38,10 @@ public static class ProtocolExtensions
         services.AddSingleton(ProtocolPersonalData.Step);
         ArgumentNullException.ThrowIfNull(services);
         options ??= new ProtocolOptions();
+        if (options.AdminOrganizationPerMinute is < 1 or > 1_000_000)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Protocol:AdminRequestsPerOrganizationPerMinute must be between 1 and 1000000.");
+        }
         services.AddSingleton(options);
         services.AddAdminBearer();
         services.TryAddSingleton<IOrganizationKeyProvider, InMemoryOrganizationKeyProvider>();

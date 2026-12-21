@@ -174,9 +174,16 @@ public static class AdminBearer
                 return;
             }
 
-            // 600 requests a minute for one principal (AS-API-05), counted once the token is known to be good.
+            // 600 requests a minute for one principal (AS-API-05) and a quota for the organization (AS-API-10), counted once the token is known to be good.
             var organization = http.RequestServices.GetRequiredService<IOrganizationContextAccessor>().Current ?? throw new OrganizationContextMissingException();
-            var decision = await http.RequestServices.GetRequiredService<RequestLimits>().AdminAsync(organization.OrganizationId.Value, caller.UserId, http.RequestAborted);
+            var limits = http.RequestServices.GetRequiredService<RequestLimits>();
+            var decision = await limits.AdminAsync(organization.OrganizationId.Value, caller.UserId, http.RequestAborted);
+            // The organization's quota (AS-API-10) comes second: a request its principal's limit refused never reaches it.
+            if (decision.Allowed)
+            {
+                decision = await limits.AdminOrganizationAsync(organization.OrganizationId.Value, http.RequestAborted);
+            }
+
             if (!decision.Allowed)
             {
                 http.Response.Headers.RetryAfter = RequestLimits.RetryAfterSeconds(decision.RetryAfter);

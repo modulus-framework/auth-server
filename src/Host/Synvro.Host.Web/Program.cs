@@ -115,7 +115,10 @@ builder.Services.AddAuthPageRateLimit(
     builder.Configuration.GetValue("AuthFlows:PageRateLimit:BurstPermitLimit", AuthPageRateLimit.DefaultBurstPermits),
     TimeSpan.FromSeconds(builder.Configuration.GetValue("AuthFlows:PageRateLimit:BurstWindowSeconds", (int)AuthPageRateLimit.DefaultBurstWindow.TotalSeconds)));
 // HTTPS is required outside Development. `Protocol:RequireHttps=false` exists only for the development Compose stack, which has no TLS in front of it; never set it in production.
-builder.Services.AddProtocolModule(new ProtocolOptions(RequireHttps: builder.Configuration.GetValue("Protocol:RequireHttps", !builder.Environment.IsDevelopment())));
+// The organization's quota on the admin API, all principals together (FR-API-004, AS-API-10): 3,000 a minute unless set, 1 to 1,000,000; anything else stops the host.
+builder.Services.AddProtocolModule(new ProtocolOptions(
+    RequireHttps: builder.Configuration.GetValue("Protocol:RequireHttps", !builder.Environment.IsDevelopment()),
+    AdminOrganizationPerMinute: builder.Configuration.GetValue("Protocol:AdminRequestsPerOrganizationPerMinute", ProtocolOptions.DefaultAdminOrganizationPerMinute)));
 builder.Services.AddDeletionLogoutSigning(); // the Worker deletes accounts and has no key (AS-USR-54)
 
 // The outbox dispatcher runs here, in the one host that has every module's consumers: a message counts as dispatched when all consumers of its process succeeded, so consumers must not be split

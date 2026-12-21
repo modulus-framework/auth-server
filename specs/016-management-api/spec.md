@@ -47,6 +47,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-API-07 [FR-API-005] Given a receiver returning 500, when retries run, then exponential backoff is applied, then dead-letter with a manual replay option; a private-address target is refused.
 - AS-API-08 [FR-API-006] Given a feature flag toggled, when read through the API, then all instances observe the change within the cache TTL.
 - AS-API-09 [FR-API-007] Given a report request, when completed, then CSV and JSON downloads respect the requester's organization and permissions; PDF generation uses only an approved-license library.
+- AS-API-10 [FR-API-004] Given several principals of one organization whose requests together pass the organization's quota (3,000 a minute by default, setting `Protocol:AdminRequestsPerOrganizationPerMinute`, 1 to 1,000,000), when one more request arrives, then 429 `rate_limit.exceeded` with `Retry-After` and a metric increment with `limit="admin_organization"`, whichever principal sent it; another organization is not affected; a request refused by its own principal's limit is not counted against the organization.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.
@@ -66,6 +67,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ## 9. Open questions
 - PDF library (needed only for R1.1): **PDFsharp with MigraDoc** (MIT, to be verified at selection) is chosen; QuestPDF and AGPL libraries are excluded. R1 ships CSV and JSON only *(decided by owner delegation 2026-11-20)*.
+- **Decided 2026-12-21 (owner accepted the architect's recommendation), per-organization quota (FR-API-004, AS-API-10):** 3,000 admin API requests a minute per organization, counted after the token is accepted and after the principal's own 600, shared between instances in Valkey (half per instance without it, as every limit here); the Platform Organization has the same quota; the number is a setting so an operator can change it; 3,000 is the architect's default, not measured under load (NFR-PERF), and is five principals' worth of the per-principal limit.
 ## 10. BRS coverage
 | FR | BRS reference |
 |---|---|

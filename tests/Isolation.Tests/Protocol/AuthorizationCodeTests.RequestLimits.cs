@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.Extensions.DependencyInjection;
+using Synvro.Modules.Protocol.Infrastructure;
 
 namespace Synvro.Isolation.Tests.Protocol;
 
@@ -198,5 +200,91 @@ public sealed partial class AuthorizationCodeTests
         // Another principal at the same address still has theirs.
         var person = await AdminTokenAsync();
         Assert.True((await WithToken(Home, person).GetAsync("/admin/v1/ping")).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-004")]
+    [Trait("AS", "AS-API-10")]
+    public async Task Principals_together_cannot_pass_the_organization_quota_and_the_refusal_is_counted()
+    {
+        var refusals = new ConcurrentQueue<string>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, l) =>
+            {
+                if (instrument.Name == "synvro.rate_limit.refused.total")
+                {
+                    l.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            var labels = tags.ToArray().ToDictionary(t => t.Key, t => t.Value?.ToString());
+            for (var i = 0; i < value; i++)
+            {
+                refusals.Enqueue($"{labels["limit"]} {labels["organization"]}");
+            }
+        });
+        listener.Start();
+
+        var bot = await BotTokenAsync();
+        var person = await AdminTokenAsync();
+
+        // 400 and 300 are each far below one principal's 600 and together exactly the quota of these tests.
+        await SucceedAsync(() => AdminCall(Home, bot).GetAsync("/admin/v1/ping"), 400);
+        await SucceedAsync(() => AdminCall(Home, person).GetAsync("/admin/v1/ping"), 300);
+
+        // Neither principal is over its own limit, yet whoever asks next is refused, from any address.
+        await AssertTooManyAsync(await AdminCall(Home, bot).GetAsync("/admin/v1/ping"), "rate_limit.exceeded", "code");
+        await AssertTooManyAsync(await AdminCall(Elsewhere, person).GetAsync("/admin/v1/ping"), "rate_limit.exceeded", "code");
+        Assert.Contains($"admin_organization {OrgA}", refusals);
+        Assert.DoesNotContain($"admin {OrgA}", refusals);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-004")]
+    [Trait("AS", "AS-API-10")]
+    public async Task A_request_refused_for_its_own_principals_limit_is_not_counted_against_the_organization()
+    {
+        var bot = await BotTokenAsync();
+        var person = await AdminTokenAsync();
+
+        await SucceedAsync(() => AdminCall(Home, bot).GetAsync("/admin/v1/ping"), 600);
+        // One principal that keeps asking over its own limit must not use up what the others have.
+        for (var i = 0; i < 80; i++)
+        {
+            await AssertTooManyAsync(await AdminCall(Home, bot).GetAsync("/admin/v1/ping"), "rate_limit.exceeded", "code");
+        }
+
+        // 600 were counted, so exactly 100 of the quota are left for another principal.
+        await SucceedAsync(() => AdminCall(Home, person).GetAsync("/admin/v1/ping"), 100);
+        await AssertTooManyAsync(await AdminCall(Home, person).GetAsync("/admin/v1/ping"), "rate_limit.exceeded", "code");
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-004")]
+    [Trait("AS", "AS-API-10")]
+    public void The_quota_of_an_organization_is_3000_a_minute_unless_the_operator_sets_it()
+    {
+        Assert.Equal(3000, new ProtocolOptions().AdminOrganizationPerMinute);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ServiceCollection().AddProtocolModule(new ProtocolOptions(AdminOrganizationPerMinute: 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ServiceCollection().AddProtocolModule(new ProtocolOptions(AdminOrganizationPerMinute: 1_000_001)));
+    }
+
+    private async Task<string> BotTokenAsync()
+    {
+        var response = await JsonAsync(await From(Home).PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = "ops-bot", ["client_secret"] = "bot-secret", ["scope"] = "admin",
+        })));
+        return response.GetProperty("access_token").GetString()!;
+    }
+
+    private HttpClient AdminCall(string address, string token)
+    {
+        var client = From(address);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 }
