@@ -16,6 +16,10 @@ from pathlib import Path
 import compose_owner
 from compose_owner import OWNER, OWNER_PASSWORD, Browser, Failed, check, field, totp
 
+if os.name == "nt" and shutil.which("sh"):
+    # Git for Windows: its MSYS openssl (next to sh) leaves `-subj "/CN=..."` alone; the native one first on PATH would rewrite it as a path and internal-certs.sh would fail.
+    os.environ["PATH"] = str(Path(shutil.which("sh")).parent) + os.pathsep + os.environ["PATH"]
+
 ROOT = Path(__file__).resolve().parent.parent
 DIRECTORY = ROOT / "deploy" / "production"
 PROJECT = "synvro-production-check"
@@ -91,15 +95,15 @@ class Stack:
 
 def prepare(stack):
     work = stack.work
-    stack.run("sh", "generate-env.sh", str(stack.environment_file))
-    check(stack.run("sh", "generate-env.sh", str(stack.environment_file), fails=True).returncode != 0, "generate-env.sh must not overwrite an existing file")
+    stack.run("sh", "generate-env.sh", Path(stack.environment_file).as_posix())
+    check(stack.run("sh", "generate-env.sh", Path(stack.environment_file).as_posix(), fails=True).returncode != 0, "generate-env.sh must not overwrite an existing file")
     tls, backup, anchors, internal = (work / name for name in ("tls", "backup", "anchors", "internal-tls"))
     for directory in (tls, backup, anchors):
         directory.mkdir()
     stack.run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-keyout", str(tls / "tls.key"), "-out", str(tls / "tls.crt"),
               "-subj", "/CN=" + HOSTNAME, "-addext", f"subjectAltName=DNS:{HOSTNAME},DNS:*.{HOSTNAME},IP:127.0.0.1")
     os.chmod(tls / "tls.key", 0o644)
-    stack.run("sh", "internal-certs.sh", str(internal), HOSTNAME, "*." + HOSTNAME)
+    stack.run("sh", "internal-certs.sh", Path(internal).as_posix(), HOSTNAME, "*." + HOSTNAME)
     # The web instances and the worker run as uid 1654.
     stack.run(stack.cli, "run", "--rm", "--user", "root", "-v", f"{anchors}:/d", "docker.io/library/postgres:17-alpine", "chown", "1654:1654", "/d")
     stack.set(PLATFORM_HOSTNAME=HOSTNAME, PUBLIC_ORIGIN=f"https://{HOSTNAME}:{PORT}", HTTPS_PORT=f"127.0.0.1:{PORT}", HTTP_PORT="127.0.0.1:18081", TLS_DIR=tls, BACKUP_DIR=backup,
