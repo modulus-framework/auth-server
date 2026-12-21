@@ -39,6 +39,6 @@ Last updated **2026-12-20** (code at `8c08e79`).
 | [ ] | Password hashing tuned with `password-benchmark` and load-tested (G-32) |
 | [ ] | The full breached-password download on the real storage (G-34) |
 | [ ] | Load tests: per-request key query (G-45), audit search with a large trail (AS-AUD-05), outbox and session retention on large tables |
-| [ ] | Rollback and database failover rehearsal (plan approved, nothing run), and restoring one organization (G-44) |
+| [~] | **Partly done 2026-12-21: scenario A dry run (A1 to A3, A6: the previous images over the migrated database passed every check, one release pair, warm cache); A4, A5 and scenario B not run, they need your separate approval.** Rollback and database failover rehearsal (plan approved), and restoring one organization (G-44) |
 | [ ] | Back-channel logouts reaching a real relying party after a platform sign-out of a tenant; sign-in recovering after a client secret rotation |
 | [ ] | OIDF conformance (Basic OP), an exit gate of milestone M3; no run is recorded |

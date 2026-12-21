@@ -1,6 +1,6 @@
 # Execution plan: rehearse rollback after a bad release and PostgreSQL failover
 
-**Status:** **Plan approved by the owner on 2026-12-06 ("I accept your recommendation"): previous release = the last commit on `origin/main` before this branch; one machine accepted as R1 evidence with its limits written into the runbook; a dry run first. The destructive scenarios still need a separate approval after the dry run. Nothing has been run.** It answers gap G-44 ("no rollback or database failover has been rehearsed") and would let `runbooks/upgrade-rollback.md` and `runbooks/postgres-failover.md` drop "never rehearsed".
+**Status:** **Plan approved by the owner on 2026-12-06 ("I accept your recommendation"): previous release = the last commit on `origin/main` before this branch; one machine accepted as R1 evidence with its limits written into the runbook; a dry run first. The destructive scenarios still need a separate approval after the dry run. Scenario A steps A1 to A3 and A6 were run once as the dry run on 2026-12-21 (see `rehearsals/2026-12-21-scenario-A-dry-run.md`); A4, A5 and scenario B have not been run.** It answers gap G-44 ("no rollback or database failover has been rehearsed") and would let `runbooks/upgrade-rollback.md` and `runbooks/postgres-failover.md` drop "never rehearsed".
 
 ## 0. What can and cannot be shown
 | Question | Can the rehearsal answer it? |
