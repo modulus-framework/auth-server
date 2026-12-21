@@ -73,4 +73,4 @@ Open: per-organization policies (FR-SES-002), concurrent-session limit with `blo
 
 **Note (2026-12-17, FR-SES-013).** The sign-out gate compares whole seconds, so tokens of a sign-in made in the very second of the sign-out stay valid. Closing it was tried and reverted: it refused a person signing in again at once (AS-SES-25). For the owner.
 
-**Slice (2026-12-20): ended sessions are deleted after 30 days (FR-FND-010, AS-SES-32).** Module migration `0006`; the job is module 000's.
+**Slice (2026-12-20): ended sessions are deleted after 30 days (FR-SES-014, FR-FND-010, AS-SES-32).** Module migration `0006`; the job is module 000's.
