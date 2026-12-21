@@ -26,7 +26,7 @@ Last updated **2026-12-20** (code at `8c08e79`).
 
 | Done | Check | How |
 |---|---|---|
-| [ ] | A **green CI run**. None has been seen; the repository is private and `gh` is not installed | push, then read the run or paste the failing job's log |
+| [x] | **Done 2026-12-21: the owner reported the CI run green after the push of `457ebf8`. Reported, not read from the run: the job list, its duration and whether every step ran (the OpenAPI step needs a pull request) are not recorded here.** A **green CI run**. None had been seen; the repository is private and `gh` is not installed | push, then read the run or paste the failing job's log |
 | [ ] | The OpenAPI breaking-change step on a pull request | open a pull request |
 
 ## 3. Needs a real server, store or operator
