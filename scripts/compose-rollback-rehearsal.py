@@ -9,7 +9,10 @@ A6  the seconds from "decision" to "healthy" for A2 and A3.
 INCOMPATIBLE=1 runs A4 instead: the same A1 to A3, but "the current tree" is a throwaway worktree of the current commit in which migration sessions/0099 renames the column `sessions.sessions.amr` to `amr_v2` and
 the queries that name it (PostgresSessionStore, SessionsPersonalData) are changed to match, so the new release works and the previous images, which read `amr`, cannot. (No column that the previous release
 reads and the current one does not exists in the 75fbd6d..HEAD range, so the incompatibility is made in the copy.) The result of A3 is then expected to be a failure, and is recorded as such.
-Not in this script (separate approval, plan section 3): A5 the point-in-time restore. No base backup is taken here: nothing is restored.
+RESTORE=1 runs A5 instead of A3 (combine with INCOMPATIBLE=1 for the case the runbook sends to the restore): PostgreSQL of the project archives its WAL (an overlay written by this script), a base backup and a
+recovery time are taken after A1, the upgrade A2 is made, then web, worker and database are stopped, the database volume is destroyed and restored with scripts/ops/restore.sh to the recovery time, and the previous
+release is started over it. Expected: what was written after the recovery time is gone and the previous release works fully. What it does not cover: OpenBao is not restored (the development one stays; the
+real drill is scripts/compose-restore-check.py) and the Valkey volume is kept: OpenBao is never stopped, so it still holds the keys written after the recovery time, which the restored database does not list.
 
 Checks at each step: readiness (and what it says of migrations), sign-in with the authenticator and the token exchange, a machine client's token, the admin API key list, a signing key rotation, audit:verify.
 Isolation (plan section 1): its own project `synvro-rehearsal-a-<time>`; refuses to start if a container or volume of the projects `synvro`, `synvro-production` or `synvro-production-check` exists or the web port is
@@ -28,7 +31,9 @@ CLI = COMPOSE[0]
 PREVIOUS = os.environ.get("PREVIOUS", "75fbd6d")
 STAMP = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
 INCOMPATIBLE = os.environ.get("INCOMPATIBLE") == "1"  # A4: the upgrade is a throwaway copy of the current commit with a migration the previous release cannot work with
-PROJECT = f"synvro-rehearsal-a{'4' if INCOMPATIBLE else ''}-{STAMP}"
+RESTORE = os.environ.get("RESTORE") == "1"  # A5: instead of A3, restore the database to just before the upgrade and start the previous release over it
+PROJECT = f"synvro-rehearsal-a{'4' if INCOMPATIBLE else ''}{'5' if RESTORE else ''}-{STAMP}"
+OVERLAY = []  # A5: the path of the Compose file that archives the database's WAL
 FORBIDDEN = {"synvro", "synvro-production", "synvro-production-check"}
 ENVIRONMENT = ROOT / "deploy" / "compose" / ".env"
 LAST_STEP = [0]
@@ -60,7 +65,8 @@ def refuse_if_unsafe(port):
 
 def compose_in(tree, *arguments, **options):
     directory = tree / "deploy" / "compose"
-    return run(*COMPOSE, "-p", PROJECT, "--env-file", str(ENVIRONMENT), "-f", str(directory / "compose.yaml"), *arguments, cwd=directory, **options)
+    overlay = ["-f", OVERLAY[0]] if OVERLAY else []
+    return run(*COMPOSE, "-p", PROJECT, "--env-file", str(ENVIRONMENT), "-f", str(directory / "compose.yaml"), *overlay, *arguments, cwd=directory, **options)
 
 
 def container(service):
@@ -220,6 +226,13 @@ def scenario(previous_tree, current_tree, base, port):
     report["A1 previous release"] = checks(base, key, organization, machine, "A1")
     show("A1 previous release " + PREVIOUS, report["A1 previous release"])
     check(all(ok for _, ok, _ in report["A1 previous release"]), "the previous release must pass its own checks before anything is upgraded")
+    if RESTORE:
+        base_backup = run(CLI, "exec", "-u", "postgres", "-e", "BACKUP_DIR=/backup", "-e", "PGUSER=synvro_migrator", container("postgres"), "sh", "/ops/backup.sh", "postgres").stdout.strip().splitlines()[-1]
+        time.sleep(2)
+        until = sql("select to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
+        audit_at_target = sql("select count(*) from audit.audit_events")
+        time.sleep(2)
+        print(f"A5 base backup {base_backup}; recovery time {until}, {audit_at_target} audit events")
 
     # A2: the current tree over the same volumes.
     started = time.time()
@@ -234,6 +247,14 @@ def scenario(previous_tree, current_tree, base, port):
     report["A2 upgraded release"] = checks(base, key, organization, machine, "A2")
     show(f"A2 current tree; migrations applied by the upgrade: {', '.join(added) or 'none'}", report["A2 upgraded release"])
     check(all(ok for _, ok, _ in report["A2 upgraded release"]), "the upgraded release must pass the same checks")
+
+    if RESTORE:
+        key_list_a2 = next(detail for name, ok, detail in report["A2 upgraded release"] if name == "admin API: key list")
+        restore_scenario(previous_tree, current_tree, base, key, organization, machine, base_backup, until, before, audit_at_target, report, timings, key_list_a2)
+        print("\nA6 seconds from decision to healthy")
+        for name, seconds in timings.items():
+            print(f"  {seconds:6.0f} s  {name}")
+        return report, added
 
     # A3: the previous images over the migrated schema, the migrator not run.
     started = time.time()
@@ -264,6 +285,52 @@ def scenario(previous_tree, current_tree, base, port):
     return report, added
 
 
+def write_overlay(directory):
+    """A5: WAL archiving for the project's PostgreSQL only, like deploy/compose/compose.backup.yaml, which also changes OpenBao and is not used here."""
+    ops = (ROOT / "scripts" / "ops").as_posix()
+    path = Path(directory) / "archive.yaml"
+    path.write_text(f"""services:
+  postgres:
+    entrypoint: ["sh", "-c", "mkdir -p /backup/wal /backup/base && chown postgres:postgres /backup/wal /backup/base && exec docker-entrypoint.sh \\"$$0\\" \\"$$@\\""]
+    command: ["postgres", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=240", "-c", "archive_command=sh /ops/archive-wal.sh \\"%p\\" \\"%f\\" /backup/wal"]
+    volumes:
+      - backups:/backup
+      - {ops}:/ops:ro
+volumes:
+  backups:
+""", encoding="utf-8")
+    return path.as_posix()
+
+
+def restore_scenario(previous_tree, current_tree, base, key, organization, machine, base_backup, until, before, audit_at_target, report, timings, key_list_a2):
+    """A5: after the upgrade, destroy the database and restore it to `until`, then start the previous release."""
+    segment = sql("select pg_walfile_name(pg_switch_wal())")
+    wait("the WAL segment in the archive", lambda: sql(f"select coalesce(last_archived_wal >= '{segment}', false) from pg_stat_archiver") == "t", 120)
+    audit_now = sql("select count(*) from audit.audit_events")
+    check(int(audit_now) > int(audit_at_target), "the upgrade must have written audit events after the recovery time, or A5 proves nothing")
+    started = time.time()
+    # Only web, worker and the database go: the development OpenBao keeps its data in memory, so taking it down would lose every key (it stands for an OpenBao that survived; the full drill is compose-restore-check.py).
+    compose_in(current_tree, "stop", "web", "worker", "postgres")
+    compose_in(current_tree, "rm", "-f", "web", "worker", "postgres")
+    run(CLI, "volume", "rm", f"{PROJECT}_pgdata")
+    print(f"\nA5 destroyed the database volume; restoring to {until} (audit events {audit_now} before, {audit_at_target} at the recovery time)")
+    compose_in(previous_tree, "run", "--rm", "--no-deps", "--user", "root", "--entrypoint", "sh", "postgres", "-c",
+               f"mkdir -p /var/lib/postgresql/data && chown postgres:postgres /var/lib/postgresql/data && su postgres -c \"sh /ops/restore.sh postgres '{base_backup}' /backup/wal /var/lib/postgresql/data '{until}'\"")
+    compose_in(previous_tree, "up", "-d", "--build")
+    wait("the end of recovery", lambda: sql("select pg_is_in_recovery()") == "f", 180)
+    wait("the previous release to be ready", lambda: '"status":"up"' in Browser(base).request("/health/ready")[2], 180)
+    timings["A5 restore to the recovery time, previous release started and ready"] = time.time() - started
+    restored = sql("select count(*) from audit.audit_events")
+    check(restored == audit_at_target, f"after the restore the database must hold the audit events of the recovery time ({audit_at_target}), it holds {restored}")
+    check(set(sql("select id from core.schema_migrations").split()) == before, "the restored database must have exactly the migrations of the previous release")
+    print(f"A5 restored database: {restored} audit events (the recovery time's), the migrations of the previous release; the data written by the upgrade is gone, as expected")
+    results = checks(base, key, organization, machine, "A5")
+    listed = [detail for name, ok, detail in results if name == "admin API: key list"]
+    outcome(results, "keys written after the recovery time are gone", lambda: check(listed and listed[0] == key_list_a2, f"key list {listed} is not the one of the recovery time ({key_list_a2})") or listed[0])
+    report["A5 restored, previous release"] = results
+    show("A5 previous release over the restored database", results)
+
+
 def make_incompatible(tree):
     """A4: in a throwaway worktree, rename sessions.sessions.amr and the queries that name it. Nothing of this is committed."""
     sql_dir = tree / "src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Migrations/Sql"
@@ -291,8 +358,11 @@ def main():
     previous_tree = Path(tempfile.mkdtemp(prefix="synvro-previous-"))
     incompatible_tree = Path(tempfile.mkdtemp(prefix="synvro-incompatible-")) if INCOMPATIBLE else None
     worktree = False
+    overlay_directory = tempfile.mkdtemp(prefix="synvro-overlay-")
     try:
         refuse_if_unsafe(port)
+        if RESTORE:
+            OVERLAY.append(write_overlay(overlay_directory))
         run("git", "-C", str(ROOT), "worktree", "add", "--detach", str(previous_tree), PREVIOUS)
         worktree = True
         commit = run("git", "-C", str(previous_tree), "rev-parse", "--short", "HEAD").stdout.strip()
@@ -304,19 +374,20 @@ def main():
             print(f"A4: throwaway copy of {current}; renamed amr in {make_incompatible(incompatible_tree)} query lines and added migration 0099")
             current_tree = incompatible_tree
         scenario(previous_tree, current_tree, f"http://127.0.0.1:{port}", port)
-        print("\nOK: the rehearsal ran A1 to A3" + (" with an incompatible migration (A4)" if INCOMPATIBLE else " (dry run)") + "; read the A3 results above, they are the findings")
+        print("\nOK: the rehearsal ran " + ("A1, A2 and A5" if RESTORE else "A1 to A3") + (" with an incompatible migration (A4)" if INCOMPATIBLE else " (dry run)") + "; read the A3 results above, they are the findings")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
         return 1
     finally:
         if os.environ.get("KEEP") != "1":
-            run(*COMPOSE, "-p", PROJECT, "--env-file", str(ENVIRONMENT), "-f", str(ROOT / "deploy" / "compose" / "compose.yaml"), "down", "-v", cwd=ROOT / "deploy" / "compose", fails=True)
+            run(*COMPOSE, "-p", PROJECT, "--env-file", str(ENVIRONMENT), "-f", str(ROOT / "deploy" / "compose" / "compose.yaml"), *(["-f", OVERLAY[0]] if OVERLAY else []), "down", "-v", cwd=ROOT / "deploy" / "compose", fails=True)
             containers, volumes = project_things(PROJECT)
             print(f"left behind in {PROJECT}: containers {containers or 'none'}, volumes {volumes or 'none'}")
             if worktree:
                 run("git", "-C", str(ROOT), "worktree", "remove", "--force", str(previous_tree), fails=True)
             shutil.rmtree(previous_tree, ignore_errors=True)
+            shutil.rmtree(overlay_directory, ignore_errors=True)
             if incompatible_tree:
                 run("git", "-C", str(ROOT), "worktree", "remove", "--force", str(incompatible_tree), fails=True)
                 shutil.rmtree(incompatible_tree, ignore_errors=True)
