@@ -6,7 +6,10 @@ A2  the CURRENT tree is built and started on the same volumes: its migrator runs
 A3  the images of the PREVIOUS release are started again over the migrated database, with no migrator run (the runbook's first rollback path, `up --no-deps web worker`). Every check is run and its result
     recorded, pass or fail: a failure here is a finding for the runbook, not a failure of the rehearsal.
 A6  the seconds from "decision" to "healthy" for A2 and A3.
-Not in this script (separate approval, plan section 3): A4 an incompatible migration, A5 the point-in-time restore. No base backup is taken here: nothing is restored.
+INCOMPATIBLE=1 runs A4 instead: the same A1 to A3, but "the current tree" is a throwaway worktree of the current commit in which migration sessions/0099 renames the column `sessions.sessions.amr` to `amr_v2` and
+the queries that name it (PostgresSessionStore, SessionsPersonalData) are changed to match, so the new release works and the previous images, which read `amr`, cannot. (No column that the previous release
+reads and the current one does not exists in the 75fbd6d..HEAD range, so the incompatibility is made in the copy.) The result of A3 is then expected to be a failure, and is recorded as such.
+Not in this script (separate approval, plan section 3): A5 the point-in-time restore. No base backup is taken here: nothing is restored.
 
 Checks at each step: readiness (and what it says of migrations), sign-in with the authenticator and the token exchange, a machine client's token, the admin API key list, a signing key rotation, audit:verify.
 Isolation (plan section 1): its own project `synvro-rehearsal-a-<time>`; refuses to start if a container or volume of the projects `synvro`, `synvro-production` or `synvro-production-check` exists or the web port is
@@ -24,7 +27,8 @@ COMPOSE = shlex.split(os.environ.get("COMPOSE", "docker compose"))
 CLI = COMPOSE[0]
 PREVIOUS = os.environ.get("PREVIOUS", "75fbd6d")
 STAMP = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-PROJECT = f"synvro-rehearsal-a-{STAMP}"
+INCOMPATIBLE = os.environ.get("INCOMPATIBLE") == "1"  # A4: the upgrade is a throwaway copy of the current commit with a migration the previous release cannot work with
+PROJECT = f"synvro-rehearsal-a{'4' if INCOMPATIBLE else ''}-{STAMP}"
 FORBIDDEN = {"synvro", "synvro-production", "synvro-production-check"}
 ENVIRONMENT = ROOT / "deploy" / "compose" / ".env"
 LAST_STEP = [0]
@@ -60,7 +64,7 @@ def compose_in(tree, *arguments, **options):
 
 
 def container(service):
-    names = run(CLI, "ps", "--filter", f"label=com.docker.compose.project={PROJECT}", "--filter", f"label=com.docker.compose.service={service}", "--format", "{{.Names}}").stdout.split()
+    names = run(CLI, "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}", "--filter", f"label=com.docker.compose.service={service}", "--format", "{{.Names}}").stdout.split()
     check(names, f"no container for {service} in {PROJECT}")
     return names[0]
 
@@ -190,7 +194,7 @@ def show(step, results):
         print(f"  {'PASS' if ok else 'FAIL'}  {name}: {detail}")
 
 
-def scenario(previous_tree, base, port):
+def scenario(previous_tree, current_tree, base, port):
     timings, report = {}, {}
     migrations = lambda: set(sql("select id from core.schema_migrations").split())
 
@@ -219,7 +223,7 @@ def scenario(previous_tree, base, port):
 
     # A2: the current tree over the same volumes.
     started = time.time()
-    compose_in(ROOT, "up", "-d", "--build")
+    compose_in(current_tree, "up", "-d", "--build")
     wait("the new release to be ready", lambda: '"status":"up"' in Browser(base).request("/health/ready")[2])
     timings["A2 upgrade: build, migrate, replace web and worker, ready"] = time.time() - started
     after = migrations()
@@ -260,12 +264,32 @@ def scenario(previous_tree, base, port):
     return report, added
 
 
+def make_incompatible(tree):
+    """A4: in a throwaway worktree, rename sessions.sessions.amr and the queries that name it. Nothing of this is committed."""
+    sql_dir = tree / "src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Migrations/Sql"
+    (sql_dir / "0099_rehearsal_incompatible.sql").write_text("-- Throwaway migration of the A4 rehearsal: the previous release reads amr.\nALTER TABLE sessions.sessions RENAME COLUMN amr TO amr_v2;\n", encoding="utf-8")
+    changed = 0
+    for name, only_lines in (("PostgresSessionStore.cs", None), ("SessionsPersonalData.cs", None)):
+        path = tree / "src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure" / name
+        text = path.read_text(encoding="utf-8")
+        lines = []
+        for line in text.split("\n"):
+            if re.search(r"(SELECT|INSERT INTO)", line) and re.search(r"(?<![@\"])\bamr\b(?!\")", line):
+                line = re.sub(r"(?<![@\"])\bamr\b(?!\")", "amr_v2", line)
+                changed += 1
+            lines.append(line)
+        path.write_text("\n".join(lines), encoding="utf-8")
+    check(changed >= 4, f"expected to rename amr in at least 4 query lines of the copy, changed {changed}")
+    return changed
+
+
 def main():
     check(ENVIRONMENT.exists(), f"{ENVIRONMENT} must exist (copy .env.example)")
     settings = dict(line.split("=", 1) for line in ENVIRONMENT.read_text().splitlines() if "=" in line and not line.startswith("#"))
     port = settings.get("SYNVRO_WEB_PORT", "18080")
     os.environ["ADMIN_SIGN_IN_REDIRECT_URI"] = CALLBACK
     previous_tree = Path(tempfile.mkdtemp(prefix="synvro-previous-"))
+    incompatible_tree = Path(tempfile.mkdtemp(prefix="synvro-incompatible-")) if INCOMPATIBLE else None
     worktree = False
     try:
         refuse_if_unsafe(port)
@@ -274,8 +298,13 @@ def main():
         commit = run("git", "-C", str(previous_tree), "rev-parse", "--short", "HEAD").stdout.strip()
         current = run("git", "-C", str(ROOT), "rev-parse", "--short", "HEAD").stdout.strip()
         print(f"project {PROJECT}; previous release {commit}; current tree {current} (uncommitted changes in it are part of it)")
-        scenario(previous_tree, f"http://127.0.0.1:{port}", port)
-        print("\nOK: the dry run of scenario A ran A1 to A3; read the A3 results above, they are the findings")
+        current_tree = ROOT
+        if INCOMPATIBLE:
+            run("git", "-C", str(ROOT), "worktree", "add", "--detach", str(incompatible_tree), "HEAD")
+            print(f"A4: throwaway copy of {current}; renamed amr in {make_incompatible(incompatible_tree)} query lines and added migration 0099")
+            current_tree = incompatible_tree
+        scenario(previous_tree, current_tree, f"http://127.0.0.1:{port}", port)
+        print("\nOK: the rehearsal ran A1 to A3" + (" with an incompatible migration (A4)" if INCOMPATIBLE else " (dry run)") + "; read the A3 results above, they are the findings")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
@@ -288,6 +317,9 @@ def main():
             if worktree:
                 run("git", "-C", str(ROOT), "worktree", "remove", "--force", str(previous_tree), fails=True)
             shutil.rmtree(previous_tree, ignore_errors=True)
+            if incompatible_tree:
+                run("git", "-C", str(ROOT), "worktree", "remove", "--force", str(incompatible_tree), fails=True)
+                shutil.rmtree(incompatible_tree, ignore_errors=True)
 
 
 if __name__ == "__main__":
