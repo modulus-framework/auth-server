@@ -161,6 +161,26 @@ public sealed class HostStartupKeyTests
         Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
     }
 
+    /// <summary>A period outside 1 to 3650 days would delete finished outbox rows or ended sessions at once, or never, without anyone knowing.</summary>
+    [Theory]
+    [Trait("FR", "FR-FND-010")]
+    [InlineData("Retention__OutboxDays", "0")]
+    [InlineData("Retention__OutboxDays", "3651")]
+    [InlineData("Retention__OutboxDays", "thirty")]
+    [InlineData("Retention__EndedSessionDays", "0")]
+    [InlineData("Retention__EndedSessionDays", "3651")]
+    [InlineData("Retention__EndedSessionDays", "thirty")]
+    public async Task A_worker_whose_operational_retention_period_is_out_of_bounds_does_not_start(string setting, string value)
+    {
+        var settings = Valid();
+        settings[setting] = value;
+
+        var (exitCode, output) = await StartAsync(Worker, settings);
+
+        Assert.True(exitCode is not null and not 0, $"the worker must exit with an error, exit code: {(object?)exitCode ?? "still running"}\n{output}");
+        Assert.Contains(setting.Split("__")[^1], output, StringComparison.Ordinal);
+    }
+
     [Theory]
     [Trait("FR", "FR-USR-003")]
     [InlineData("Passwords__Argon2__MemoryKiB", "19455")]
