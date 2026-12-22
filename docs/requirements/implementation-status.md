@@ -53,6 +53,8 @@
 - OpenIddict 7.9.0 is customised in `ResourceAudiences.cs` (Protocol.Infrastructure): `AuthorizeIntrospectingParty` **replaces** `Introspection.ValidateAuthorizedParty`, and the audience is set as OpenIddict *resources* after `RestoreInternalClaims`. **Compare both on every OpenIddict upgrade.**
 - A new audited command needs a case in `tests/Host.Web.Tests/AuditTargetTests.cs`; a new table needs seed rows in `tests/Isolation.Tests/ErasureDataTests.Seed.cs` and an erasure step.
 
+**2026-12-22, introspection of a refresh token past its session's lifetime (G-27, AS-SES-19).** It said `active` while exchanging the token was refused; a validation handler now refuses such a refresh token everywhere it is validated (access tokens are untouched: they were issued with the time left as their lifetime). New test fails without the handler (checked by removing its registration); Isolation Protocol tests 148 pass. Not run: the rest of the solution, Compose checks, CI.
+
 **2026-12-19, refresh-token reuse ends every token family of the session (FR-OID-007, AS-OID-04, G-27).** Another application's tokens from the same session stayed active after a detected reuse; they are revoked now and the application gets a logout notice.
 
 **2026-12-19, applications are told when a deleted person's session ends (AS-USR-54, G-46).** The Worker records live sessions while deleting; the web host signs the logout tokens. The Worker gets no key. Upgrading needs the migrator (protocol `0009`). Verified: all .NET tests (Isolation 968, run on its own) and `compose-account-check.py`; web tests and the browser check not re-run (no web change).

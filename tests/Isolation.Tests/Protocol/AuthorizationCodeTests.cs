@@ -745,6 +745,22 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
         Assert.False(await IsActiveAsync(refresh));
     }
 
+    // G-27: exchanging such a refresh token was refused already; introspection must say so too, so an API that asks about it is not told "active".
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-19")]
+    public async Task Introspection_is_inactive_for_a_refresh_token_whose_sign_in_is_past_its_lifetime()
+    {
+        var (access, refresh) = await WebTokensAsync();
+        Assert.True(await IsActiveAsync(refresh));
+
+        _sessions.PastItsLifetime = true;
+
+        Assert.False(await IsActiveAsync(refresh));
+        // The access token was issued with the time left of the session as its lifetime, so it ends by itself; nothing changes for it here.
+        Assert.True(await IsActiveAsync(access));
+    }
+
     [Fact]
     [Trait("FR", "FR-OID-003")]
     [Trait("AS", "AS-OID-05")]

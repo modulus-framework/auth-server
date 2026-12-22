@@ -369,3 +369,33 @@ public sealed class SignOutGateOnTokens(IOrganizationContextAccessor context, IS
         }
     }
 }
+
+/// <summary>
+/// FR-SES-002, AS-SES-19 (G-27): a refresh token whose sign-in session is past the organization's session lifetime is refused where it is validated, so introspection says "inactive" as the
+/// refresh grant already refuses it. Access tokens are not touched: they were issued with the time left of the session as their lifetime and end by themselves. A refresh token whose
+/// session cannot be found is refused, as at issue.
+/// </summary>
+public sealed class SessionLifetimeGateOnRefreshTokens(IOrganizationContextAccessor context, IServiceProvider services, Stores.ProtocolDbContext db) : IOpenIddictServerHandler<ValidateTokenContext>
+{
+    /// <summary>Right after <see cref="SignOutGateOnTokens"/>, before OpenIddict's own entry check.</summary>
+    public const int Order = SignOutGateOnTokens.Order + 1;
+
+    public async ValueTask HandleAsync(ValidateTokenContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        if (handlerContext.IsRejected || handlerContext.Principal is not { } principal
+            || principal.GetTokenType() is not TokenTypeIdentifiers.RefreshToken
+            || !Guid.TryParse(principal.GetAuthorizationId(), out var authorizationId)
+            || context.Current is not { } current
+            || services.GetService(typeof(ISessionService)) is not ISessionService sessions)
+        {
+            return;
+        }
+
+        var sessionId = await db.Set<Stores.OidcAuthorization>().Where(a => a.Id == authorizationId).Select(a => a.SessionId).SingleOrDefaultAsync(handlerContext.CancellationToken);
+        if (sessionId is not { } session || !await sessions.IsWithinLifetimeAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken))
+        {
+            handlerContext.Reject(Errors.InvalidToken, "The sign-in this token belongs to has passed its lifetime.");
+        }
+    }
+}
