@@ -284,8 +284,10 @@ def scenario(previous_tree, current_tree, base, port):
     print(f"\nimage ids  A1 {image_a1}\n           A2 {image_a2}\n           A3 {image_a3}")
     check(all(image_a3[s] != image_a2[s] for s in image_a2), "the rollback must replace the web and worker images, or A3 proves nothing")
     time.sleep(20)  # the current worker logs event 110 within seconds of its start
-    check(not worker_logged_retention(), "the rolled-back worker logged event 110, which only the current release has: A3 would not be running the previous code")
-    print("A3 runs the previous code: the worker has no retention job (no event 110, which the upgraded worker logged); " + ", ".join(f"{s} {'same image as A1' if image_a3[s] == image_a1[s] else 'a different image from A1 and A2 (rebuilt)'}" for s in image_a3))
+    # The same image ids as A1 prove the previous code. Event 110 proves it only for a previous release older than the retention job (the default, 75fbd6d); a later one has it too.
+    same_as_a1 = all(image_a3[s] == image_a1[s] for s in image_a1)
+    check(same_as_a1 or not worker_logged_retention(), "the rolled-back worker logged event 110, which only the current release has: A3 would not be running the previous code")
+    print("A3 runs the previous code: " + ("the images are those of A1; " if same_as_a1 else "the worker has no retention job (no event 110, which the upgraded worker logged); ") + ", ".join(f"{s} {'same image as A1' if image_a3[s] == image_a1[s] else 'a different image from A1 and A2 (rebuilt)'}" for s in image_a3))
     report["A3 rolled-back release"] = checks(base, key, organization, machine, "A3")
     show("A3 previous images over the upgraded database, no migrator run", report["A3 rolled-back release"])
     for service in ("web", "worker"):
