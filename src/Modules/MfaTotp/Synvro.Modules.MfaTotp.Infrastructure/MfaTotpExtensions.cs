@@ -25,6 +25,10 @@ public static partial class MfaTotpExtensions
         services.AddScoped<IMfaService, MfaService>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<ResetUserMfaCommand, MfaResetDto>, ResetUserMfaHandler>();
         services.AddMfaHistory();
+        // FR-MFA-008: TOTP and recovery codes are delivered through the authenticator contract; a later method adds itself the same way.
+        services.AddScoped<IAuthenticator, TotpAuthenticator>();
+        services.AddScoped<IAuthenticator, RecoveryCodeAuthenticator>();
+        services.AddScoped<IAuthenticatorRegistry, AuthenticatorRegistry>();
         return services;
     }
 
