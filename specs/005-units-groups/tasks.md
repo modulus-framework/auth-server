@@ -3,7 +3,7 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.UnitsGroups.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [~] T001 (Domain project only, 2026-12-22; the others are added with the code that needs them) Create module projects `Synvro.Modules.UnitsGroups.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
 - [ ] T002 Add schema `units` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
 - [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
@@ -12,8 +12,8 @@
 - [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [ ] T006 [P] Test: AS-ORG-01, AS-ORG-02, AS-ORG-08 `[FR-ORG-001]`. *Done-check:* tests exist, tagged `FR=FR-ORG-001`, and fail for the right reason
-- [ ] T007 Implement `FR-ORG-001`: CRUD units with parent hierarchy (max depth 5 **(proposed)**, acyclic), status, unit administrators. *Done-check:* `dotnet test --filter "FR=FR-ORG-001"` green
+- [~] T006 (AS-ORG-01 as domain tests; AS-ORG-02 and AS-ORG-08 need the API) [P] Test: AS-ORG-01, AS-ORG-02, AS-ORG-08 `[FR-ORG-001]`. *Done-check:* tests exist, tagged `FR=FR-ORG-001`, and fail for the right reason
+- [~] T007 (domain rules only) Implement `FR-ORG-001`: CRUD units with parent hierarchy (max depth 5 **(proposed)**, acyclic), status, unit administrators. *Done-check:* `dotnet test --filter "FR=FR-ORG-001"` green
 - [ ] T008 [P] Test: AS-ORG-03, AS-ORG-04 `[FR-ORG-002]`. *Done-check:* tests exist, tagged `FR=FR-ORG-002`, and fail for the right reason
 - [ ] T009 Implement `FR-ORG-002`: Membership with roles, invitations (email, single-use, expiring, bound to email), removal. A user may belon... *Done-check:* `dotnet test --filter "FR=FR-ORG-002"` green
 - [ ] T010 [P] Test: AS-ORG-05 `[FR-ORG-003]`. *Done-check:* tests exist, tagged `FR=FR-ORG-003`, and fail for the right reason
@@ -29,3 +29,6 @@
 - [ ] T018 Extend redaction canary corpus; verify audit and metrics for every privileged command
 - [ ] T019 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T020 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+## Slice notes
+**2026-12-22, first slice (owner: "choose for me", unit tree rules).** `Synvro.Modules.UnitsGroups.Domain` and `tests/UnitsGroups.Tests` (11 tests, FR-ORG-001, AS-ORG-01): the `Unit` value (root is level 1, path of ids, name trimmed to 1 to 100 characters without control characters), create root and child, move under another unit or to the root (a cycle is refused, the deepest level of the moved subtree must stay at or above 5), rename, disable and enable (nothing is added or moved below a disabled unit). **Decided, the spec said "proposed":** maximum depth 5 stays. Error codes: `unit.too_deep`, `unit.cycle`, `unit.disabled`, `unit.name_invalid`. **Not built:** the schema and migration, store, commands and audit, the API and its isolation tests, unit administrators, deletion strategies (AS-ORG-08), and everything of FR-ORG-002 to 005.
