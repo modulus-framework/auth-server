@@ -20,9 +20,22 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal("1", await OpenSessionsAsync(userId));
         Assert.NotNull(first.Cookie("__Host-synvro_session"));
 
+        var firstId = Guid.Parse(await ScalarAsync("SELECT id FROM sessions.sessions WHERE organization_id = @o AND user_id = @u AND revoked_at IS NULL", ("o", OrgA), ("u", userId)));
         var (_, second) = await SignInAsync(clientId, username, Pkce().Challenge);
 
         Assert.Equal("1", await OpenSessionsAsync(userId)); // the first ended, the second is the one
+        // The eviction is on the record, written in the transaction that ended the session (FR-SES-002, Constitution V): the system ended it, and nobody else's session is named.
+        var recorded = "0";
+        for (var attempt = 0; attempt < 50 && recorded == "0"; attempt++)
+        {
+            recorded = await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'session.revoke' AND target_id = @t AND actor_type = 'system'", ("o", OrgA), ("t", firstId.ToString()));
+            if (recorded == "0")
+            {
+                await Task.Delay(100);
+            }
+        }
+
+        Assert.Equal("1", recorded);
         Assert.NotNull(second.Cookie("__Host-synvro_session"));
         // The first browser is sent to the login again.
         Assert.StartsWith("/auth/login", (await first.GetAsync(AuthorizeUrl(clientId, Pkce().Challenge))).Headers.Location!.OriginalString, StringComparison.Ordinal);
