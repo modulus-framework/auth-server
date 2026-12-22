@@ -4,7 +4,7 @@
 
 As a command, `python3 compose_owner.py <base-url>` signs the first owner in (first sign-in only, because it enrols) and prints the access token. Standard library only.
 """
-import base64, hashlib, hmac, html, json, re, secrets, struct, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, json, re, secrets, ssl, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 HOST = "platform.auth.localhost"
 OWNER, OWNER_PASSWORD = "owner@example.com", "correct-horse-battery"
@@ -54,6 +54,13 @@ class Browser:
                 response = OPENER.open(urllib.request.Request(self.base + path, data=data, headers=headers, method=method), timeout=20)
             except urllib.error.HTTPError as error:
                 response = error
+            except urllib.error.URLError as error:
+                # A connection that failed in the TLS handshake or was refused carried no request, so repeating it is safe, even a POST
+                # (a proxy that has just started, or reloads, closes such connections; seen once in CI as SSLEOFError).
+                if not isinstance(error.reason, (ssl.SSLEOFError, ConnectionRefusedError)) or attempt == 29:
+                    raise
+                time.sleep(2)
+                continue
             if response.status != 503:
                 break
             content = response.read().decode(errors="replace")
