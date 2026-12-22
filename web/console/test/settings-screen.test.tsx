@@ -64,6 +64,9 @@ const days = () => screen.getByRole("spinbutton", { name: /invitation/i }) as HT
 const passwordLength = () => screen.getByRole("spinbutton", { name: "Minimum password length" }) as HTMLInputElement;
 const history = () => screen.getByRole("spinbutton", { name: "Passwords that cannot be reused" }) as HTMLInputElement;
 const lifetime = () => screen.getByRole("spinbutton", { name: "Sign-in session lifetime (minutes)" }) as HTMLInputElement;
+const idle = () => screen.getByRole("spinbutton", { name: "Idle timeout (minutes)" }) as HTMLInputElement;
+const maxSessions = () => screen.getByRole("spinbutton", { name: "Sessions one person may hold at once" }) as HTMLInputElement;
+const strategy = () => screen.getByRole("combobox", { name: "At the limit" }) as HTMLSelectElement;
 const expiry = () => screen.getByRole("spinbutton", { name: "Password expiry (days)" }) as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
 const loaded = () => screen.findByRole("heading", { name: "Organization settings" });
@@ -79,7 +82,10 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(passwordLength().value).toBe("14");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(lifetime().value).toBe("600");
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(5);
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(7);
+    expect(idle().value).toBe(""); // not chosen: the platform's 60 minutes apply
+    expect(maxSessions().value).toBe(""); // not chosen: no limit
+    expect(strategy().disabled).toBe(true);
     expect(expiry().value).toBe("");
     expect(history().value).toBe("5");
     expect(screen.queryByText(/origin|recovery|issuer/i)).toBeNull();
@@ -119,6 +125,74 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
 
     expect(await screen.findByText("Settings saved.")).toBeDefined();
     expect(puts[0]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 480 } });
+  });
+
+  it("saves an idle timeout, and removes it when the field is emptied [AS=AS-SES-02]", async () => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.type(idle(), "30");
+    await user.click(save());
+    expect(await screen.findByText("Settings saved.")).toBeDefined();
+    expect(puts[0]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 600, idleTimeoutMinutes: 30 } });
+
+    await user.clear(idle());
+    await user.click(save());
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 600 } });
+  });
+
+  it.each(["4", "43201", "1.5", "0"])("does not save an idle timeout of '%s' minutes [AS=AS-SES-02]", async (value) => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.type(idle(), value);
+
+    expect(save().disabled).toBe(true);
+    expect(idle().getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("saves a limit of sessions with its strategy, and removes both when the limit is emptied [AS=AS-SES-03]", async () => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.type(maxSessions(), "2");
+    expect(strategy().disabled).toBe(false);
+    expect(strategy().value).toBe("evict-oldest");
+    await user.selectOptions(strategy(), "block");
+    await user.click(save());
+    expect(await screen.findByText("Settings saved.")).toBeDefined();
+    expect(puts[0]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 600, maxConcurrentSessions: 2, concurrentSessionStrategy: "block" } });
+
+    await user.clear(maxSessions());
+    await user.click(save());
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 600 } });
+  });
+
+  it("shows a stored limit and strategy [AS=AS-SES-03]", async () => {
+    stored = { ...document(), session: { absoluteLifetimeMinutes: 600, maxConcurrentSessions: 3, concurrentSessionStrategy: "block" } as ReturnType<typeof document>["session"] };
+
+    show();
+    await loaded();
+
+    expect(maxSessions().value).toBe("3");
+    expect(strategy().value).toBe("block");
+    expect(save().disabled).toBe(true);
+  });
+
+  it.each(["0", "101", "1.5"])("does not save a limit of '%s' sessions [AS=AS-SES-03]", async (value) => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+
+    await user.type(maxSessions(), value);
+
+    expect(save().disabled).toBe(true);
+    expect(maxSessions().getAttribute("aria-invalid")).toBe("true");
   });
 
   it.each(["0", "4", "43201", "1.5", ""])("does not save a session lifetime of '%s' minutes [AS=AS-SES-18]", async (value) => {

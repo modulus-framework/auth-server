@@ -28,6 +28,11 @@ interface Values {
   passwordExpiry: string;
   mfaRequired: boolean;
   sessionMinutes: string;
+  /** Empty: the platform's default idle timeout applies. */
+  idleMinutes: string;
+  /** Empty: no limit of sessions per person. */
+  maxSessions: string;
+  sessionStrategy: "evict-oldest" | "block";
   selfRegistration: boolean;
   invitationDays: string;
 }
@@ -51,6 +56,8 @@ const EXPIRY_MAX = 365;
 const DEFAULT_SESSION_MINUTES = 720;
 const SESSION_MAX_MINUTES = 43200;
 const SESSION_MIN_MINUTES = 5;
+/** The idle timeout has the same bounds as the lifetime; a person may hold 1 to 100 sessions. */
+const SESSIONS_MAX = 100;
 
 function valuesOf(document: SettingsDocument): Values {
   return {
@@ -59,6 +66,9 @@ function valuesOf(document: SettingsDocument): Values {
     passwordExpiry: String(document.password["expiryDays"] ?? ""),
     mfaRequired: document.mfa["required"] === true,
     sessionMinutes: String(document.session["absoluteLifetimeMinutes"] ?? DEFAULT_SESSION_MINUTES),
+    idleMinutes: String(document.session["idleTimeoutMinutes"] ?? ""),
+    maxSessions: String(document.session["maxConcurrentSessions"] ?? ""),
+    sessionStrategy: document.session["concurrentSessionStrategy"] === "block" ? "block" : "evict-oldest",
     selfRegistration: document.registration["selfRegistration"] === true,
     invitationDays: String(document.registration["invitationLifetimeDays"] ?? DEFAULT_INVITATION_DAYS),
   };
@@ -75,7 +85,27 @@ function withExpiry(password: Record<string, unknown>, chosen: string | undefine
   return chosen === "" ? rest : { ...rest, expiryDays: Number(chosen) };
 }
 
-function withChanges(document: SettingsDocument, changes: Partial<Values>): SettingsDocument {
+/** The session section: the lifetime, and the two optional settings, which are removed when emptied (the API takes a number or nothing, and a strategy only with a limit). */
+function withSession(session: Record<string, unknown>, changes: Partial<Values>, values: Values): Record<string, unknown> {
+  const { idleTimeoutMinutes: _idle, maxConcurrentSessions: _max, concurrentSessionStrategy: _strategy, ...rest } = session;
+  const kept: Record<string, unknown> = { ...rest };
+  if (changes.sessionMinutes !== undefined) kept["absoluteLifetimeMinutes"] = Number(changes.sessionMinutes);
+  const idle = changes.idleMinutes !== undefined ? changes.idleMinutes : _idle === undefined ? "" : String(_idle);
+  if (idle !== "") kept["idleTimeoutMinutes"] = Number(idle);
+  const limitTouched = changes.maxSessions !== undefined || changes.sessionStrategy !== undefined;
+  if (limitTouched) {
+    if (values.maxSessions !== "") {
+      kept["maxConcurrentSessions"] = Number(values.maxSessions);
+      kept["concurrentSessionStrategy"] = values.sessionStrategy;
+    }
+  } else {
+    if (_max !== undefined) kept["maxConcurrentSessions"] = _max;
+    if (_strategy !== undefined) kept["concurrentSessionStrategy"] = _strategy;
+  }
+  return kept;
+}
+
+function withChanges(document: SettingsDocument, changes: Partial<Values>, values: Values): SettingsDocument {
   return {
     ...document,
     password: withExpiry(
@@ -87,7 +117,7 @@ function withChanges(document: SettingsDocument, changes: Partial<Values>): Sett
       changes.passwordExpiry,
     ),
     mfa: { ...document.mfa, ...(changes.mfaRequired !== undefined ? { required: changes.mfaRequired } : {}) },
-    session: { ...document.session, ...(changes.sessionMinutes !== undefined ? { absoluteLifetimeMinutes: Number(changes.sessionMinutes) } : {}) },
+    session: withSession(document.session, changes, values),
     registration: {
       ...document.registration,
       ...(changes.selfRegistration !== undefined ? { selfRegistration: changes.selfRegistration } : {}),
@@ -170,8 +200,10 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
   const passwordValid = /^\d{1,3}$/.test(values.passwordMinLength) && Number(values.passwordMinLength) >= PASSWORD_MIN && Number(values.passwordMinLength) <= PASSWORD_MAX;
   const historyValid = /^\d{1,2}$/.test(values.passwordHistory) && Number(values.passwordHistory) >= HISTORY_MIN && Number(values.passwordHistory) <= HISTORY_MAX;
   const sessionValid = /^\d{1,5}$/.test(values.sessionMinutes) && Number(values.sessionMinutes) >= SESSION_MIN_MINUTES && Number(values.sessionMinutes) <= SESSION_MAX_MINUTES;
+  const idleValid = values.idleMinutes === "" || (/^\d{1,5}$/.test(values.idleMinutes) && Number(values.idleMinutes) >= SESSION_MIN_MINUTES && Number(values.idleMinutes) <= SESSION_MAX_MINUTES);
+  const maxSessionsValid = values.maxSessions === "" || (/^\d{1,3}$/.test(values.maxSessions) && Number(values.maxSessions) >= 1 && Number(values.maxSessions) <= SESSIONS_MAX);
   const expiryValid = values.passwordExpiry === "" || (/^\d{2,3}$/.test(values.passwordExpiry) && Number(values.passwordExpiry) >= EXPIRY_MIN && Number(values.passwordExpiry) <= EXPIRY_MAX);
-  const valid = daysValid && passwordValid && historyValid && expiryValid && sessionValid;
+  const valid = daysValid && passwordValid && historyValid && expiryValid && sessionValid && idleValid && maxSessionsValid;
   const edit = (change: Partial<Values>) => {
     setSaved(false);
     setValues({ ...values, ...change });
@@ -187,7 +219,7 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
       const result = await retryOnceOnCsrfInvalid<Loaded>(async () => {
         const res = await client.PUT("/admin/v1/organizations/{organizationId}/settings", {
           params: { path: { organizationId }, header: { "If-Match": loaded.etag } },
-          body: withChanges(loaded.document, changes),
+          body: withChanges(loaded.document, changes, values),
         } as unknown as Parameters<typeof client.PUT>[1]);
         return res.error === undefined
           ? { ok: true, value: { document: res.data as unknown as SettingsDocument, etag: res.response.headers.get("etag") ?? "" } }
@@ -288,6 +320,52 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
             disabled={!canUpdate}
             onChange={(sessionMinutes) => edit({ sessionMinutes })}
           />
+          <NumberField
+            id="session-idle"
+            label="Idle timeout (minutes)"
+            min={SESSION_MIN_MINUTES}
+            max={SESSION_MAX_MINUTES}
+            value={values.idleMinutes}
+            valid={idleValid}
+            help={
+              idleValid
+                ? "Empty: 60 minutes. A session unused for this long ends. A change applies at once to sessions already open."
+                : `Enter a whole number from ${SESSION_MIN_MINUTES} to ${SESSION_MAX_MINUTES}, or leave it empty.`
+            }
+            disabled={!canUpdate}
+            onChange={(idleMinutes) => edit({ idleMinutes })}
+          />
+          <NumberField
+            id="session-limit"
+            label="Sessions one person may hold at once"
+            min={1}
+            max={SESSIONS_MAX}
+            value={values.maxSessions}
+            valid={maxSessionsValid}
+            help={
+              maxSessionsValid
+                ? "Empty: no limit. Counted per person, over sessions still alive."
+                : `Enter a whole number from 1 to ${SESSIONS_MAX}, or leave it empty.`
+            }
+            disabled={!canUpdate}
+            onChange={(maxSessions) => edit({ maxSessions })}
+          />
+          <p>
+            <label htmlFor="session-strategy">At the limit</label>
+            <select
+              id="session-strategy"
+              value={values.sessionStrategy}
+              disabled={!canUpdate || values.maxSessions === "" || !maxSessionsValid}
+              aria-describedby="session-strategy-help"
+              onChange={(e) => edit({ sessionStrategy: e.target.value as Values["sessionStrategy"] })}
+            >
+              <option value="evict-oldest">End the person's oldest session</option>
+              <option value="block">Refuse the new sign-in</option>
+            </select>
+            <span id="session-strategy-help" className="help">
+              Ending the oldest session also revokes the tokens issued under it. Refusing happens after the password and second step.
+            </span>
+          </p>
         </fieldset>
         <fieldset disabled={!canUpdate}>
           <legend>New accounts</legend>
