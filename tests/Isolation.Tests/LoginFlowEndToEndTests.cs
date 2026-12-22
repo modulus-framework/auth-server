@@ -99,6 +99,45 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         public Task<Uri?> FindActiveAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<Uri?>(new Uri($"https://{(organizationId == OrgA ? "a" : "b")}.auth.localhost/"));
     }
 
+    /// <summary>A test method with its own descriptor: a PIN that is a possession-free "memorised secret" for the test, stronger than TOTP by capability. Module 009 knows nothing of it.</summary>
+    private sealed class PinAuthenticator : IAuthenticator
+    {
+        public const string Pin = "pin-4711";
+
+        public HashSet<Guid> Enrolled { get; } = [];
+
+        public List<string> Attempts { get; } = [];
+
+        public AuthenticatorDescriptor Descriptor { get; } = new(
+            "test_pin",
+            FactorType.Knowledge,
+            [AuthenticatorRole.Secondary],
+            [AuthenticatorCeremony.Enroll, AuthenticatorCeremony.Verify],
+            new AuthenticatorAssurance(PhishingResistant: false, DeviceBound: true, UserVerification: true, Restricted: false),
+            ["pin", "mfa"],
+            new AuthenticatorLimits(5, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)),
+            new AuthenticatorAuditActions("user.mfa.test_pin.enroll", "user.mfa.test_pin.remove", "user.mfa.test_pin.verify"));
+
+        public bool Recognizes(string? response) => response?.StartsWith("pin-", StringComparison.Ordinal) == true;
+
+        public Task<bool> IsEnrolledAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult(Enrolled.Contains(userId));
+
+        public Task<AuthenticatorEnrollment?> BeginEnrollAsync(Guid organizationId, Guid userId, EnrollmentContext context, CancellationToken cancellationToken) =>
+            Task.FromResult<AuthenticatorEnrollment?>(null);
+
+        public Task<MfaOutcome> CompleteEnrollAsync(Guid organizationId, Guid userId, string? response, CancellationToken cancellationToken) => Task.FromResult(MfaOutcome.Success);
+
+        public Task<MfaOutcome> VerifyAsync(Guid organizationId, Guid userId, string? response, CancellationToken cancellationToken)
+        {
+            Attempts.Add(response ?? string.Empty);
+            return Task.FromResult(response == Pin ? MfaOutcome.Success : MfaOutcome.Invalid);
+        }
+
+        public Task<MfaOutcome> RemoveAsync(Guid organizationId, Guid userId, string? response, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private readonly PinAuthenticator _pinAuthenticator = new();
+
     private sealed class RequireMfaFor(params Guid[] organizations) : Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy
     {
         public Task<bool> IsMfaRequiredAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(organizations.Contains(organizationId));
@@ -159,6 +198,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     Synvro.Modules.Audit.Infrastructure.AuditExtensions.AddAuditModule(s, new Synvro.Modules.Audit.Infrastructure.AuditAnchorOptions(Path.Combine(Path.GetTempPath(), "synvro-anchors-" + Guid.NewGuid().ToString("N"))));
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationSessionPolicy>(_sessionPolicy);
                     s.AddMfaTotpModule(new MfaSecretKeyOptions(MfaKey));
+                    s.AddSingleton<IAuthenticator>(_pinAuthenticator); // a method the sign-in has never heard of (AS-MFA-09)
                     // Signing in OpenBao Transit and codes and refresh tokens encrypted with the Transit-wrapped data key: the whole sign-in runs on module 006.
                     s.AddKeyLifecycleModule(new Synvro.Modules.KeyLifecycle.Infrastructure.OpenBaoOptions { Address = pg.OpenBaoAddress, Token = PostgresFixture.OpenBaoToken, EnsureMount = true });
                     s.AddTransitSigningKeys();
@@ -752,6 +792,45 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
         Assert.True(token.IsSuccessStatusCode, body);
         var idToken = new JsonWebToken(JsonDocument.Parse(body).RootElement.GetProperty("id_token").GetString()!);
         Assert.Equal(["mfa", "otp", "pwd"], idToken.Claims.Where(c => c.Type == "amr").Select(c => c.Value).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-MFA-008")]
+    [Trait("AS", "AS-MFA-09")]
+    public async Task A_method_the_sign_in_has_never_heard_of_is_challenged_and_emits_its_declared_amr()
+    {
+        var username = "pin-" + Guid.NewGuid().ToString("N")[..8];
+        var userId = await SeedUserAsync(OrgA, username);
+        _pinAuthenticator.Enrolled.Add(userId); // enrolled in the test method only: no TOTP, no recovery codes
+        var clientId = await CreateSpaAsync(OrgA);
+        var (_, challenge) = Pkce();
+
+        var (browser, response, html, returnUrl) = await PasswordStepAsync(clientId, username, challenge);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Verify your sign-in", html, StringComparison.Ordinal);
+        Assert.Null(browser.Cookie("__Host-synvro_session"));
+
+        var wrong = await SubmitCodeAsync(browser, html, returnUrl, "pin-0000");
+        var wrongHtml = await wrong.Content.ReadAsStringAsync();
+        Assert.Contains("The code is incorrect or has expired.", wrongHtml, StringComparison.Ordinal);
+        Assert.Null(browser.Cookie("__Host-synvro_session"));
+
+        // A six-digit code is no PIN: it is not counted against the PIN method.
+        var digits = await SubmitCodeAsync(browser, wrongHtml, returnUrl, "123456");
+        var digitsHtml = await digits.Content.ReadAsStringAsync();
+        Assert.Contains("The code is incorrect or has expired.", digitsHtml, StringComparison.Ordinal);
+        Assert.Equal(["pin-0000"], _pinAuthenticator.Attempts);
+
+        var right = await SubmitCodeAsync(browser, digitsHtml, returnUrl, PinAuthenticator.Pin);
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, right.StatusCode);
+        Assert.Null(browser.Cookie("__Host-synvro_mfa"));
+        Assert.Equal("pwd,pin,mfa", await ScalarAsync("SELECT array_to_string(amr, ',') FROM sessions.sessions WHERE organization_id = @o AND user_id = @u", ("o", OrgA), ("u", userId)));
+
+        // The challenge is used up (and the page's CSRF value with it): the same page cannot sign in again.
+        var again = await SubmitCodeAsync(browser, digitsHtml, returnUrl, PinAuthenticator.Pin);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM sessions.sessions WHERE organization_id = @o AND user_id = @u", ("o", OrgA), ("u", userId)));
     }
 
     [Fact]

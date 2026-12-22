@@ -67,6 +67,15 @@ public interface IMfaService
     /// <summary>Uses up the challenge once the enrolment was confirmed. False when it was already used (of two concurrent submissions only one gets the session).</summary>
     Task<bool> CompleteEnrollmentChallengeAsync(Guid organizationId, string? challengeToken, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The user a valid second-step challenge was issued for, without using it up (FR-MFA-008: module 009 then checks the response with the person's enrolled authenticators). Null when it is unknown, expired or used.
+    /// The caller never takes a user id from the request.
+    /// </summary>
+    Task<Guid?> ResolveLoginChallengeAsync(Guid organizationId, string? challengeToken, CancellationToken cancellationToken);
+
+    /// <summary>Uses the challenge up after the response was right. False when it was already used (of two concurrent correct submissions only one gets the session).</summary>
+    Task<bool> ConsumeLoginChallengeAsync(Guid organizationId, string? challengeToken, CancellationToken cancellationToken);
+
     Task<LoginChallengeResult> VerifyLoginChallengeAsync(Guid organizationId, string? challengeToken, string? code, CancellationToken cancellationToken);
 
     /// <summary>

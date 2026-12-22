@@ -152,6 +152,14 @@ public sealed class MfaService(ITotpStore store, ISecretProtector protector, Tim
         !string.IsNullOrEmpty(challengeToken) && challengeToken.Length <= 128
         && await store.ConsumeChallengeAsync(organizationId, SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(challengeToken)), time.GetUtcNow(), cancellationToken);
 
+    public async Task<Guid?> ResolveLoginChallengeAsync(Guid organizationId, string? challengeToken, CancellationToken cancellationToken) =>
+        string.IsNullOrEmpty(challengeToken) || challengeToken.Length > 128
+            ? null
+            : await store.FindChallengeAsync(organizationId, SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(challengeToken)), time.GetUtcNow(), cancellationToken);
+
+    public Task<bool> ConsumeLoginChallengeAsync(Guid organizationId, string? challengeToken, CancellationToken cancellationToken) =>
+        CompleteEnrollmentChallengeAsync(organizationId, challengeToken, cancellationToken);
+
     public async Task<LoginChallengeResult> VerifyLoginChallengeAsync(Guid organizationId, string? challengeToken, string? code, CancellationToken cancellationToken)
     {
         var invalid = new LoginChallengeResult(MfaOutcome.ChallengeInvalid, null, []);

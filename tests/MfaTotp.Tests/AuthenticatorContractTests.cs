@@ -43,6 +43,8 @@ public sealed class AuthenticatorContractTests
     {
         public AuthenticatorDescriptor Descriptor { get; } = descriptor;
 
+        public bool Recognizes(string? response) => true;
+
         public Task<bool> IsEnrolledAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult(enrolled);
 
         public Task<AuthenticatorEnrollment?> BeginEnrollAsync(Guid organizationId, Guid userId, EnrollmentContext context, CancellationToken cancellationToken) =>
@@ -138,6 +140,10 @@ public sealed class AuthenticatorContractTests
 
         public Task<bool> CompleteEnrollmentChallengeAsync(Guid o, string? t, CancellationToken c) => throw new NotSupportedException();
 
+        public Task<Guid?> ResolveLoginChallengeAsync(Guid o, string? t, CancellationToken c) => throw new NotSupportedException();
+
+        public Task<bool> ConsumeLoginChallengeAsync(Guid o, string? t, CancellationToken c) => throw new NotSupportedException();
+
         public Task<LoginChallengeResult> VerifyLoginChallengeAsync(Guid o, string? t, string? code, CancellationToken c) => throw new NotSupportedException();
 
         public Task<MfaOutcome> RemoveTotpAsync(Guid o, Guid u, string? code, CancellationToken c) { Calls.Add($"remove {code}"); return Task.FromResult(MfaOutcome.Success); }
@@ -168,5 +174,18 @@ public sealed class AuthenticatorContractTests
         await Assert.ThrowsAsync<NotSupportedException>(() => recovery.RemoveAsync(Org, User, "x", default)); // not a declared ceremony
 
         Assert.Equal(["begin Acme ada", "confirm 123456", "verify 654321", "remove 111111", "regenerate", "recovery AAAA-AAAA-AAAA-AAAA"], service.Calls);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-MFA-008")]
+    [Trait("AS", "AS-MFA-09")]
+    public void Totp_and_recovery_codes_split_what_a_person_types_between_them()
+    {
+        var totp = new TotpAuthenticator(new Service());
+        var recovery = new RecoveryCodeAuthenticator(new Service());
+        Assert.True(totp.Recognizes("123456"));
+        Assert.False(recovery.Recognizes("123456"));
+        Assert.False(totp.Recognizes("ABCD-EFGH-JKLM-NPQR"));
+        Assert.True(recovery.Recognizes("ABCD-EFGH-JKLM-NPQR"));
     }
 }

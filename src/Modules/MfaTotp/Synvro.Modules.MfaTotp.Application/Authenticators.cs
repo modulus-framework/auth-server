@@ -59,6 +59,8 @@ public sealed class TotpAuthenticator(IMfaService service) : IAuthenticator
 
     public AuthenticatorDescriptor Descriptor => Described;
 
+    public bool Recognizes(string? response) => Totp.LooksLikeCode(response);
+
     public Task<bool> IsEnrolledAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => service.HasActiveTotpAsync(organizationId, userId, cancellationToken);
 
     public async Task<AuthenticatorEnrollment?> BeginEnrollAsync(Guid organizationId, Guid userId, EnrollmentContext context, CancellationToken cancellationToken)
@@ -97,6 +99,9 @@ public sealed class RecoveryCodeAuthenticator(IMfaService service) : IAuthentica
     public static AuthenticatorDescriptor Describe() => Described;
 
     public AuthenticatorDescriptor Descriptor => Described;
+
+    /// <summary>Anything that is not an app code: the same split the sign-in has always made.</summary>
+    public bool Recognizes(string? response) => !Totp.LooksLikeCode(response);
 
     public async Task<bool> IsEnrolledAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => await service.RemainingRecoveryCodesAsync(organizationId, userId, cancellationToken) > 0;
 

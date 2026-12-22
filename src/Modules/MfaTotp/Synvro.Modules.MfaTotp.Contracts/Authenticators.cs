@@ -155,6 +155,12 @@ public interface IAuthenticator
 {
     AuthenticatorDescriptor Descriptor { get; }
 
+    /// <summary>
+    /// Whether a typed response has this method's form (six digits, a recovery code, a PIN). The sign-in has one input field for every method the person has: it passes the response to the first enrolled method
+    /// that recognizes it, so a response of another form is not counted against this method's limit. A pure check, it says nothing about whether the response is right.
+    /// </summary>
+    bool Recognizes(string? response);
+
     Task<bool> IsEnrolledAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 
     /// <returns>What to show the person, or <c>null</c> when they cannot enrol now (already enrolled, or the method needs another factor first).</returns>

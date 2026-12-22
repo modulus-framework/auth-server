@@ -116,7 +116,8 @@ public static class AuthFlowsEndpoints
         if (http.RequestServices.GetService(typeof(IMfaService)) is IMfaService mfa)
         {
             var userId = result.Value.UserId;
-            if (await mfa.HasActiveTotpAsync(organizationId, userId, http.RequestAborted))
+            // Every method the person has enrolled for the second step counts, whichever it is: 009 asks the registry and never names a method (FR-MFA-008).
+            if (await EnrolledAsync(http, organizationId, userId) is { Count: > 0 })
             {
                 SetChallengeCookie(http, await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted));
                 return Render(http, returnUrl, string.Empty, error: null, mfa: true);
@@ -283,7 +284,7 @@ public static class AuthFlowsEndpoints
         }
 
         var organizationId = current.OrganizationId.Value;
-        var result = await mfa.VerifyLoginChallengeAsync(organizationId, http.Request.Cookies[MfaCookie], code, http.RequestAborted);
+        var result = await VerifySecondStepAsync(http, mfa, organizationId, http.Request.Cookies[MfaCookie], code);
         switch (result.Outcome)
         {
             case MfaOutcome.Success:
@@ -297,6 +298,61 @@ public static class AuthFlowsEndpoints
                 // Wrong, replayed or locked look the same.
                 return Render(http, returnUrl, string.Empty, MfaFailure, mfa: true);
         }
+    }
+
+    /// <summary>
+    /// The methods the person may answer the second step with: those of the Secondary role first, then the Recovery role (the way back in), each strongest first (FR-MFA-008). Empty when the installation has no
+    /// registry or the person has nothing enrolled.
+    /// </summary>
+    private static async Task<IReadOnlyList<IAuthenticator>> EnrolledAsync(HttpContext http, Guid organizationId, Guid userId)
+    {
+        if (http.RequestServices.GetService(typeof(IAuthenticatorRegistry)) is not IAuthenticatorRegistry registry)
+        {
+            return [];
+        }
+
+        var secondary = await registry.EnrolledAsync(organizationId, userId, AuthenticatorRole.Secondary, http.RequestAborted);
+        if (secondary.Count == 0)
+        {
+            // Recovery codes alone do not make a person challenged: they only exist next to a method.
+            return [];
+        }
+
+        return [.. secondary, .. await registry.EnrolledAsync(organizationId, userId, AuthenticatorRole.Recovery, http.RequestAborted)];
+    }
+
+    /// <summary>
+    /// Checks the one typed response against the first enrolled method that recognizes its form and, when it is right, uses the challenge up (one challenge, one sign-in). The session records the method's declared
+    /// <c>amr</c>. A response no enrolled method recognizes is refused without counting against any of them. The challenge decides who is verified; the form only carries the response.
+    /// </summary>
+    private static async Task<LoginChallengeResult> VerifySecondStepAsync(HttpContext http, IMfaService mfa, Guid organizationId, string? challenge, string response)
+    {
+        var invalid = new LoginChallengeResult(MfaOutcome.ChallengeInvalid, null, []);
+        if (await mfa.ResolveLoginChallengeAsync(organizationId, challenge, http.RequestAborted) is not { } userId)
+        {
+            return invalid;
+        }
+
+        var methods = await EnrolledAsync(http, organizationId, userId);
+        if (methods.Count == 0)
+        {
+            return new LoginChallengeResult(MfaOutcome.NotEnrolled, null, []);
+        }
+
+        if (methods.FirstOrDefault(m => m.Recognizes(response)) is not { } method)
+        {
+            return new LoginChallengeResult(MfaOutcome.Invalid, null, []);
+        }
+
+        var outcome = await method.VerifyAsync(organizationId, userId, response, http.RequestAborted);
+        if (outcome != MfaOutcome.Success)
+        {
+            return new LoginChallengeResult(outcome, null, []);
+        }
+
+        return await mfa.ConsumeLoginChallengeAsync(organizationId, challenge, http.RequestAborted)
+            ? new LoginChallengeResult(MfaOutcome.Success, userId, method.Descriptor.Amr)
+            : invalid;
     }
 
     private static async Task<IResult> CompleteAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr, string returnUrl)
