@@ -23,4 +23,4 @@ B1 a streaming standby (`pg_basebackup -R -C -S`, role `synvro_replicator` made 
 5. Stopping web and worker before promoting, as the runbook says, was done by the script; web and worker both need the new address.
 
 ## Not shown
-A real network, real data and load, an operator who has to notice and decide (the dominant part of a real RTO), a partition instead of a kill (the case where the old primary stays up), fencing, Valkey and OpenBao failover (OpenBao here is a development one, left running), the replication role and `pg_hba` of the production set-up (the production script gives `synvro_migrator` the REPLICATION attribute; this rehearsal did not copy that).
+A real network, real data and load, an operator who has to notice and decide (the dominant part of a real RTO), a partition instead of a kill (rehearsed on 2026-12-22, B8: the case where the old primary stays up), fencing, Valkey and OpenBao failover (OpenBao here is a development one, left running), the replication role and `pg_hba` of the production set-up (the production script gives `synvro_migrator` the REPLICATION attribute; this rehearsal did not copy that).

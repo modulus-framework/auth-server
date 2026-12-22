@@ -8,6 +8,9 @@ B4 the standby is promoted (`pg_promote()`); web and worker are pointed at it (t
 B5 rows acknowledged but not on the standby = the loss (RPO). SYNC=1 repeats with synchronous_standby_names and synchronous_commit=remote_apply: what it saves and what it costs per write.
 B6 readiness and migrations, a person signed in BEFORE the kill (token still works), a new sign-in, a signing key rotation (writes work), audit:verify, the outbox (nothing Pending after a while, dead letters).
 B7 the old primary is started again: it is shown to come back as a second writer (it is not fenced by anything), then stopped and removed; it can only be rebuilt from a new base backup.
+PARTITION=1 (scenario B8) replaces B3's kill by a network partition: the primary keeps running but is disconnected from the Compose network, so the web host, the worker and the standby lose it, while the writer
+(which reaches it through the container runtime, not the network) goes on writing for PARTITION_SECONDS (default 10) more. It measures how long the web host's readiness takes to notice, the rows acknowledged before the cut that the standby lacks (RPO),
+and the rows acknowledged only by the isolated primary (split brain, lost for good). B7 then connects the isolated primary again.
 Not shown: real data and load, a fenced production set-up, Valkey and OpenBao failover (OpenBao here is a development one and is left running), a network partition instead of a kill, the time a person needs to decide.
 The helpers are those of scripts/compose-rollback-rehearsal.py. Standard library only. KEEP=1 leaves the stack.
 """
@@ -21,8 +24,10 @@ spec.loader.exec_module(rr)
 from compose_owner import CALLBACK, OWNER, OWNER_PASSWORD, Browser, Failed, check
 
 SYNC = os.environ.get("SYNC") == "1"
+PARTITION = os.environ.get("PARTITION") == "1"
+PARTITION_SECONDS = int(os.environ.get("PARTITION_SECONDS", "10"))
 LOAD_SECONDS = int(os.environ.get("LOAD_SECONDS", "30"))
-rr.PROJECT = f"synvro-rehearsal-b{'s' if SYNC else ''}-{rr.STAMP}"
+rr.PROJECT = f"synvro-rehearsal-b{'p' if PARTITION else ''}{'s' if SYNC else ''}-{rr.STAMP}"
 CLI = rr.CLI
 REPLICATOR_PASSWORD = "rehearsal-replicator-only"
 SLOT = "rehearsal_slot"
@@ -116,7 +121,24 @@ def scenario(base, port):
     time.sleep(LOAD_SECONDS)
     lag = psql("postgres", f"select coalesce(replay_lag::text, 'none') || ' / ' || (pg_current_wal_lsn() - replay_lsn) || ' bytes' from pg_stat_replication where application_name='{NAME}'", fails=True)
     killed = time.time()
-    rr.run(CLI, "kill", primary)
+    acked_before_cut = writer.acked
+    detected = None
+    if PARTITION:
+        network_of_primary = rr.run(CLI, "inspect", "--format", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}", primary).stdout.strip()
+        rr.run(CLI, "network", "disconnect", network_of_primary, primary)
+        acked_before_cut = writer.acked
+        cut_at = time.time()
+        while time.time() - cut_at < 120 and detected is None:
+            try:
+                status, _, body = Browser(base).request("/health/ready")
+                if status != 200 or '"status":"up"' not in body:
+                    detected = time.time() - cut_at
+            except OSError:
+                detected = time.time() - cut_at
+            time.sleep(0.5)
+        time.sleep(PARTITION_SECONDS)
+    else:
+        rr.run(CLI, "kill", primary)
     writer.stop = True
     writer.join(15)
     try:
@@ -128,7 +150,10 @@ def scenario(base, port):
     acked = writer.acked
     rr.compose_in(rr.ROOT, "stop", "web", "worker")
     print(f"B2 {acked} rows acknowledged in {LOAD_SECONDS} s (median {statistics.median(writer.latencies):.1f} ms, p95 {sorted(writer.latencies)[int(len(writer.latencies) * .95) - 1]:.1f} ms per write); replay lag and distance just before the kill: {lag}")
-    print("B3 primary killed (SIGKILL); web and worker stopped")
+    if PARTITION:
+        print(f"B3 primary cut off from the network at row {acked_before_cut} and left running; the web host's readiness noticed after {detected if detected is None else f'{detected:.1f}'} s; the writer went on and the isolated primary acknowledged {acked - acked_before_cut} more rows; web and worker stopped")
+    else:
+        print("B3 primary killed (SIGKILL); web and worker stopped")
 
     # B4
     promoted = time.time()
@@ -144,8 +169,9 @@ def scenario(base, port):
 
     # B5
     on_standby = int(rr.run(CLI, "exec", standby, "psql", "-U", "synvro_migrator", "synvro", "-tA", "-c", "select coalesce(max(n), 0) from failover_writes").stdout.strip())
-    lost = max(0, acked - on_standby)
-    print(f"B5 last acknowledged row {acked}; last row on the promoted standby {on_standby}; **rows lost: {lost}** ({'synchronous' if SYNC else 'asynchronous'} replication)")
+    lost = max(0, acked_before_cut - on_standby)
+    print(f"B5 last row acknowledged before the cut {acked_before_cut}; last row on the promoted standby {on_standby}; **rows lost before the cut: {lost}** ({'synchronous' if SYNC else 'asynchronous'} replication)"
+          + (f"; **rows acknowledged only by the isolated primary: {acked - acked_before_cut}** (split brain: a client that still reached it believed they were saved)" if PARTITION else ""))
     results["lost"] = lost
 
     # B6
@@ -197,11 +223,14 @@ def scenario(base, port):
     results["checks"] = rows
 
     # B7
-    rr.run(CLI, "start", primary)
+    if PARTITION:
+        rr.run(CLI, "network", "connect", network_of_primary, primary)
+    else:
+        rr.run(CLI, "start", primary)
     time.sleep(8)
     second = rr.run(CLI, "exec", primary, "psql", "-U", "synvro_migrator", "synvro", "-tA", "-c", "select pg_is_in_recovery() || ' ' || coalesce(max(n), 0) from failover_writes", fails=True).stdout.strip()
     recovering, _, last = second.partition(" ")
-    print(f"B7 the old primary started again by itself: in recovery = {recovering}, last row {last} (the promoted standby has {on_standby}); " + ("it accepts writes: a second writer, fenced by nothing but the operator" if recovering == "false" else "it is in recovery") + f"; rows it holds that the new primary never saw: {max(0, int(last or 0) - on_standby)}")
+    print(f"B7 the old primary {'was connected to the network again' if PARTITION else 'started again by itself'}: in recovery = {recovering}, last row {last} (the promoted standby has {on_standby}); " + ("it accepts writes: a second writer, fenced by nothing but the operator" if recovering == "false" else "it is in recovery") + f"; rows it holds that the new primary never saw: {max(0, int(last or 0) - on_standby)}")
     rr.run(CLI, "stop", primary, fails=True)
     rr.run(CLI, "rm", "-f", primary, fails=True)
     print("B7 the old primary was stopped and removed; it can only come back as a new standby from a new base backup (or pg_rewind), never by restarting it")
