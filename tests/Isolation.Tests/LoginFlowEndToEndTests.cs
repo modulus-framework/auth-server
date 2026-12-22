@@ -112,7 +112,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
             "test_pin",
             FactorType.Knowledge,
             [AuthenticatorRole.Secondary],
-            [AuthenticatorCeremony.Enroll, AuthenticatorCeremony.Verify],
+            [AuthenticatorCeremony.Verify],
             new AuthenticatorAssurance(PhishingResistant: false, DeviceBound: true, UserVerification: true, Restricted: false),
             ["pin", "mfa"],
             new AuthenticatorLimits(5, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)),

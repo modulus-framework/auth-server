@@ -125,14 +125,14 @@ public static class AuthFlowsEndpoints
 
             if (await MfaRequiredAsync(http, organizationId, userId, returnUrl))
             {
-                var enrollment = await mfa.BeginTotpEnrollmentAsync(organizationId, userId, current.Slug, username.Trim(), http.RequestAborted);
-                if (enrollment is null)
+                var started = await BeginEnrollmentAsync(http, organizationId, userId, current.Slug, username.Trim());
+                if (started is null)
                 {
                     return Render(http, returnUrl, username, GenericFailure);
                 }
 
                 SetChallengeCookie(http, await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted));
-                return EnrollmentPage(http, returnUrl, enrollment, error: null);
+                return EnrollmentPage(http, returnUrl, started.Value.Method, started.Value.Enrollment, error: null);
             }
         }
 
@@ -176,23 +176,56 @@ public static class AuthFlowsEndpoints
             IsEssential = true,
         });
 
-    private static IResult EnrollmentPage(HttpContext http, string returnUrl, TotpEnrollment? enrollment, string? error)
+    /// <summary>The methods a person without one may enrol at sign-in: second-step methods that declare the enrol ceremony, strongest first (FR-MFA-008).</summary>
+    private static IReadOnlyList<IAuthenticator> EnrollableMethods(HttpContext http) =>
+        http.RequestServices.GetService(typeof(IAuthenticatorRegistry)) is IAuthenticatorRegistry registry
+            ? [.. registry.With(AuthenticatorRole.Secondary).Where(m => m.Descriptor.Ceremonies.Contains(AuthenticatorCeremony.Enroll)).OrderByDescending(m => m.Descriptor.Assurance.Strength)]
+            : [];
+
+    /// <summary>Starts enrolment with the first method that can (one that cannot, or whose person has it already, answers null). Null when none can.</summary>
+    private static async Task<(IAuthenticator Method, AuthenticatorEnrollment Enrollment)?> BeginEnrollmentAsync(HttpContext http, Guid organizationId, Guid userId, string issuer, string accountName)
+    {
+        foreach (var method in EnrollableMethods(http))
+        {
+            if (await method.BeginEnrollAsync(organizationId, userId, new EnrollmentContext(issuer, accountName), http.RequestAborted) is { } enrollment)
+            {
+                return (method, enrollment);
+            }
+        }
+
+        return null;
+    }
+
+    private static IResult EnrollmentPage(HttpContext http, string returnUrl, IAuthenticator method, AuthenticatorEnrollment? enrollment, string? error)
     {
         var csrf = NewCsrf(http);
         static string E(string value) => WebUtility.HtmlEncode(value);
-        var key = enrollment is null
-            ? string.Empty
-            : $"""
+        string key;
+        if (enrollment is null)
+        {
+            key = string.Empty;
+        }
+        else if (enrollment.Data.TryGetValue("secret", out var secret) && enrollment.Data.TryGetValue("uri", out var uri))
+        {
+            key = $"""
               <p>Your organization requires two-step verification. Add this key to your authenticator app, then enter the 6-digit code it shows.</p>
-              <p class="note"><strong>Key</strong><br><code>{E(string.Join(' ', Enumerable.Range(0, (enrollment.Secret.Length + 3) / 4).Select(i => enrollment.Secret.Substring(i * 4, Math.Min(4, enrollment.Secret.Length - i * 4)))))}</code></p>
-              <p><a href="{E(enrollment.OtpAuthUri)}">Open in your authenticator app</a></p>
+              <p class="note"><strong>Key</strong><br><code>{E(string.Join(' ', Enumerable.Range(0, (secret.Length + 3) / 4).Select(i => secret.Substring(i * 4, Math.Min(4, secret.Length - i * 4)))))}</code></p>
+              <p><a href="{E(uri)}">Open in your authenticator app</a></p>
               """;
+        }
+        else
+        {
+            // A method with its own data: each value is shown as the method gave it.
+            key = "<p>Your organization requires two-step verification.</p>" + string.Concat(enrollment.Data.Select(d => $"<p class=\"note\"><strong>{E(d.Key)}</strong><br><code>{E(d.Value)}</code></p>"));
+        }
+
         return Page(http, "Set up two-step verification", $"""
             {(error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>")}
             {key}
             <form method="post" action="/auth/login/enroll">
             <input type="hidden" name="csrf" value="{csrf}">
             <input type="hidden" name="return_url" value="{E(returnUrl)}">
+            <input type="hidden" name="method" value="{E(method.Descriptor.MethodId)}">
             <label for="code">6-digit code</label>
             <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="32" required autofocus>
             <button type="submit">Confirm and sign in</button>
@@ -226,33 +259,37 @@ public static class AuthFlowsEndpoints
 
         var organizationId = current.OrganizationId.Value;
         var challenge = http.Request.Cookies[MfaCookie];
-        if (await mfa.ResolveEnrollmentChallengeAsync(organizationId, challenge, http.RequestAborted) is not { } userId)
+        var enrollable = EnrollableMethods(http);
+        var chosen = enrollable.FirstOrDefault(m => m.Descriptor.MethodId == form["method"].ToString()) ?? (enrollable.Count > 0 ? enrollable[0] : null);
+        // The challenge was issued after the password; enrolment is open only while the person has no second-step method yet.
+        if (chosen is null || await mfa.ResolveLoginChallengeAsync(organizationId, challenge, http.RequestAborted) is not { } userId || (await EnrolledAsync(http, organizationId, userId)).Count > 0)
         {
             http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
             return Results.Redirect("/auth/login?return_url=" + Uri.EscapeDataString(returnUrl));
         }
 
-        if (await mfa.ConfirmTotpEnrollmentAsync(organizationId, userId, code, http.RequestAborted) != MfaOutcome.Success)
+        if (await chosen.CompleteEnrollAsync(organizationId, userId, code, http.RequestAborted) != MfaOutcome.Success)
         {
-            return EnrollmentPage(http, returnUrl, enrollment: null, MfaFailure);
+            return EnrollmentPage(http, returnUrl, chosen, enrollment: null, MfaFailure);
         }
 
-        if (!await mfa.CompleteEnrollmentChallengeAsync(organizationId, challenge, http.RequestAborted))
+        if (!await mfa.ConsumeLoginChallengeAsync(organizationId, challenge, http.RequestAborted))
         {
             return Results.Redirect("/auth/login?return_url=" + Uri.EscapeDataString(returnUrl));
         }
 
-        var codes = await mfa.RegenerateRecoveryCodesAsync(organizationId, userId, http.RequestAborted) ?? [];
+        var codes = await RecoveryCodesAsync(http, organizationId, userId);
         http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
         // The codes are shown first either way. With a password to replace there is no session yet, and the link leads to that step (AS-USR-40).
         var next = returnUrl;
-        if (await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, ["pwd", "otp", "mfa"]))
+        IReadOnlyList<string> amr = ["pwd", .. chosen.Descriptor.Amr];
+        if (await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, amr))
         {
             next = ForcedPasswordPages.Path + "?return_url=" + Uri.EscapeDataString(returnUrl);
         }
         else
         {
-            await StartSessionAsync(http, sessions, organizationId, userId, ["pwd", "otp", "mfa"]);
+            await StartSessionAsync(http, sessions, organizationId, userId, amr);
         }
 
         return Page(http, "Recovery codes", $"""
@@ -298,6 +335,23 @@ public static class AuthFlowsEndpoints
                 // Wrong, replayed or locked look the same.
                 return Render(http, returnUrl, string.Empty, MfaFailure, mfa: true);
         }
+    }
+
+    /// <summary>A new set of recovery codes from the first method of the Recovery role that can make one; empty when there is none.</summary>
+    private static async Task<IReadOnlyList<string>> RecoveryCodesAsync(HttpContext http, Guid organizationId, Guid userId)
+    {
+        if (http.RequestServices.GetService(typeof(IAuthenticatorRegistry)) is IAuthenticatorRegistry registry)
+        {
+            foreach (var method in registry.With(AuthenticatorRole.Recovery).Where(m => m.Descriptor.Ceremonies.Contains(AuthenticatorCeremony.Enroll)))
+            {
+                if (await method.BeginEnrollAsync(organizationId, userId, new EnrollmentContext(string.Empty, string.Empty), http.RequestAborted) is { } made && made.Data.TryGetValue("codes", out var codes))
+                {
+                    return codes.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                }
+            }
+        }
+
+        return [];
     }
 
     /// <summary>
