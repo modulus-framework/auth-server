@@ -48,6 +48,42 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
     private static StoredUnit Read(NpgsqlDataReader r) =>
         new(new Unit(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), Enum.Parse<UnitStatus>(r.GetString(3)), r.GetInt16(4), r.GetString(5)), r.GetInt32(6), r.GetFieldValue<DateTimeOffset>(7));
 
+    public async Task<bool> UpsertMemberAsync(Guid organizationId, Guid unitId, Guid userId, string role, CancellationToken cancellationToken)
+    {
+        // xmax is zero on a row this statement inserted and not zero on one it updated.
+        await using var cmd = Command(
+            "INSERT INTO units.unit_members (unit_id, organization_id, user_id, role) VALUES (@unit, @org, @user, @role) ON CONFLICT (unit_id, user_id) DO UPDATE SET role = EXCLUDED.role RETURNING (xmax = 0)");
+        cmd.Parameters.AddWithValue("unit", unitId);
+        cmd.Parameters.AddWithValue("org", organizationId);
+        cmd.Parameters.AddWithValue("user", userId);
+        cmd.Parameters.AddWithValue("role", role);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task RemoveMemberAsync(Guid unitId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("DELETE FROM units.unit_members WHERE unit_id = @unit AND user_id = @user");
+        cmd.Parameters.AddWithValue("unit", unitId);
+        cmd.Parameters.AddWithValue("user", userId);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<UnitMemberDto>> ListMembersAsync(Guid unitId, int limit, Guid? after, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT user_id, role FROM units.unit_members WHERE unit_id = @unit AND (@after::uuid IS NULL OR user_id > @after) ORDER BY user_id LIMIT @limit");
+        cmd.Parameters.AddWithValue("unit", unitId);
+        cmd.Parameters.Add(new NpgsqlParameter("after", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)after ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("limit", limit);
+        var rows = new List<UnitMemberDto>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await r.ReadAsync(cancellationToken))
+        {
+            rows.Add(new UnitMemberDto(r.GetGuid(0), r.GetString(1)));
+        }
+
+        return rows;
+    }
+
     public async Task<int> SubtreeHeightAsync(Unit unit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(unit);

@@ -15,6 +15,8 @@ public static class UnitsExtensions
         services.AddScoped<IUnitStore, PostgresUnitStore>();
         services.AddScoped<ICommandHandler<CreateUnitCommand, UnitDto>, CreateUnitHandler>();
         services.AddScoped<ICommandHandler<PatchUnitCommand, UnitDto>, PatchUnitHandler>();
+        services.AddScoped<ICommandHandler<AddUnitMemberCommand, UnitMemberDto>, AddUnitMemberHandler>();
+        services.AddScoped<ICommandHandler<RemoveUnitMemberCommand, UnitMemberDto>, RemoveUnitMemberHandler>();
         services.AddScoped<UnitQueries>();
         return services;
     }

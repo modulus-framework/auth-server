@@ -242,6 +242,40 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/units/{unitId}/members:
+    get:
+      tags:
+      - Units
+      operationId: listUnitMembers
+      summary: List the members of a unit
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: unitId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: unit.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageMember'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
     post:
       tags:
       - Units
@@ -268,6 +302,12 @@ paths:
             schema:
               $ref: '#/components/schemas/Member'
       responses:
+        '200':
+          description: The person was already a member; the role is now the one sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
         '201':
           description: Success
           content:
@@ -999,6 +1039,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Unit'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor; null on the last page.
+    PageMember:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
         nextCursor:
           type:
           - string

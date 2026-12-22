@@ -13,6 +13,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UnitsGroups.Api;
 using Synvro.Modules.UnitsGroups.Infrastructure;
 
@@ -49,10 +50,19 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 
+    /// <summary>The users of the organizations of this test: only these exist (module 004 answers in the real host).</summary>
+    private sealed class Users : IUserDirectory
+    {
+        public HashSet<(Guid Organization, Guid User)> Known { get; } = [];
+
+        public Task<bool> ExistsAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult(Known.Contains((organizationId, userId)));
+    }
+
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
     private IHost _host = null!;
     private readonly Allow _allow = new();
+    private readonly Users _users = new();
 
     public async Task InitializeAsync() =>
         _host = await new HostBuilder()
@@ -65,6 +75,7 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddUnitsGroupsModule();
+                    s.AddSingleton<IUserDirectory>(_users);
                     s.AddSingleton<IPermissionAuthorizer>(_allow);
                     s.AddSingleton<IStepUpVerifier>(_allow);
                     s.AddSingleton<ICurrentActor, Admin>();
@@ -254,5 +265,50 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
         {
             _allow.Denied.Clear();
         }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-002")]
+    public async Task Members_are_added_listed_and_removed_over_HTTP()
+    {
+        var client = Client();
+        var (unit, _) = await CreateAsync(client, OrgA, "Team " + Guid.NewGuid().ToString("N")[..6]);
+        var user = Guid.CreateVersion7();
+        _users.Known.Add((OrgA, user));
+        var url = Url(OrgA, $"/{unit}/members");
+
+        var added = await client.PostAsync(url, Json($$"""{"userId":"{{user}}","role":"member"}"""));
+        var again = await client.PostAsync(url, Json($$"""{"userId":"{{user}}","role":"unit-admin"}"""));
+        var unknown = await client.PostAsync(url, Json($$"""{"userId":"{{Guid.CreateVersion7()}}","role":"member"}"""));
+        var badRole = await client.PostAsync(url, Json($$"""{"userId":"{{user}}","role":"god"}"""));
+        var listed = await BodyAsync(await client.GetAsync(url));
+
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        Assert.Equal($"{url}?userId={user}", added.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badRole.StatusCode);
+        var member = Assert.Single(listed.GetProperty("items").EnumerateArray());
+        Assert.Equal(user, member.GetProperty("userId").GetGuid());
+        Assert.Equal("unit-admin", member.GetProperty("role").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}?userId={user}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}?userId={user}")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.DeleteAsync(url)).StatusCode); // the user is required
+        Assert.Empty((await BodyAsync(await client.GetAsync(url))).GetProperty("items").EnumerateArray());
+
+        _allow.Denied.Add("unit.member.manage");
+        try
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(url, Json($$"""{"userId":"{{user}}","role":"member"}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"{url}?userId={user}")).StatusCode);
+        }
+        finally
+        {
+            _allow.Denied.Clear();
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(Url(OrgA, $"/{unit}/members"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(Url(OrgB, $"/{unit}/members"))).StatusCode);
     }
 }

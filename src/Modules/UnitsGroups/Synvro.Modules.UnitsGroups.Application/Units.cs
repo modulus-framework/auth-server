@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.UnitsGroups.Domain;
+using Synvro.Modules.UsersCredentials.Contracts;
 
 namespace Synvro.Modules.UnitsGroups.Application;
 
@@ -25,6 +26,11 @@ public sealed record UnitDto(Guid Id, Guid? ParentId, string Name, string Status
 /// <summary>A unit with what the store keeps beside it: the version for <c>If-Match</c> and the creation time.</summary>
 public sealed record StoredUnit(Unit Unit, int RowVersion, DateTimeOffset CreatedAt);
 
+/// <summary>A member of a unit. <see cref="Created"/> is true when this answer is the one that made the membership.</summary>
+public sealed record UnitMemberDto(Guid UserId, string Role, bool Created = false);
+
+public sealed record UnitMemberPage(IReadOnlyList<UnitMemberDto> Items, string? NextCursor);
+
 public sealed record UnitPage(IReadOnlyList<UnitDto> Items, string? NextCursor);
 
 /// <summary>Persistence port. Every call runs inside the command's unit of work, with the organization set for row-level security.</summary>
@@ -39,6 +45,13 @@ public interface IUnitStore
     /// <summary>Up to <paramref name="limit"/> units after <paramref name="after"/>, in id order (ids are time-ordered).</summary>
     Task<IReadOnlyList<StoredUnit>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken);
 
+    /// <summary>Makes the person a member with the role, or sets the role of a member. True when the membership is new.</summary>
+    Task<bool> UpsertMemberAsync(Guid organizationId, Guid unitId, Guid userId, string role, CancellationToken cancellationToken);
+
+    Task RemoveMemberAsync(Guid unitId, Guid userId, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<UnitMemberDto>> ListMembersAsync(Guid unitId, int limit, Guid? after, CancellationToken cancellationToken);
+
     /// <summary>The levels of the subtree of a unit: 1 when nothing is below it.</summary>
     Task<int> SubtreeHeightAsync(Unit unit, CancellationToken cancellationToken);
 
@@ -52,6 +65,8 @@ public interface IUnitStore
 internal static class UnitErrors
 {
     public static Error NotFound => Error.NotFound("unit.not_found", "No such unit.");
+
+    public static Error UserNotFound => Error.NotFound("user.not_found", "No such user.");
 
     public static Error Stale => Error.Conflict("unit.stale_version", "The unit was changed by someone else; reload and retry.");
 
@@ -212,6 +227,78 @@ public sealed class PatchUnitHandler(IUnitStore store) : ICommandHandler<PatchUn
     }
 }
 
+/// <summary>FR-ORG-002: add a person of the organization to a unit with a role, or change the role of a member (one membership per person and unit). Not into a disabled unit.</summary>
+public sealed record AddUnitMemberCommand(Guid UnitId, Guid UserId, string? Role)
+    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitMemberDto>
+{
+    string IPermissionGuarded.Permission => "unit.member.manage";
+
+    string IAuditedCommand.AuditAction => "unit.member.add";
+
+    AuditDetails IAuditedCommand<UnitMemberDto>.Audit(UnitMemberDto response, OrganizationId? organization) => AuditDetails.On("unit", UnitId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("unit", UnitId);
+}
+
+public sealed class AddUnitMemberHandler(IUnitStore store, IUserDirectory users, IOrganizationContextAccessor context) : ICommandHandler<AddUnitMemberCommand, UnitMemberDto>
+{
+    public async Task<Result<UnitMemberDto>> HandleAsync(AddUnitMemberCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        if (await store.FindAsync(command.UnitId, forUpdate: false, cancellationToken) is not { } unit)
+        {
+            return Result.Failure<UnitMemberDto>(UnitErrors.NotFound);
+        }
+
+        if (!UnitRoles.IsValid(command.Role))
+        {
+            return Result.Failure<UnitMemberDto>(Error.Validation("unit.member_role_invalid", "The role must be 'member' or 'unit-admin'."));
+        }
+
+        if (unit.Unit.Status == UnitStatus.Disabled)
+        {
+            return Result.Failure<UnitMemberDto>(Error.Conflict("unit.disabled", "A member cannot be added to a disabled unit."));
+        }
+
+        if (!await users.ExistsAsync(organization, command.UserId, cancellationToken))
+        {
+            return Result.Failure<UnitMemberDto>(UnitErrors.UserNotFound);
+        }
+
+        var created = await store.UpsertMemberAsync(organization, command.UnitId, command.UserId, command.Role!, cancellationToken);
+        return Result.Success(new UnitMemberDto(command.UserId, command.Role!, created));
+    }
+}
+
+/// <summary>FR-ORG-002: take a person out of a unit. Succeeds when they were not a member, so a request repeated after a failure finishes the job.</summary>
+public sealed record RemoveUnitMemberCommand(Guid UnitId, Guid UserId)
+    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitMemberDto>
+{
+    string IPermissionGuarded.Permission => "unit.member.manage";
+
+    string IAuditedCommand.AuditAction => "unit.member.remove";
+
+    AuditDetails IAuditedCommand<UnitMemberDto>.Audit(UnitMemberDto response, OrganizationId? organization) => AuditDetails.On("unit", UnitId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("unit", UnitId);
+}
+
+public sealed class RemoveUnitMemberHandler(IUnitStore store) : ICommandHandler<RemoveUnitMemberCommand, UnitMemberDto>
+{
+    public async Task<Result<UnitMemberDto>> HandleAsync(RemoveUnitMemberCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.UnitId, forUpdate: false, cancellationToken) is null)
+        {
+            return Result.Failure<UnitMemberDto>(UnitErrors.NotFound);
+        }
+
+        await store.RemoveMemberAsync(command.UnitId, command.UserId, cancellationToken);
+        return Result.Success(new UnitMemberDto(command.UserId, string.Empty));
+    }
+}
+
 /// <summary>Read side of module 005 (permission <c>unit.read</c>).</summary>
 public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
@@ -260,6 +347,43 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
             var rows = await store.ListAsync(size + 1, after, cancellationToken);
             var items = rows.Take(size).Select(UnitDto.Of).ToList();
             return Result.Success(new UnitPage(items, rows.Count > size ? Encode(items[^1].Id) : null));
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    public async Task<Result<UnitMemberPage>> ListMembersAsync(Guid unitId, int? limit, string? cursor, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("unit.read", cancellationToken))
+        {
+            return Result.Failure<UnitMemberPage>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        Guid? after = null;
+        if (!string.IsNullOrEmpty(cursor))
+        {
+            if (!TryDecode(cursor, out var decoded))
+            {
+                return Result.Failure<UnitMemberPage>(Error.Validation("request.invalid_cursor", "The cursor is not valid."));
+            }
+
+            after = decoded;
+        }
+
+        var size = Math.Clamp(limit ?? 50, 1, MaxPageSize);
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            if (await store.FindAsync(unitId, forUpdate: false, cancellationToken) is null)
+            {
+                return Result.Failure<UnitMemberPage>(UnitErrors.NotFound);
+            }
+
+            var rows = await store.ListMembersAsync(unitId, size + 1, after, cancellationToken);
+            var items = rows.Take(size).ToList();
+            return Result.Success(new UnitMemberPage(items, rows.Count > size ? Encode(items[^1].UserId) : null));
         }
         finally
         {

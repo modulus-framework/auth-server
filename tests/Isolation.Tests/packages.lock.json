@@ -1000,7 +1000,8 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
-          "Synvro.Modules.UnitsGroups.Domain": "[1.0.0, )"
+          "Synvro.Modules.UnitsGroups.Domain": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.unitsgroups.domain": {

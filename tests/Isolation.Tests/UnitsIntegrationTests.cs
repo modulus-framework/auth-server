@@ -9,6 +9,7 @@ using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UnitsGroups.Application;
 using Synvro.Modules.UnitsGroups.Infrastructure;
 
@@ -45,10 +46,19 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 
+    /// <summary>The users of the organizations of this test: only these exist (module 004 answers in the real host).</summary>
+    private sealed class Users : IUserDirectory
+    {
+        public HashSet<(Guid Organization, Guid User)> Known { get; } = [];
+
+        public Task<bool> ExistsAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult(Known.Contains((organizationId, userId)));
+    }
+
     private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
     private IHost _host = null!;
     private readonly Allow _allow = new();
+    private readonly Users _users = new();
 
     public async Task InitializeAsync() =>
         _host = await new HostBuilder()
@@ -60,6 +70,7 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddUnitsGroupsModule();
+                    s.AddSingleton<IUserDirectory>(_users);
                     s.AddSingleton<IPermissionAuthorizer>(_allow);
                     s.AddSingleton<IStepUpVerifier>(_allow);
                     s.AddSingleton<ICurrentActor, Admin>();
@@ -258,5 +269,89 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         {
             _allow.Denied.Clear();
         }
+    }
+
+    private Guid NewUser(Guid org)
+    {
+        var id = Guid.CreateVersion7();
+        _users.Known.Add((org, id));
+        return id;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-002")]
+    [Trait("AS", "AS-ORG-04")]
+    public async Task A_person_is_a_member_of_several_units_with_a_role_in_each_and_changing_the_role_keeps_one_membership()
+    {
+        var sales = await CreateAsync(OrgA, "MS " + Guid.NewGuid().ToString("N")[..6]);
+        var ops = await CreateAsync(OrgA, "MO " + Guid.NewGuid().ToString("N")[..6]);
+        var user = NewUser(OrgA);
+
+        var first = await SendAsync(OrgA, new AddUnitMemberCommand(sales.Id, user, "member"));
+        var second = await SendAsync(OrgA, new AddUnitMemberCommand(ops.Id, user, "unit-admin"));
+        var again = await SendAsync(OrgA, new AddUnitMemberCommand(sales.Id, user, "unit-admin"));
+
+        Assert.True(first.Value.Created);
+        Assert.True(second.Value.Created);
+        Assert.False(again.Value.Created);          // already a member: the role is set, nothing is added
+        Assert.Equal("unit-admin", again.Value.Role);
+        Assert.Equal("2", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE user_id = @u", ("u", user)));
+        Assert.Equal("unit-admin", await ScalarAsync("SELECT role FROM units.unit_members WHERE unit_id = @i AND user_id = @u", ("i", sales.Id), ("u", user)));
+        Assert.Equal("2", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'unit.member.add' AND target_id = @t", ("o", OrgA), ("t", sales.Id.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-002")]
+    public async Task Only_a_user_of_the_organization_a_known_role_and_an_enabled_unit_are_accepted()
+    {
+        var unit = await CreateAsync(OrgA, "MU " + Guid.NewGuid().ToString("N")[..6]);
+        var user = NewUser(OrgA);
+        var foreign = NewUser(OrgB);
+
+        Assert.Equal("user.not_found", (await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, Guid.CreateVersion7(), "member"))).Error.Code);
+        Assert.Equal("user.not_found", (await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, foreign, "member"))).Error.Code); // a user of another organization
+        Assert.Equal("unit.member_role_invalid", (await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, user, "owner"))).Error.Code);
+        Assert.Equal("unit.member_role_invalid", (await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, user, null))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new AddUnitMemberCommand(unit.Id, foreign, "member"))).Error.Code);   // a unit of another organization
+        await SendAsync(OrgA, PatchUnitCommand.SetDisabled(unit.Id, true));
+        Assert.Equal("unit.disabled", (await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, user, "member"))).Error.Code);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", unit.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-002")]
+    public async Task A_member_is_removed_once_and_removing_again_succeeds_and_another_organization_cannot_remove()
+    {
+        var unit = await CreateAsync(OrgA, "MR " + Guid.NewGuid().ToString("N")[..6]);
+        var user = NewUser(OrgA);
+        await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, user, "member"));
+
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new RemoveUnitMemberCommand(unit.Id, user))).Error.Code);
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", unit.Id)));
+
+        Assert.True((await SendAsync(OrgA, new RemoveUnitMemberCommand(unit.Id, user))).IsSuccess);
+        Assert.True((await SendAsync(OrgA, new RemoveUnitMemberCommand(unit.Id, user))).IsSuccess); // a repeat after a failure finishes the job
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", unit.Id)));
+        Assert.Equal("2", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'unit.member.remove' AND target_id = @t", ("o", OrgA), ("t", unit.Id.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-002")]
+    public async Task Membership_rows_are_isolated_by_row_level_security_too()
+    {
+        var unit = await CreateAsync(OrgA, "MI " + Guid.NewGuid().ToString("N")[..6]);
+        await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, NewUser(OrgA), "member"));
+
+        await using var c = await pg.App.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        await using (var set = new NpgsqlCommand("SELECT set_config('app.organization_id', @o, true)", c, tx))
+        {
+            set.Parameters.AddWithValue("o", OrgB.ToString());
+            await set.ExecuteScalarAsync();
+        }
+
+        await using var seen = new NpgsqlCommand("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", c, tx);
+        seen.Parameters.AddWithValue("i", unit.Id);
+        Assert.Equal(0L, (long)(await seen.ExecuteScalarAsync())!);
     }
 }

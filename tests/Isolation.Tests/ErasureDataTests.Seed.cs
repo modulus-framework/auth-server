@@ -44,6 +44,7 @@ public partial class ErasureDataTests
         $"INSERT INTO apps.redirect_uris (id, organization_id, application_id, uri) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test/cb')",
         $"INSERT INTO apps.post_logout_uris (id, organization_id, application_id, uri) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test/out')",
         "INSERT INTO units.units (id, organization_id, parent_id, name, status, depth, path) VALUES (gen_random_uuid(), @o, NULL, 'Sales', 'Active', 1, '/x/')",
+        "INSERT INTO units.unit_members (unit_id, organization_id, user_id, role) VALUES (gen_random_uuid(), @o, gen_random_uuid(), 'member')",
         $"INSERT INTO apps.allowed_origins (id, organization_id, application_id, origin) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test')",
         $"INSERT INTO apps.application_scopes (application_id, organization_id, scope_name) VALUES ({App}, @o, 'openid'), ({App}, @o, 'profile')",
         "INSERT INTO apps.resources (id, organization_id, identifier, name, introspection_client_id) VALUES (gen_random_uuid(), @o, 'https://orders.test', 'Orders', 'c')",

@@ -54,6 +54,44 @@ public static class UnitsEndpoints
             return WithEtag(await bus.SendAsync(new PatchUnitCommand(unitId, IfMatch(http), name, move, parent, disabled), ct));
         });
 
+        g.MapGet("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(unitId, limit, cursor, ct)));
+
+        // A new membership is 201 with its address; a role set on an existing one is 200.
+        g.MapPost("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, MemberWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (body?.UserId is not { } userId)
+            {
+                return ProblemResults.From(Error.Validation("unit.member_invalid", "A userId and a role are required."));
+            }
+
+            var result = await bus.SendAsync(new AddUnitMemberCommand(unitId, userId, body.Role), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
+        });
+
+        g.MapDelete("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, Guid? userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (userId is not { } user)
+            {
+                return ProblemResults.From(Error.Validation("unit.member_invalid", "The userId query parameter is required."));
+            }
+
+            var result = await bus.SendAsync(new RemoveUnitMemberCommand(unitId, user), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
         return app;
     }
 
@@ -129,3 +167,6 @@ public static class UnitsEndpoints
 
 /// <summary>Body of <c>createUnit</c> (<c>UnitWrite</c>).</summary>
 public sealed record UnitWriteRequest(string? Name, Guid? ParentId);
+
+/// <summary>Body of <c>addUnitMember</c> (<c>Member</c>).</summary>
+public sealed record MemberWriteRequest(Guid? UserId, string? Role);
