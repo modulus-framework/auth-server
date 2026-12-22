@@ -143,9 +143,10 @@ public static class SettingsValidator
             errors.Add(new("mfa.required", "settings.below_platform_ceiling"));
         }
 
-        if (!TryInt(s.Session, "absoluteLifetimeMinutes", out var lifetime) || lifetime <= 0)
+        // At least the smallest idle timeout: a shorter lifetime makes signing in useless (spec 011 section 9, decided 2026-12-22). Values stored earlier are still read as they are.
+        if (!TryInt(s.Session, "absoluteLifetimeMinutes", out var lifetime) || lifetime < IOrganizationSessionPolicy.MinIdleMinutes)
         {
-            errors.Add(new("session.absoluteLifetimeMinutes", "settings.invalid_value"));
+            errors.Add(new("session.absoluteLifetimeMinutes", "settings.invalid_value", "A session lasts at least 5 minutes."));
         }
         else if (lifetime > ceilings.MaxSessionLifetimeMinutes)
         {

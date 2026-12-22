@@ -451,6 +451,27 @@ public class SettingsTests
         Assert.DoesNotContain("canary-s3cret", System.Text.Json.JsonSerializer.Serialize(result.Error));
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-SES-002")]
+    [InlineData(5, true)]
+    [InlineData(720, true)]
+    [InlineData(4, false)]   // a lifetime of a minute would make signing in useless, an administrator's own included
+    [InlineData(1, false)]
+    [InlineData(0, false)]
+    public async Task The_session_lifetime_is_at_least_five_minutes(int minutes, bool accepted)
+    {
+        var h = new Harness();
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Session["absoluteLifetimeMinutes"] = minutes), 1));
+
+        Assert.Equal(accepted, result.IsSuccess);
+        if (!accepted)
+        {
+            Assert.Contains(result.Error.Details, d => d.Field == "session.absoluteLifetimeMinutes" && d.Code == "settings.invalid_value");
+        }
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-005")]
     public async Task The_session_lifetime_cannot_exceed_the_platform_ceiling_and_the_schema_version_must_match()

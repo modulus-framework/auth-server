@@ -121,7 +121,7 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(puts[0]!.body).toEqual({ ...document(), session: { absoluteLifetimeMinutes: 480 } });
   });
 
-  it.each(["0", "43201", "1.5", ""])("does not save a session lifetime of '%s' minutes [AS=AS-SES-18]", async (value) => {
+  it.each(["0", "4", "43201", "1.5", ""])("does not save a session lifetime of '%s' minutes [AS=AS-SES-18]", async (value) => {
     const user = userEvent.setup();
     show();
     await loaded();
@@ -130,7 +130,7 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     if (value !== "") await user.type(lifetime(), value);
 
     expect(save().disabled).toBe(true);
-    expect(screen.getByText("Enter a whole number from 1 to 43200.")).toBeDefined();
+    expect(screen.getByText("Enter a whole number from 5 to 43200.")).toBeDefined();
     expect(lifetime().getAttribute("aria-invalid")).toBe("true");
   });
 

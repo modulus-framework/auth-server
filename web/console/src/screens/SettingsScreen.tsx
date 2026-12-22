@@ -50,6 +50,7 @@ const EXPIRY_MAX = 365;
 /** The server's default when no session lifetime was ever stored, and the platform's default ceiling (30 days). A lower ceiling is reported by the server when saving. */
 const DEFAULT_SESSION_MINUTES = 720;
 const SESSION_MAX_MINUTES = 43200;
+const SESSION_MIN_MINUTES = 5;
 
 function valuesOf(document: SettingsDocument): Values {
   return {
@@ -168,7 +169,7 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
   const daysValid = /^[1-7]$/.test(values.invitationDays);
   const passwordValid = /^\d{1,3}$/.test(values.passwordMinLength) && Number(values.passwordMinLength) >= PASSWORD_MIN && Number(values.passwordMinLength) <= PASSWORD_MAX;
   const historyValid = /^\d{1,2}$/.test(values.passwordHistory) && Number(values.passwordHistory) >= HISTORY_MIN && Number(values.passwordHistory) <= HISTORY_MAX;
-  const sessionValid = /^\d{1,5}$/.test(values.sessionMinutes) && Number(values.sessionMinutes) >= 1 && Number(values.sessionMinutes) <= SESSION_MAX_MINUTES;
+  const sessionValid = /^\d{1,5}$/.test(values.sessionMinutes) && Number(values.sessionMinutes) >= SESSION_MIN_MINUTES && Number(values.sessionMinutes) <= SESSION_MAX_MINUTES;
   const expiryValid = values.passwordExpiry === "" || (/^\d{2,3}$/.test(values.passwordExpiry) && Number(values.passwordExpiry) >= EXPIRY_MIN && Number(values.passwordExpiry) <= EXPIRY_MAX);
   const valid = daysValid && passwordValid && historyValid && expiryValid && sessionValid;
   const edit = (change: Partial<Values>) => {
@@ -275,14 +276,14 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
           <NumberField
             id="session-lifetime"
             label="Sign-in session lifetime (minutes)"
-            min={1}
+            min={SESSION_MIN_MINUTES}
             max={SESSION_MAX_MINUTES}
             value={values.sessionMinutes}
             valid={sessionValid}
             help={
               sessionValid
                 ? "Counted from sign-in, however active the person is; applications' refresh tokens end then too. A shorter time also ends sessions already open, yours included. A longer one applies from the next sign-in."
-                : `Enter a whole number from 1 to ${SESSION_MAX_MINUTES}.`
+                : `Enter a whole number from ${SESSION_MIN_MINUTES} to ${SESSION_MAX_MINUTES}.`
             }
             disabled={!canUpdate}
             onChange={(sessionMinutes) => edit({ sessionMinutes })}

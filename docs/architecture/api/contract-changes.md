@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-22: module 001, `session.absoluteLifetimeMinutes` is at least 5 (behaviour; description only)
+- **Decided** under the owner's rule of 2026-12-22 ("decide for me"; spec 011 section 9). The API refused only values below 1; a lifetime of one minute made signing in useless. Saving a value below 5 is now refused with 422 `settings.invalid_value`; a value stored earlier is still read and enforced as stored. **Gate:** `openapi-diff-dir` OK (description only). The Console's field and its check follow (5 to 43200).
+
 ## 2026-12-22: module 001, setting `session.idleTimeoutMinutes` (additive; `settings` is an open object)
 - **Decided** under the owner's rule of 2026-12-22 ("decide for me"; FR-SES-002, AS-SES-02). Only the description of `settings.session` changed. **New key:** `idleTimeoutMinutes` (optional integer, 5 up to the platform ceiling `MaxSessionLifetimeMinutes`; absent = the host's 60 minutes). Refused with 422 `settings.invalid_value` below 5 or not a whole number, `settings.above_platform_ceiling` above the ceiling. **Behaviour:** read at every judgement, so a shorter value ends idle sessions at once and a longer one also lets a session that was idle past the old limit but within the new one live again, as long as nothing ended it (idle time is counted from last use); session lists show the organization's `idleExpiresAt`. **Gate:** `openapi-diff-dir` OK.
 
