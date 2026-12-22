@@ -6,6 +6,8 @@ A2  the CURRENT tree is built and started on the same volumes: its migrator runs
 A3  the images of the PREVIOUS release are started again over the migrated database, with no migrator run (the runbook's first rollback path, `up --no-deps web worker`). Every check is run and its result
     recorded, pass or fail: a failure here is a finding for the runbook, not a failure of the rehearsal.
 A6  the seconds from "decision" to "healthy" for A2 and A3.
+NARROW=1 runs A4b: like INCOMPATIBLE=1, but the throwaway migration sessions/0099 narrows a role: UPDATE on sessions.sessions is taken from synvro_app and given back for the columns revoked_at and token_hash only,
+and the copy's TouchAsync no longer updates last_seen_at (it reads instead), so the new release works and the previous images, which update last_seen_at, are refused by PostgreSQL (42501) where they touch a session.
 INCOMPATIBLE=1 runs A4 instead: the same A1 to A3, but "the current tree" is a throwaway worktree of the current commit in which migration sessions/0099 renames the column `sessions.sessions.amr` to `amr_v2` and
 the queries that name it (PostgresSessionStore, SessionsPersonalData) are changed to match, so the new release works and the previous images, which read `amr`, cannot. (No column that the previous release
 reads and the current one does not exists in the 75fbd6d..HEAD range, so the incompatibility is made in the copy.) The result of A3 is then expected to be a failure, and is recorded as such.
@@ -30,9 +32,10 @@ COMPOSE = shlex.split(os.environ.get("COMPOSE", "docker compose"))
 CLI = COMPOSE[0]
 PREVIOUS = os.environ.get("PREVIOUS", "75fbd6d")
 STAMP = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-INCOMPATIBLE = os.environ.get("INCOMPATIBLE") == "1"  # A4: the upgrade is a throwaway copy of the current commit with a migration the previous release cannot work with
+NARROW = os.environ.get("NARROW") == "1"  # A4b: the throwaway migration narrows a role grant instead of renaming a column
+INCOMPATIBLE = os.environ.get("INCOMPATIBLE") == "1" or NARROW  # A4: the upgrade is a throwaway copy of the current commit with a migration the previous release cannot work with
 RESTORE = os.environ.get("RESTORE") == "1"  # A5: instead of A3, restore the database to just before the upgrade and start the previous release over it
-PROJECT = f"synvro-rehearsal-a{'4' if INCOMPATIBLE else ''}{'5' if RESTORE else ''}-{STAMP}"
+PROJECT = f"synvro-rehearsal-a{'4b' if NARROW else '4' if INCOMPATIBLE else ''}{'5' if RESTORE else ''}-{STAMP}"
 OVERLAY = []  # A5: the path of the Compose file that archives the database's WAL
 FORBIDDEN = {"synvro", "synvro-production", "synvro-production-check"}
 ENVIRONMENT = ROOT / "deploy" / "compose" / ".env"
@@ -181,9 +184,21 @@ def checks(base, key, organization, machine, step):
         check(answer["verified"], f"the chain is not verified: {body[:200]}")
         return f"verified, {answer['eventsChecked']} records, anchorMatch {answer['anchorMatch']}"
 
+    def session_reuse():
+        """The session of a person is used again after more than a minute: the release writes last_seen_at (the touch, Sessions.cs). The age is set in SQL, not waited for."""
+        owner, verifier, return_url, status, page = start_sign_in(base, OWNER, OWNER_PASSWORD)
+        check(status == 200, f"the password page answered {status}")
+        status, _, answer = owner.request("/auth/login/mfa", {"code": fresh_totp(key), "return_url": return_url, "csrf": field(page, "csrf")})
+        check(status in (302, 303), f"the second step answered {status}: {answer[-300:]}")
+        sql("update sessions.sessions set last_seen_at = now() - interval '5 minutes' where revoked_at is null")
+        status, headers, answer = owner.request(return_url)
+        check(status in (302, 303) and headers.get("Location", "").startswith(CALLBACK), f"using the session again answered {status}: {answer[-300:]}")
+        return "the session of a person was used again after its last use was backdated by 5 minutes"
+
     outcome(results, "readiness", ready)
     outcome(results, "owner signs in with the authenticator (token exchange)", person)
     outcome(results, "machine client's token", machine_token)
+    outcome(results, "an existing session used again after a minute (touch)", session_reuse)
     if "token" in state:
         outcome(results, "admin API: key list", key_list)
         outcome(results, "admin API: signing key rotation", rotate)
@@ -331,6 +346,17 @@ def restore_scenario(previous_tree, current_tree, base, key, organization, machi
     show("A5 previous release over the restored database", results)
 
 
+def make_narrowed(tree):
+    """A4b: in a throwaway worktree, take UPDATE on sessions.sessions from synvro_app except for the two columns the current release still updates, and stop the current release updating last_seen_at."""
+    sql_dir = tree / "src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Migrations/Sql"
+    (sql_dir / "0099_rehearsal_narrowed.sql").write_text("-- Throwaway migration of the A4b rehearsal: the previous release updates last_seen_at.\nREVOKE UPDATE ON sessions.sessions FROM synvro_app;\nGRANT UPDATE (revoked_at, token_hash) ON sessions.sessions TO synvro_app;\n", encoding="utf-8")
+    path = tree / "src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/PostgresSessionStore.cs"
+    text = path.read_text(encoding="utf-8")
+    old = "UPDATE sessions.sessions SET last_seen_at = @now WHERE id = @id AND revoked_at IS NULL"
+    check(text.count(old) == 1, "the touch query was not found exactly once in the copy")
+    path.write_text(text.replace(old, "SELECT 1 FROM sessions.sessions WHERE id = @id AND @now IS NOT NULL AND revoked_at IS NULL"), encoding="utf-8")
+
+
 def make_incompatible(tree):
     """A4: in a throwaway worktree, rename sessions.sessions.amr and the queries that name it. Nothing of this is committed."""
     sql_dir = tree / "src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Migrations/Sql"
@@ -371,7 +397,11 @@ def main():
         current_tree = ROOT
         if INCOMPATIBLE:
             run("git", "-C", str(ROOT), "worktree", "add", "--detach", str(incompatible_tree), "HEAD")
-            print(f"A4: throwaway copy of {current}; renamed amr in {make_incompatible(incompatible_tree)} query lines and added migration 0099")
+            if NARROW:
+                make_narrowed(incompatible_tree)
+                print(f"A4b: throwaway copy of {current}; migration 0099 narrows UPDATE on sessions.sessions to revoked_at and token_hash, touch no longer writes last_seen_at")
+            else:
+                print(f"A4: throwaway copy of {current}; renamed amr in {make_incompatible(incompatible_tree)} query lines and added migration 0099")
             current_tree = incompatible_tree
         scenario(previous_tree, current_tree, f"http://127.0.0.1:{port}", port)
         print("\nOK: the rehearsal ran " + ("A1, A2 and A5" if RESTORE else "A1 to A3") + (" with an incompatible migration (A4)" if INCOMPATIBLE else " (dry run)") + "; read the A3 results above, they are the findings")
