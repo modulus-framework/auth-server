@@ -101,7 +101,7 @@ public sealed class TotpTests
 
         public List<(byte[] Hash, Guid User, DateTimeOffset Expires, bool Used)> Challenges { get; } = [];
 
-        public Task RemoveFactorAsync(Guid organizationId, Guid userId, CancellationToken ct)
+        public Task RemoveFactorAsync(Guid organizationId, Guid userId, bool ownRemoval, CancellationToken ct)
         {
             Factor = null;
             Codes.Clear();

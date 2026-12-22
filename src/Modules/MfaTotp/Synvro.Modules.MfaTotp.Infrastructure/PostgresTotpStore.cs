@@ -57,13 +57,21 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
                 status = CASE WHEN @activate THEN 'Active' ELSE status END,
                 confirmed_at = CASE WHEN @activate THEN now() ELSE confirmed_at END
             WHERE id = @id AND (last_step IS NULL OR last_step < @step)
+            RETURNING user_id
             """,
             connection.Connection,
             connection.Transaction);
         cmd.Parameters.AddWithValue("id", factorId);
         cmd.Parameters.AddWithValue("step", step);
         cmd.Parameters.AddWithValue("activate", activate);
-        var accepted = await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+        var user = await cmd.ExecuteScalarAsync(cancellationToken) as Guid?;
+        var accepted = user is not null;
+        if (accepted && activate)
+        {
+            // FR-MFA-007: the user proved the code of the new authenticator; recorded with the activation, by the user.
+            await OutboxAudit.AppendAsync(connection.Connection, connection.Transaction, organizationId, new AuditEntry("user.mfa.enroll", "user", user, "user", user), correlation?.Id, DateTimeOffset.UtcNow, cancellationToken);
+        }
+
         await connection.Transaction.CommitAsync(cancellationToken);
         return accepted;
     }
@@ -117,7 +125,7 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
         await connection.Transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task RemoveFactorAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    public async Task RemoveFactorAsync(Guid organizationId, Guid userId, bool ownRemoval, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(organizationId, cancellationToken);
         foreach (var table in new[] { "mfa.recovery_codes", "mfa.login_challenges", "mfa.totp_factors" })
@@ -125,6 +133,11 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
             await using var cmd = new NpgsqlCommand($"DELETE FROM {table} WHERE user_id = @user", connection.Connection, connection.Transaction);
             cmd.Parameters.AddWithValue("user", userId);
             await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        if (ownRemoval)
+        {
+            await OutboxAudit.AppendAsync(connection.Connection, connection.Transaction, organizationId, new AuditEntry("user.mfa.remove", "user", userId, "user", userId), correlation?.Id, DateTimeOffset.UtcNow, cancellationToken);
         }
 
         await connection.Transaction.CommitAsync(cancellationToken);

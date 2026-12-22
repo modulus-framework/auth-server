@@ -95,3 +95,9 @@ public sealed record MfaReset(Guid UserId);
 public sealed record MfaLocked(Guid UserId);
 
 public sealed record MfaResetDto(Guid UserId);
+
+/// <summary>One MFA event of a user (FR-MFA-007). <paramref name="Event"/> is <c>enrolled</c>, <c>removed</c>, <c>reset</c>, <c>challenge_failed</c> or <c>recovery_code_used</c>; <paramref name="Actor"/> is
+/// who did it and is absent for a refused code, which has no signed-in actor. No secret, code or client address is part of it.</summary>
+public sealed record MfaHistoryItem(DateTimeOffset At, string Event, string MethodId, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? Actor);
+
+public sealed record MfaHistoryPage(IReadOnlyList<MfaHistoryItem> Items, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? NextCursor);

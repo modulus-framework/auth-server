@@ -61,8 +61,11 @@ public interface ITotpStore
     /// <summary>Locks until <paramref name="until"/>, never shortening a longer lock that a concurrent attempt set.</summary>
     Task LockAsync(Guid organizationId, Guid factorId, DateTimeOffset until, CancellationToken cancellationToken);
 
-    /// <summary>Deletes the factor, its recovery codes and any open login challenge of the user, in one transaction.</summary>
-    Task RemoveFactorAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Deletes the factor, its recovery codes and any open login challenge of the user, in one transaction. <paramref name="ownRemoval"/>: the user removes their own authenticator, which is audited
+    /// (<c>user.mfa.remove</c>, by the user, in that transaction); an administrator's reset is audited by the command that calls this and passes false.
+    /// </summary>
+    Task RemoveFactorAsync(Guid organizationId, Guid userId, bool ownRemoval, CancellationToken cancellationToken);
 
     Task AddChallengeAsync(Guid organizationId, Guid userId, byte[] tokenHash, DateTimeOffset expiresAt, CancellationToken cancellationToken);
 
@@ -191,7 +194,7 @@ public sealed class MfaService(ITotpStore store, ISecretProtector protector, Tim
             return outcome;
         }
 
-        await store.RemoveFactorAsync(organizationId, userId, cancellationToken);
+        await store.RemoveFactorAsync(organizationId, userId, ownRemoval: true, cancellationToken);
         events.TotpRemoved(organizationId, userId);
         return MfaOutcome.Success;
     }

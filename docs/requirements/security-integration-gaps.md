@@ -40,7 +40,7 @@ G-11 to G-14 follow the owner's implementation order of 2026-11-25.
 | G-46 | **Account deletion, what is left** (built 2026-12-14). Since 2026-12-19 a session still alive on the day of deletion is told too (AS-USR-54: the Worker records it, the web host signs; it needs the migrator and a running web host, and a suspended organization waits). The export gives at most the newest 1000 audit events. | An application that registered no logout address keeps its own session until that ends by itself; an export is incomplete for a very active person. | **Documented 2026-12-21** in `docs/architecture/integrator-notes.md`. |
 
 ## P2: remaining MFA scope (MFA is **not** complete)
-Group-based enforcement; trusted browsers; email one-time codes (R1.1); MFA audit history (AS-MFA-10); the common authenticator interface (AS-MFA-09); JSON management endpoints; QR-code enrolment (needs a dependency inventory entry first). Details in `specs/010-mfa-totp/tasks.md`.
+Group-based enforcement; trusted browsers; email one-time codes (R1.1); the common authenticator interface (AS-MFA-09); JSON management endpoints; QR-code enrolment (needs a dependency inventory entry first). Details in `specs/010-mfa-totp/tasks.md`.
 
 ## Other
 - **Found and closed on 2026-12-20, the outbox-lag alert was always firing:** events nobody subscribes to, the audit records among them, stayed `Pending` for ever, and `OutboxLag` measures the oldest pending event. On any installation older than a few minutes the alert would have fired for good and hidden a real backlog. The dispatcher now closes them after 2 minutes (AS-OPS-06).

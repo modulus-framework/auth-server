@@ -41,7 +41,7 @@ public sealed class ResetUserMfaHandler(
             return Result.Failure<MfaResetDto>(Error.NotFound("mfa.not_enrolled", "This user has no MFA to reset."));
         }
 
-        await store.RemoveFactorAsync(organization, command.UserId, cancellationToken);
+        await store.RemoveFactorAsync(organization, command.UserId, ownRemoval: false, cancellationToken);
         securityEvents.TotpRemoved(organization, command.UserId);
         await outbox.EnqueueAsync(
             EventEnvelope.Create(MfaEventTypes.Reset, new OrganizationId(organization), correlation.Id, actor.Actor, new MfaReset(command.UserId), clock),

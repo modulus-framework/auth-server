@@ -49,9 +49,9 @@
       },
       "YamlDotNet": {
         "type": "Direct",
-        "requested": "[18.1.0, )",
-        "resolved": "18.1.0",
-        "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       },
       "BouncyCastle.Cryptography": {
         "type": "Transitive",
@@ -752,7 +752,9 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
-          "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )"
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )",
+          "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.mfatotp.contracts": {

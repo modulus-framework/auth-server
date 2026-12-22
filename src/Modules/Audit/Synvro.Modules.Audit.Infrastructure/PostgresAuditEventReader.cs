@@ -36,6 +36,7 @@ internal sealed class PostgresAuditEventReader(IDbSession session) : IAuditEvent
         Only("e.action = @action", "action", filter.Action);
         Only("e.outcome = @outcome", "outcome", filter.Outcome);
         Only("e.correlation_id = @correlation", "correlation", filter.CorrelationId);
+        Only("e.action LIKE @prefix ESCAPE '\\'", "prefix", filter.ActionPrefix is null ? null : filter.ActionPrefix.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%");
         if (after is not null)
         {
             where.Append(" AND (e.occurred_at, e.seq) < (@at, @seq)");

@@ -26,8 +26,8 @@
 - [ ] T015 Implement `FR-MFA-005`: Trusted-device ("remember this browser") using **server-issued signed token bound to session policy and use... *Done-check:* `dotnet test --filter "FR=FR-MFA-005"` green
 - [ ] T016 [P] Test: AS-MFA-08 `[FR-MFA-006]`. *Done-check:* tests exist, tagged `FR=FR-MFA-006`, and fail for the right reason
 - [ ] T017 Implement `FR-MFA-006`: Email OTP (R1.1) as secondary factor with rate limits. Other methods (SMS OTP, passkeys) are slotted via `I... *Done-check:* `dotnet test --filter "FR=FR-MFA-006"` green
-- [ ] T018 [P] Test: AS-MFA-10 `[FR-MFA-007]`. *Done-check:* tests exist, tagged `FR=FR-MFA-007`, and fail for the right reason
-- [ ] T019 Implement `FR-MFA-007`: MFA audit history. *Done-check:* `dotnet test --filter "FR=FR-MFA-007"` green
+- [x] T018 [P] Test: AS-MFA-10 `[FR-MFA-007]`. *Done-check:* tests exist, tagged `FR=FR-MFA-007`, and fail for the right reason
+- [x] T019 Implement `FR-MFA-007`: MFA audit history. *Done-check:* `dotnet test --filter "FR=FR-MFA-007"` green
 
 - [ ] T020 [P] Test: AS-MFA-09 `[FR-MFA-008]`. *Done-check:* tests exist, tagged `FR=FR-MFA-008`, and fail for the right reason
 - [ ] T021 Implement `FR-MFA-008`: `IAuthenticator` contract, capability descriptor, registry; deliver TOTP and recovery codes through it. *Done-check:* `dotnet test --filter "FR=FR-MFA-008"` green
@@ -35,6 +35,8 @@
 **Slice (2026-12-02): the account API (FR-MFA-001, FR-MFA-003, FR-MFA-004).** `/account/v1/mfa` for the Account Portal's token (`AccountMfaApi`): status, begin, activate, remove, regenerate; second step required to change or remove; 3+ end-to-end tests. Contract additions are proposed (`contract-changes.md`). The QR image is still open (no library on the approved list).
 
 **Slice (2026-11-26):** every refused second-step code, counted or refused while locked, is audited (spec 015, AS-AUD-02). The MFA audit history (AS-MFA-10) is still open.
+
+**Slice (2026-12-22): MFA audit history (FR-MFA-007, AS-MFA-10, T018/T019).** `GET /admin/v1/organizations/{id}/users/{userId}/mfa-history` (`mfa.history.read`, which the catalogue already named) returns `{at, event, methodId, actor?}` newest first with `limit` and `cursor`: `enrolled`, `removed`, `reset`, `challenge_failed`, `recovery_code_used`. It is read from the audit records `user.mfa.*` whose target is the user, through the new `IUserAuditTrail` of module 015 (a prefix filter on the action, one page query, the same cursor as the audit search); a user of another organization or an unknown one is 404, not an empty list. New audit records written in the transaction of the change: `user.mfa.enroll` when the new authenticator is activated (by the user) and `user.mfa.remove` when the user removes their own (an administrator's reset keeps its own `user.mfa.reset`, by the administrator, and adds no removal by the user). Tests: `MfaHistoryTests` (3) and two in `MfaTotpIntegrationTests`, on real PostgreSQL; Isolation.Tests 982 pass, Host.Web 375, Architecture 41, MfaTotp 47, Authorization 56, UsersCredentials 187, Gates 19. **Not part of it, and not decided by the spec:** a regeneration of recovery codes writes no audit record (AS-MFA-10 lists enrolment, removal, reset, failures and recovery use) and the Console shows no history yet (no screen is specified).
 
 ## Final phase — Hardening and checkpoint
 - [ ] T022 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green

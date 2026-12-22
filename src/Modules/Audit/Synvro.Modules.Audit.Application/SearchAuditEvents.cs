@@ -10,7 +10,7 @@ namespace Synvro.Modules.Audit.Application;
 /// What to find (FR-AUD-003). Every filter given must match, whole values only; the times include both ends. <paramref name="Actor"/> is who did it and <paramref name="Target"/> what it was done
 /// to (owner decision 2026-11-28, spec 015 section 9).
 /// </summary>
-public sealed record AuditEventFilter(DateTimeOffset? From, DateTimeOffset? To, Guid? Actor, string? Target, string? Action, string? Outcome, string? CorrelationId);
+public sealed record AuditEventFilter(DateTimeOffset? From, DateTimeOffset? To, Guid? Actor, string? Target, string? Action, string? Outcome, string? CorrelationId, string? ActionPrefix = null);
 
 /// <summary>A place in the newest-first order. The sequence number tells records of the same instant apart.</summary>
 public sealed record AuditPosition(DateTimeOffset OccurredAt, long Seq);
@@ -100,10 +100,10 @@ public sealed class AuditEventQueries(IAuditEventReader reader, IPermissionAutho
 
     private static Result<AuditEventPage> Invalid(string code, string message) => Result.Failure<AuditEventPage>(Error.Validation(code, message));
 
-    private static string Encode(AuditPosition position) =>
+    internal static string Encode(AuditPosition position) =>
         Convert.ToBase64String(Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{position.OccurredAt.UtcTicks}.{position.Seq}"))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static AuditPosition? Decode(string cursor)
+    internal static AuditPosition? Decode(string cursor)
     {
         var padded = cursor.Replace('-', '+').Replace('_', '/');
         padded = padded.PadRight(padded.Length + ((4 - (padded.Length % 4)) % 4), '=');

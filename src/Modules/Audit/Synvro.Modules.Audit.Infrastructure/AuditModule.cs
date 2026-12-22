@@ -35,6 +35,7 @@ public static class AuditExtensions
         services.AddScoped<IAuditEventReader>(sp => new PostgresAuditEventReader(sp.GetRequiredService<IDbSession>()));
         services.AddScoped<AuditEventQueries>();
         services.AddScoped<IOwnSignInHistory, OwnSignInHistory>();
+        services.AddScoped<IUserAuditTrail, UserAuditTrail>();
         return services;
     }
 

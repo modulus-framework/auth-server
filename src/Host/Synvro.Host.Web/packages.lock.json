@@ -640,7 +640,9 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
-          "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )"
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )",
+          "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.mfatotp.contracts": {

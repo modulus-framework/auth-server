@@ -24,6 +24,15 @@ public static partial class MfaTotpExtensions
         services.AddSingleton<IMfaSecurityEvents, LoggingSecurityEvents>();
         services.AddScoped<IMfaService, MfaService>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Commands.ICommandHandler<ResetUserMfaCommand, MfaResetDto>, ResetUserMfaHandler>();
+        services.AddMfaHistory();
+        return services;
+    }
+
+    /// <summary>The MFA history query (FR-MFA-007). It needs <c>IUserAuditTrail</c> (module 015), <c>IUserDirectory</c> (module 004) and a permission authorizer.</summary>
+    public static IServiceCollection AddMfaHistory(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<MfaHistoryQueries>();
         return services;
     }
 

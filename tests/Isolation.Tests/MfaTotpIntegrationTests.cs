@@ -440,4 +440,57 @@ public sealed class MfaTotpIntegrationTests(PostgresFixture pg)
         Assert.True((await Handler(_a).HandleAsync(new ResetUserMfaCommand(_user), default)).IsFailure);
         Assert.NotNull(await service.BeginTotpEnrollmentAsync(_a, _user, "Acme", "ada", default));
     }
+
+    /// <summary>The audit records (action, actor type, actor id, target id) an organization's outbox holds for actions that start with <paramref name="prefix"/>, oldest first.</summary>
+    private async Task<List<(string Action, string ActorType, string? ActorId, string TargetId, string Outcome)>> AuditRecordsAsync(Guid org, string prefix)
+    {
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(
+            "SELECT payload->>'action', payload->'actor'->>'Type', payload->'actor'->>'Id', payload->'target'->>'Id', payload->>'outcome' FROM core.outbox_messages " +
+            "WHERE organization_id = @o AND type = 'audit.recorded' AND payload->>'action' LIKE @p ORDER BY created_at, id",
+            connection);
+        cmd.Parameters.AddWithValue("o", org);
+        cmd.Parameters.AddWithValue("p", prefix + "%");
+        var rows = new List<(string, string, string?, string, string)>();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3), reader.GetString(4)));
+        }
+
+        return rows;
+    }
+
+    // FR-MFA-007, AS-MFA-10: enrolment and removal of the user's own authenticator are recorded, in the transaction of the change, by the user.
+    [Fact]
+    [Trait("FR", "FR-MFA-007")]
+    [Trait("AS", "AS-MFA-10")]
+    public async Task Activating_and_removing_the_own_authenticator_each_write_one_audit_record_by_the_user_and_a_pending_one_writes_none()
+    {
+        var service = Service();
+        Assert.NotNull(await service.BeginTotpEnrollmentAsync(_a, _user, "Acme", "ada", default));
+        Assert.Empty(await AuditRecordsAsync(_a, "user.mfa."));
+
+        Assert.Equal(MfaOutcome.Success, await service.ConfirmTotpEnrollmentAsync(_a, _user, await CodeAsync(_a), default));
+        Assert.Equal([("user.mfa.enroll", "user", _user.ToString(), _user.ToString(), "success")], await AuditRecordsAsync(_a, "user.mfa."));
+
+        _clock.Now = _clock.Now.AddSeconds(Totp.PeriodSeconds * 3);
+        Assert.Equal(MfaOutcome.Success, await service.RemoveTotpAsync(_a, _user, await CodeAsync(_a), default));
+        Assert.Equal(["user.mfa.enroll", "user.mfa.remove"], (await AuditRecordsAsync(_a, "user.mfa.")).Select(r => r.Action));
+        Assert.Equal(_user.ToString(), (await AuditRecordsAsync(_a, "user.mfa.remove")).Single().ActorId);
+        Assert.Empty(await AuditRecordsAsync(_b, "user.mfa."));
+    }
+
+    // The administrator's reset is audited by the command pipeline (user.mfa.reset, by the administrator); the store must not add a removal "by the user" for it.
+    [Fact]
+    [Trait("FR", "FR-MFA-007")]
+    [Trait("AS", "AS-MFA-10")]
+    public async Task An_administrator_reset_writes_no_removal_record_by_the_user()
+    {
+        var service = Service();
+        await EnrolAsync(service, _a);
+        var outbox = new Outbox();
+        Assert.True((await new ResetUserMfaHandler(new PostgresTotpStore(pg.App), new Accessor(_a), _events, outbox, new NowClock(), new AdminActor(), new FixedCorrelation()).HandleAsync(new ResetUserMfaCommand(_user), default)).IsSuccess);
+        Assert.Equal(["user.mfa.enroll"], (await AuditRecordsAsync(_a, "user.mfa.")).Select(r => r.Action));
+    }
 }

@@ -24,6 +24,19 @@ public static class MfaEndpoints
             var result = await bus.SendAsync(new ResetUserMfaCommand(userId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
+
+        // FR-MFA-007: who enrolled, removed, reset, failed or used a recovery code, newest first.
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/users/{userId:guid}/mfa-history", async (
+            Guid organizationId, Guid userId, int? limit, string? cursor, IOrganizationContextAccessor ctx, MfaHistoryQueries queries, CancellationToken ct) =>
+        {
+            if (ctx.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            var result = await queries.ListAsync(userId, limit, cursor, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
         return app;
     }
 }
