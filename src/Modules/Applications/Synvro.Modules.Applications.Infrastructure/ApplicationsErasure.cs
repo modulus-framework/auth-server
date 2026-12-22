@@ -10,6 +10,7 @@ public static class ApplicationsErasure
         new("apps.application_credentials", ["id"]),
         new("apps.redirect_uris", ["id"]),
         new("apps.post_logout_uris", ["id"]),
+        new("apps.allowed_origins", ["id"]),
         new("apps.application_scopes", ["application_id"]),
         new("apps.resource_scopes", ["resource_id"]),
         new("apps.resources", ["id"]),

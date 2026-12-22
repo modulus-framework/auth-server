@@ -36,6 +36,9 @@ public sealed record ApplicationDto(Guid Id, string ClientId, string Name, strin
 
     public IReadOnlyList<string> PostLogoutUris { get; init; } = [];
 
+    /// <summary>The CORS origins of the application (FR-APP-003).</summary>
+    public IReadOnlyList<string> AllowedOrigins { get; init; } = [];
+
     public bool BackchannelLogoutSessionRequired { get; init; }
 }
 

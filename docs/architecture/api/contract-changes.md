@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-22: module 008, CORS origins are stored, read and replaced (additive response property; operation already in the contract)
+- **Decided** under the owner's rule of 2026-12-22 ("decide for me"; spec 008 section 9, gap G-47). `PUT .../applications/{appId}/origins` (`putOrigins`) and `allowedOrigins` in `ApplicationCreate` were in the contract and ignored by the server. Now built: 200 with the list, 422 `application.origin_invalid` for anything but a canonical origin (https, or http for loopback; no wildcard, path, query, fragment, credentials or default port), at most 50, 404 for another organization's application. **Added to the contract:** `allowedOrigins` in the `Application` response (required, array of strings): additive for a client that reads. **Gate:** `openapi-diff-dir` OK. CORS handling itself is the next step (G-47).
+
 ## 2026-12-22: module 001, `session.absoluteLifetimeMinutes` is at least 5 (behaviour; description only)
 - **Decided** under the owner's rule of 2026-12-22 ("decide for me"; spec 011 section 9). The API refused only values below 1; a lifetime of one minute made signing in useless. Saving a value below 5 is now refused with 422 `settings.invalid_value`; a value stored earlier is still read and enforced as stored. **Gate:** `openapi-diff-dir` OK (description only). The Console's field and its check follow (5 to 43200).
 

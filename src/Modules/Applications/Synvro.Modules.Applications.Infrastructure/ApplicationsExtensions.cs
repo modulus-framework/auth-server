@@ -90,6 +90,7 @@ public static class ApplicationsExtensions
         services.AddScoped<ApplicationQueries>();
         services.AddScoped<ICommandHandler<SetApplicationStatusCommand, ApplicationDto>, SetApplicationStatusHandler>();
         services.AddScoped<ICommandHandler<ReplaceApplicationUrisCommand, UriListDto>, ReplaceApplicationUrisHandler>();
+        services.AddScoped<ICommandHandler<ReplaceApplicationOriginsCommand, UriListDto>, ReplaceApplicationOriginsHandler>();
         services.AddScoped<ICommandHandler<SetBackchannelLogoutCommand, BackchannelLogoutDto>, SetBackchannelLogoutHandler>();
         services.AddScoped<ICommandHandler<SetApplicationMfaPolicyCommand, MfaPolicyDto>, SetApplicationMfaPolicyHandler>();
         services.AddScoped<ICommandHandler<PatchApplicationCommand, ApplicationDto>, PatchApplicationHandler>();

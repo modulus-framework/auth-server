@@ -91,7 +91,7 @@ public interface IApplicationStore
 internal static class AppMapper
 {
     public static ApplicationDto ToDto(OAuthApplication a) =>
-        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired };
+        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired };
 
     public static Guid Org(IOrganizationContextAccessor context) => (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
 
@@ -102,7 +102,7 @@ internal static class AppMapper
 }
 
 /// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
-public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null, string? ClientId = null)
+public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null)
     : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "app.create";
@@ -150,6 +150,19 @@ public sealed class CreateApplicationHandler(
         }
 
         var application = created.Value;
+        if (command.AllowedOrigins is { Count: > 0 })
+        {
+            if (command.AllowedOrigins.Count > ReplaceApplicationUrisHandler.MaxUris)
+            {
+                return Result.Failure<CreatedApplicationDto>(Error.Validation("application.uris_invalid", $"A list of at most {ReplaceApplicationUrisHandler.MaxUris} origins is required."));
+            }
+
+            if (application.ReplaceAllowedOrigins(command.AllowedOrigins) is { IsFailure: true } refusedOrigins)
+            {
+                return Result.Failure<CreatedApplicationDto>(refusedOrigins.Error);
+            }
+        }
+
         string? secret = null;
         if (command.GenerateSecret ?? ApplicationTypes.AllowsSecret(type))
         {
@@ -331,6 +344,52 @@ public sealed class ReplaceApplicationUrisHandler(
             clock,
             cancellationToken);
         return Result.Success(new UriListDto(command.PostLogout ? application.PostLogoutUris : application.RedirectUris));
+    }
+}
+
+/// <summary>FR-APP-003, AS-APP-06 (gap G-47): replace the CORS origins of an application (exact, canonical, no wildcards). The new list applies to the next request.</summary>
+public sealed record ReplaceApplicationOriginsCommand(Guid ApplicationId, IReadOnlyList<string>? Values)
+    : ICommand<UriListDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UriListDto>
+{
+    string IPermissionGuarded.Permission => "app.update";
+
+    string IAuditedCommand.AuditAction => "application.allowed_origins.replace";
+
+    AuditDetails IAuditedCommand<UriListDto>.Audit(UriListDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+}
+
+public sealed class ReplaceApplicationOriginsHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<ReplaceApplicationOriginsCommand, UriListDto>
+{
+    public async Task<Result<UriListDto>> HandleAsync(ReplaceApplicationOriginsCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (command.Values is null || command.Values.Count > ReplaceApplicationUrisHandler.MaxUris)
+        {
+            return Result.Failure<UriListDto>(Error.Validation("application.uris_invalid", $"A list of at most {ReplaceApplicationUrisHandler.MaxUris} origins is required."));
+        }
+
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<UriListDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        var changed = application.ReplaceAllowedOrigins(command.Values);
+        if (changed.IsFailure)
+        {
+            return Result.Failure<UriListDto>(changed.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), ["allowedOrigins"]), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        return Result.Success(new UriListDto(application.AllowedOrigins));
     }
 }
 

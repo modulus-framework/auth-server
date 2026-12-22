@@ -38,7 +38,7 @@ public static class ApplicationEndpoints
             }
 
             var result = await bus.SendAsync(
-                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris, body?.ConsentMode, body?.ClientId),
+                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris, body?.ConsentMode, body?.ClientId, body?.AllowedOrigins),
                 ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
@@ -66,6 +66,9 @@ public static class ApplicationEndpoints
 
         g.MapPut("/{appId:guid}/post-logout-uris", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: true, body?.Values), ct)));
+
+        g.MapPut("/{appId:guid}/origins", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationOriginsCommand(appId, body?.Values), ct)));
 
         g.MapPut("/{appId:guid}/backchannel-logout", async (Guid organizationId, Guid appId, BackchannelLogoutRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetBackchannelLogoutCommand(appId, body?.Uri, body?.SessionRequired ?? false), ct)));
@@ -212,7 +215,7 @@ public sealed record MfaPolicyRequest(bool Required);
 
 public sealed record BackchannelLogoutRequest(string? Uri, bool? SessionRequired);
 
-public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris, string? ConsentMode = null, string? ClientId = null);
+public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null);
 
 public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, string? ConsentMode = null);
 

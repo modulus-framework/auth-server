@@ -1403,6 +1403,11 @@ components:
           type: array
           items:
             type: string
+        allowedOrigins:
+          type: array
+          description: The CORS origins of the application (exact `scheme://host[:port]`, no wildcard); replaced with `putOrigins`.
+          items:
+            type: string
         backchannelLogoutSessionRequired:
           type: boolean
         mfaRequired:
@@ -1420,6 +1425,7 @@ components:
         - redirectUris
         - mfaRequired
         - postLogoutUris
+        - allowedOrigins
         - backchannelLogoutSessionRequired
     CreatedApplication:
       type: object

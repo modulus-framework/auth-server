@@ -51,6 +51,16 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        foreach (var origin in application.AllowedOrigins)
+        {
+            await using var cmd = Command("INSERT INTO apps.allowed_origins (id, organization_id, application_id, origin) VALUES (@id, @org, @app, @origin)");
+            cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            cmd.Parameters.AddWithValue("org", application.OrganizationId);
+            cmd.Parameters.AddWithValue("app", application.Id);
+            cmd.Parameters.AddWithValue("origin", origin);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         foreach (var scope in application.AllowedScopes)
         {
             await using var cmd = Command("INSERT INTO apps.application_scopes (application_id, organization_id, scope_name) VALUES (@app, @org, @scope)");
@@ -121,7 +131,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
         }
 
         // The URI lists are small; replace them as a whole.
-        foreach (var (table, uris) in new[] { ("apps.redirect_uris", application.RedirectUris), ("apps.post_logout_uris", application.PostLogoutUris) })
+        foreach (var (table, column, uris) in new[] { ("apps.redirect_uris", "uri", application.RedirectUris), ("apps.post_logout_uris", "uri", application.PostLogoutUris), ("apps.allowed_origins", "origin", application.AllowedOrigins) })
         {
             await using (var delete = Command($"DELETE FROM {table} WHERE application_id = @app"))
             {
@@ -131,7 +141,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
 
             foreach (var uri in uris)
             {
-                await using var insert = Command($"INSERT INTO {table} (id, organization_id, application_id, uri) VALUES (@id, @org, @app, @uri)");
+                await using var insert = Command($"INSERT INTO {table} (id, organization_id, application_id, {column}) VALUES (@id, @org, @app, @uri)");
                 insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
                 insert.Parameters.AddWithValue("org", application.OrganizationId);
                 insert.Parameters.AddWithValue("app", application.Id);
@@ -225,6 +235,7 @@ internal static class ApplicationReader
 
         var uris = await ListAsync(connection, transaction, "SELECT uri FROM apps.redirect_uris WHERE application_id = @id ORDER BY uri", id, r => r.GetString(0), cancellationToken);
         var logoutUris = await ListAsync(connection, transaction, "SELECT uri FROM apps.post_logout_uris WHERE application_id = @id ORDER BY uri", id, r => r.GetString(0), cancellationToken);
+        var origins = await ListAsync(connection, transaction, "SELECT origin FROM apps.allowed_origins WHERE application_id = @id ORDER BY origin", id, r => r.GetString(0), cancellationToken);
         var scopes = await ListAsync(connection, transaction, "SELECT scope_name FROM apps.application_scopes WHERE application_id = @id ORDER BY scope_name", id, r => r.GetString(0), cancellationToken);
         var credentials = await ListAsync(
             connection,
@@ -238,7 +249,7 @@ internal static class ApplicationReader
             return null; // unknown type in the database: treat as not found, fail closed
         }
 
-        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose, consentMode);
+        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose, consentMode, origins);
     }
 
     private static async Task<List<T>> ListAsync<T>(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, Guid id, Func<NpgsqlDataReader, T> map, CancellationToken cancellationToken)

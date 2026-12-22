@@ -121,6 +121,7 @@ public sealed class AuditTargetTests
         yield return Of(new RotateSystemClientSecretCommand(Id, "console"), new SystemClientSecretRotatedDto("console", null), "organization", Id);
         yield return Of(new RevokeCredentialCommand(Id, Other), new CredentialInfoDto(Other, "secret", "Revoked", null, At), "application", Id);
         yield return Of(new ReplaceApplicationUrisCommand(Id, false, []), new UriListDto([]), "application", Id);
+        yield return Of(new ReplaceApplicationOriginsCommand(Id, []), new UriListDto([]), "application", Id);
         yield return Of(new SetBackchannelLogoutCommand(Id, null, false), new BackchannelLogoutDto(null, false), "application", Id);
         yield return Of(new SetApplicationMfaPolicyCommand(Id, true), new MfaPolicyDto(true), "application", Id);
         yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);

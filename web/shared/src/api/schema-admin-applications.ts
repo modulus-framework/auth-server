@@ -381,6 +381,8 @@ export interface components {
             redirectUris: string[];
             backchannelLogoutUri?: string | null;
             postLogoutUris: string[];
+            /** @description The CORS origins of the application (exact `scheme://host[:port]`, no wildcard); replaced with `putOrigins`. */
+            allowedOrigins: string[];
             backchannelLogoutSessionRequired: boolean;
             mfaRequired: boolean;
         };

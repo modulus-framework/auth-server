@@ -328,6 +328,43 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
 
     [Fact]
     [Trait("FR", "FR-APP-003")]
+    [Trait("AS", "AS-APP-06")]
+    public async Task The_admin_api_replaces_cors_origins_only_with_canonical_origins_and_reads_them_back()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+        var created = await client.PostAsJsonAsync(baseUrl, new { name = "Spa", type = "spa", redirectUris = (string[])["https://spa.example.com/cb"], allowedOrigins = (string[])["https://spa.example.com"] });
+        Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("application").GetProperty("id").GetString()!;
+        async Task<JsonElement> Read() => JsonDocument.Parse(await (await client.GetAsync($"{baseUrl}/{id}")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(["https://spa.example.com"], (await Read()).GetProperty("allowedOrigins").EnumerateArray().Select(o => o.GetString()));
+
+        var put = await client.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { values = (string[])["https://spa.example.com", "https://admin.example.com", "http://localhost:5173"] });
+        Assert.Equal(System.Net.HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(3, JsonDocument.Parse(await put.Content.ReadAsStringAsync()).RootElement.GetProperty("values").GetArrayLength());
+        Assert.Equal(3, (await Read()).GetProperty("allowedOrigins").GetArrayLength());
+
+        // A wildcard, a path, plain http, the default port, upper case and a missing body are refused and change nothing.
+        foreach (var bad in new[] { "*", "https://*.example.com", "https://spa.example.com/", "https://spa.example.com/app", "http://spa.example.com", "https://spa.example.com:443", "HTTPS://SPA.EXAMPLE.COM" })
+        {
+            Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { values = (string[])["https://ok.example.com", bad] })).StatusCode);
+        }
+
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { })).StatusCode);
+        Assert.Equal(3, (await Read()).GetProperty("allowedOrigins").GetArrayLength());
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PostAsJsonAsync(baseUrl, new { name = "Bad", type = "spa", redirectUris = (string[])["https://bad.example.com/cb"], allowedOrigins = (string[])["https://bad.example.com/"] })).StatusCode);
+
+        // Another organization cannot change them; an unknown application is 404; the list may be emptied.
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { values = (string[])["https://evil.example.com"] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"/admin/v1/organizations/{OrgB}/applications/{id}/origins", new { values = (string[])["https://evil.example.com"] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"{baseUrl}/{Guid.NewGuid()}/origins", new { values = Array.Empty<string>() })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { values = Array.Empty<string>() })).StatusCode);
+        Assert.Equal(0, (await Read()).GetProperty("allowedOrigins").GetArrayLength());
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-003")]
     [Trait("AS", "AS-APP-04")]
     [Trait("AS", "AS-APP-18")]
     public async Task The_admin_api_replaces_redirect_and_post_logout_uris_under_the_same_rules_as_creation()

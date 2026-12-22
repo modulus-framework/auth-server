@@ -305,6 +305,54 @@ public class ApplicationTests
 
     [Theory]
     [Trait("FR", "FR-APP-003")]
+    [Trait("AS", "AS-APP-06")]
+    [InlineData("https://app.example.com")]
+    [InlineData("https://app.example.com:8443")]
+    [InlineData("http://localhost:3000")]
+    [InlineData("http://127.0.0.1:5173")]
+    [InlineData("http://[::1]:5173")]
+    public void A_cors_origin_is_a_bare_https_origin_or_a_loopback_http_one(string origin) =>
+        Assert.True(OriginRules.Validate(origin).IsSuccess);
+
+    [Theory]
+    [Trait("FR", "FR-APP-003")]
+    [Trait("AS", "AS-APP-06")]
+    [InlineData("*")]
+    [InlineData("https://*.example.com")]
+    [InlineData("https://app.example.com/")]            // a path, even the empty one: an origin has none
+    [InlineData("https://app.example.com/app")]
+    [InlineData("https://app.example.com?x=1")]
+    [InlineData("https://app.example.com#x")]
+    [InlineData("https://user:pw@app.example.com")]
+    [InlineData("http://app.example.com")]             // plain http, not loopback
+    [InlineData("com.example.app://host")]
+    [InlineData("HTTPS://APP.EXAMPLE.COM")]            // exact, in canonical (lower) case
+    [InlineData("https://app.example.com:443")]        // the default port is not written
+    [InlineData("null")]
+    [InlineData("")]
+    public void An_unsafe_or_non_canonical_cors_origin_is_refused(string origin) =>
+        Assert.True(OriginRules.Validate(origin).IsFailure);
+
+    [Fact]
+    [Trait("FR", "FR-APP-003")]
+    [Trait("AS", "AS-APP-06")]
+    public void Origins_are_replaced_as_a_whole_without_duplicates_and_nothing_changes_on_failure()
+    {
+        var app = OAuthApplication.Create(Guid.NewGuid(), "c1", "App", ApplicationType.Spa, null, ["https://app.example.com/cb"], ["openid"]).Value;
+        Assert.Empty(app.AllowedOrigins);
+
+        Assert.True(app.ReplaceAllowedOrigins(["https://app.example.com", "https://app.example.com", "http://localhost:3000"]).IsSuccess);
+        Assert.Equal(["https://app.example.com", "http://localhost:3000"], app.AllowedOrigins);
+
+        Assert.True(app.ReplaceAllowedOrigins(["https://other.example.com", "*"]).IsFailure);
+        Assert.Equal(["https://app.example.com", "http://localhost:3000"], app.AllowedOrigins);
+
+        Assert.True(app.ReplaceAllowedOrigins([]).IsSuccess);
+        Assert.Empty(app.AllowedOrigins);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-003")]
     [InlineData("com.example.app:/cb", ApplicationType.Web)]
     [InlineData("com.example.app:/cb", ApplicationType.Spa)]
     public void Custom_schemes_are_only_for_native_and_mobile(string uri, ApplicationType type) =>

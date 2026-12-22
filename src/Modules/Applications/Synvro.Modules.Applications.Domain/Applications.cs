@@ -99,6 +99,28 @@ public static class RedirectUriRules
     private static Result Fail() => Result.Failure(Error.Validation("application.redirect_uri_invalid", "A redirect URI must be an exact https URL (loopback http and native custom schemes excepted), with no wildcard, fragment or credentials."));
 }
 
+/// <summary>
+/// CORS origins of an application (FR-APP-003, AS-APP-06, gap G-47): exactly <c>scheme://host[:port]</c> in canonical form, as a browser sends it in <c>Origin</c>, so that matching is a plain string
+/// comparison. https, or http for a loopback host only; no path (not even a slash), query, fragment, credentials or wildcard; the default port is not written.
+/// </summary>
+public static class OriginRules
+{
+    public const int MaxLength = 200;
+
+    public static Result Validate(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > MaxLength || value.Contains('*', StringComparison.Ordinal)
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.UserInfo)
+            || uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)
+            || !string.Equals(value, uri.Scheme + "://" + uri.Authority, StringComparison.Ordinal))
+        {
+            return Result.Failure(Error.Validation("application.origin_invalid", "An origin must be scheme://host[:port] in lower case: https (http only for a loopback host), with no path, query, fragment, credentials, wildcard or default port."));
+        }
+
+        return Result.Success();
+    }
+}
+
 public static class ScopeNames
 {
     public static bool IsValid(string? scope) =>
@@ -199,7 +221,7 @@ public sealed class OAuthApplication
     private readonly List<ClientCredential> _credentials;
     private bool _mfaRequired;
 
-    private OAuthApplication(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string> postLogoutUris, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false)
+    private OAuthApplication(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string> postLogoutUris, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, IReadOnlyList<string>? allowedOrigins = null)
     {
         Id = id;
         OrganizationId = organizationId;
@@ -210,6 +232,7 @@ public sealed class OAuthApplication
         GrantTypes = grants;
         RedirectUris = redirectUris;
         PostLogoutUris = postLogoutUris;
+        AllowedOrigins = allowedOrigins ?? [];
         BackchannelLogoutUri = backchannelLogoutUri;
         BackchannelLogoutSessionRequired = backchannelLogoutSessionRequired;
         _mfaRequired = mfaRequired;
@@ -238,6 +261,9 @@ public sealed class OAuthApplication
 
     /// <summary>Where the end-session endpoint may send the user back (RP-initiated logout); exact match, same rules as redirect URIs.</summary>
     public IReadOnlyList<string> PostLogoutUris { get; private set; }
+
+    /// <summary>The origins of browser applications that may call this organization's endpoints (CORS, exact match, no wildcard; see <see cref="OriginRules"/>).</summary>
+    public IReadOnlyList<string> AllowedOrigins { get; private set; }
 
     /// <summary>Where the OP posts a logout token when an SSO session of this application ends (OIDC Back-Channel Logout 1.0); null = the application is not notified. https, or loopback http.</summary>
     public string? BackchannelLogoutUri { get; private set; }
@@ -340,8 +366,8 @@ public sealed class OAuthApplication
     private static Error SystemManaged() =>
         Error.Conflict("application.system_managed", "The platform manages this application; its secret, addresses and permissions cannot be changed here. It can be deactivated.");
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty) };
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty) };
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
     public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty, string? consentMode = null)
@@ -564,6 +590,27 @@ public sealed class OAuthApplication
         }
 
         PostLogoutUris = uris;
+        return Result.Success();
+    }
+
+    /// <summary>Replaces the CORS origins (may be empty). The list is checked as a whole; nothing changes on failure.</summary>
+    public Result ReplaceAllowedOrigins(IReadOnlyList<string>? values)
+    {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
+        var origins = (values ?? []).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var origin in origins)
+        {
+            if (OriginRules.Validate(origin) is { IsFailure: true } invalid)
+            {
+                return invalid;
+            }
+        }
+
+        AllowedOrigins = origins;
         return Result.Success();
     }
 
