@@ -94,6 +94,35 @@ public sealed class SessionLifetimePolicyTests(PostgresFixture pg)
     public async Task The_concurrent_limit_of_an_unknown_organization_fails_closed() =>
         await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings()).ConcurrentLimitAsync(Guid.CreateVersion7(), default));
 
+    [Theory]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-02")]
+    [InlineData("""{}""", 43200, -1)]
+    [InlineData("""{"session":{"absoluteLifetimeMinutes":90}}""", 43200, -1)]
+    [InlineData("""{"session":{"idleTimeoutMinutes":15}}""", 43200, 15)]
+    [InlineData("""{"session":{"idleTimeoutMinutes":5000}}""", 1440, 1440)] // the platform's ceiling was lowered afterwards
+    public async Task The_idle_timeout_in_force_is_the_organization_setting_within_the_platform_ceiling(string settings, int ceiling, int expectedMinutes)
+    {
+        var organization = await SeedAsync(settings);
+
+        var idle = await new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings(MaxSessionLifetimeMinutes: ceiling)).IdleTimeoutAsync(organization, default);
+
+        Assert.Equal(expectedMinutes < 0 ? null : TimeSpan.FromMinutes(expectedMinutes), idle);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-02")]
+    [InlineData("""{"session":{"idleTimeoutMinutes":"soon"}}""")]
+    [InlineData("""{"session":{"idleTimeoutMinutes":0}}""")]
+    [InlineData("""{"session":{"idleTimeoutMinutes":2.5}}""")]
+    public async Task An_idle_timeout_that_cannot_be_read_fails_closed_and_is_never_the_default(string settings)
+    {
+        var organization = await SeedAsync(settings);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings()).IdleTimeoutAsync(organization, default));
+    }
+
     [Fact]
     [Trait("FR", "FR-SES-002")]
     [Trait("AS", "AS-SES-18")]

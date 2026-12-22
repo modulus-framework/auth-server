@@ -152,6 +152,19 @@ public static class SettingsValidator
             errors.Add(new("session.absoluteLifetimeMinutes", "settings.above_platform_ceiling"));
         }
 
+        // Optional (FR-SES-002, AS-SES-02): without it the host's default idle timeout applies.
+        if (s.Session.ContainsKey("idleTimeoutMinutes"))
+        {
+            if (!TryInt(s.Session, "idleTimeoutMinutes", out var idle) || idle < IOrganizationSessionPolicy.MinIdleMinutes)
+            {
+                errors.Add(new("session.idleTimeoutMinutes", "settings.invalid_value", "A session may be idle for at least 5 minutes."));
+            }
+            else if (idle > ceilings.MaxSessionLifetimeMinutes)
+            {
+                errors.Add(new("session.idleTimeoutMinutes", "settings.above_platform_ceiling"));
+            }
+        }
+
         // Optional (FR-SES-002, AS-SES-03): without a limit a person may hold any number of sessions. A strategy alone would be read by nothing, so it is refused.
         if (s.Session.ContainsKey("maxConcurrentSessions")
             && (!TryInt(s.Session, "maxConcurrentSessions", out var concurrent) || concurrent is < 1 or > ConcurrentSessionLimit.MaxAllowed))
@@ -204,7 +217,7 @@ public static class SettingsValidator
     {
         RefuseOtherNames("password", s.Password, errors, "minLength", "historyCount", "expiryDays");
         RefuseOtherNames("mfa", s.Mfa, errors, "required");
-        RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes", "maxConcurrentSessions", "concurrentSessionStrategy");
+        RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes", "idleTimeoutMinutes", "maxConcurrentSessions", "concurrentSessionStrategy");
         RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "invitationLifetimeDays", "enabled");
         RefuseOtherNames("recovery", s.Recovery, errors, "enabled");
 

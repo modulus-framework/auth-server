@@ -15,6 +15,15 @@ public interface IOrganizationSessionPolicy
     /// How many live sessions one person may hold in the organization and what happens at the limit (FR-SES-002, <c>settings.session.maxConcurrentSessions</c> and
     /// <c>concurrentSessionStrategy</c>). Null when the organization set no limit (the default). A default of null is for test doubles; the real reader answers or fails.
     /// </summary>
+    /// <summary>The smallest idle timeout the settings accept.</summary>
+    const int MinIdleMinutes = 5;
+
+    /// <summary>
+    /// How long a session may go unused (FR-SES-002, <c>settings.session.idleTimeoutMinutes</c>), never above the platform's ceiling; null when the organization chose none, and the host's default applies.
+    /// Fails closed like the lifetime. A default of null is for test doubles.
+    /// </summary>
+    Task<TimeSpan?> IdleTimeoutAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<TimeSpan?>(null);
+
     Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<ConcurrentSessionLimit?>(null);
 }
 

@@ -100,6 +100,9 @@ public class SessionTests
         public TimeSpan Value { get; set; } = TimeSpan.FromHours(12);
         public bool Unreadable { get; set; }
         public ConcurrentSessionLimit? Limit { get; set; }
+        public TimeSpan? Idle { get; set; }
+
+        public Task<TimeSpan?> IdleTimeoutAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(Idle);
 
         public Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(Limit);
 
@@ -457,5 +460,53 @@ public class SessionTests
 
         Assert.True(admission.Allowed);
         Assert.Empty(admission.Ended);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-02")]
+    public async Task The_idle_timeout_of_the_organization_decides_and_the_host_default_applies_without_one()
+    {
+        var lifetimes = new Lifetimes { Idle = TimeSpan.FromMinutes(10) };
+        var (sut, _, clock) = Make(lifetimes);
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+
+        clock.Now = clock.Now.AddMinutes(9);
+        Assert.NotNull(await sut.ValidateAsync(Org, created.Token, default)); // use renews the idle time
+        clock.Now = clock.Now.AddMinutes(11);
+        Assert.Null(await sut.ValidateAsync(Org, created.Token, default));
+
+        // Without a setting the host's one hour applies.
+        lifetimes.Idle = null;
+        var other = await sut.CreateAsync(Org, User, ["pwd"], default);
+        clock.Now = clock.Now.AddMinutes(59);
+        Assert.NotNull(await sut.ValidateAsync(Org, other.Token, default));
+        clock.Now = clock.Now.AddMinutes(61);
+        Assert.Null(await sut.ValidateAsync(Org, other.Token, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-02")]
+    public async Task A_shorter_idle_timeout_applies_at_once_to_sessions_already_open_and_the_listing_shows_it()
+    {
+        var lifetimes = new Lifetimes();
+        var (sut, _, clock) = Make(lifetimes);
+        var created = await sut.CreateAsync(Org, User, ["pwd"], default);
+        clock.Now = clock.Now.AddMinutes(20);
+        Assert.Equal(created.Session.SessionId, Assert.Single(await sut.ListLiveAsync(Org, User, null, 10, default)).Id);
+
+        lifetimes.Idle = TimeSpan.FromMinutes(15); // the administrator shortens it
+
+        Assert.Empty(await sut.ListLiveAsync(Org, User, null, 10, default));
+        Assert.Null(await sut.ValidateAsync(Org, created.Token, default));
+
+        lifetimes.Idle = TimeSpan.FromMinutes(30);
+        var again = await sut.CreateAsync(Org, User, ["pwd"], default);
+        // A longer timeout applies to the open one too: its idle time is judged from when it was last used.
+        var listed = await sut.ListLiveAsync(Org, User, null, 10, default);
+        Assert.Equal(2, listed.Count);
+        Assert.Equal(clock.Now.AddMinutes(30), listed.Single(l => l.Id == again.Session.SessionId).IdleExpiresAt);
+        Assert.NotNull(await sut.ValidateAsync(Org, again.Token, default));
     }
 }

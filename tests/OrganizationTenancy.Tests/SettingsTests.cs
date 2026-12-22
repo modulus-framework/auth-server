@@ -398,7 +398,7 @@ public class SettingsTests
     [InlineData("password", "requireSymbols")]
     [InlineData("password", "MinLength")] // names are exact: the enforced one is minLength
     [InlineData("mfa", "methods")]
-    [InlineData("session", "idleTimeoutMinutes")]
+    [InlineData("session", "idleMinutes")]
     [InlineData("registration", "approval")]
     public async Task An_unknown_setting_in_a_section_is_refused(string section, string name)
     {
@@ -503,6 +503,29 @@ public class SettingsTests
         var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Session["concurrentSessionStrategy"] = "block"), 1));
 
         Assert.False(result.IsSuccess);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-SES-002")]
+    [InlineData(5, true)]
+    [InlineData(60, true)]
+    [InlineData(720, true)]
+    [InlineData(4, false)]
+    [InlineData(0, false)]
+    [InlineData(-30, false)]
+    [InlineData(43201, false)] // above the platform's ceiling
+    public async Task The_idle_timeout_is_five_minutes_up_to_the_platform_ceiling(int minutes, bool accepted)
+    {
+        var h = new Harness();
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Session["idleTimeoutMinutes"] = minutes), 1));
+
+        Assert.Equal(accepted, result.IsSuccess);
+        if (!accepted)
+        {
+            Assert.Contains(result.Error.Details, d => d.Field == "session.idleTimeoutMinutes");
+        }
     }
 
     [Fact]

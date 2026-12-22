@@ -74,6 +74,10 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>The organization's idle timeout, or the host's default when it chose none (FR-SES-002). Read at every judgement, so a change applies at once to open sessions.</summary>
+    private async Task<TimeSpan> IdleTimeoutAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        await lifetimes.IdleTimeoutAsync(organizationId, cancellationToken) ?? policy.IdleTimeout;
+
     public async Task<SessionAdmission> AdmitAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
         if (await lifetimes.ConcurrentLimitAsync(organizationId, cancellationToken) is not { } limit)
@@ -159,7 +163,7 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
     }
 
     private async Task<bool> IsLiveAsync(Guid organizationId, SessionRecord record, DateTimeOffset now, CancellationToken cancellationToken) =>
-        record.RevokedAt is null && now - record.LastSeenAt < policy.IdleTimeout && await WithinLifetimeAsync(organizationId, record, now, cancellationToken);
+        record.RevokedAt is null && now - record.LastSeenAt < await IdleTimeoutAsync(organizationId, cancellationToken) && await WithinLifetimeAsync(organizationId, record, now, cancellationToken);
 
     public async Task<bool> RevokeAsync(Guid organizationId, string? token, CancellationToken cancellationToken)
     {
@@ -184,12 +188,13 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
     public async Task<IReadOnlyList<OwnSession>> ListAsync(Guid organizationId, Guid userId, Guid currentSessionId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        var idle = await IdleTimeoutAsync(organizationId, cancellationToken);
         var live = new List<OwnSession>();
         foreach (var record in await store.ListOpenForUserAsync(organizationId, userId, now, cancellationToken))
         {
             if (await IsLiveAsync(organizationId, record, now, cancellationToken))
             {
-                live.Add(new OwnSession(record.Id, record.CreatedAt, record.LastSeenAt, record.LastSeenAt + policy.IdleTimeout, record.AbsoluteExpiresAt, record.Id == currentSessionId));
+                live.Add(new OwnSession(record.Id, record.CreatedAt, record.LastSeenAt, record.LastSeenAt + idle, record.AbsoluteExpiresAt, record.Id == currentSessionId));
             }
         }
 
@@ -221,8 +226,9 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         // The same three rules as IsLiveAsync, applied by the store so that a page is full unless there is nothing more.
         var now = time.GetUtcNow();
         var lifetime = await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
-        var records = await store.ListLivePageAsync(organizationId, userId, now, now - policy.IdleTimeout, now - lifetime, beforeId, limit, cancellationToken);
-        return [.. records.Select(r => new UserSession(r.Id, r.CreatedAt, r.LastSeenAt, r.LastSeenAt + policy.IdleTimeout, r.AbsoluteExpiresAt))];
+        var idle = await IdleTimeoutAsync(organizationId, cancellationToken);
+        var records = await store.ListLivePageAsync(organizationId, userId, now, now - idle, now - lifetime, beforeId, limit, cancellationToken);
+        return [.. records.Select(r => new UserSession(r.Id, r.CreatedAt, r.LastSeenAt, r.LastSeenAt + idle, r.AbsoluteExpiresAt))];
     }
 
     public async Task<bool> EndForUserAsync(Guid organizationId, Guid userId, Guid sessionId, CancellationToken cancellationToken)

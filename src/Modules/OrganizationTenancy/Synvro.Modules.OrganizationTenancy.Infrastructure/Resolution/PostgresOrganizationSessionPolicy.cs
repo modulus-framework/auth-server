@@ -28,6 +28,27 @@ public sealed class PostgresOrganizationSessionPolicy(NpgsqlDataSource dataSourc
         return TimeSpan.FromMinutes(Math.Min(minutes, ceilings.MaxSessionLifetimeMinutes));
     }
 
+    public async Task<TimeSpan?> IdleTimeoutAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        foreach (var sql in new[] { "SET TRANSACTION READ ONLY", "SET LOCAL ROLE synvro_platform" })
+        {
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var query = new NpgsqlCommand("SELECT settings_jsonb #>> '{session,idleTimeoutMinutes}' FROM organizations.organizations WHERE id = @id", connection, transaction);
+        query.Parameters.AddWithValue("id", organizationId);
+        return await query.ExecuteScalarAsync(cancellationToken) switch
+        {
+            DBNull => null, // never chosen
+            string value when int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes > 0
+                => TimeSpan.FromMinutes(Math.Min(minutes, ceilings.MaxSessionLifetimeMinutes)),
+            _ => throw new InvalidOperationException("The organization or its session setting could not be read."), // no such organization or a value that is not a positive whole number
+        };
+    }
+
     public async Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
