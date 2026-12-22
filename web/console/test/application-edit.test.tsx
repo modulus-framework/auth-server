@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ApplicationEditor } from "../src/screens/ApplicationEditor.js";
 
 const root = "*/bff/api/organizations/t/applications/a1";
-const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true };
+const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true };
 const calls: { path: string; body: unknown; ifMatch: string | null }[] = [];
 const record = async ({ request }: { request: Request }) => {
   calls.push({ path: new URL(request.url).pathname.split("/a1")[1]!, body: await request.json(), ifMatch: request.headers.get("if-match") });
@@ -22,6 +22,7 @@ const server = setupServer(
   http.patch(root, record),
   http.put(`${root}/redirect-uris`, record),
   http.put(`${root}/post-logout-uris`, record),
+  http.put(`${root}/origins`, record),
   http.put(`${root}/backchannel-logout`, record),
   http.put(`${root}/mfa-policy`, record),
 );
@@ -64,6 +65,20 @@ describe("editing an application [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save post-logout URIs" }));
     await screen.findByText("Post-logout URIs saved.");
     expect(calls).toEqual([{ path: "/post-logout-uris", ifMatch: null, body: { values: ["https://o.test/bye"] } }]);
+  });
+
+  it("shows the CORS origins and saves them as shown, one per line [AS=AS-APP-06]", async () => {
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
+    const box = (await screen.findByLabelText(/Allowed origins/)) as HTMLTextAreaElement;
+    expect(box.value).toBe("https://o.test\nhttp://localhost:3000");
+    expect(screen.getByText(/shared by every active application of this organization/i)).toBeDefined();
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "https://spa.o.test");
+    await userEvent.click(screen.getByRole("button", { name: "Save allowed origins" }));
+
+    await screen.findByText("Allowed origins saved.");
+    expect(calls).toEqual([{ path: "/origins", ifMatch: null, body: { values: ["https://spa.o.test"] } }]);
   });
 
   it("lists credentials, shows a rotated secret once and revokes after confirmation", async () => {

@@ -30,7 +30,7 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
   );
-  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; redirects: string; postLogout: string; backchannel: string; sessionRequired: boolean; mfa: boolean } | null>(null);
+  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean } | null>(null);
   const [etag, setEtag] = useState("");
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -80,6 +80,7 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
           consentMode: data.consentMode,
           redirects: data.redirectUris.join("\n"),
           postLogout: data.postLogoutUris.join("\n"),
+          origins: data.allowedOrigins.join("\n"),
           backchannel: data.backchannelLogoutUri ?? "",
           sessionRequired: data.backchannelLogoutSessionRequired,
           mfa: data.mfaRequired,
@@ -187,6 +188,16 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
           <textarea rows={3} value={form.postLogout} onChange={(e) => set({ postLogout: e.target.value })} />
         </label>
         <button type="submit">Save post-logout URIs</button>
+      </form>
+      <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/origins", { params, body: { values: lines(form.origins) } }), "Allowed origins saved."))}>
+        <label>
+          Allowed origins (CORS), one per line
+          <textarea rows={3} value={form.origins} placeholder="https://app.example.com" onChange={(e) => set({ origins: e.target.value })} />
+        </label>
+        <p className="help">
+          Browser applications on these origins may call discovery, keys, token, userinfo and revocation. Write each as scheme, host and port only, with no path or wildcard. The list is shared by every active application of this organization.
+        </p>
+        <button type="submit">Save allowed origins</button>
       </form>
       <form
         onSubmit={submit(
