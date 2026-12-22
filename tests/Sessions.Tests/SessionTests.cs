@@ -99,6 +99,9 @@ public class SessionTests
     {
         public TimeSpan Value { get; set; } = TimeSpan.FromHours(12);
         public bool Unreadable { get; set; }
+        public ConcurrentSessionLimit? Limit { get; set; }
+
+        public Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(Limit);
 
         public Task<TimeSpan> AbsoluteLifetimeAsync(Guid organizationId, CancellationToken ct) =>
             Unreadable ? throw new InvalidOperationException("unreadable") : Task.FromResult(Value);
@@ -380,5 +383,79 @@ public class SessionTests
         var absolute = TimeSpan.FromMinutes(IOrganizationSessionPolicy.DefaultAbsoluteMinutes);
         Assert.True(policy.IdleTimeout > TimeSpan.Zero && policy.IdleTimeout <= absolute);
         Assert.True(absolute <= TimeSpan.FromDays(1));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    public async Task With_a_limit_of_one_and_evict_oldest_the_second_sign_in_ends_the_first()
+    {
+        var (sut, store, clock) = Make(new Lifetimes { Limit = new ConcurrentSessionLimit(1, ConcurrentSessionStrategy.EvictOldest) });
+        var first = await sut.CreateAsync(Org, User, ["pwd"], default);
+        clock.Now = clock.Now.AddMinutes(5);
+
+        var admission = await sut.AdmitAsync(Org, User, default);
+
+        Assert.True(admission.Allowed);
+        Assert.Equal([first.Session.SessionId], admission.Ended);
+        Assert.Null(await sut.ValidateAsync(Org, first.Token, default));
+        var second = await sut.CreateAsync(Org, User, ["pwd"], default);
+        Assert.NotNull(await sut.ValidateAsync(Org, second.Token, default));
+        Assert.Equal(1, store.Rows.Values.Count(r => r.RevokedAt is null));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    public async Task With_block_the_second_sign_in_is_refused_and_the_first_stays()
+    {
+        var (sut, _, _) = Make(new Lifetimes { Limit = new ConcurrentSessionLimit(1, ConcurrentSessionStrategy.Block) });
+        var first = await sut.CreateAsync(Org, User, ["pwd"], default);
+
+        var admission = await sut.AdmitAsync(Org, User, default);
+
+        Assert.False(admission.Allowed);
+        Assert.Empty(admission.Ended);
+        Assert.NotNull(await sut.ValidateAsync(Org, first.Token, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    public async Task The_limit_counts_live_sessions_of_one_person_only_and_the_oldest_go_first()
+    {
+        var (sut, _, clock) = Make(new Lifetimes { Limit = new ConcurrentSessionLimit(2, ConcurrentSessionStrategy.EvictOldest) });
+        var a = await sut.CreateAsync(Org, User, ["pwd"], default);
+        clock.Now = clock.Now.AddMinutes(1);
+        var b = await sut.CreateAsync(Org, User, ["pwd"], default);
+        clock.Now = clock.Now.AddMinutes(1);
+        var c = await sut.CreateAsync(Org, User, ["pwd"], default);
+        var other = await sut.CreateAsync(Org, Guid.CreateVersion7(), ["pwd"], default);
+        var elsewhere = await sut.CreateAsync(OtherOrg, User, ["pwd"], default);
+
+        // Three are open for a limit of 2; one more is coming: the two oldest have to go.
+        var admission = await sut.AdmitAsync(Org, User, default);
+
+        Assert.Equal([a.Session.SessionId, b.Session.SessionId], admission.Ended);
+        Assert.NotNull(await sut.ValidateAsync(Org, c.Token, default));
+        Assert.NotNull(await sut.ValidateAsync(Org, other.Token, default));
+        Assert.NotNull(await sut.ValidateAsync(OtherOrg, elsewhere.Token, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    public async Task Without_a_limit_everyone_is_admitted_and_nothing_ends()
+    {
+        var (sut, _, _) = Make();
+        for (var i = 0; i < 5; i++)
+        {
+            await sut.CreateAsync(Org, User, ["pwd"], default);
+        }
+
+        var admission = await sut.AdmitAsync(Org, User, default);
+
+        Assert.True(admission.Allowed);
+        Assert.Empty(admission.Ended);
     }
 }

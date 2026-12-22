@@ -74,6 +74,47 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
+    public async Task<SessionAdmission> AdmitAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        if (await lifetimes.ConcurrentLimitAsync(organizationId, cancellationToken) is not { } limit)
+        {
+            return SessionAdmission.Open;
+        }
+
+        var now = time.GetUtcNow();
+        var live = new List<SessionRecord>();
+        foreach (var record in await store.ListOpenForUserAsync(organizationId, userId, now, cancellationToken))
+        {
+            if (await IsLiveAsync(organizationId, record, now, cancellationToken))
+            {
+                live.Add(record);
+            }
+        }
+
+        // One more is coming, so room is made for it: at most Max - 1 may stay.
+        var excess = live.Count - (limit.Max - 1);
+        if (excess <= 0)
+        {
+            return SessionAdmission.Open;
+        }
+
+        if (limit.Strategy == ConcurrentSessionStrategy.Block)
+        {
+            return new SessionAdmission(false, []);
+        }
+
+        var ended = new List<Guid>();
+        foreach (var record in live.OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).Take(excess))
+        {
+            if (await store.RevokeAsync(organizationId, record.Id, SessionEnd.BySystem, now, cancellationToken))
+            {
+                ended.Add(record.Id);
+            }
+        }
+
+        return new SessionAdmission(true, ended);
+    }
+
     public async Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(amr);

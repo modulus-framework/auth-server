@@ -27,4 +27,42 @@ public sealed class PostgresOrganizationSessionPolicy(NpgsqlDataSource dataSourc
         };
         return TimeSpan.FromMinutes(Math.Min(minutes, ceilings.MaxSessionLifetimeMinutes));
     }
+
+    public async Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        foreach (var sql in new[] { "SET TRANSACTION READ ONLY", "SET LOCAL ROLE synvro_platform" })
+        {
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var query = new NpgsqlCommand("SELECT settings_jsonb #>> '{session,maxConcurrentSessions}', settings_jsonb #>> '{session,concurrentSessionStrategy}' FROM organizations.organizations WHERE id = @id", connection, transaction);
+        query.Parameters.AddWithValue("id", organizationId);
+        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            throw new InvalidOperationException("The organization or its session setting could not be read."); // no such organization: fail closed
+        }
+
+        if (reader.IsDBNull(0))
+        {
+            return null; // no limit chosen
+        }
+
+        // A stored value that is not understood is an error, never "no limit": a limit someone set must not silently stop holding.
+        if (!int.TryParse(reader.GetString(0), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var max) || max is < 1 or > ConcurrentSessionLimit.MaxAllowed)
+        {
+            throw new InvalidOperationException("The organization or its session setting could not be read.");
+        }
+
+        var strategy = reader.IsDBNull(1) ? ConcurrentSessionLimit.EvictOldestName : reader.GetString(1);
+        return strategy switch
+        {
+            ConcurrentSessionLimit.EvictOldestName => new ConcurrentSessionLimit(max, ConcurrentSessionStrategy.EvictOldest),
+            ConcurrentSessionLimit.BlockName => new ConcurrentSessionLimit(max, ConcurrentSessionStrategy.Block),
+            _ => throw new InvalidOperationException("The organization or its session setting could not be read."),
+        };
+    }
 }

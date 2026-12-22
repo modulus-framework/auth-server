@@ -500,7 +500,7 @@ export interface components {
             mfa: {
                 [key: string]: unknown;
             };
-            /** @description `absoluteLifetimeMinutes` (required positive integer, 720 when never chosen): how long after sign-in a session may live, never above the platform's maximum (default 43200). It also ends code and refresh token exchanges of that sign-in. A shorter value applies to sessions already open; a longer one only to new sign-ins. Idle timeout and concurrent-session limit are not settings yet. */
+            /** @description `absoluteLifetimeMinutes` (required positive integer, 720 when never chosen): how long after sign-in a session may live, never above the platform's maximum (default 43200). It also ends code and refresh token exchanges of that sign-in. A shorter value applies to sessions already open; a longer one only to new sign-ins. `maxConcurrentSessions` (optional integer 1 to 100; absent means no limit): how many live sessions one person may hold at once. `concurrentSessionStrategy` (optional, only with the limit; `evict-oldest` when absent, or `block`): at the limit a new sign-in either ends the person's oldest sessions and revokes their tokens, or is refused after the password. Idle timeout is not a setting yet. */
             session: {
                 [key: string]: unknown;
             };

@@ -463,6 +463,48 @@ public class SettingsTests
         Assert.Contains(result.Error.Details, d => d.Code == "settings.unsupported_schema_version");
     }
 
+    [Theory]
+    [Trait("FR", "FR-RLM-005")]
+    [Trait("FR", "FR-SES-002")]
+    [InlineData(1, "evict-oldest", true)]
+    [InlineData(100, "block", true)]
+    [InlineData(3, null, true)]      // the strategy defaults to evict-oldest
+    [InlineData(0, "block", false)]
+    [InlineData(101, "block", false)]
+    [InlineData(-1, null, false)]
+    [InlineData(2, "kick-newest", false)]
+    [InlineData(2, "BLOCK", false)]
+    public async Task The_concurrent_session_limit_is_one_to_a_hundred_with_a_known_strategy(int max, string? strategy, bool accepted)
+    {
+        var h = new Harness();
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s =>
+        {
+            s.Session["maxConcurrentSessions"] = max;
+            if (strategy is not null)
+            {
+                s.Session["concurrentSessionStrategy"] = strategy;
+            }
+        }), 1));
+
+        Assert.Equal(accepted, result.IsSuccess);
+        if (!accepted)
+        {
+            Assert.Contains(result.Error.Details, d => d.Field.StartsWith("session.", StringComparison.Ordinal) && d.Code == "settings.invalid_value");
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    public async Task A_strategy_without_a_limit_is_refused_because_nothing_would_read_it()
+    {
+        var h = new Harness();
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid(s => s.Session["concurrentSessionStrategy"] = "block"), 1));
+
+        Assert.False(result.IsSuccess);
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-005")]
     public void The_update_command_takes_the_organization_from_the_context_not_the_body()

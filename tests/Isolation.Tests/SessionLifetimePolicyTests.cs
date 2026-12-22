@@ -57,6 +57,43 @@ public sealed class SessionLifetimePolicyTests(PostgresFixture pg)
         await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings()).AbsoluteLifetimeAsync(organization, default));
     }
 
+    [Theory]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    [InlineData("""{}""", 0, "")]
+    [InlineData("""{"session":{"absoluteLifetimeMinutes":90}}""", 0, "")]
+    [InlineData("""{"session":{"maxConcurrentSessions":2}}""", 2, "EvictOldest")]
+    [InlineData("""{"session":{"maxConcurrentSessions":1,"concurrentSessionStrategy":"block"}}""", 1, "Block")]
+    [InlineData("""{"session":{"maxConcurrentSessions":5,"concurrentSessionStrategy":"evict-oldest"}}""", 5, "EvictOldest")]
+    public async Task The_concurrent_limit_in_force_is_the_organization_setting(string settings, int max, string strategy)
+    {
+        var organization = await SeedAsync(settings);
+
+        var limit = await new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings()).ConcurrentLimitAsync(organization, default);
+
+        Assert.Equal(max == 0 ? null : new ConcurrentSessionLimit(max, Enum.Parse<ConcurrentSessionStrategy>(strategy)), limit);
+    }
+
+    [Theory]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    [InlineData("""{"session":{"maxConcurrentSessions":0}}""")]
+    [InlineData("""{"session":{"maxConcurrentSessions":101}}""")]
+    [InlineData("""{"session":{"maxConcurrentSessions":"two"}}""")]
+    [InlineData("""{"session":{"maxConcurrentSessions":2,"concurrentSessionStrategy":"kick"}}""")]
+    public async Task A_limit_that_cannot_be_read_fails_closed_and_is_never_no_limit(string settings)
+    {
+        var organization = await SeedAsync(settings);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings()).ConcurrentLimitAsync(organization, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-002")]
+    [Trait("AS", "AS-SES-03")]
+    public async Task The_concurrent_limit_of_an_unknown_organization_fails_closed() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PostgresOrganizationSessionPolicy(pg.App, new PlatformCeilings()).ConcurrentLimitAsync(Guid.CreateVersion7(), default));
+
     [Fact]
     [Trait("FR", "FR-SES-002")]
     [Trait("AS", "AS-SES-18")]
@@ -69,5 +106,9 @@ internal sealed class TestSessionPolicy : IOrganizationSessionPolicy
 {
     public TimeSpan Lifetime { get; set; } = TimeSpan.FromMinutes(IOrganizationSessionPolicy.DefaultAbsoluteMinutes);
 
+    public ConcurrentSessionLimit? Limit { get; set; }
+
     public Task<TimeSpan> AbsoluteLifetimeAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Lifetime);
+
+    public Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Limit);
 }

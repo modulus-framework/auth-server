@@ -10,8 +10,20 @@ public sealed record CreatedSession(string Token, SessionInfo Session);
 /// Server-side SSO sessions (module 011, FR-SES-001/002) for module 009 (login, logout) and module 007 (revocation checks). Every operation is scoped to one organization: a token of
 /// one organization is never valid in another.
 /// </summary>
+/// <summary>The answer to a sign-in that is about to start a session (FR-SES-002, AS-SES-03). <see cref="Ended"/> are the sessions the organization's limit ended to make room; the caller revokes their tokens.</summary>
+public sealed record SessionAdmission(bool Allowed, IReadOnlyList<Guid> Ended)
+{
+    public static SessionAdmission Open { get; } = new(true, []);
+}
+
 public interface ISessionService
 {
+    /// <summary>
+    /// Asked just before <see cref="CreateAsync"/>: with the organization's concurrent-session limit reached, either ends the person's oldest live sessions to make room (evict-oldest) or says
+    /// no (block). Without a limit it admits and ends nothing. A default for test doubles; the real service answers.
+    /// </summary>
+    Task<SessionAdmission> AdmitAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult(SessionAdmission.Open);
+
     Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken);
 
     /// <summary>The session when the token is known, not revoked, within its idle timeout and its absolute lifetime; null otherwise. Records activity.</summary>

@@ -124,7 +124,8 @@ internal static class ForcedPasswordPages
         }
 
         http.Response.Cookies.Delete(Cookie, Options());
-        await AuthFlowsEndpoints.StartSessionAsync(http, sessions, organizationId, changed.Value.UserId, changed.Value.Amr);
-        return Results.Redirect(returnUrl);
+        return await AuthFlowsEndpoints.StartSessionAsync(http, sessions, organizationId, changed.Value.UserId, changed.Value.Amr)
+            ? Results.Redirect(returnUrl)
+            : AuthFlowsEndpoints.SessionLimitPage(http, returnUrl);
     }
 }

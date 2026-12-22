@@ -152,6 +152,21 @@ public static class SettingsValidator
             errors.Add(new("session.absoluteLifetimeMinutes", "settings.above_platform_ceiling"));
         }
 
+        // Optional (FR-SES-002, AS-SES-03): without a limit a person may hold any number of sessions. A strategy alone would be read by nothing, so it is refused.
+        if (s.Session.ContainsKey("maxConcurrentSessions")
+            && (!TryInt(s.Session, "maxConcurrentSessions", out var concurrent) || concurrent is < 1 or > ConcurrentSessionLimit.MaxAllowed))
+        {
+            errors.Add(new("session.maxConcurrentSessions", "settings.invalid_value", "A person may hold 1 to 100 sessions at once."));
+        }
+
+        if (s.Session.ContainsKey("concurrentSessionStrategy")
+            && (!s.Session.ContainsKey("maxConcurrentSessions")
+                || s.Session["concurrentSessionStrategy"] is not JsonValue strategy || !strategy.TryGetValue(out string? name)
+                || name is not (ConcurrentSessionLimit.EvictOldestName or ConcurrentSessionLimit.BlockName)))
+        {
+            errors.Add(new("session.concurrentSessionStrategy", "settings.invalid_value", "Use evict-oldest or block, together with maxConcurrentSessions."));
+        }
+
         if (s.Registration?["invitationLifetimeDays"] is { } days && !(days is JsonValue dv && dv.TryGetValue(out int dayCount) && dayCount is >= IOrganizationInvitationPolicy.MinDays and <= IOrganizationInvitationPolicy.MaxDays))
         {
             errors.Add(new("registration.invitationLifetimeDays", "settings.invalid_value", "Invitations stay valid for 1 to 7 days."));
@@ -189,7 +204,7 @@ public static class SettingsValidator
     {
         RefuseOtherNames("password", s.Password, errors, "minLength", "historyCount", "expiryDays");
         RefuseOtherNames("mfa", s.Mfa, errors, "required");
-        RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes");
+        RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes", "maxConcurrentSessions", "concurrentSessionStrategy");
         RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "invitationLifetimeDays", "enabled");
         RefuseOtherNames("recovery", s.Recovery, errors, "enabled");
 

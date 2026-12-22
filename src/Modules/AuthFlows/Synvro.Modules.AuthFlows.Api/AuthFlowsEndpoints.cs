@@ -31,6 +31,9 @@ public static class AuthFlowsEndpoints
     public const string MfaFailure = "The code is incorrect or has expired.";
     public const int MaxIdentifierLength = 254;
     public const int MaxPasswordLength = 128;
+    /// <summary>Shown after a correct password (and second step) when the organization's limit of sessions per person is reached and its strategy is <c>block</c> (FR-SES-002, AS-SES-03).</summary>
+    public const string SessionLimitReached = "You are signed in in too many places. Sign out of one of them and try again.";
+
     public const string GenericFailure = "The username or password is incorrect.";
 
     public static IEndpointRouteBuilder MapAuthFlowsEndpoints(this IEndpointRouteBuilder endpoints)
@@ -287,9 +290,10 @@ public static class AuthFlowsEndpoints
         {
             next = ForcedPasswordPages.Path + "?return_url=" + Uri.EscapeDataString(returnUrl);
         }
-        else
+        else if (!await StartSessionAsync(http, sessions, organizationId, userId, amr))
         {
-            await StartSessionAsync(http, sessions, organizationId, userId, amr);
+            // The authenticator is set up; only the session is refused. The codes are shown, and the link leads to the sign-in page.
+            next = "/auth/login?return_url=" + Uri.EscapeDataString(returnUrl);
         }
 
         return Page(http, "Recovery codes", $"""
@@ -397,16 +401,35 @@ public static class AuthFlowsEndpoints
             return await ForcedPasswordPages.FormAsync(http, organizationId, returnUrl, error: null);
         }
 
-        await StartSessionAsync(http, sessions, organizationId, userId, amr);
-        return Results.Redirect(returnUrl);
+        return await StartSessionAsync(http, sessions, organizationId, userId, amr) ? Results.Redirect(returnUrl) : SessionLimitPage(http, returnUrl);
     }
 
-    /// <summary>Ends any session the browser has, creates the new one and sets its cookie (no fixation, AS-AUT-11).</summary>
-    internal static async Task StartSessionAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr)
+    /// <summary>The sign-in page again, with the reason the limit gave (the person has proven who they are, so saying so does not help anyone else).</summary>
+    internal static IResult SessionLimitPage(HttpContext http, string returnUrl) => Render(http, returnUrl, string.Empty, SessionLimitReached);
+
+    /// <summary>
+    /// Ends any session the browser has, asks the organization's concurrent-session limit (FR-SES-002: oldest sessions are ended and their tokens revoked, or the sign-in is refused), creates the new
+    /// session and sets its cookie (no fixation, AS-AUT-11). False when the limit refused it: nothing was created and the browser has no session.
+    /// </summary>
+    internal static async Task<bool> StartSessionAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr)
     {
         if (http.Request.Cookies[SessionCookies.Name] is { Length: > 0 } existing)
         {
             await sessions.RevokeAsync(organizationId, existing, http.RequestAborted);
+        }
+
+        var admission = await sessions.AdmitAsync(organizationId, userId, http.RequestAborted);
+        if (!admission.Allowed)
+        {
+            return false;
+        }
+
+        if (admission.Ended.Count > 0 && http.RequestServices.GetService(typeof(Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker)) is Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker revoker)
+        {
+            foreach (var ended in admission.Ended)
+            {
+                await revoker.RevokeForSessionAsync(organizationId, ended, http.RequestAborted);
+            }
         }
 
         var created = await sessions.CreateAsync(organizationId, userId, amr, http.RequestAborted);
@@ -426,6 +449,7 @@ public static class AuthFlowsEndpoints
         }
 
         http.Response.Cookies.Delete(CsrfCookie, new CookieOptions { Secure = true, Path = "/" });
+        return true;
     }
 
     internal static void SetSessionCookie(HttpContext http, string token) =>

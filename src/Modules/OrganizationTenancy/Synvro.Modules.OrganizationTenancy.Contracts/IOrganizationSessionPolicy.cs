@@ -10,4 +10,27 @@ public interface IOrganizationSessionPolicy
     const int DefaultAbsoluteMinutes = 720;
 
     Task<TimeSpan> AbsoluteLifetimeAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How many live sessions one person may hold in the organization and what happens at the limit (FR-SES-002, <c>settings.session.maxConcurrentSessions</c> and
+    /// <c>concurrentSessionStrategy</c>). Null when the organization set no limit (the default). A default of null is for test doubles; the real reader answers or fails.
+    /// </summary>
+    Task<ConcurrentSessionLimit?> ConcurrentLimitAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<ConcurrentSessionLimit?>(null);
+}
+
+/// <summary>At the limit a new sign-in either ends the person's oldest sessions or is refused.</summary>
+public enum ConcurrentSessionStrategy
+{
+    EvictOldest,
+    Block,
+}
+
+public sealed record ConcurrentSessionLimit(int Max, ConcurrentSessionStrategy Strategy)
+{
+    /// <summary>The settings accept 1 to this many; more is no limit worth having.</summary>
+    public const int MaxAllowed = 100;
+
+    public const string EvictOldestName = "evict-oldest";
+
+    public const string BlockName = "block";
 }
