@@ -22,7 +22,7 @@ Decision to healthy: A2 upgrade 9 to 10 s, A3 image rollback 4 to 6 s (A1, the f
 
 ## What this shows, and what it does not
 - **Shows:** for **this release pair** (three additive migrations: a table or column and role grants) redeploying the previous web and worker images over the already migrated database worked for every check listed, and the audit chain still verified. A later rotation by the old code and the old code's reads of the new schema caused no error.
-- **Does not show:** (a) a release whose migrations narrow a role (a column change was rehearsed later the same day, see the A4 note); (b) the restore path (A5, rehearsed later the same day); (c) a rolling rollback of several web instances; (d) data written by the new release that the old release then reads (the seed was small: one owner, one machine client, a few keys); (e) timings on a cold build or a real server; (f) anything about PostgreSQL failover (scenario B).
+- **Does not show:** (a) a release whose migrations narrow a role (a column change was rehearsed later the same day, see the A4 note); (b) the restore path (A5, rehearsed later the same day); (c) a rolling rollback of several web instances (rehearsed on 2026-12-22, A7); (d) data written by the new release that the old release then reads (the seed was small: one owner, one machine client, a few keys); (e) timings on a cold build or a real server; (f) anything about PostgreSQL failover (scenario B).
 
 ## Runbook
 `../runbooks/upgrade-rollback.md` now says the images-only rollback was rehearsed once, for this pair, and what that does not show.
