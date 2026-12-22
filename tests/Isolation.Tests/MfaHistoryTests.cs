@@ -130,18 +130,19 @@ public sealed class MfaHistoryTests(PostgresFixture pg)
         await WriteAsync(organization, "user.mfa.enroll", 5, other, other); // another user
         await WriteAsync(organization, "user.sign_in", 6, user, user); // not an MFA event
         await WriteAsync(organization, "user.mfa.enroll", 7, user, user);
+        await WriteAsync(organization, "user.mfa.recovery_codes.regenerate", 8, user, user);
         var caller = new Caller();
 
         var reply = await HistoryAsync(organization, user, caller: caller);
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         Assert.Equal(["mfa.history.read"], caller.Asked);
-        Assert.Equal(["enrolled", "reset", "removed", "recovery_code_used", "challenge_failed", "enrolled"], reply.Items.Select(i => i.GetProperty("event").GetString()));
-        Assert.Equal(["totp", "totp", "totp", "recovery_code", "totp", "totp"], reply.Items.Select(i => i.GetProperty("methodId").GetString()));
-        Assert.Equal(admin, reply.Items[1].GetProperty("actor").GetGuid());
-        Assert.Equal(user, reply.Items[0].GetProperty("actor").GetGuid());
-        Assert.False(reply.Items[4].TryGetProperty("actor", out _)); // the refused code had no signed-in actor
-        Assert.Equal(Start.AddMinutes(7), reply.Items[0].GetProperty("at").GetDateTimeOffset());
+        Assert.Equal(["recovery_codes_regenerated", "enrolled", "reset", "removed", "recovery_code_used", "challenge_failed", "enrolled"], reply.Items.Select(i => i.GetProperty("event").GetString()));
+        Assert.Equal(["recovery_code", "totp", "totp", "totp", "recovery_code", "totp", "totp"], reply.Items.Select(i => i.GetProperty("methodId").GetString()));
+        Assert.Equal(admin, reply.Items[2].GetProperty("actor").GetGuid());
+        Assert.Equal(user, reply.Items[1].GetProperty("actor").GetGuid());
+        Assert.False(reply.Items[5].TryGetProperty("actor", out _)); // the refused code had no signed-in actor
+        Assert.Equal(Start.AddMinutes(8), reply.Items[0].GetProperty("at").GetDateTimeOffset());
         Assert.All(reply.Items, i => Assert.Equal(["at", "event", "methodId"], i.EnumerateObject().Select(p => p.Name).Where(n => n != "actor").Order()));
         Assert.Null(reply.NextCursor);
     }

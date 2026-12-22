@@ -481,6 +481,30 @@ public sealed class MfaTotpIntegrationTests(PostgresFixture pg)
         Assert.Empty(await AuditRecordsAsync(_b, "user.mfa."));
     }
 
+    // FR-MFA-007: replacing the recovery codes replaces what gets a person past the second step, so it is recorded, by the user, with the new codes; no code or hash is in the record.
+    [Fact]
+    [Trait("FR", "FR-MFA-007")]
+    [Trait("AS", "AS-MFA-10")]
+    public async Task Regenerating_the_recovery_codes_writes_one_audit_record_by_the_user_without_any_code()
+    {
+        var service = Service();
+        await EnrolAsync(service, _a);
+        var codes = (await service.RegenerateRecoveryCodesAsync(_a, _user, default))!;
+
+        var record = Assert.Single(await AuditRecordsAsync(_a, "user.mfa.recovery_codes."));
+        Assert.Equal(("user.mfa.recovery_codes.regenerate", "user", _user.ToString(), _user.ToString(), "success"), record);
+        Assert.Empty(await AuditRecordsAsync(_b, "user.mfa."));
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand("SELECT payload::text FROM core.outbox_messages WHERE organization_id = @o AND payload->>'action' = 'user.mfa.recovery_codes.regenerate'", connection);
+        cmd.Parameters.AddWithValue("o", _a);
+        var payload = (string)(await cmd.ExecuteScalarAsync())!;
+        Assert.All(codes, c => Assert.DoesNotContain(RecoveryCodes.Normalize(c)!, payload, StringComparison.OrdinalIgnoreCase));
+
+        // A refused regeneration (no active authenticator) writes nothing.
+        Assert.Null(await service.RegenerateRecoveryCodesAsync(_a, Guid.CreateVersion7(), default));
+        Assert.Single(await AuditRecordsAsync(_a, "user.mfa.recovery_codes."));
+    }
+
     // The administrator's reset is audited by the command pipeline (user.mfa.reset, by the administrator); the store must not add a removal "by the user" for it.
     [Fact]
     [Trait("FR", "FR-MFA-007")]

@@ -205,6 +205,8 @@ public sealed class PostgresTotpStore(NpgsqlDataSource dataSource, ICorrelationC
             await insert.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        // FR-MFA-007: the old codes stopped working and new ones exist; by the user, no code in the record.
+        await OutboxAudit.AppendAsync(connection.Connection, connection.Transaction, organizationId, new AuditEntry("user.mfa.recovery_codes.regenerate", "user", userId, "user", userId), correlation?.Id, DateTimeOffset.UtcNow, cancellationToken);
         await connection.Transaction.CommitAsync(cancellationToken);
     }
 

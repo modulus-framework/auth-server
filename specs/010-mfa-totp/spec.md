@@ -72,7 +72,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 ## 9. Open questions
 - **Decided 2026-11-27 (owner):** the user is told by email when the second step's lock starts (spec 004, FR-USR-004, AS-USR-27 to 29).
 - **Built 2026-12-22 (FR-MFA-007, AS-MFA-10):** the history (`GET .../users/{userId}/mfa-history`) shows `enrolled`, `removed`, `reset`, `challenge_failed` and `recovery_code_used`, from the audit records `user.mfa.enroll`, `user.mfa.remove`, `user.mfa.reset`, `user.mfa.verify` and `user.mfa.recovery_code.use` (target: the user).
-- **[NEEDS CLARIFICATION]** (2026-12-22): should regenerating recovery codes (`/account/v1/mfa/recovery-codes:regenerate`) be audited and shown in the history? AS-MFA-10 lists enrolment, removal, reset, failures and recovery use, not regeneration, so nothing records it today. Recommendation: yes, `user.mfa.recovery_codes.regenerate` by the user, event `recovery_codes_regenerated`, because it replaces what lets a person past the second step.
+- **Decided 2026-12-22 (owner: "complete all open tasks", taking the recommendation):** regenerating recovery codes is audited (`user.mfa.recovery_codes.regenerate`, by the user, no code in the record) and shown in the history as `recovery_codes_regenerated`, because it replaces what lets a person past the second step.
 
 ## 10. BRS coverage
 | FR | BRS reference |

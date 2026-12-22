@@ -43,6 +43,7 @@ public sealed class MfaHistoryQueries(IUserAuditTrail trail, IUserDirectory user
         "user.mfa.remove" => new MfaHistoryItem(e.OccurredAt, "removed", "totp", e.ActorId),
         "user.mfa.reset" => new MfaHistoryItem(e.OccurredAt, "reset", "totp", e.ActorId),
         "user.mfa.verify" => new MfaHistoryItem(e.OccurredAt, "challenge_failed", "totp", e.ActorId),
+        "user.mfa.recovery_codes.regenerate" => new MfaHistoryItem(e.OccurredAt, "recovery_codes_regenerated", "recovery_code", e.ActorId),
         "user.mfa.recovery_code.use" => new MfaHistoryItem(e.OccurredAt, "recovery_code_used", "recovery_code", e.ActorId),
         _ => null,
     };
