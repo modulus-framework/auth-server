@@ -206,9 +206,12 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
 
         foreach (var (session, user) in ended)
         {
-            var entry = how == SessionEnd.ByHolder
-                ? new AuditEntry("session.end", "user", user, "session", session)
-                : new AuditEntry("session.revoke", "system", null, "session", session);
+            var entry = how switch
+            {
+                SessionEnd.ByHolder => new AuditEntry("session.end", "user", user, "session", session),
+                SessionEnd.ByConcurrentLimit => new AuditEntry("session.evict_concurrent", "system", null, "session", session),
+                _ => new AuditEntry("session.revoke", "system", null, "session", session),
+            };
             await OutboxAudit.AppendAsync(connection, transaction, organizationId, entry, correlation?.Id, now, cancellationToken);
         }
 

@@ -33,6 +33,9 @@ public enum SessionEnd
 {
     ByHolder,
     BySystem,
+
+    /// <summary>Ended by the system to make room under the organization's concurrent-session limit (FR-SES-002, AS-SES-03).</summary>
+    ByConcurrentLimit,
 }
 
 /// <summary>Persistence port. Every call is scoped to one organization (row-level security in the implementation).</summary>
@@ -110,7 +113,7 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         var ended = new List<Guid>();
         foreach (var record in live.OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).Take(excess))
         {
-            if (await store.RevokeAsync(organizationId, record.Id, SessionEnd.BySystem, now, cancellationToken))
+            if (await store.RevokeAsync(organizationId, record.Id, SessionEnd.ByConcurrentLimit, now, cancellationToken))
             {
                 ended.Add(record.Id);
             }
