@@ -52,6 +52,9 @@ public interface IUnitStore
 
     Task<bool> HasChildrenAsync(Guid unitId, CancellationToken cancellationToken);
 
+    /// <summary>True when a group is in the unit (groups keep their unit by id, so the unit is not deleted from under them).</summary>
+    Task<bool> HasGroupsAsync(Guid unitId, CancellationToken cancellationToken);
+
     Task<int> CountMembersAsync(Guid unitId, CancellationToken cancellationToken);
 
     /// <summary>Moves every member of one unit to another and ends their membership of the first. Where a person is in both, the higher role stays. Returns how many were in the first.</summary>
@@ -349,6 +352,11 @@ public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAcce
         if (await store.HasChildrenAsync(command.UnitId, cancellationToken))
         {
             return Result.Failure<UnitMemberDto>(Error.Conflict("unit.has_children", "The unit has units below it; move or delete them first."));
+        }
+
+        if (await store.HasGroupsAsync(command.UnitId, cancellationToken))
+        {
+            return Result.Failure<UnitMemberDto>(Error.Conflict("unit.has_groups", "The unit has groups in it; delete or move them first."));
         }
 
         var members = await store.CountMembersAsync(command.UnitId, cancellationToken);

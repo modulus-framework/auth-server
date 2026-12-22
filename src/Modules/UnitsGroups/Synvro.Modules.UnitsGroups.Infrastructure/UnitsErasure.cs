@@ -7,6 +7,8 @@ public static class UnitsErasure
 {
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("units",
     [
+        new("units.group_members", ["group_id", "user_id"]),
+        new("units.groups", ["id"]),
         new("units.unit_members", ["unit_id", "user_id"]),
         new("units.units", ["id"]),
     ]);

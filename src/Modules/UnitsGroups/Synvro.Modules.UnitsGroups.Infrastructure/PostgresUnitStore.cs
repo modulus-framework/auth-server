@@ -91,6 +91,13 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
         return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
     }
 
+    public async Task<bool> HasGroupsAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.groups WHERE unit_id = @id)");
+        cmd.Parameters.AddWithValue("id", unitId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
     public async Task<int> CountMembersAsync(Guid unitId, CancellationToken cancellationToken)
     {
         await using var cmd = Command("SELECT count(*) FROM units.unit_members WHERE unit_id = @id");

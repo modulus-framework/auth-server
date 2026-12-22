@@ -104,8 +104,142 @@ public static class UnitsEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
+        MapGroups(app);
         return app;
     }
+
+    private static void MapGroups(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/groups");
+
+        g.MapPost("/", async (Guid organizationId, GroupWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new CreateGroupCommand(body?.UnitId, body?.ParentId, body?.Name), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/groups/{result.Value.Id}", result.Value);
+        });
+
+        g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+
+        g.MapGet("/{groupId:guid}", async (Guid organizationId, Guid groupId, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(groupId, ct)));
+
+        // Optimistic concurrency as for units: If-Match carries the ETag of the GET; missing is 422, stale 409. "parentId": null moves the group to the top.
+        g.MapPatch("/{groupId:guid}", async (Guid organizationId, Guid groupId, JsonElement? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (!TryReadGroup(body, out var name, out var move, out var parent, out var invalid))
+            {
+                return ProblemResults.From(invalid!);
+            }
+
+            var result = await bus.SendAsync(new PatchGroupCommand(groupId, IfMatch(http), name, move, parent), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : new GroupEtagResult(result.Value);
+        });
+
+        g.MapDelete("/{groupId:guid}", async (Guid organizationId, Guid groupId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new DeleteGroupCommand(groupId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
+        g.MapGet("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(groupId, limit, cursor, ct)));
+
+        g.MapPost("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, GroupMemberRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (body?.UserId is not { } userId)
+            {
+                return ProblemResults.From(Error.Validation("group.member_invalid", "A userId is required."));
+            }
+
+            var result = await bus.SendAsync(new AddGroupMemberCommand(groupId, userId), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/groups/{groupId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
+        });
+
+        g.MapDelete("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, Guid? userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (userId is not { } user)
+            {
+                return ProblemResults.From(Error.Validation("group.member_invalid", "The userId query parameter is required."));
+            }
+
+            var result = await bus.SendAsync(new RemoveGroupMemberCommand(groupId, user), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+    }
+
+    private static bool TryReadGroup(JsonElement? body, out string? name, out bool move, out Guid? parent, out Error? error)
+    {
+        name = null;
+        move = false;
+        parent = null;
+        error = Error.Validation("group.patch_invalid", "A JSON object with name or parentId is required.");
+        if (body is not { ValueKind: JsonValueKind.Object } o)
+        {
+            return false;
+        }
+
+        foreach (var property in o.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "name" when property.Value.ValueKind == JsonValueKind.String:
+                    name = property.Value.GetString();
+                    break;
+                case "parentId" when property.Value.ValueKind == JsonValueKind.Null:
+                    move = true;
+                    break;
+                case "parentId" when property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetGuid(out var id):
+                    move = true;
+                    parent = id;
+                    break;
+                default:
+                    error = Error.Validation("group.patch_invalid", $"The field '{property.Name}' is not valid here.");
+                    return false;
+            }
+        }
+
+        error = null;
+        return true;
+    }
+
+    private sealed class GroupEtagResult(GroupDto body) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.ETag = $"\"{body.RowVersion.ToString(CultureInfo.InvariantCulture)}\"";
+            await Results.Ok(body).ExecuteAsync(httpContext);
+        }
+    }
+
+    private static IResult WithEtag(Result<GroupDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new GroupEtagResult(result.Value);
 
     private static bool TryRead(JsonElement? body, out string? name, out bool move, out Guid? parent, out bool? disabled, out Error? error)
     {
@@ -182,3 +316,9 @@ public sealed record UnitWriteRequest(string? Name, Guid? ParentId);
 
 /// <summary>Body of <c>addUnitMember</c> (<c>Member</c>).</summary>
 public sealed record MemberWriteRequest(Guid? UserId, string? Role);
+
+/// <summary>Body of <c>createGroup</c> (<c>GroupWrite</c>).</summary>
+public sealed record GroupWriteRequest(string? Name, Guid? UnitId, Guid? ParentId);
+
+/// <summary>Body of <c>addGroupMember</c> (<c>GroupMember</c>).</summary>
+public sealed record GroupMemberRequest(Guid? UserId);

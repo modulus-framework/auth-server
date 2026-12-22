@@ -347,4 +347,76 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NotFound, (await Client("b").DeleteAsync(Url(OrgA, "/" + target))).StatusCode);
     }
+
+    private static string GroupsUrl(Guid org, string tail = "") => $"/admin/v1/organizations/{org}/groups{tail}";
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    [Trait("AS", "AS-ORG-05")]
+    public async Task Groups_are_created_read_patched_with_an_etag_and_deleted_over_HTTP()
+    {
+        var client = Client();
+        var name = "Eng " + Guid.NewGuid().ToString("N")[..6];
+        var created = await client.PostAsync(GroupsUrl(OrgA), Json(JsonSerializer.Serialize(new { name })));
+        var group = (await BodyAsync(created)).GetProperty("id").GetGuid();
+        var child = await client.PostAsync(GroupsUrl(OrgA), Json(JsonSerializer.Serialize(new { name = "Sub", parentId = group })));
+        var childId = (await BodyAsync(child)).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal($"{GroupsUrl(OrgA)}/{group}", created.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.Created, child.StatusCode);
+        var read = await client.GetAsync(GroupsUrl(OrgA, "/" + childId));
+        Assert.Equal(2, (await BodyAsync(read)).GetProperty("depth").GetInt32());
+        var tag = read.Headers.ETag!.Tag;
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, GroupsUrl(OrgA, "/" + childId)) { Content = Json("""{"name":"x"}""") })).StatusCode); // no If-Match
+        var cycle = await client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, GroupsUrl(OrgA, "/" + group)) { Content = Json($$"""{"parentId":"{{childId}}"}"""), Headers = { { "If-Match", "\"1\"" } } });
+        Assert.Equal(HttpStatusCode.Conflict, cycle.StatusCode);
+        var renamed = await client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, GroupsUrl(OrgA, "/" + childId)) { Content = Json("""{"name":"Renamed"}"""), Headers = { { "If-Match", tag } } });
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        Assert.NotEqual(tag, renamed.Headers.ETag!.Tag);
+
+        var listed = await BodyAsync(await client.GetAsync(GroupsUrl(OrgA)));
+        Assert.Contains(listed.GetProperty("items").EnumerateArray(), g => g.GetProperty("id").GetGuid() == childId);
+
+        var user = Guid.CreateVersion7();
+        _users.Known.Add((OrgA, user));
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync(GroupsUrl(OrgA, $"/{childId}/members"), Json($$"""{"userId":"{{user}}"}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync(GroupsUrl(OrgA, $"/{childId}/members"), Json($$"""{"userId":"{{user}}"}"""))).StatusCode);
+        var members = await BodyAsync(await client.GetAsync(GroupsUrl(OrgA, $"/{childId}/members")));
+        Assert.Equal(user, members.GetProperty("items")[0].GetProperty("userId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(GroupsUrl(OrgA, $"/{childId}/members?userId={user}"))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync(GroupsUrl(OrgA, "/" + group))).StatusCode);   // a group is inside it
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(GroupsUrl(OrgA, "/" + childId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(GroupsUrl(OrgA, "/" + group))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(GroupsUrl(OrgA, "/" + group))).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task Groups_of_one_organization_are_not_seen_or_changed_from_another_and_need_their_permissions()
+    {
+        var client = Client();
+        var created = await client.PostAsync(GroupsUrl(OrgA), Json(JsonSerializer.Serialize(new { name = "Secret " + Guid.NewGuid().ToString("N")[..6] })));
+        var group = (await BodyAsync(created)).GetProperty("id").GetGuid();
+        var b = Client("b");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync(GroupsUrl(OrgA, "/" + group))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync(GroupsUrl(OrgB, "/" + group))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.DeleteAsync(GroupsUrl(OrgB, "/" + group))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.PostAsync(GroupsUrl(OrgA), Json("""{"name":"Into A"}"""))).StatusCode);
+
+        _allow.Denied.Add("group.read");
+        _allow.Denied.Add("group.delete");
+        try
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(GroupsUrl(OrgA))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync(GroupsUrl(OrgA, "/" + group))).StatusCode);
+        }
+        finally
+        {
+            _allow.Denied.Clear();
+        }
+    }
 }

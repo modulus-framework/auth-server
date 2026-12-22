@@ -68,6 +68,11 @@ public sealed class AuditTargetTests
 
         // Units
         yield return Of(new CreateUnitCommand(null, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
+        yield return Of(new CreateGroupCommand(null, null, "Staff"), new GroupDto(Id, null, null, "Staff", 1), "group", Id);
+        yield return Of(PatchGroupCommand.RenameTo(Id, "Staff"), new GroupDto(Id, null, null, "Staff", 1), "group", Id);
+        yield return Of(new DeleteGroupCommand(Id), new GroupMemberDto(Guid.Empty), "group", Id);
+        yield return Of(new AddGroupMemberCommand(Id, Other), new GroupMemberDto(Other, true), "group", Id);
+        yield return Of(new RemoveGroupMemberCommand(Id, Other), new GroupMemberDto(Other), "group", Id);
         yield return Of(new DeleteUnitCommand(Id, null, null), new UnitMemberDto(Guid.Empty, string.Empty), "unit", Id);
         yield return Of(new AddUnitMemberCommand(Id, Other, "member"), new UnitMemberDto(Other, "member", true), "unit", Id);
         yield return Of(new RemoveUnitMemberCommand(Id, Other), new UnitMemberDto(Other, string.Empty), "unit", Id);
@@ -178,7 +183,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 

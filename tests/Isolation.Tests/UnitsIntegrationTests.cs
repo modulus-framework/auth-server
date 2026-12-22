@@ -456,4 +456,162 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         Assert.False(await UnitExistsAsync(parent.Id));
         Assert.True(await UnitExistsAsync(child.Id));
     }
+
+    private async Task<GroupDto> GroupAsync(Guid org, string name, Guid? unit = null, Guid? parent = null)
+    {
+        var created = await SendAsync(org, new CreateGroupCommand(unit, parent, name));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : string.Empty);
+        return created.Value;
+    }
+
+    private static string Tag() => Guid.NewGuid().ToString("N")[..6];
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task A_group_is_organization_wide_or_in_a_unit_and_a_child_takes_the_scope_of_its_parent()
+    {
+        var unit = await CreateAsync(OrgA, "GU " + Tag());
+        var wide = await GroupAsync(OrgA, "Wide " + Tag());
+        var scoped = await GroupAsync(OrgA, "Scoped " + Tag(), unit.Id);
+        var child = await GroupAsync(OrgA, "Child", parent: scoped.Id);
+
+        Assert.Null(wide.UnitId);
+        Assert.Equal(unit.Id, scoped.UnitId);
+        Assert.Equal(unit.Id, child.UnitId);
+        Assert.Equal(2, child.Depth);
+        Assert.Equal("group.scope_mismatch", (await SendAsync(OrgA, new CreateGroupCommand(Guid.CreateVersion7(), scoped.Id, "X"))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgA, new CreateGroupCommand(Guid.CreateVersion7(), null, "Y"))).Error.Code);     // a unit that does not exist
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'group.create' AND target_id = @t", ("o", OrgA), ("t", child.Id.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    [Trait("AS", "AS-ORG-05")]
+    public async Task Groups_nest_to_five_levels_a_cycle_is_refused_and_a_move_takes_the_groups_below_along()
+    {
+        var a = await GroupAsync(OrgA, "NA " + Tag());
+        var b = await GroupAsync(OrgA, "NB", parent: a.Id);
+        var c = await GroupAsync(OrgA, "NC", parent: b.Id);
+        var d = await GroupAsync(OrgA, "ND", parent: c.Id);
+        var e = await GroupAsync(OrgA, "NE", parent: d.Id);
+
+        Assert.Equal("group.too_deep", (await SendAsync(OrgA, new CreateGroupCommand(null, e.Id, "NF"))).Error.Code);
+        Assert.Equal("group.cycle", (await SendAsync(OrgA, PatchGroupCommand.MoveTo(a.Id, c.Id))).Error.Code);
+        Assert.Equal("1", await ScalarAsync("SELECT depth FROM units.groups WHERE id = @i", ("i", a.Id)));
+
+        var other = await GroupAsync(OrgA, "NO " + Tag());
+        var moved = await SendAsync(OrgA, PatchGroupCommand.MoveTo(c.Id, other.Id));
+        Assert.True(moved.IsSuccess);
+        Assert.Equal("4", await ScalarAsync("SELECT depth FROM units.groups WHERE id = @i", ("i", e.Id)));
+        Assert.Equal($"/{other.Id}/{c.Id}/{d.Id}/{e.Id}/", await ScalarAsync("SELECT path FROM units.groups WHERE id = @i", ("i", e.Id)));
+        Assert.Equal("group.too_deep", (await SendAsync(OrgA, PatchGroupCommand.MoveTo(a.Id, e.Id))).Error.Code); // E is at level 4: A and B below it would be levels 5 and 6
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task A_group_name_is_unique_among_its_siblings_in_the_same_scope_ignoring_case()
+    {
+        var unit = await CreateAsync(OrgA, "GN " + Tag());
+        var name = "Dev " + Tag();
+        await GroupAsync(OrgA, name);
+
+        Assert.Equal("group.name_taken", (await SendAsync(OrgA, new CreateGroupCommand(null, null, name.ToUpperInvariant()))).Error.Code);
+        Assert.True((await SendAsync(OrgA, new CreateGroupCommand(unit.Id, null, name))).IsSuccess);   // the same name in a unit
+        Assert.True((await SendAsync(OrgB, new CreateGroupCommand(null, null, name))).IsSuccess);      // and in another organization
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task Group_members_are_added_once_removed_again_and_only_people_of_the_organization_count()
+    {
+        var group = await GroupAsync(OrgA, "GM " + Tag());
+        var user = NewUser(OrgA);
+
+        var first = await SendAsync(OrgA, new AddGroupMemberCommand(group.Id, user));
+        var second = await SendAsync(OrgA, new AddGroupMemberCommand(group.Id, user));
+
+        Assert.True(first.Value.Created);
+        Assert.False(second.Value.Created);
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM units.group_members WHERE group_id = @i", ("i", group.Id)));
+        Assert.Equal("user.not_found", (await SendAsync(OrgA, new AddGroupMemberCommand(group.Id, NewUser(OrgB)))).Error.Code);
+        Assert.Equal("group.not_found", (await SendAsync(OrgB, new AddGroupMemberCommand(group.Id, NewUser(OrgB)))).Error.Code);
+        Assert.True((await SendAsync(OrgA, new RemoveGroupMemberCommand(group.Id, user))).IsSuccess);
+        Assert.True((await SendAsync(OrgA, new RemoveGroupMemberCommand(group.Id, user))).IsSuccess);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM units.group_members WHERE group_id = @i", ("i", group.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task Deleting_a_group_takes_its_members_with_it_but_not_while_groups_are_inside_it()
+    {
+        var parent = await GroupAsync(OrgA, "GD " + Tag());
+        var child = await GroupAsync(OrgA, "GDC", parent: parent.Id);
+        await SendAsync(OrgA, new AddGroupMemberCommand(child.Id, NewUser(OrgA)));
+
+        Assert.Equal("group.has_children", (await SendAsync(OrgA, new DeleteGroupCommand(parent.Id))).Error.Code);
+        Assert.Equal("group.not_found", (await SendAsync(OrgB, new DeleteGroupCommand(child.Id))).Error.Code);
+        Assert.True((await SendAsync(OrgA, new DeleteGroupCommand(child.Id))).IsSuccess);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM units.group_members WHERE group_id = @i", ("i", child.Id)));
+        Assert.True((await SendAsync(OrgA, new DeleteGroupCommand(parent.Id))).IsSuccess);
+        Assert.Equal("group.not_found", (await SendAsync(OrgA, new DeleteGroupCommand(parent.Id))).Error.Code);
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'group.delete' AND target_id = @t", ("o", OrgA), ("t", parent.Id.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task Group_rows_are_isolated_by_row_level_security_too()
+    {
+        var group = await GroupAsync(OrgA, "GI " + Tag());
+        await SendAsync(OrgA, new AddGroupMemberCommand(group.Id, NewUser(OrgA)));
+        await using var c = await pg.App.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        await using (var set = new NpgsqlCommand("SELECT set_config('app.organization_id', @o, true)", c, tx))
+        {
+            set.Parameters.AddWithValue("o", OrgB.ToString());
+            await set.ExecuteScalarAsync();
+        }
+
+        await using var seen = new NpgsqlCommand("SELECT (SELECT count(*) FROM units.groups WHERE id = @i) + (SELECT count(*) FROM units.group_members WHERE group_id = @i)", c, tx);
+        seen.Parameters.AddWithValue("i", group.Id);
+        Assert.Equal(0L, (long)(await seen.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    public async Task Group_commands_need_their_permissions()
+    {
+        var group = await GroupAsync(OrgA, "GP " + Tag());
+        foreach (var permission in new[] { "group.create", "group.update", "group.delete", "group.member.manage" })
+        {
+            _allow.Denied.Add(permission);
+        }
+
+        try
+        {
+            Assert.Equal("authz.denied", (await SendAsync(OrgA, new CreateGroupCommand(null, null, "No"))).Error.Code);
+            Assert.Equal("authz.denied", (await SendAsync(OrgA, PatchGroupCommand.RenameTo(group.Id, "No"))).Error.Code);
+            Assert.Equal("authz.denied", (await SendAsync(OrgA, new DeleteGroupCommand(group.Id))).Error.Code);
+            Assert.Equal("authz.denied", (await SendAsync(OrgA, new AddGroupMemberCommand(group.Id, NewUser(OrgA)))).Error.Code);
+        }
+        finally
+        {
+            _allow.Denied.Clear();
+        }
+
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM units.groups WHERE id = @i", ("i", group.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-003")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task A_unit_with_groups_in_it_is_not_deleted_until_they_are()
+    {
+        var unit = await CreateAsync(OrgA, "UG " + Tag());
+        var group = await GroupAsync(OrgA, "In unit", unit.Id);
+
+        Assert.Equal("unit.has_groups", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, null, null))).Error.Code);
+        Assert.True(await UnitExistsAsync(unit.Id));
+        Assert.True((await SendAsync(OrgA, new DeleteGroupCommand(group.Id))).IsSuccess);
+        Assert.True((await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, null, null))).IsSuccess);
+    }
 }

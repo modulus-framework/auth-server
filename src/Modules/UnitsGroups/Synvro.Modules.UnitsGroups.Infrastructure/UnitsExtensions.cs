@@ -18,6 +18,13 @@ public static class UnitsExtensions
         services.AddScoped<ICommandHandler<AddUnitMemberCommand, UnitMemberDto>, AddUnitMemberHandler>();
         services.AddScoped<ICommandHandler<RemoveUnitMemberCommand, UnitMemberDto>, RemoveUnitMemberHandler>();
         services.AddScoped<ICommandHandler<DeleteUnitCommand, UnitMemberDto>, DeleteUnitHandler>();
+        services.AddScoped<IGroupStore, PostgresGroupStore>();
+        services.AddScoped<ICommandHandler<CreateGroupCommand, GroupDto>, CreateGroupHandler>();
+        services.AddScoped<ICommandHandler<PatchGroupCommand, GroupDto>, PatchGroupHandler>();
+        services.AddScoped<ICommandHandler<DeleteGroupCommand, GroupMemberDto>, DeleteGroupHandler>();
+        services.AddScoped<ICommandHandler<AddGroupMemberCommand, GroupMemberDto>, AddGroupMemberHandler>();
+        services.AddScoped<ICommandHandler<RemoveGroupMemberCommand, GroupMemberDto>, RemoveGroupMemberHandler>();
+        services.AddScoped<GroupQueries>();
         services.AddScoped<UnitQueries>();
         return services;
     }
