@@ -1,6 +1,6 @@
 # Proposal: the Account Portal's MFA API names methods, not only TOTP
 
-**Status:** Proposed 2026-12-22, **nothing built, contract not changed**. It needs the owner's decision (contract change). Under FR-MFA-008 / AS-MFA-09 (spec 010).
+**Status:** Part 1 (the `methods` list) **decided and built 2026-12-22** (owner: "decide for me which is best"; recorded in `contract-changes.md`). Parts 2 and 3 wait for the first real second method. Under FR-MFA-008 / AS-MFA-09 (spec 010).
 
 ## Why
 Since 2026-12-22 the sign-in, enrol-at-login and the step-up checks (password change, account deletion) find a person's second-step methods through `IAuthenticatorRegistry`; a new method needs no change in module 009. The **Account Portal API** is still TOTP-shaped: `GET /account/v1/mfa` returns `totpEnabled`, and enrolment is `POST /account/v1/mfa/totp:begin|:confirm` with `TotpBegin` (secret, otpauth URI). A new method (passkeys, phone OTP, ...) could sign people in but could not be enrolled or listed in the Account Portal without a further contract change each time.

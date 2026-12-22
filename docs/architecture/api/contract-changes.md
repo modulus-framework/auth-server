@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-22: module 010, `GET /account/v1/mfa` lists the enrolled methods (additive)
+- **Decided** under the owner's rule of 2026-12-22 ("decide for me which is best"; `proposal-account-mfa-methods.md`, question 1). **Added:** response property `methods` (required; array of `MyMfaMethod`: `methodId`, `role` = `secondary` or `recovery`), the person's enrolled methods strongest first, from the authenticator registry (FR-MFA-008). `totpEnabled` and `recoveryCodesRemaining` are unchanged. The generic enrolment routes are **not** added (wait for the first real second method). **Gate:** `openapi-diff-dir` OK. Web client regenerated; `shared`, `account` and `console` type checks and account tests (41) pass.
+
 ## 2026-12-19: the diff gate reports a response property that stops being required (no contract change)
 - Until now it reported only the opposite, so four earlier changes passed it unseen: 011 `Session` (`device`, `browser`, `unusual`; 2026-12-06, recorded below), 002 `PlatformAdmin.email` (2026-12-03, its "Gate: OK" below is from the old gate), 004 `User.attributes` (2026-12-03) and 010 `totp:begin` `enrollmentId` (2026-12-02). All four are recorded in their entries; the contracts are unchanged.
 

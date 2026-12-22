@@ -73,7 +73,10 @@ internal static class AccountMfaApi
 
         var enabled = await who.Mfa.HasActiveTotpAsync(who.Organization, who.Caller.UserId, http.RequestAborted);
         var remaining = enabled ? await who.Mfa.RemainingRecoveryCodesAsync(who.Organization, who.Caller.UserId, http.RequestAborted) : 0;
-        return Results.Ok(new { totpEnabled = enabled, recoveryCodesRemaining = remaining, secondStepPassed = who.Caller.Amr.Contains("mfa") });
+        var methods = (await SecondStepMethods.EnrolledAsync(http.RequestServices, who.Organization, who.Caller.UserId, http.RequestAborted))
+            .Select(m => new { methodId = m.Descriptor.MethodId, role = m.Descriptor.Roles.Contains(Synvro.Modules.MfaTotp.Contracts.AuthenticatorRole.Secondary) ? "secondary" : "recovery" })
+            .ToList();
+        return Results.Ok(new { totpEnabled = enabled, recoveryCodesRemaining = remaining, secondStepPassed = who.Caller.Amr.Contains("mfa"), methods });
     }
 
     private static async Task<IResult> Begin(HttpContext http, IOrganizationContextAccessor organization)

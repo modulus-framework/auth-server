@@ -53,7 +53,9 @@ public sealed partial class LoginFlowEndToEndTests
         var wrong = await MfaCallAsync(mine.AccessToken, HttpMethod.Post, "/account/v1/mfa/totp:activate", new { code = "000000" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);
         Assert.Contains("mfa.code_invalid", wrong.Body, StringComparison.Ordinal);
-        Assert.False(JsonDocument.Parse((await MfaCallAsync(mine.AccessToken, HttpMethod.Get, "/account/v1/mfa")).Body).RootElement.GetProperty("totpEnabled").GetBoolean());
+        var statusBefore = JsonDocument.Parse((await MfaCallAsync(mine.AccessToken, HttpMethod.Get, "/account/v1/mfa")).Body).RootElement;
+        Assert.False(statusBefore.GetProperty("totpEnabled").GetBoolean());
+        Assert.Equal(0, statusBefore.GetProperty("methods").GetArrayLength()); // nothing enrolled: no method listed (FR-MFA-008)
 
         var secret = await PendingSecretAsync(OrgA, userId);
         var confirmed = await MfaCallAsync(mine.AccessToken, HttpMethod.Post, "/account/v1/mfa/totp:activate", new { code = Totp.Code(secret, Totp.StepAt(DateTimeOffset.UtcNow)) });
@@ -64,6 +66,7 @@ public sealed partial class LoginFlowEndToEndTests
         var after = JsonDocument.Parse((await MfaCallAsync(mine.AccessToken, HttpMethod.Get, "/account/v1/mfa")).Body).RootElement;
         Assert.True(after.GetProperty("totpEnabled").GetBoolean());
         Assert.Equal(10, after.GetProperty("recoveryCodesRemaining").GetInt32());
+        Assert.Equal(["totp:secondary", "recovery_code:recovery"], after.GetProperty("methods").EnumerateArray().Select(m => m.GetProperty("methodId").GetString() + ":" + m.GetProperty("role").GetString()));
         Assert.All(codes, c => Assert.DoesNotContain(c, "x" + JsonSerializer.Serialize(after), StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.Conflict, (await MfaCallAsync(mine.AccessToken, HttpMethod.Post, "/account/v1/mfa/totp:begin")).Status);
     }

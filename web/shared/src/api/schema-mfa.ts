@@ -213,6 +213,14 @@ export interface components {
             totpEnabled: boolean;
             recoveryCodesRemaining: number;
             secondStepPassed: boolean;
+            /** @description The second-step and recovery methods the person has enrolled, the strongest first (FR-MFA-008). Empty when none; recovery codes are listed only next to a second-step method. */
+            methods: components["schemas"]["MyMfaMethod"][];
+        };
+        MyMfaMethod: {
+            /** @example totp */
+            methodId: string;
+            /** @enum {string} */
+            role: "secondary" | "recovery";
         };
         RecoveryCodes: {
             codes: string[];

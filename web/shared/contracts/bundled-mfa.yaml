@@ -412,10 +412,30 @@ components:
           type: integer
         secondStepPassed:
           type: boolean
+        methods:
+          type: array
+          description: The second-step and recovery methods the person has enrolled, the strongest first (FR-MFA-008). Empty when none; recovery codes are listed only next to a second-step method.
+          items:
+            $ref: '#/components/schemas/MyMfaMethod'
       required:
         - totpEnabled
         - recoveryCodesRemaining
         - secondStepPassed
+        - methods
+    MyMfaMethod:
+      type: object
+      properties:
+        methodId:
+          type: string
+          example: totp
+        role:
+          type: string
+          enum:
+            - secondary
+            - recovery
+      required:
+        - methodId
+        - role
     RecoveryCodes:
       type: object
       properties:
