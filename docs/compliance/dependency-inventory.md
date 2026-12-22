@@ -8,7 +8,7 @@
 | .NET 10 / ASP.NET Core | Backend | MIT | Per BRS | | LTS |
 | Entity Framework Core (`Microsoft.EntityFrameworkCore`) | Persistence | MIT | Verified | 10.0.15 | locked 2026-11-21 (nuspec SPDX `MIT`); transitive packages checked MIT |
 | Npgsql.EntityFrameworkCore.PostgreSQL | EF Core PostgreSQL provider | PostgreSQL licence | Verified | 10.0.4 | locked 2026-11-21 (nuspec SPDX `PostgreSQL`); same version line as Npgsql |
-| YamlDotNet | OpenAPI diff gate (tools/Synvro.Gates); contract body checks (tests/Isolation.Tests) | MIT | Declared | 18.1.0 | locked 2026-11-21 (nuspec SPDX `MIT`); build-time tool and tests only |
+| YamlDotNet | OpenAPI diff gate (tools/Synvro.Gates); contract body checks (tests/Isolation.Tests) | MIT | Declared | 18.1.2 | locked 2026-11-21 (nuspec SPDX `MIT`); 18.1.0 to 18.1.2 on 2026-12-22 for GHSA-r5w3-c3gf-w53h (high: recursive node hashing can exhaust the stack; fixed in 18.1.2), licence re-checked below; build-time tool and tests only |
 | Npgsql | PostgreSQL driver | PostgreSQL licence | Declared | 10.0.4 | locked 2026-11-20 (nuspec SPDX `PostgreSQL`) |
 | Dapper | Read queries | Apache-2.0 | Declared | 2.1.100 | locked 2026-11-21 (nuspec SPDX `Apache-2.0`); BRS §16 |
 | OpenIddict (`OpenIddict.AspNetCore`, `OpenIddict.EntityFrameworkCore`) | OAuth/OIDC engine | Apache-2.0 | Verified | 7.9.0 | referenced by `Synvro.Modules.Protocol.Infrastructure` since 2026-11-22; locked 2026-11-21 for spike S1 (nuspec SPDX `Apache-2.0`, net10.0 targets); transitives Microsoft.IdentityModel.* 8.23.0 are MIT; Protocol module Infrastructure only |
