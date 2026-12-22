@@ -356,6 +356,16 @@ try {
   await page.getByText("Details saved.").waitFor();
   await page.getByRole("button", { name: "Save redirect URIs" }).click();
   await page.getByText("Redirect URIs saved.").waitFor();
+  // FR-APP-003, AS-APP-06 (G-47): an origin typed into the editor is answered on the real token endpoint; one nobody lists is not.
+  await page.getByLabel(/Allowed origins/).fill("https://spa.orders.example");
+  await page.getByRole("button", { name: "Save allowed origins" }).click();
+  await page.getByText("Allowed origins saved.").waitFor();
+  const preflight = (origin) => page.request.fetch(`${tenantOrigin}/connect/token`, { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" } });
+  const allowed = await preflight("https://spa.orders.example");
+  assert.equal(allowed.status(), 204);
+  assert.equal(allowed.headers()["access-control-allow-origin"], "https://spa.orders.example");
+  assert.equal(allowed.headers()["access-control-allow-credentials"], undefined);
+  assert.equal((await preflight("https://evil.example")).headers()["access-control-allow-origin"], undefined);
   await snapshot("11b-application-edit");
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Deactivate Orders" }).click();
