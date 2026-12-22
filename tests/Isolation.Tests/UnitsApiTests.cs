@@ -1,0 +1,258 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.UnitsGroups.Api;
+using Synvro.Modules.UnitsGroups.Infrastructure;
+
+namespace Synvro.Isolation.Tests;
+
+/// <summary>The admin API of module 005 over HTTP, on a real database (FR-ORG-001, AS-ORG-01, AS-ORG-02).</summary>
+[Collection("postgres")]
+public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
+{
+    private static readonly Guid OrgA = Guid.CreateVersion7();
+    private static readonly Guid OrgB = Guid.CreateVersion7();
+
+    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
+    {
+        public HashSet<string> Denied { get; } = [];
+
+        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(!Denied.Contains(permission));
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
+    }
+
+    private sealed class Admin : ICurrentActor
+    {
+        public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
+    }
+
+    private sealed class Correlation : ICorrelationContext
+    {
+        public string Id => "it-units-api";
+    }
+
+    private sealed class UtcClock : IClock
+    {
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
+
+    private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
+
+    private IHost _host = null!;
+    private readonly Allow _allow = new();
+
+    public async Task InitializeAsync() =>
+        _host = await new HostBuilder()
+            .ConfigureWebHost(web => web
+                .UseTestServer()
+                .ConfigureServices(s =>
+                {
+                    s.AddLogging();
+                    s.AddRouting();
+                    s.AddSynvroCommands();
+                    s.AddSynvroPersistence(pg.AppConnectionString);
+                    s.AddUnitsGroupsModule();
+                    s.AddSingleton<IPermissionAuthorizer>(_allow);
+                    s.AddSingleton<IStepUpVerifier>(_allow);
+                    s.AddSingleton<ICurrentActor, Admin>();
+                    s.AddSingleton<ICorrelationContext, Correlation>();
+                    s.AddSingleton<IClock, UtcClock>();
+                    s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+                })
+                .Configure(app =>
+                {
+                    app.Use(async (http, next) =>
+                    {
+                        var (org, slug) = http.Request.Host.Host switch
+                        {
+                            "a.auth.localhost" => (OrgA, "a"),
+                            "b.auth.localhost" => (OrgB, "b"),
+                            _ => (Guid.Empty, string.Empty),
+                        };
+                        if (org == Guid.Empty)
+                        {
+                            http.Response.StatusCode = 421;
+                            return;
+                        }
+
+                        http.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(org), slug, new Uri($"https://{slug}.auth.localhost/")));
+                        await next(http);
+                    });
+                    app.UseRouting();
+                    app.UseEndpoints(e => e.MapUnitsApi());
+                }))
+            .StartAsync();
+
+    public Task DisposeAsync()
+    {
+        _host.Dispose();
+        return Task.CompletedTask;
+    }
+
+    private HttpClient Client(string organization = "a") => new(_host.GetTestServer().CreateHandler()) { BaseAddress = new Uri($"https://{organization}.auth.localhost") };
+
+    private static string Url(Guid org, string tail = "") => $"/admin/v1/organizations/{org}/units{tail}";
+
+    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
+
+    private static async Task<JsonElement> BodyAsync(HttpResponseMessage response) => JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+    private static async Task<(Guid Id, string ETag)> CreateAsync(HttpClient client, Guid org, string name, Guid? parent = null)
+    {
+        var response = await client.PostAsync(Url(org), Json(JsonSerializer.Serialize(new { name, parentId = parent })));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var body = await BodyAsync(response);
+        Assert.Equal($"{Url(org)}/{body.GetProperty("id").GetGuid()}", response.Headers.Location!.OriginalString);
+        return (body.GetProperty("id").GetGuid(), (await client.GetAsync(Url(org, "/" + body.GetProperty("id").GetGuid()))).Headers.ETag!.Tag);
+    }
+
+    private static HttpRequestMessage Patch(Guid org, Guid id, string json, string? ifMatch) =>
+        new(HttpMethod.Patch, Url(org, "/" + id)) { Content = Json(json), Headers = { { "If-Match", ifMatch ?? string.Empty } } };
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-01")]
+    public async Task A_unit_is_created_read_listed_and_a_sixth_level_is_refused_with_422()
+    {
+        var client = Client();
+        var (root, _) = await CreateAsync(client, OrgA, "Root " + Guid.NewGuid().ToString("N")[..6]);
+        var (child, _) = await CreateAsync(client, OrgA, "Child", root);
+
+        var read = await client.GetAsync(Url(OrgA, "/" + child));
+        var body = await BodyAsync(read);
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal(root, body.GetProperty("parentId").GetGuid());
+        Assert.Equal(2, body.GetProperty("depth").GetInt32());
+        Assert.Equal("Active", body.GetProperty("status").GetString());
+        Assert.True(body.TryGetProperty("createdAt", out _));
+        Assert.StartsWith("\"", read.Headers.ETag!.Tag, StringComparison.Ordinal);
+
+        var listed = await BodyAsync(await client.GetAsync(Url(OrgA)));
+        Assert.Contains(listed.GetProperty("items").EnumerateArray(), u => u.GetProperty("id").GetGuid() == child);
+
+        var deep = child;
+        for (var level = 3; level <= 5; level++)
+        {
+            deep = (await CreateAsync(client, OrgA, "L" + level, deep)).Id;
+        }
+
+        var sixth = await client.PostAsync(Url(OrgA), Json(JsonSerializer.Serialize(new { name = "L6", parentId = deep })));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, sixth.StatusCode);
+        Assert.Equal("unit.too_deep", (await BodyAsync(sixth)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task The_list_is_paged_by_cursor_without_repeats()
+    {
+        var client = Client("b");
+        var made = new List<Guid>();
+        for (var i = 0; i < 5; i++)
+        {
+            made.Add((await CreateAsync(client, OrgB, $"P{i}-{Guid.NewGuid():N}"[..12])).Id);
+        }
+
+        var seen = new List<Guid>();
+        string? cursor = null;
+        do
+        {
+            var page = await BodyAsync(await client.GetAsync(Url(OrgB) + "?limit=2" + (cursor is null ? string.Empty : "&cursor=" + cursor)));
+            seen.AddRange(page.GetProperty("items").EnumerateArray().Select(u => u.GetProperty("id").GetGuid()));
+            cursor = page.TryGetProperty("nextCursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+        }
+        while (cursor is not null);
+
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+        Assert.All(made, id => Assert.Contains(id, seen));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync(Url(OrgB) + "?cursor=not-a-cursor")).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task A_patch_needs_the_current_etag_and_changes_name_parent_and_status_together_or_not_at_all()
+    {
+        var client = Client();
+        var (a, tagA) = await CreateAsync(client, OrgA, "PA " + Guid.NewGuid().ToString("N")[..6]);
+        var (b, _) = await CreateAsync(client, OrgA, "PB " + Guid.NewGuid().ToString("N")[..6]);
+
+        var missing = await client.SendAsync(Patch(OrgA, a, """{"name":"x"}""", null));
+        var empty = await client.SendAsync(Patch(OrgA, a, "{}", tagA));
+        var stale = await client.SendAsync(Patch(OrgA, a, """{"name":"x"}""", "\"999\""));
+        var all = await client.SendAsync(Patch(OrgA, a, $$"""{"name":"Renamed {{a.ToString("N")[..6]}}","parentId":"{{b}}","status":"Disabled"}""", tagA));
+        var body = await BodyAsync(all);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, all.StatusCode);
+        Assert.Equal(b, body.GetProperty("parentId").GetGuid());
+        Assert.Equal("Disabled", body.GetProperty("status").GetString());
+        Assert.NotEqual(tagA, all.Headers.ETag!.Tag);
+
+        // The old tag is stale now; the new one works. A null parent moves the unit to the top.
+        Assert.Equal(HttpStatusCode.Conflict, (await client.SendAsync(Patch(OrgA, a, """{"name":"again"}""", tagA))).StatusCode);
+        var top = await client.SendAsync(Patch(OrgA, a, """{"parentId":null}""", all.Headers.ETag!.Tag));
+        Assert.Equal(HttpStatusCode.OK, top.StatusCode);
+        Assert.Equal(1, (await BodyAsync(top)).GetProperty("depth").GetInt32());
+
+        // A refused part refuses the whole request: the name stays.
+        var (c, tagC) = await CreateAsync(client, OrgA, "PC " + Guid.NewGuid().ToString("N")[..6]);
+        var cycle = await client.SendAsync(Patch(OrgA, c, $$"""{"name":"Half done","parentId":"{{c}}"}""", tagC));
+        Assert.Equal(HttpStatusCode.Conflict, cycle.StatusCode);
+        Assert.StartsWith("PC ", (await BodyAsync(await client.GetAsync(Url(OrgA, "/" + c)))).GetProperty("name").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-02")]
+    public async Task The_route_organization_must_be_the_hosts_and_another_organization_sees_no_unit_of_this_one()
+    {
+        var a = Client("a");
+        var b = Client("b");
+        var (unit, tag) = await CreateAsync(a, OrgA, "Hidden " + Guid.NewGuid().ToString("N")[..6]);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync(Url(OrgA, "/" + unit))).StatusCode);             // A's route on B's host
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync(Url(OrgB, "/" + unit))).StatusCode);             // B's own route cannot see A's unit
+        Assert.Equal(HttpStatusCode.NotFound, (await b.SendAsync(Patch(OrgB, unit, """{"name":"Stolen"}""", tag))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.PostAsync(Url(OrgA), Json("""{"name":"Into A"}"""))).StatusCode);
+        Assert.DoesNotContain((await BodyAsync(await b.GetAsync(Url(OrgB)))).GetProperty("items").EnumerateArray(), u => u.GetProperty("id").GetGuid() == unit);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task Without_the_permission_every_call_is_refused_with_403()
+    {
+        var client = Client();
+        var (unit, tag) = await CreateAsync(client, OrgA, "Locked " + Guid.NewGuid().ToString("N")[..6]);
+        foreach (var permission in new[] { "unit.read", "unit.create", "unit.update" })
+        {
+            _allow.Denied.Add(permission);
+        }
+
+        try
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(Url(OrgA, "/" + unit))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(Url(OrgA))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(Url(OrgA), Json("""{"name":"No"}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(Patch(OrgA, unit, """{"name":"No"}""", tag))).StatusCode);
+        }
+        finally
+        {
+            _allow.Denied.Clear();
+        }
+    }
+}

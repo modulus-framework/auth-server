@@ -22,6 +22,8 @@ using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.Consent.Infrastructure;
 using Synvro.Modules.Sessions.Api;
 using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.UnitsGroups.Api;
+using Synvro.Modules.UnitsGroups.Infrastructure;
 using Synvro.Modules.AuthFlows.Api;
 using Synvro.Modules.KeyLifecycle.Api;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
@@ -82,6 +84,7 @@ static Dictionary<string, string?> Versions(IConfiguration configuration, string
 builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
     builder.Configuration["Applications:SecretPepper"], builder.Configuration["Applications:SecretPepperId"], Versions(builder.Configuration, "Applications:RetiredSecretPeppers")));
 builder.Services.AddSessionsModule();
+builder.Services.AddUnitsGroupsModule();
 builder.Services.AddConsentModule();
 // The audit store and its integrity check. The Worker writes the daily anchors into Audit:Anchors:Directory; this host reads them to compare.
 builder.Services.AddAuditModule(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
@@ -203,6 +206,7 @@ if (!string.IsNullOrWhiteSpace(openBao.Address))
 }
 app.MapUsersApi();
 app.MapSessionsApi();
+app.MapUnitsApi();
 app.MapAuthorizationApi();
 app.MapMfaAdminApi();
 app.MapAuditApi();

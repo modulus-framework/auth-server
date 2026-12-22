@@ -68,9 +68,7 @@ public sealed class AuditTargetTests
 
         // Units
         yield return Of(new CreateUnitCommand(null, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
-        yield return Of(new RenameUnitCommand(Id, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
-        yield return Of(new MoveUnitCommand(Id, null), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
-        yield return Of(new SetUnitStatusCommand(Id, true), new UnitDto(Id, null, "Sales", "Disabled", 1), "unit", Id);
+        yield return Of(PatchUnitCommand.RenameTo(Id, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
 
         // Organizations
         yield return Of(new CreateOrganizationCommand("Acme", "acme", "acme.example", null), Organization(Id), "organization", Id);

@@ -153,9 +153,9 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
             deep = await CreateAsync(OrgA, "D" + level, deep.Id);
         }
 
-        var cycle = await SendAsync(OrgA, new MoveUnitCommand(a.Id, c.Id));
-        var tooDeep = await SendAsync(OrgA, new MoveUnitCommand(b.Id, deep.Id)); // B and C below level 4: levels 5 and 6
-        var moved = await SendAsync(OrgA, new MoveUnitCommand(c.Id, deep.Id));   // C alone lands on level 5
+        var cycle = await SendAsync(OrgA, PatchUnitCommand.MoveTo(a.Id, c.Id));
+        var tooDeep = await SendAsync(OrgA, PatchUnitCommand.MoveTo(b.Id, deep.Id)); // B and C below level 4: levels 5 and 6
+        var moved = await SendAsync(OrgA, PatchUnitCommand.MoveTo(c.Id, deep.Id));   // C alone lands on level 5
 
         Assert.Equal("unit.cycle", cycle.Error.Code);
         Assert.Equal("unit.too_deep", tooDeep.Error.Code);
@@ -163,7 +163,7 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(5, moved.Value.Depth);
         Assert.Equal("2", await ScalarAsync("SELECT depth FROM units.units WHERE id = @i", ("i", b.Id)));
 
-        var again = await SendAsync(OrgA, new MoveUnitCommand(b.Id, null)); // B to a root: nothing below it any more
+        var again = await SendAsync(OrgA, PatchUnitCommand.MoveTo(b.Id, null)); // B to a root: nothing below it any more
         Assert.Equal(1, again.Value.Depth);
         Assert.Equal("1", await ScalarAsync("SELECT depth FROM units.units WHERE id = @i", ("i", b.Id)));
     }
@@ -177,7 +177,7 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         var c = await CreateAsync(OrgA, "C2", b.Id);
         var target = await CreateAsync(OrgA, "T2");
 
-        var moved = await SendAsync(OrgA, new MoveUnitCommand(b.Id, target.Id));
+        var moved = await SendAsync(OrgA, PatchUnitCommand.MoveTo(b.Id, target.Id));
 
         Assert.True(moved.IsSuccess);
         Assert.Equal("3", await ScalarAsync("SELECT depth FROM units.units WHERE id = @i", ("i", c.Id)));
@@ -193,11 +193,11 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         var unit = await CreateAsync(OrgA, "Private");
         var foreign = await CreateAsync(OrgB, "Foreign");
 
-        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new RenameUnitCommand(unit.Id, "Taken"))).Error.Code);
-        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new MoveUnitCommand(unit.Id, null))).Error.Code);
-        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new SetUnitStatusCommand(unit.Id, Disabled: true))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, PatchUnitCommand.RenameTo(unit.Id, "Taken"))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, PatchUnitCommand.MoveTo(unit.Id, null))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, PatchUnitCommand.SetDisabled(unit.Id, true))).Error.Code);
         Assert.Equal("unit.not_found", (await SendAsync(OrgA, new CreateUnitCommand(foreign.Id, "Child"))).Error.Code);
-        Assert.Equal("unit.not_found", (await SendAsync(OrgA, new MoveUnitCommand(unit.Id, foreign.Id))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgA, PatchUnitCommand.MoveTo(unit.Id, foreign.Id))).Error.Code);
         Assert.Equal("Private", await ScalarAsync("SELECT name FROM units.units WHERE id = @i", ("i", unit.Id)));
 
         // Row-level security, not only the commands: the application role sees nothing without an organization and only its own with one.
@@ -224,10 +224,10 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
     {
         var unit = await CreateAsync(OrgA, "Ops");
 
-        var renamed = await SendAsync(OrgA, new RenameUnitCommand(unit.Id, " Operations "));
-        var disabled = await SendAsync(OrgA, new SetUnitStatusCommand(unit.Id, Disabled: true));
+        var renamed = await SendAsync(OrgA, PatchUnitCommand.RenameTo(unit.Id, " Operations "));
+        var disabled = await SendAsync(OrgA, PatchUnitCommand.SetDisabled(unit.Id, true));
         var refused = await SendAsync(OrgA, new CreateUnitCommand(unit.Id, "Night"));
-        var enabled = await SendAsync(OrgA, new SetUnitStatusCommand(unit.Id, Disabled: false));
+        var enabled = await SendAsync(OrgA, PatchUnitCommand.SetDisabled(unit.Id, false));
         var allowed = await SendAsync(OrgA, new CreateUnitCommand(unit.Id, "Night"));
 
         Assert.Equal("Operations", renamed.Value.Name);
@@ -249,7 +249,7 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         _allow.Denied.Add("unit.update");
         try
         {
-            var refused = await SendAsync(OrgA, new RenameUnitCommand(unit.Id, "Hacked"));
+            var refused = await SendAsync(OrgA, PatchUnitCommand.RenameTo(unit.Id, "Hacked"));
 
             Assert.Equal("authz.denied", refused.Error.Code);
             Assert.Equal("Guarded", await ScalarAsync("SELECT name FROM units.units WHERE id = @i", ("i", unit.Id)));

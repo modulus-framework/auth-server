@@ -1,0 +1,131 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Web;
+using Synvro.Modules.UnitsGroups.Application;
+
+namespace Synvro.Modules.UnitsGroups.Api;
+
+/// <summary>
+/// Admin API of module 005, units (<c>contracts/openapi.yaml</c>). Endpoints contain no logic: authorization, audit and the unit of work are in the command pipeline. The organization of
+/// the route must be the one of the request context, otherwise 404 (AS-RLM-14); the organization is never taken from a body.
+/// </summary>
+public static class UnitsEndpoints
+{
+    public static IEndpointRouteBuilder MapUnitsApi(this IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/units");
+
+        g.MapPost("/", async (Guid organizationId, UnitWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new CreateUnitCommand(body?.ParentId, body?.Name), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/units/{result.Value.Id}", result.Value);
+        });
+
+        g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+
+        g.MapGet("/{unitId:guid}", async (Guid organizationId, Guid unitId, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(unitId, ct)));
+
+        // Optimistic concurrency: If-Match carries the ETag of the GET; missing is 422, stale is 409. A field that is absent stays; "parentId": null moves the unit to the top.
+        g.MapPatch("/{unitId:guid}", async (Guid organizationId, Guid unitId, JsonElement? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (!TryRead(body, out var name, out var move, out var parent, out var disabled, out var invalid))
+            {
+                return ProblemResults.From(invalid!);
+            }
+
+            return WithEtag(await bus.SendAsync(new PatchUnitCommand(unitId, IfMatch(http), name, move, parent, disabled), ct));
+        });
+
+        return app;
+    }
+
+    private static bool TryRead(JsonElement? body, out string? name, out bool move, out Guid? parent, out bool? disabled, out Error? error)
+    {
+        name = null;
+        move = false;
+        parent = null;
+        disabled = null;
+        error = Error.Validation("unit.patch_invalid", "A JSON object with name, parentId or status is required.");
+        if (body is not { ValueKind: JsonValueKind.Object } o)
+        {
+            return false;
+        }
+
+        foreach (var property in o.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "name" when property.Value.ValueKind == JsonValueKind.String:
+                    name = property.Value.GetString();
+                    break;
+                case "parentId" when property.Value.ValueKind == JsonValueKind.Null:
+                    move = true;
+                    break;
+                case "parentId" when property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetGuid(out var id):
+                    move = true;
+                    parent = id;
+                    break;
+                case "status" when property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is "Active" or "Disabled":
+                    disabled = property.Value.GetString() == "Disabled";
+                    break;
+                default:
+                    error = Error.Validation("unit.patch_invalid", $"The field '{property.Name}' is not valid here.");
+                    return false;
+            }
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static IResult WithEtag(Result<UnitDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult(result.Value);
+
+    /// <summary>Parses <c>If-Match</c> (<c>"3"</c> or <c>W/"3"</c>); a missing or malformed value gives null, which the command refuses.</summary>
+    private static int? IfMatch(HttpRequest http)
+    {
+        var raw = http.Headers.IfMatch.FirstOrDefault()?.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return null;
+        }
+
+        raw = raw.StartsWith("W/", StringComparison.Ordinal) ? raw[2..] : raw;
+        return int.TryParse(raw.Trim('"'), NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : null;
+    }
+
+    private sealed class EtagResult(UnitDto body) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.ETag = $"\"{body.RowVersion.ToString(CultureInfo.InvariantCulture)}\"";
+            await Results.Ok(body).ExecuteAsync(httpContext);
+        }
+    }
+
+    private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+
+    private static IResult NotFound() => ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+
+    private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
+}
+
+/// <summary>Body of <c>createUnit</c> (<c>UnitWrite</c>).</summary>
+public sealed record UnitWriteRequest(string? Name, Guid? ParentId);

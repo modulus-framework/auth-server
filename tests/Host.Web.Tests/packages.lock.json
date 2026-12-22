@@ -534,6 +534,8 @@
           "Synvro.Modules.Protocol.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Sessions.Api": "[1.0.0, )",
           "Synvro.Modules.Sessions.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Api": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Api": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Infrastructure": "[1.0.0, )"
         }
@@ -1043,6 +1045,16 @@
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
           "Synvro.Modules.Sessions.Application": "[1.0.0, )",
           "Synvro.Modules.Sessions.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.unitsgroups.api": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Web": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Application": "[1.0.0, )"
         }
       },
       "synvro.modules.unitsgroups.application": {

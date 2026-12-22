@@ -175,7 +175,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UnitWrite'
+              $ref: '#/components/schemas/UnitPatch'
       responses:
         '200':
           description: Success
@@ -852,6 +852,11 @@ components:
           enum:
           - Active
           - Disabled
+        depth:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Level in the tree; a unit at the top is level 1.
         createdAt:
           type: string
           format: date-time
@@ -860,6 +865,22 @@ components:
       - name
       - status
       - createdAt
+    UnitPatch:
+      type: object
+      description: 'Every field that is present changes, all together or not at all; an absent field stays. A parentId of null moves the unit to the top. An empty object is refused (422).'
+      properties:
+        name:
+          type: string
+        parentId:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        status:
+          type: string
+          enum:
+          - Active
+          - Disabled
     UnitWrite:
       type: object
       properties:

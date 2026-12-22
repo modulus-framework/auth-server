@@ -22,15 +22,31 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
         return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
-    public async Task<Unit?> FindAsync(Guid unitId, CancellationToken cancellationToken)
+    public async Task<StoredUnit?> FindAsync(Guid unitId, bool forUpdate, CancellationToken cancellationToken)
     {
-        await using var cmd = Command("SELECT id, parent_id, name, status, depth, path FROM units.units WHERE id = @id");
+        await using var cmd = Command("SELECT id, parent_id, name, status, depth, path, row_version, created_at FROM units.units WHERE id = @id" + (forUpdate ? " FOR UPDATE" : string.Empty));
         cmd.Parameters.AddWithValue("id", unitId);
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
-        return await r.ReadAsync(cancellationToken)
-            ? new Unit(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), Enum.Parse<UnitStatus>(r.GetString(3)), r.GetInt16(4), r.GetString(5))
-            : null;
+        return await r.ReadAsync(cancellationToken) ? Read(r) : null;
     }
+
+    public async Task<IReadOnlyList<StoredUnit>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT id, parent_id, name, status, depth, path, row_version, created_at FROM units.units WHERE (@after::uuid IS NULL OR id > @after) ORDER BY id LIMIT @limit");
+        cmd.Parameters.Add(new NpgsqlParameter("after", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)after ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("limit", limit);
+        var rows = new List<StoredUnit>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await r.ReadAsync(cancellationToken))
+        {
+            rows.Add(Read(r));
+        }
+
+        return rows;
+    }
+
+    private static StoredUnit Read(NpgsqlDataReader r) =>
+        new(new Unit(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), Enum.Parse<UnitStatus>(r.GetString(3)), r.GetInt16(4), r.GetString(5)), r.GetInt32(6), r.GetFieldValue<DateTimeOffset>(7));
 
     public async Task<int> SubtreeHeightAsync(Unit unit, CancellationToken cancellationToken)
     {

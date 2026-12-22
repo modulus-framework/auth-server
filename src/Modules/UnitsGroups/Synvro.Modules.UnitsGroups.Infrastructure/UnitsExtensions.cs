@@ -14,9 +14,8 @@ public static class UnitsExtensions
         services.AddSingleton(UnitsErasure.Step);
         services.AddScoped<IUnitStore, PostgresUnitStore>();
         services.AddScoped<ICommandHandler<CreateUnitCommand, UnitDto>, CreateUnitHandler>();
-        services.AddScoped<ICommandHandler<RenameUnitCommand, UnitDto>, RenameUnitHandler>();
-        services.AddScoped<ICommandHandler<MoveUnitCommand, UnitDto>, MoveUnitHandler>();
-        services.AddScoped<ICommandHandler<SetUnitStatusCommand, UnitDto>, SetUnitStatusHandler>();
+        services.AddScoped<ICommandHandler<PatchUnitCommand, UnitDto>, PatchUnitHandler>();
+        services.AddScoped<UnitQueries>();
         return services;
     }
 }
