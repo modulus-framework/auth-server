@@ -12,6 +12,7 @@ using Synvro.Modules.Authorization.Infrastructure;
 using Synvro.Modules.MfaTotp.Infrastructure;
 using Synvro.Modules.Consent.Infrastructure;
 using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.UnitsGroups.Infrastructure;
 using Synvro.Modules.UsersCredentials.Infrastructure;
 using Synvro.Modules.Audit.Infrastructure;
 using Synvro.Modules.KeyLifecycle.Infrastructure;
@@ -111,7 +112,7 @@ if (!string.IsNullOrEmpty(switchValue) && !bool.TryParse(switchValue, out erasur
 builder.Services.AddOrganizationErasureJob(
     new ErasureSettings(erasureOn, builder.Configuration[ErasureSettings.EraserSetting]),
     [
-        UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step,
+        UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step, UnitsErasure.Step,
         ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, CoreErasure.Step, KeyRecordsErasure.Step,
     ]);
 builder.Services.AddHostedService<WorkerHeartbeat>();

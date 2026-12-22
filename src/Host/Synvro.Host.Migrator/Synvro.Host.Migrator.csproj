@@ -15,6 +15,7 @@
     <ProjectReference Include="..\..\Modules\Audit\Synvro.Modules.Audit.Infrastructure\Synvro.Modules.Audit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Consent\Synvro.Modules.Consent.Infrastructure\Synvro.Modules.Consent.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Sessions\Synvro.Modules.Sessions.Infrastructure\Synvro.Modules.Sessions.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\UnitsGroups\Synvro.Modules.UnitsGroups.Infrastructure\Synvro.Modules.UnitsGroups.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\MfaTotp\Synvro.Modules.MfaTotp.Infrastructure\Synvro.Modules.MfaTotp.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Protocol\Synvro.Modules.Protocol.Infrastructure\Synvro.Modules.Protocol.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Infrastructure\Synvro.Modules.OrganizationTenancy.Infrastructure.csproj" />

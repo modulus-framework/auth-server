@@ -984,6 +984,33 @@
           "Synvro.Modules.Sessions.Contracts": "[1.0.0, )"
         }
       },
+      "synvro.modules.unitsgroups.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.unitsgroups.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.unitsgroups.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Application": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.userscredentials.api": {
         "type": "Project",
         "dependencies": {

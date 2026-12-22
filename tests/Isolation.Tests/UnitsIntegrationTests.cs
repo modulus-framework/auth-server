@@ -1,0 +1,262 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.UnitsGroups.Application;
+using Synvro.Modules.UnitsGroups.Infrastructure;
+
+namespace Synvro.Isolation.Tests;
+
+/// <summary>Module 005 on a real database: the unit tree is kept by commands, per organization, row-level security behind it (FR-ORG-001, AS-ORG-01).</summary>
+[Collection("postgres")]
+public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
+{
+    private static readonly Guid OrgA = Guid.CreateVersion7();
+    private static readonly Guid OrgB = Guid.CreateVersion7();
+
+    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
+    {
+        public HashSet<string> Denied { get; } = [];
+
+        public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(!Denied.Contains(permission));
+
+        public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
+    }
+
+    private sealed class Admin : ICurrentActor
+    {
+        public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
+    }
+
+    private sealed class Correlation : ICorrelationContext
+    {
+        public string Id => "it-units";
+    }
+
+    private sealed class UtcClock : IClock
+    {
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
+
+    private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
+
+    private IHost _host = null!;
+    private readonly Allow _allow = new();
+
+    public async Task InitializeAsync() =>
+        _host = await new HostBuilder()
+            .ConfigureWebHost(web => web
+                .UseTestServer()
+                .ConfigureServices(s =>
+                {
+                    s.AddLogging();
+                    s.AddSynvroCommands();
+                    s.AddSynvroPersistence(pg.AppConnectionString);
+                    s.AddUnitsGroupsModule();
+                    s.AddSingleton<IPermissionAuthorizer>(_allow);
+                    s.AddSingleton<IStepUpVerifier>(_allow);
+                    s.AddSingleton<ICurrentActor, Admin>();
+                    s.AddSingleton<ICorrelationContext, Correlation>();
+                    s.AddSingleton<IClock, UtcClock>();
+                    s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+                })
+                .Configure(_ => { }))
+            .StartAsync();
+
+    public Task DisposeAsync()
+    {
+        _host.Dispose();
+        return Task.CompletedTask;
+    }
+
+    private async Task<Result<T>> SendAsync<T>(Guid org, ICommand<T> command)
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(org), "x", new Uri("https://x.auth.localhost/")));
+        return await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(command);
+    }
+
+    private async Task<UnitDto> CreateAsync(Guid org, string name, Guid? parent = null)
+    {
+        var created = await SendAsync(org, new CreateUnitCommand(parent, name));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : string.Empty);
+        return created.Value;
+    }
+
+    private async Task<string> ScalarAsync(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (name, value) in ps)
+        {
+            cmd.Parameters.AddWithValue(name, value);
+        }
+
+        return Convert.ToString(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-01")]
+    public async Task A_hierarchy_stops_at_level_five_and_a_sixth_is_refused_with_nothing_stored()
+    {
+        var unit = await CreateAsync(OrgA, "L1");
+        for (var level = 2; level <= 5; level++)
+        {
+            unit = await CreateAsync(OrgA, "L" + level, unit.Id);
+        }
+
+        var sixth = await SendAsync(OrgA, new CreateUnitCommand(unit.Id, "L6"));
+
+        Assert.Equal(5, unit.Depth);
+        Assert.True(sixth.IsFailure);
+        Assert.Equal("unit.too_deep", sixth.Error.Code);
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM units.units WHERE organization_id = @o AND name = 'L6'", ("o", OrgA)));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'unit.create' AND outcome = 'success' AND target_id = @t", ("o", OrgA), ("t", unit.Id.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task A_name_is_unique_among_the_siblings_ignoring_case_and_free_under_another_parent_or_in_another_organization()
+    {
+        var parent = await CreateAsync(OrgA, "Sales");
+        await CreateAsync(OrgA, "EMEA", parent.Id);
+
+        var twin = await SendAsync(OrgA, new CreateUnitCommand(parent.Id, "emea"));
+        var rootTwin = await SendAsync(OrgA, new CreateUnitCommand(null, "SALES"));
+
+        Assert.Equal("unit.name_taken", twin.Error.Code);
+        Assert.Equal("unit.name_taken", rootTwin.Error.Code);
+        Assert.True((await SendAsync(OrgA, new CreateUnitCommand(null, "EMEA"))).IsSuccess);        // a root, not a sibling of the first
+        Assert.True((await SendAsync(OrgB, new CreateUnitCommand(null, "Sales"))).IsSuccess);        // another organization
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-01")]
+    public async Task A_subtree_moves_with_its_unit_and_a_cycle_or_a_too_deep_move_changes_nothing()
+    {
+        var a = await CreateAsync(OrgA, "A");
+        var b = await CreateAsync(OrgA, "B", a.Id);
+        var c = await CreateAsync(OrgA, "C", b.Id);
+        var other = await CreateAsync(OrgA, "Other");
+        var deep = other;
+        for (var level = 2; level <= 4; level++)
+        {
+            deep = await CreateAsync(OrgA, "D" + level, deep.Id);
+        }
+
+        var cycle = await SendAsync(OrgA, new MoveUnitCommand(a.Id, c.Id));
+        var tooDeep = await SendAsync(OrgA, new MoveUnitCommand(b.Id, deep.Id)); // B and C below level 4: levels 5 and 6
+        var moved = await SendAsync(OrgA, new MoveUnitCommand(c.Id, deep.Id));   // C alone lands on level 5
+
+        Assert.Equal("unit.cycle", cycle.Error.Code);
+        Assert.Equal("unit.too_deep", tooDeep.Error.Code);
+        Assert.True(moved.IsSuccess);
+        Assert.Equal(5, moved.Value.Depth);
+        Assert.Equal("2", await ScalarAsync("SELECT depth FROM units.units WHERE id = @i", ("i", b.Id)));
+
+        var again = await SendAsync(OrgA, new MoveUnitCommand(b.Id, null)); // B to a root: nothing below it any more
+        Assert.Equal(1, again.Value.Depth);
+        Assert.Equal("1", await ScalarAsync("SELECT depth FROM units.units WHERE id = @i", ("i", b.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task Moving_a_unit_with_units_below_it_rewrites_their_depth_and_path()
+    {
+        var a = await CreateAsync(OrgA, "A2");
+        var b = await CreateAsync(OrgA, "B2", a.Id);
+        var c = await CreateAsync(OrgA, "C2", b.Id);
+        var target = await CreateAsync(OrgA, "T2");
+
+        var moved = await SendAsync(OrgA, new MoveUnitCommand(b.Id, target.Id));
+
+        Assert.True(moved.IsSuccess);
+        Assert.Equal("3", await ScalarAsync("SELECT depth FROM units.units WHERE id = @i", ("i", c.Id)));
+        Assert.Equal($"/{target.Id}/{b.Id}/{c.Id}/", await ScalarAsync("SELECT path FROM units.units WHERE id = @i", ("i", c.Id)));
+        Assert.Equal($"/{a.Id}/", await ScalarAsync("SELECT path FROM units.units WHERE id = @i", ("i", a.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-02")]
+    public async Task Another_organization_cannot_see_rename_move_or_disable_a_unit_and_a_parent_of_another_organization_is_not_found()
+    {
+        var unit = await CreateAsync(OrgA, "Private");
+        var foreign = await CreateAsync(OrgB, "Foreign");
+
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new RenameUnitCommand(unit.Id, "Taken"))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new MoveUnitCommand(unit.Id, null))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new SetUnitStatusCommand(unit.Id, Disabled: true))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgA, new CreateUnitCommand(foreign.Id, "Child"))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgA, new MoveUnitCommand(unit.Id, foreign.Id))).Error.Code);
+        Assert.Equal("Private", await ScalarAsync("SELECT name FROM units.units WHERE id = @i", ("i", unit.Id)));
+
+        // Row-level security, not only the commands: the application role sees nothing without an organization and only its own with one.
+        await using var c = await pg.App.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        await using (var none = new NpgsqlCommand("SELECT count(*) FROM units.units", c, tx))
+        {
+            Assert.Equal(0L, (long)(await none.ExecuteScalarAsync())!);
+        }
+
+        await using (var set = new NpgsqlCommand("SELECT set_config('app.organization_id', @o, true)", c, tx))
+        {
+            set.Parameters.AddWithValue("o", OrgB.ToString());
+            await set.ExecuteScalarAsync();
+        }
+
+        await using var seen = new NpgsqlCommand("SELECT count(*) FROM units.units WHERE name = 'Private'", c, tx);
+        Assert.Equal(0L, (long)(await seen.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task Rename_and_status_changes_are_audited_and_a_disabled_unit_takes_no_new_child_until_enabled()
+    {
+        var unit = await CreateAsync(OrgA, "Ops");
+
+        var renamed = await SendAsync(OrgA, new RenameUnitCommand(unit.Id, " Operations "));
+        var disabled = await SendAsync(OrgA, new SetUnitStatusCommand(unit.Id, Disabled: true));
+        var refused = await SendAsync(OrgA, new CreateUnitCommand(unit.Id, "Night"));
+        var enabled = await SendAsync(OrgA, new SetUnitStatusCommand(unit.Id, Disabled: false));
+        var allowed = await SendAsync(OrgA, new CreateUnitCommand(unit.Id, "Night"));
+
+        Assert.Equal("Operations", renamed.Value.Name);
+        Assert.Equal("Disabled", disabled.Value.Status);
+        Assert.Equal("unit.disabled", refused.Error.Code);
+        Assert.Equal("Active", enabled.Value.Status);
+        Assert.True(allowed.IsSuccess);
+        foreach (var action in new[] { "unit.rename", "unit.disable", "unit.enable" })
+        {
+            Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = @a AND target_id = @t", ("o", OrgA), ("a", action), ("t", unit.Id.ToString())));
+        }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    public async Task Without_the_permission_nothing_changes_and_the_refusal_is_recorded()
+    {
+        var unit = await CreateAsync(OrgA, "Guarded");
+        _allow.Denied.Add("unit.update");
+        try
+        {
+            var refused = await SendAsync(OrgA, new RenameUnitCommand(unit.Id, "Hacked"));
+
+            Assert.Equal("authz.denied", refused.Error.Code);
+            Assert.Equal("Guarded", await ScalarAsync("SELECT name FROM units.units WHERE id = @i", ("i", unit.Id)));
+        }
+        finally
+        {
+            _allow.Denied.Clear();
+        }
+    }
+}

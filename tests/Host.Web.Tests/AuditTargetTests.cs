@@ -27,6 +27,7 @@ using Synvro.Modules.PlatformBootstrap.Application.Admins;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.Sessions.Application;
+using Synvro.Modules.UnitsGroups.Application;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Contracts;
 
@@ -64,6 +65,12 @@ public sealed class AuditTargetTests
         yield return Of(new RevokeAllUserSessionsCommand(Id), new RevokedUserSessions(Id), "user", Id);
         yield return Of(new SignOutOrganizationCommand("r"), new OrganizationSignedOut(1, 1), "organization", Current);
         yield return Of(new SignOutTenantCommand(Id, "r"), new OrganizationSignedOut(1, 1), "organization", Id);
+
+        // Units
+        yield return Of(new CreateUnitCommand(null, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
+        yield return Of(new RenameUnitCommand(Id, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
+        yield return Of(new MoveUnitCommand(Id, null), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
+        yield return Of(new SetUnitStatusCommand(Id, true), new UnitDto(Id, null, "Sales", "Disabled", 1), "unit", Id);
 
         // Organizations
         yield return Of(new CreateOrganizationCommand("Acme", "acme", "acme.example", null), Organization(Id), "organization", Id);
@@ -170,7 +177,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 
