@@ -311,4 +311,40 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(Url(OrgA, $"/{unit}/members"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(Url(OrgB, $"/{unit}/members"))).StatusCode);
     }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task A_unit_is_deleted_over_HTTP_with_a_strategy_for_its_members()
+    {
+        var client = Client();
+        var (unit, _) = await CreateAsync(client, OrgA, "Gone " + Guid.NewGuid().ToString("N")[..6]);
+        var (target, _) = await CreateAsync(client, OrgA, "Heir " + Guid.NewGuid().ToString("N")[..6]);
+        var user = Guid.CreateVersion7();
+        _users.Known.Add((OrgA, user));
+        await client.PostAsync(Url(OrgA, $"/{unit}/members"), Json($$"""{"userId":"{{user}}","role":"member"}"""));
+
+        var blocked = await client.DeleteAsync(Url(OrgA, "/" + unit));
+        var bad = await client.DeleteAsync(Url(OrgA, $"/{unit}?strategy=cascade"));
+        var moved = await client.DeleteAsync(Url(OrgA, $"/{unit}?strategy=reassign&reassignTo={target}"));
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("unit.has_members", (await BodyAsync(blocked)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Url(OrgA, "/" + unit))).StatusCode);
+        Assert.Equal(user, (await BodyAsync(await client.GetAsync(Url(OrgA, $"/{target}/members")))).GetProperty("items")[0].GetProperty("userId").GetGuid());
+
+        _allow.Denied.Add("unit.delete");
+        try
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync(Url(OrgA, "/" + target))).StatusCode);
+        }
+        finally
+        {
+            _allow.Denied.Clear();
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").DeleteAsync(Url(OrgA, "/" + target))).StatusCode);
+    }
 }

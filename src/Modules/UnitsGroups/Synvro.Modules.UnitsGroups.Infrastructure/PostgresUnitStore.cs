@@ -84,6 +84,43 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
         return rows;
     }
 
+    public async Task<bool> HasChildrenAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.units WHERE parent_id = @id)");
+        cmd.Parameters.AddWithValue("id", unitId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task<int> CountMembersAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT count(*) FROM units.unit_members WHERE unit_id = @id");
+        cmd.Parameters.AddWithValue("id", unitId);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public async Task<int> MoveMembersAsync(Guid organizationId, Guid fromUnitId, Guid toUnitId, CancellationToken cancellationToken)
+    {
+        // A person in both units keeps the higher role: 'unit-admin' is above 'member'.
+        await using var insert = Command(
+            "INSERT INTO units.unit_members (unit_id, organization_id, user_id, role) SELECT @to, organization_id, user_id, role FROM units.unit_members WHERE unit_id = @from ON CONFLICT (unit_id, user_id) DO UPDATE SET role = CASE WHEN EXCLUDED.role = 'unit-admin' OR units.unit_members.role = 'unit-admin' THEN 'unit-admin' ELSE 'member' END");
+        insert.Parameters.AddWithValue("to", toUnitId);
+        insert.Parameters.AddWithValue("from", fromUnitId);
+        await insert.ExecuteNonQueryAsync(cancellationToken);
+        await using var delete = Command("DELETE FROM units.unit_members WHERE unit_id = @from");
+        delete.Parameters.AddWithValue("from", fromUnitId);
+        return await delete.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task DeleteAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        await using var members = Command("DELETE FROM units.unit_members WHERE unit_id = @id");
+        members.Parameters.AddWithValue("id", unitId);
+        await members.ExecuteNonQueryAsync(cancellationToken);
+        await using var cmd = Command("DELETE FROM units.units WHERE id = @id");
+        cmd.Parameters.AddWithValue("id", unitId);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<int> SubtreeHeightAsync(Unit unit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(unit);

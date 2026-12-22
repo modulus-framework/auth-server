@@ -216,6 +216,22 @@ paths:
         required: true
         schema:
           type: string
+      - name: strategy
+        in: query
+        required: false
+        description: What happens to the members. block (the default) refuses while there are any; reassign moves them to reassignTo (the higher role stays where a person is in both). A unit with units below it is never deleted (409 unit.has_children).
+        schema:
+          type: string
+          enum:
+          - block
+          - reassign
+      - name: reassignTo
+        in: query
+        required: false
+        description: The unit that takes the members; required with reassign, an enabled unit of the organization other than this one.
+        schema:
+          type: string
+          format: uuid
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
       - bearerAuth: []

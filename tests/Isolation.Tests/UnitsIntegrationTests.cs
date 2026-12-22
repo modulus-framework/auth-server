@@ -354,4 +354,106 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
         seen.Parameters.AddWithValue("i", unit.Id);
         Assert.Equal(0L, (long)(await seen.ExecuteScalarAsync())!);
     }
+
+    private async Task<bool> UnitExistsAsync(Guid id) => await ScalarAsync("SELECT count(*) FROM units.units WHERE id = @i", ("i", id)) == "1";
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task A_unit_without_members_or_units_below_is_deleted_and_audited_and_a_repeat_is_not_found()
+    {
+        var unit = await CreateAsync(OrgA, "DX " + Guid.NewGuid().ToString("N")[..6]);
+
+        var deleted = await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, null, null));
+        var again = await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, null, null));
+
+        Assert.True(deleted.IsSuccess);
+        Assert.False(await UnitExistsAsync(unit.Id));
+        Assert.Equal("unit.not_found", again.Error.Code);
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'unit.delete' AND outcome = 'success' AND target_id = @t", ("o", OrgA), ("t", unit.Id.ToString())));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task With_the_block_strategy_a_unit_with_members_is_refused_and_nothing_changes()
+    {
+        var unit = await CreateAsync(OrgA, "DB " + Guid.NewGuid().ToString("N")[..6]);
+        await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, NewUser(OrgA), "member"));
+
+        var byDefault = await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, null, null));
+        var explicitBlock = await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "block", null));
+
+        Assert.Equal("unit.has_members", byDefault.Error.Code);
+        Assert.Equal("unit.has_members", explicitBlock.Error.Code);
+        Assert.True(await UnitExistsAsync(unit.Id));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", unit.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task With_the_reassign_strategy_members_move_to_the_chosen_unit_and_the_higher_role_wins_where_they_were_there_already()
+    {
+        var from = await CreateAsync(OrgA, "DF " + Guid.NewGuid().ToString("N")[..6]);
+        var to = await CreateAsync(OrgA, "DT " + Guid.NewGuid().ToString("N")[..6]);
+        var plain = NewUser(OrgA);
+        var both = NewUser(OrgA);
+        var higherThere = NewUser(OrgA);
+        await SendAsync(OrgA, new AddUnitMemberCommand(from.Id, plain, "member"));
+        await SendAsync(OrgA, new AddUnitMemberCommand(from.Id, both, "unit-admin"));
+        await SendAsync(OrgA, new AddUnitMemberCommand(to.Id, both, "member"));
+        await SendAsync(OrgA, new AddUnitMemberCommand(from.Id, higherThere, "member"));
+        await SendAsync(OrgA, new AddUnitMemberCommand(to.Id, higherThere, "unit-admin"));
+
+        var deleted = await SendAsync(OrgA, new DeleteUnitCommand(from.Id, "reassign", to.Id));
+
+        Assert.True(deleted.IsSuccess, deleted.IsFailure ? deleted.Error.Code : string.Empty);
+        Assert.False(await UnitExistsAsync(from.Id));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", from.Id)));
+        Assert.Equal("member", await ScalarAsync("SELECT role FROM units.unit_members WHERE unit_id = @i AND user_id = @u", ("i", to.Id), ("u", plain)));
+        Assert.Equal("unit-admin", await ScalarAsync("SELECT role FROM units.unit_members WHERE unit_id = @i AND user_id = @u", ("i", to.Id), ("u", both)));
+        Assert.Equal("unit-admin", await ScalarAsync("SELECT role FROM units.unit_members WHERE unit_id = @i AND user_id = @u", ("i", to.Id), ("u", higherThere)));
+        Assert.Equal("3", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", to.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task A_bad_strategy_or_target_changes_nothing()
+    {
+        var unit = await CreateAsync(OrgA, "DR " + Guid.NewGuid().ToString("N")[..6]);
+        var other = await CreateAsync(OrgA, "DO " + Guid.NewGuid().ToString("N")[..6]);
+        var foreign = await CreateAsync(OrgB, "DZ " + Guid.NewGuid().ToString("N")[..6]);
+        await SendAsync(OrgA, new AddUnitMemberCommand(unit.Id, NewUser(OrgA), "member"));
+
+        Assert.Equal("unit.delete_strategy_invalid", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "cascade", null))).Error.Code);
+        Assert.Equal("unit.delete_strategy_invalid", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "reassign", null))).Error.Code);       // a target is required
+        Assert.Equal("unit.delete_strategy_invalid", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "reassign", unit.Id))).Error.Code);   // not itself
+        Assert.Equal("unit.not_found", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "reassign", Guid.CreateVersion7()))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "reassign", foreign.Id))).Error.Code);               // a unit of another organization
+        await SendAsync(OrgA, PatchUnitCommand.SetDisabled(other.Id, true));
+        Assert.Equal("unit.disabled", (await SendAsync(OrgA, new DeleteUnitCommand(unit.Id, "reassign", other.Id))).Error.Code);
+        Assert.Equal("unit.not_found", (await SendAsync(OrgB, new DeleteUnitCommand(unit.Id, null, null))).Error.Code);
+
+        Assert.True(await UnitExistsAsync(unit.Id));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM units.unit_members WHERE unit_id = @i", ("i", unit.Id)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-001")]
+    [Trait("AS", "AS-ORG-08")]
+    public async Task A_unit_with_units_below_it_is_not_deleted_until_they_are_moved_or_deleted()
+    {
+        var parent = await CreateAsync(OrgA, "DP " + Guid.NewGuid().ToString("N")[..6]);
+        var child = await CreateAsync(OrgA, "DC", parent.Id);
+
+        Assert.Equal("unit.has_children", (await SendAsync(OrgA, new DeleteUnitCommand(parent.Id, null, null))).Error.Code);
+        Assert.True(await UnitExistsAsync(parent.Id));
+
+        Assert.True((await SendAsync(OrgA, PatchUnitCommand.MoveTo(child.Id, null))).IsSuccess);
+        Assert.True((await SendAsync(OrgA, new DeleteUnitCommand(parent.Id, null, null))).IsSuccess);
+        Assert.False(await UnitExistsAsync(parent.Id));
+        Assert.True(await UnitExistsAsync(child.Id));
+    }
 }

@@ -54,6 +54,18 @@ public static class UnitsEndpoints
             return WithEtag(await bus.SendAsync(new PatchUnitCommand(unitId, IfMatch(http), name, move, parent, disabled), ct));
         });
 
+        // The strategy for the members is decided by the caller: "block" (the default) or "reassign" to another unit. Units below the unit are never deleted with it.
+        g.MapDelete("/{unitId:guid}", async (Guid organizationId, Guid unitId, string? strategy, Guid? reassignTo, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new DeleteUnitCommand(unitId, strategy, reassignTo), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
         g.MapGet("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(unitId, limit, cursor, ct)));
 

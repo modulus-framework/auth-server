@@ -50,6 +50,15 @@ public interface IUnitStore
 
     Task RemoveMemberAsync(Guid unitId, Guid userId, CancellationToken cancellationToken);
 
+    Task<bool> HasChildrenAsync(Guid unitId, CancellationToken cancellationToken);
+
+    Task<int> CountMembersAsync(Guid unitId, CancellationToken cancellationToken);
+
+    /// <summary>Moves every member of one unit to another and ends their membership of the first. Where a person is in both, the higher role stays. Returns how many were in the first.</summary>
+    Task<int> MoveMembersAsync(Guid organizationId, Guid fromUnitId, Guid toUnitId, CancellationToken cancellationToken);
+
+    Task DeleteAsync(Guid unitId, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<UnitMemberDto>> ListMembersAsync(Guid unitId, int limit, Guid? after, CancellationToken cancellationToken);
 
     /// <summary>The levels of the subtree of a unit: 1 when nothing is below it.</summary>
@@ -246,7 +255,7 @@ public sealed class AddUnitMemberHandler(IUnitStore store, IUserDirectory users,
     {
         ArgumentNullException.ThrowIfNull(command);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
-        if (await store.FindAsync(command.UnitId, forUpdate: false, cancellationToken) is not { } unit)
+        if (await store.FindAsync(command.UnitId, forUpdate: true, cancellationToken) is not { } unit)
         {
             return Result.Failure<UnitMemberDto>(UnitErrors.NotFound);
         }
@@ -296,6 +305,75 @@ public sealed class RemoveUnitMemberHandler(IUnitStore store) : ICommandHandler<
 
         await store.RemoveMemberAsync(command.UnitId, command.UserId, cancellationToken);
         return Result.Success(new UnitMemberDto(command.UserId, string.Empty));
+    }
+}
+
+/// <summary>
+/// FR-ORG-001, AS-ORG-08: delete a unit. A unit with units below it is refused (move or delete them first). Its members need a decision: <c>block</c> (the default) refuses while there
+/// are any, <c>reassign</c> moves them to <see cref="ReassignTo"/>, an enabled unit of the organization. The members and the unit go in one transaction, or none.
+/// </summary>
+public sealed record DeleteUnitCommand(Guid UnitId, string? Strategy, Guid? ReassignTo)
+    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitMemberDto>
+{
+    public const string Block = "block";
+
+    public const string Reassign = "reassign";
+
+    string IPermissionGuarded.Permission => "unit.delete";
+
+    string IAuditedCommand.AuditAction => "unit.delete";
+
+    AuditDetails IAuditedCommand<UnitMemberDto>.Audit(UnitMemberDto response, OrganizationId? organization) => AuditDetails.On("unit", UnitId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("unit", UnitId);
+}
+
+public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAccessor context) : ICommandHandler<DeleteUnitCommand, UnitMemberDto>
+{
+    public async Task<Result<UnitMemberDto>> HandleAsync(DeleteUnitCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var strategy = string.IsNullOrEmpty(command.Strategy) ? DeleteUnitCommand.Block : command.Strategy;
+        // The unit is locked: a member added at the same time waits and then finds the unit gone.
+        if (await store.FindAsync(command.UnitId, forUpdate: true, cancellationToken) is null)
+        {
+            return Result.Failure<UnitMemberDto>(UnitErrors.NotFound);
+        }
+
+        if (strategy is not (DeleteUnitCommand.Block or DeleteUnitCommand.Reassign) || (strategy == DeleteUnitCommand.Reassign && (command.ReassignTo is null || command.ReassignTo == command.UnitId)))
+        {
+            return Result.Failure<UnitMemberDto>(Error.Validation("unit.delete_strategy_invalid", "The strategy is 'block' or 'reassign'; 'reassign' needs reassignTo, another unit."));
+        }
+
+        if (await store.HasChildrenAsync(command.UnitId, cancellationToken))
+        {
+            return Result.Failure<UnitMemberDto>(Error.Conflict("unit.has_children", "The unit has units below it; move or delete them first."));
+        }
+
+        var members = await store.CountMembersAsync(command.UnitId, cancellationToken);
+        if (members > 0 && strategy == DeleteUnitCommand.Block)
+        {
+            return Result.Failure<UnitMemberDto>(Error.Conflict("unit.has_members", "The unit has members; delete it with the 'reassign' strategy to move them to another unit."));
+        }
+
+        if (strategy == DeleteUnitCommand.Reassign)
+        {
+            if (await store.FindAsync(command.ReassignTo!.Value, forUpdate: true, cancellationToken) is not { } target)
+            {
+                return Result.Failure<UnitMemberDto>(UnitErrors.NotFound);
+            }
+
+            if (target.Unit.Status == UnitStatus.Disabled)
+            {
+                return Result.Failure<UnitMemberDto>(Error.Conflict("unit.disabled", "Members cannot be moved to a disabled unit."));
+            }
+
+            await store.MoveMembersAsync(organization, command.UnitId, target.Unit.Id, cancellationToken);
+        }
+
+        await store.DeleteAsync(command.UnitId, cancellationToken);
+        return Result.Success(new UnitMemberDto(Guid.Empty, string.Empty));
     }
 }
 

@@ -17,6 +17,7 @@ public static class UnitsExtensions
         services.AddScoped<ICommandHandler<PatchUnitCommand, UnitDto>, PatchUnitHandler>();
         services.AddScoped<ICommandHandler<AddUnitMemberCommand, UnitMemberDto>, AddUnitMemberHandler>();
         services.AddScoped<ICommandHandler<RemoveUnitMemberCommand, UnitMemberDto>, RemoveUnitMemberHandler>();
+        services.AddScoped<ICommandHandler<DeleteUnitCommand, UnitMemberDto>, DeleteUnitHandler>();
         services.AddScoped<UnitQueries>();
         return services;
     }

@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-22: module 005, `deleteUnit` takes `strategy` and `reassignTo` (additive query parameters; gate OK)
+- **Decided** under the owner's rule of 2026-12-22 ("choose for me"; FR-ORG-001, AS-ORG-08). `DELETE .../units/{unitId}?strategy=block|reassign&reassignTo={unitId}`: `block` (the default) refuses with 409 `unit.has_members` while the unit has members; `reassign` moves them to an enabled unit of the organization (the higher role stays where a person is in both) and deletes the unit in one transaction. A unit with units below it is never deleted (409 `unit.has_children`): Keycloak deletes the subgroups with their parent, which here would also drop their members' places silently, so the caller must move or delete them first. 422 `unit.delete_strategy_invalid` for an unknown strategy or `reassign` without a different target.
+
 ## 2026-12-22: module 005, unit members: `listUnitMembers` and a 200 for `addUnitMember` (additive; gate OK)
 - **Decided** under the owner's rule of 2026-12-22 ("choose for me"; FR-ORG-002). `GET .../units/{unitId}/members` (`unit.read`, cursor paging, `PageMember`) is new, because nothing else showed who belongs to a unit. `addUnitMember` answers 201 for a new membership and **200** when the person was already a member and only the role was set (one membership per person and unit; the role is `member` or `unit-admin`). `removeUnitMember` succeeds when the person was not a member. Errors: `user.not_found` (404; also for a person of another organization), `unit.member_role_invalid` (422), `unit.disabled` (409), `unit.member_invalid` (422). **Not built:** invitations (`inviteToUnit`, `acceptInvitation`).
 
