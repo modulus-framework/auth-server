@@ -53,6 +53,12 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     {
         public HashSet<string> Disabled { get; } = [];
 
+        /// <summary>The origins some active application of organization A lists (FR-APP-003, AS-APP-06).</summary>
+        public HashSet<string> Origins { get; } = [];
+
+        public Task<bool> IsOriginAllowedAsync(Guid organizationId, string origin, CancellationToken ct) =>
+            Broken ? throw new InvalidOperationException("broken by the test") : Task.FromResult(organizationId == OrgA && Origins.Contains(origin));
+
         /// <summary>When set, <c>web-app</c> registered this back-channel logout endpoint.</summary>
         public string? WebAppBackchannelLogoutUri { get; set; }
 

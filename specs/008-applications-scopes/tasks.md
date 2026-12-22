@@ -16,8 +16,8 @@
 - [~] T007 (first slice done, see below) Implement `FR-APP-001`: Register/edit/delete/activate/deactivate apps by type (web, SPA, native, mobile, M2M, service, API/resource... *Done-check:* `dotnet test --filter "FR=FR-APP-001"` green
 - [~] T008 (first slice done, see below) [P] Test: AS-APP-02, AS-APP-03, AS-APP-04 `[FR-APP-002]`. *Done-check:* tests exist, tagged `FR=FR-APP-002`, and fail for the right reason
 - [~] T009 (first slice done, see below) Implement `FR-APP-002`: Client credentials: secret (shown once; HMAC stored), `private_key_jwt` (registered JWKS or JWKS URI with S... *Done-check:* `dotnet test --filter "FR=FR-APP-002"` green
-- [~] T010 (first slice done, see below) [P] Test: AS-APP-05, AS-APP-06 `[FR-APP-003]`. *Done-check:* tests exist, tagged `FR=FR-APP-003`, and fail for the right reason
-- [~] T011 (first slice done, see below) Implement `FR-APP-003`: Redirect URIs, post-logout URIs, allowed CORS origins: validated (https only except loopback/native schemes... *Done-check:* `dotnet test --filter "FR=FR-APP-003"` green
+- [~] T010 (first slice done, see below; AS-APP-06 tested 2026-12-22) [P] Test: AS-APP-05, AS-APP-06 `[FR-APP-003]`. *Done-check:* tests exist, tagged `FR=FR-APP-003`, and fail for the right reason
+- [~] T011 (first slice done, see below; CORS origins done 2026-12-22: storage, `PUT .../origins`, creation, `CorsMiddleware`) Implement `FR-APP-003`: Redirect URIs, post-logout URIs, allowed CORS origins: validated (https only except loopback/native schemes... *Done-check:* `dotnet test --filter "FR=FR-APP-003"` green
 - [ ] T012 [P] Test: AS-APP-07, AS-APP-08 `[FR-APP-004]`. *Done-check:* tests exist, tagged `FR=FR-APP-004`, and fail for the right reason
 - [ ] T013 Implement `FR-APP-004`: Per-application policies: MFA required, allowed auth methods, token lifetimes (≤ organization ceilings), consent m... *Done-check:* `dotnet test --filter "FR=FR-APP-004"` green
 - [ ] T014 [P] Test: AS-APP-09 `[FR-APP-005]`. *Done-check:* tests exist, tagged `FR=FR-APP-005`, and fail for the right reason

@@ -59,6 +59,28 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
         return (await ApplicationReader.FindAsync(connection, transaction, "id = @key", ("key", applicationId), cancellationToken))?.ClientId;
     }
 
+    public async Task<bool> IsOriginAllowedAsync(Guid organizationId, string origin, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(origin) || origin.Length > OriginRules.MaxLength)
+        {
+            return false;
+        }
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+        {
+            setup.Parameters.AddWithValue("org", organizationId.ToString());
+            await setup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // Row-level security limits both tables to the organization; an application that is not Active does not count.
+        await using var query = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT 1 FROM apps.allowed_origins o JOIN apps.applications a ON a.id = o.application_id WHERE o.origin = @origin AND a.status = 'Active')", connection, transaction);
+        query.Parameters.AddWithValue("origin", origin);
+        return (bool)(await query.ExecuteScalarAsync(cancellationToken))!;
+    }
+
     public async Task<ProtocolApplication?> FindAsync(Guid organizationId, string clientId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(clientId))

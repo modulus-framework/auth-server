@@ -14,6 +14,9 @@ What an application or API that uses Synvro has to know and cannot read from the
 - An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
 - A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).
 
+## Browser applications and CORS
+A single-page application on its own origin can call the issuer with script when an **active application of the organization lists that origin** (`PUT .../applications/{appId}/origins`, or `allowedOrigins` at registration). The origin is exactly `scheme://host[:port]` in lower case: https (http only for localhost), no path, no wildcard, no default port. It is allowed for **discovery, keys, `/connect/token`, `/connect/userinfo` and `/connect/revoke`** only; not for introspection, authorization, logout or the admin API. The answer names your origin (never `*`), allows no cookies (`Access-Control-Allow-Credentials` is never sent), takes only `Authorization` and `Content-Type` as request headers, and is cached by the browser for 10 minutes. Because a preflight carries no client id, **every active application of the organization shares the list**: an origin registered for one application may call the endpoints on behalf of any other (the client still has to authenticate or hold a valid code and verifier). Remove an origin and it stops working at the next request.
+
 ## Limits you may meet (429 with `Retry-After`)
 | Where | Limit | Counted |
 |---|---|---|

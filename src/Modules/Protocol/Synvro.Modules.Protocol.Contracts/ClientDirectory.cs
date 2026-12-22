@@ -36,6 +36,12 @@ public interface IProtocolClientDirectory
 
     /// <summary>The client id of the application with module 008's id, whatever its status; null when this organization has none.</summary>
     Task<string?> ClientIdOfAsync(Guid organizationId, Guid applicationId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// Whether any <b>active</b> application of this organization lists the origin for CORS (FR-APP-003, AS-APP-06, gap G-47; exact match on the canonical <c>scheme://host[:port]</c>). A preflight carries no client,
+    /// so the organization's applications are asked together. False for anything else, and without an implementation.
+    /// </summary>
+    Task<bool> IsOriginAllowedAsync(Guid organizationId, string origin, CancellationToken cancellationToken) => Task.FromResult(false);
 }
 
 /// <summary>

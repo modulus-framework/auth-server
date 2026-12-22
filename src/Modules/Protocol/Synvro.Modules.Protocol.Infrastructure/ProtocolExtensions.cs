@@ -199,6 +199,8 @@ public static class ProtocolExtensions
             http => http.RequestServices.GetRequiredService<Synvro.BuildingBlocks.Application.Commands.IOrganizationContextAccessor>().Current is not null,
             branch =>
             {
+            // CORS first: a preflight is answered here, before OpenIddict, which takes no OPTIONS (FR-APP-003, AS-APP-06).
+            branch.UseMiddleware<CorsMiddleware>();
             // OpenBao down, sealed or too slow, or an organization without a signing key: issuance answers 503 at once, with no fallback to weaker crypto (AS-KEY-10).
             branch.Use(async (http, next) =>
             {

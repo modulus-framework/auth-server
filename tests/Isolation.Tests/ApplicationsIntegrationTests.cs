@@ -365,6 +365,32 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
 
     [Fact]
     [Trait("FR", "FR-APP-003")]
+    [Trait("AS", "AS-APP-06")]
+    public async Task The_directory_allows_an_origin_only_for_an_active_application_of_the_same_organization()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+        var origin = $"https://{Guid.NewGuid().ToString("N")[..10]}.example.com";
+        var created = await client.PostAsJsonAsync(baseUrl, new { name = "Spa", type = "spa", redirectUris = (string[])["https://spa.example.com/cb"] });
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("application").GetProperty("id").GetString()!;
+        var directory = _host.Services.GetRequiredService<Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory>();
+
+        Assert.False(await directory.IsOriginAllowedAsync(OrgA, origin, default)); // nobody lists it yet
+        await client.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { values = (string[])[origin] });
+
+        Assert.True(await directory.IsOriginAllowedAsync(OrgA, origin, default));
+        Assert.False(await directory.IsOriginAllowedAsync(OrgB, origin, default));                 // another organization's applications are not asked
+        Assert.False(await directory.IsOriginAllowedAsync(OrgA, origin + ":8443", default));       // exact
+        Assert.False(await directory.IsOriginAllowedAsync(OrgA, origin.ToUpperInvariant(), default));
+
+        await client.PostAsync($"{baseUrl}/{id}:deactivate", null);
+        Assert.False(await directory.IsOriginAllowedAsync(OrgA, origin, default));                 // a disabled application's origins do not count
+        await client.PostAsync($"{baseUrl}/{id}:activate", null);
+        Assert.True(await directory.IsOriginAllowedAsync(OrgA, origin, default));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-003")]
     [Trait("AS", "AS-APP-04")]
     [Trait("AS", "AS-APP-18")]
     public async Task The_admin_api_replaces_redirect_and_post_logout_uris_under_the_same_rules_as_creation()
