@@ -559,6 +559,40 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/groups/{groupId}:
+    get:
+      tags:
+      - Groups
+      operationId: getGroup
+      summary: Read one group (ETag header)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
     patch:
       tags:
       - Groups
@@ -583,7 +617,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GroupWrite'
+              $ref: '#/components/schemas/GroupPatch'
       responses:
         '200':
           description: Success
@@ -650,6 +684,38 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/groups/{groupId}/members:
+    get:
+      tags:
+      - Groups
+      operationId: listGroupMembers
+      summary: List the members of a group
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: group.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageGroupMember'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
     post:
       tags:
       - Groups
@@ -676,6 +742,12 @@ paths:
             schema:
               $ref: '#/components/schemas/GroupMember'
       responses:
+        '200':
+          description: The person was already a member; nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMember'
         '201':
           description: Success
           content:
@@ -1001,6 +1073,9 @@ components:
         parentId:
           type: string
           format: uuid
+        depth:
+          type: integer
+          description: Level in the group tree, 1 at the top; at most 5.
       required:
       - id
       - name
@@ -1017,6 +1092,31 @@ components:
           format: uuid
       required:
       - name
+    GroupPatch:
+      type: object
+      description: One or both. parentId null moves the group to the top level; a uuid moves it (and the groups inside it) under that group.
+      properties:
+        name:
+          type: string
+        parentId:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+    PageGroupMember:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupMember'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor; null on the last page.
     GroupMember:
       type: object
       properties:
