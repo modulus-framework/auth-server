@@ -51,18 +51,15 @@ internal static class AccountDataApi
             return ProblemResults.From(Error.RateLimited("rate_limit.exceeded", "Too many requests. Try again later."));
         }
 
-        var mfa = http.RequestServices.GetRequiredService<IMfaService>();
         async Task<Result> SecondStep(CancellationToken cancellationToken)
         {
-            if (!await mfa.HasActiveTotpAsync(organizationId, caller.UserId, cancellationToken))
+            var methods = await SecondStepMethods.EnrolledAsync(http.RequestServices, organizationId, caller.UserId, cancellationToken);
+            if (methods.Count == 0)
             {
                 return Result.Success();
             }
 
-            var code = body?.Code?.Trim();
-            var outcome = code is { Length: 6 } && code.All(char.IsAsciiDigit)
-                ? await mfa.VerifyTotpAsync(organizationId, caller.UserId, code, cancellationToken)
-                : await mfa.VerifyRecoveryCodeAsync(organizationId, caller.UserId, code, cancellationToken);
+            var (outcome, _) = await SecondStepMethods.VerifyAsync(methods, organizationId, caller.UserId, body?.Code?.Trim(), cancellationToken);
             return outcome == MfaOutcome.Success ? Result.Success() : Result.Failure(Error.Validation("mfa.code_invalid", "The code is not correct, was used before, or codes are temporarily locked."));
         }
 

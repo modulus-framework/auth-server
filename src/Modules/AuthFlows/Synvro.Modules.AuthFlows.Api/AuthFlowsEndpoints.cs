@@ -358,22 +358,8 @@ public static class AuthFlowsEndpoints
     /// The methods the person may answer the second step with: those of the Secondary role first, then the Recovery role (the way back in), each strongest first (FR-MFA-008). Empty when the installation has no
     /// registry or the person has nothing enrolled.
     /// </summary>
-    private static async Task<IReadOnlyList<IAuthenticator>> EnrolledAsync(HttpContext http, Guid organizationId, Guid userId)
-    {
-        if (http.RequestServices.GetService(typeof(IAuthenticatorRegistry)) is not IAuthenticatorRegistry registry)
-        {
-            return [];
-        }
-
-        var secondary = await registry.EnrolledAsync(organizationId, userId, AuthenticatorRole.Secondary, http.RequestAborted);
-        if (secondary.Count == 0)
-        {
-            // Recovery codes alone do not make a person challenged: they only exist next to a method.
-            return [];
-        }
-
-        return [.. secondary, .. await registry.EnrolledAsync(organizationId, userId, AuthenticatorRole.Recovery, http.RequestAborted)];
-    }
+    private static Task<IReadOnlyList<IAuthenticator>> EnrolledAsync(HttpContext http, Guid organizationId, Guid userId) =>
+        SecondStepMethods.EnrolledAsync(http.RequestServices, organizationId, userId, http.RequestAborted);
 
     /// <summary>
     /// Checks the one typed response against the first enrolled method that recognizes its form and, when it is right, uses the challenge up (one challenge, one sign-in). The session records the method's declared
@@ -393,13 +379,8 @@ public static class AuthFlowsEndpoints
             return new LoginChallengeResult(MfaOutcome.NotEnrolled, null, []);
         }
 
-        if (methods.FirstOrDefault(m => m.Recognizes(response)) is not { } method)
-        {
-            return new LoginChallengeResult(MfaOutcome.Invalid, null, []);
-        }
-
-        var outcome = await method.VerifyAsync(organizationId, userId, response, http.RequestAborted);
-        if (outcome != MfaOutcome.Success)
+        var (outcome, method) = await SecondStepMethods.VerifyAsync(methods, organizationId, userId, response, http.RequestAborted);
+        if (outcome != MfaOutcome.Success || method is null)
         {
             return new LoginChallengeResult(outcome, null, []);
         }

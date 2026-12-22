@@ -45,7 +45,7 @@ internal static class AccountPasswordApi
         }
 
         // As on the page: with an authenticator, the password alone is not proof enough to replace it.
-        if (!caller.Amr.Contains("mfa") && await http.RequestServices.GetRequiredService<IMfaService>().HasActiveTotpAsync(organizationId, caller.UserId, http.RequestAborted))
+        if (!caller.Amr.Contains("mfa") && (await SecondStepMethods.EnrolledAsync(http.RequestServices, organizationId, caller.UserId, http.RequestAborted)).Count > 0)
         {
             return ProblemResults.From(Error.Forbidden("account.second_step_required", "Sign in again with your authenticator to change your password."));
         }

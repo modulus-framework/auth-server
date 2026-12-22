@@ -210,7 +210,7 @@ internal static class AccountSecurityEndpoints
         }
 
         // A user with an authenticator proves more than the password they are about to replace (AS-USR-38).
-        if (!caller.Session.Amr.Contains("mfa") && await caller.Mfa.HasActiveTotpAsync(caller.OrganizationId, caller.Session.UserId, http.RequestAborted))
+        if (!caller.Session.Amr.Contains("mfa") && (await SecondStepMethods.EnrolledAsync(http.RequestServices, caller.OrganizationId, caller.Session.UserId, http.RequestAborted)).Count > 0)
         {
             return await OverviewAsync(http, caller, "Sign in again with your authenticator to change your password.");
         }

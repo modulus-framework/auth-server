@@ -29,8 +29,8 @@
 - [x] T018 [P] Test: AS-MFA-10 `[FR-MFA-007]`. *Done-check:* tests exist, tagged `FR=FR-MFA-007`, and fail for the right reason
 - [x] T019 Implement `FR-MFA-007`: MFA audit history. *Done-check:* `dotnet test --filter "FR=FR-MFA-007"` green
 
-- [~] T020 [P] (contract, registry and the TOTP and recovery-code delivery tested; sign-in challenge and verification through the registry tested with a test PIN method; enrol-at-login too; Account Portal and step-up not yet) Test: AS-MFA-09 `[FR-MFA-008]`. *Done-check:* tests exist, tagged `FR=FR-MFA-008`, and fail for the right reason
-- [~] T021 (contract, registry, TOTP and recovery codes behind it done; module 009's sign-in second step uses the registry via `Recognizes`; Account Portal enrolment and step-up still call `IMfaService` directly) Implement `FR-MFA-008`: `IAuthenticator` contract, capability descriptor, registry; deliver TOTP and recovery codes through it. *Done-check:* `dotnet test --filter "FR=FR-MFA-008"` green
+- [~] T020 [P] (contract, registry and the TOTP and recovery-code delivery tested; sign-in challenge and verification through the registry tested with a test PIN method; enrol-at-login too; step-up checks too; Account Portal enrolment and overview are TOTP-shaped in the contract) Test: AS-MFA-09 `[FR-MFA-008]`. *Done-check:* tests exist, tagged `FR=FR-MFA-008`, and fail for the right reason
+- [~] T021 (contract, registry, TOTP and recovery codes behind it done; module 009's sign-in second step uses the registry via `Recognizes`; Account Portal enrolment and overview still call `IMfaService` directly) Implement `FR-MFA-008`: `IAuthenticator` contract, capability descriptor, registry; deliver TOTP and recovery codes through it. *Done-check:* `dotnet test --filter "FR=FR-MFA-008"` green
 
 **Slice (2026-12-02): the account API (FR-MFA-001, FR-MFA-003, FR-MFA-004).** `/account/v1/mfa` for the Account Portal's token (`AccountMfaApi`): status, begin, activate, remove, regenerate; second step required to change or remove; 3+ end-to-end tests. Contract additions are proposed (`contract-changes.md`). The QR image is still open (no library on the approved list).
 
