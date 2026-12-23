@@ -382,6 +382,13 @@ try {
   assert.equal(allowed.headers()["access-control-allow-origin"], "https://spa.orders.example");
   assert.equal(allowed.headers()["access-control-allow-credentials"], undefined);
   assert.equal((await preflight("https://evil.example")).headers()["access-control-allow-origin"], undefined);
+  // FR-APP-004: the "only assigned groups" switch is saved and read back when the editor is opened again.
+  await page.getByLabel(/Only members of its assigned groups/).click();
+  await page.getByText("Assignment requirement saved.").waitFor();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Edit Orders" }).click();
+  await page.getByLabel(/Only members of its assigned groups/).waitFor();
+  assert.equal(await page.getByLabel(/Only members of its assigned groups/).isChecked(), true);
   await snapshot("11b-application-edit");
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Deactivate Orders" }).click();
@@ -423,20 +430,40 @@ try {
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await page.getByText("Role Helpdesk deleted.").waitFor();
 
-  // FR-CON-004, spec 005: a unit and a group are created, opened and deleted.
+  // FR-CON-004, spec 005: units and groups are created, moved, opened and deleted; an invitation is revoked; a group is given an application.
   for (const [link, kind] of [["Units", "unit"], ["Groups", "group"]]) {
-    step = `the tenant owner creates and deletes a ${kind}`;
+    step = `the tenant owner creates, moves and deletes a ${kind}`;
+    const Kind = kind === "unit" ? "Unit" : "Group";
     await page.getByRole("link", { name: link, exact: true }).click();
     await page.getByRole("heading", { name: link, exact: true }).waitFor();
-    await page.getByLabel(`${kind === "unit" ? "Unit" : "Group"} name`).fill("Payroll");
-    await page.getByRole("button", { name: `Create ${kind}` }).click();
+    for (const name of ["Finance", "Payroll"]) {
+      await page.getByLabel(`${Kind} name`).fill(name);
+      await page.getByRole("button", { name: `Create ${kind}` }).click();
+      await page.getByText(`${Kind} ${name} created.`).waitFor();
+    }
     await page.getByRole("button", { name: "Manage Payroll" }).click();
-    await page.getByRole("button", { name: `Delete ${kind}`, exact: true }).waitFor();
+    await page.getByLabel("Move inside").selectOption({ label: "Finance" });
+    await page.getByRole("button", { name: `Move ${kind}` }).click();
+    await page.getByText(`${Kind} moved.`).waitFor();
+    if (kind === "unit") {
+      await page.getByLabel("Invite by email").fill("never-comes@mail.example");
+      await page.getByRole("button", { name: "Send invitation" }).click();
+      await page.getByRole("button", { name: "Revoke invitation to never-comes@mail.example" }).click();
+      await page.getByText("Invitation revoked.").waitFor();
+    } else {
+      await page.getByRole("checkbox", { name: "Orders", exact: true }).click();
+      await page.getByText("Applications saved.").waitFor();
+    }
     await snapshot(`12b-${link.toLowerCase()}`);
-    await page.getByRole("button", { name: `Delete ${kind}`, exact: true }).click();
-    await page.getByRole("alertdialog").getByRole("textbox").fill("Payroll");
-    await page.getByRole("alertdialog").getByRole("button", { name: `Delete ${kind}` }).click();
-    await page.getByText(`${kind === "unit" ? "Unit" : "Group"} Payroll deleted.`).waitFor();
+    // The one inside first.
+    for (const name of ["Payroll", "Finance"]) {
+      await page.getByRole("button", { name: `Manage ${name}` }).click();
+      await page.getByRole("heading", { name: `${Kind} ${name}`, exact: true }).waitFor();
+      await page.getByRole("button", { name: `Delete ${kind}`, exact: true }).click();
+      await page.getByRole("alertdialog").getByRole("textbox").fill(name);
+      await page.getByRole("alertdialog").getByRole("button", { name: `Delete ${kind}` }).click();
+      await page.getByText(`${Kind} ${name} deleted.`).waitFor();
+    }
   }
 
   // FR-CON-004: the email screen reads templates and shows deliveries.
