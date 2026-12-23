@@ -68,7 +68,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ### Decisions
 1. **ID tokens** are validated with `Microsoft.IdentityModel.JsonWebTokens` (already in the dependency inventory). `alg=none` and HMAC algorithms are refused.
-2. **Client authentication:** `client_secret_basic` and `client_secret_post` first. `private_key_jwt` (FR-FED-001) is refused with 422 until it is built, and FR-FED-001 stays partial until then.
+2. **Client authentication:** `client_secret_basic`, or `client_secret_post` where the provider offers only that. `private_key_jwt` (FR-FED-001) is not built, and the accepted contract has no field to ask for it; FR-FED-001 stays partial until then. Manual configuration without discovery is not built either, for the same reason.
 3. **No linking on an email match**, whether the provider says the address is verified or not. A link is made only after the person signs in here (password and second step). This reads FR-FED-003 strictly (re-authentication, not an emailed proof alone).
 4. **Policy `create`:** a user is created only when the provider says the address is verified and no user of the organization holds it. A held address is treated as linking (decision 3). Never a second account for one address.
 5. **Second step:** this organization's two-step rules apply after a federated sign-in as after a password; what the provider says about its own is not trusted.

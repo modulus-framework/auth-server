@@ -59,6 +59,9 @@
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Contracts/Synvro.Modules.Sessions.Contracts.csproj" />
     <Project Path="src/Modules/Sessions/Synvro.Modules.Sessions.Infrastructure/Synvro.Modules.Sessions.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/OidcFederation/">
+    <Project Path="src/Modules/OidcFederation/Synvro.Modules.OidcFederation.Domain/Synvro.Modules.OidcFederation.Domain.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/UnitsGroups/">
     <Project Path="src/Modules/UnitsGroups/Synvro.Modules.UnitsGroups.Api/Synvro.Modules.UnitsGroups.Api.csproj" />
     <Project Path="src/Modules/UnitsGroups/Synvro.Modules.UnitsGroups.Application/Synvro.Modules.UnitsGroups.Application.csproj" />
@@ -111,6 +114,7 @@
     <Project Path="tests/Applications.Tests/Applications.Tests.csproj" />
     <Project Path="tests/Notifications.Tests/Notifications.Tests.csproj" />
     <Project Path="tests/Sessions.Tests/Sessions.Tests.csproj" />
+    <Project Path="tests/OidcFederation.Tests/OidcFederation.Tests.csproj" />
     <Project Path="tests/UnitsGroups.Tests/UnitsGroups.Tests.csproj" />
     <Project Path="tests/MfaTotp.Tests/MfaTotp.Tests.csproj" />
     <Project Path="tests/AuthFlows.Tests/AuthFlows.Tests.csproj" />
