@@ -1459,6 +1459,9 @@ components:
           type: boolean
         mfaRequired:
           type: boolean
+        assignmentRequired:
+          type: boolean
+          description: Only members of the application's groups may use it; set with `putAssignmentPolicy`.
       required:
       - id
       - clientId
@@ -1474,6 +1477,7 @@ components:
       - postLogoutUris
       - allowedOrigins
       - backchannelLogoutSessionRequired
+      - assignmentRequired
     CreatedApplication:
       type: object
       properties:

@@ -43,6 +43,9 @@ public sealed record ApplicationDto(Guid Id, string ClientId, string Name, strin
     public IReadOnlyList<string> AllowedOrigins { get; init; } = [];
 
     public bool BackchannelLogoutSessionRequired { get; init; }
+
+    /// <summary>Only members of the groups assigned to the application may use it (FR-APP-004).</summary>
+    public bool AssignmentRequired { get; init; }
 }
 
 public sealed record ApplicationPage(IReadOnlyList<ApplicationDto> Items, string? NextCursor);

@@ -361,6 +361,11 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"{baseUrl}/{Guid.NewGuid()}/origins", new { values = Array.Empty<string>() })).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/origins", new { values = Array.Empty<string>() })).StatusCode);
         Assert.Equal(0, (await Read()).GetProperty("allowedOrigins").GetArrayLength());
+
+        // Whether an assignment is required is read back, so a screen can show it (FR-APP-004).
+        Assert.False((await Read()).GetProperty("assignmentRequired").GetBoolean());
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.PutAsJsonAsync($"{baseUrl}/{id}/assignment-policy", new { required = true })).StatusCode);
+        Assert.True((await Read()).GetProperty("assignmentRequired").GetBoolean());
     }
 
     [Fact]

@@ -311,3 +311,7 @@ New: `getGroupApplicationAssignments`; `putAssignmentPolicy` (module 008). `putG
 
 ## 2026-12-14, contract 004: account deletion and data export (accepted with `proposal-account-deletion-export.md`)
 Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data-export/{jobId}`, optional fields `currentPassword` and `code` of `DeletionRequest` (the server requires them), the 202 body `PendingDeletion` and a 422 response.
+
+## 2026-12-23: module 008, an application says whether it requires an assignment (additive)
+- **Accepted by:** **proposed, not yet confirmed** by the owner (built to finish the Console's assignment screen, "continue").
+- **Added:** `Application.assignmentRequired` (boolean, always sent). `putAssignmentPolicy` could set it and nothing read it back. No request changed. The OpenAPI diff gate reports OK.

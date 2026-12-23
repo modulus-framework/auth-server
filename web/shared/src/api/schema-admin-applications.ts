@@ -178,6 +178,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/applications/{appId}/assignment-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Let only the members of the application's groups sign in to it */
+        put: operations["putAssignmentPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy": {
         parameters: {
             query?: never;
@@ -385,6 +402,8 @@ export interface components {
             allowedOrigins: string[];
             backchannelLogoutSessionRequired: boolean;
             mfaRequired: boolean;
+            /** @description Only members of the application's groups may use it; set with `putAssignmentPolicy`. */
+            assignmentRequired: boolean;
         };
         CreatedApplication: {
             application: components["schemas"]["Application"];
@@ -446,6 +465,9 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
             secret?: string;
+        };
+        AssignmentPolicy: {
+            required: boolean;
         };
         MfaPolicy: {
             required: boolean;
@@ -1163,6 +1185,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackchannelLogout"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    putAssignmentPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                appId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentPolicy"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentPolicy"];
                 };
             };
             400: components["responses"]["BadRequest"];

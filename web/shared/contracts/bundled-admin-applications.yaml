@@ -655,6 +655,54 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/applications/{appId}/assignment-policy:
+    put:
+      tags:
+        - Applications
+      operationId: putAssignmentPolicy
+      summary: Let only the members of the application's groups sign in to it
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: app.assign
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentPolicy'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentPolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy:
     put:
       tags:
@@ -1412,6 +1460,9 @@ components:
           type: boolean
         mfaRequired:
           type: boolean
+        assignmentRequired:
+          type: boolean
+          description: Only members of the application's groups may use it; set with `putAssignmentPolicy`.
       required:
         - id
         - clientId
@@ -1427,6 +1478,7 @@ components:
         - postLogoutUris
         - allowedOrigins
         - backchannelLogoutSessionRequired
+        - assignmentRequired
     CreatedApplication:
       type: object
       properties:
@@ -1576,6 +1628,13 @@ components:
         - id
         - kind
         - state
+    AssignmentPolicy:
+      type: object
+      properties:
+        required:
+          type: boolean
+      required:
+        - required
     MfaPolicy:
       type: object
       properties:
