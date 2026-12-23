@@ -64,6 +64,10 @@ public interface IUnitStore
 
     Task<bool> IsAdminAsync(Guid unitId, Guid userId, CancellationToken cancellationToken);
 
+    Task<bool> GetMfaRequiredAsync(Guid unitId, CancellationToken cancellationToken);
+
+    Task SetPolicyAsync(Guid unitId, bool mfaRequired, CancellationToken cancellationToken);
+
     /// <summary>Moves every member of one unit to another and ends their membership of the first. Where a person is in both, the higher role stays. Returns how many were in the first.</summary>
     Task<int> MoveMembersAsync(Guid organizationId, Guid fromUnitId, Guid toUnitId, CancellationToken cancellationToken);
 
@@ -452,6 +456,27 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
         try
         {
             return await store.FindAsync(id, forUpdate: false, cancellationToken) is { } stored ? Result.Success(UnitDto.Of(stored)) : Result.Failure<UnitDto>(UnitErrors.NotFound);
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The unit's own policy (FR-ORG-005), read by whoever may read the unit.</summary>
+    public async Task<Result<UnitPolicyDto>> GetPolicyAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await Reads.RefusalAsync(authorizer, "unit.read", ResourceScope.Unit(id), UnitErrors.NotFound, cancellationToken) is { } refused)
+        {
+            return Result.Failure<UnitPolicyDto>(refused);
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            return await store.FindAsync(id, forUpdate: false, cancellationToken) is null
+                ? Result.Failure<UnitPolicyDto>(UnitErrors.NotFound)
+                : Result.Success(new UnitPolicyDto(await store.GetMfaRequiredAsync(id, cancellationToken)));
         }
         finally
         {

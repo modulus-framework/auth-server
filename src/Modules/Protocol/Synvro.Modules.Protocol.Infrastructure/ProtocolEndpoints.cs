@@ -92,7 +92,10 @@ public static class ProtocolEndpoints
         var tooOldForAdmin = session is not null && request.GetScopes().Contains(AdminBearer.Scope) && AdminBearer.TimeLeft(session.AuthTime, time.GetUtcNow()) <= TimeSpan.Zero;
         // An application that requires MFA (FR-MFA-004) does not accept a session that did not pass a second factor: the user goes back through the login, where an enrolled user is challenged and others enrol.
         var client = request.ClientId is { } clientId ? await directory.FindAsync(current.OrganizationId.Value, clientId, http.RequestAborted) : null;
-        var needsMfa = session is not null && !session.Amr.Contains("mfa") && client?.MfaRequired == true;
+        // The same for a person whose unit requires MFA (FR-ORG-005).
+        var needsMfa = session is not null
+            && ((!session.Amr.Contains("mfa") && client?.MfaRequired == true)
+                || !await UnitMfaGate.AllowsAsync(http.RequestServices, session.Amr, current.OrganizationId.Value, session.UserId, http.RequestAborted));
         var mustLogin = session is null || request.HasPromptValue(PromptValues.Login) || tooOld || tooOldForAdmin || needsMfa;
         if (mustLogin)
         {

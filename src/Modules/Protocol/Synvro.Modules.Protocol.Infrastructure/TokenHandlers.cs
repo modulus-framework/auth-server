@@ -177,6 +177,14 @@ public sealed class HandleTokenRequest(
                 return;
             }
 
+            // FR-ORG-005 again at every exchange: a rule or a membership that came after the sign-in ends the grant, and the next sign-in asks for the second factor.
+            if (context.Current is { } signedIn && Guid.TryParse(source.GetClaim(Claims.Subject), out var person)
+                && !await UnitMfaGate.AllowsAsync(services, source.GetClaims(Claims.AuthenticationMethodReference), signedIn.OrganizationId.Value, person, handlerContext.CancellationToken))
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
             // AS-SES-19: nothing issued under a sign-in outlives the organization's session lifetime, offline_access included. A grant whose session cannot be found is refused.
             if (!await SignInStillWithinLifetimeAsync(source, handlerContext.CancellationToken))
             {

@@ -32,6 +32,8 @@ public static class UnitsExtensions
         services.TryAddScoped<IRoleGrantGate, DenyRoleGrantGate>(); // module 013 replaces it
         services.AddSingleton<IGroupDirectory, PostgresGroupDirectory>();
         services.AddSingleton<IUnitAdminDirectory, PostgresUnitAdminDirectory>();
+        services.AddSingleton<IUnitSignInPolicy, PostgresUnitSignInPolicy>();
+        services.AddScoped<ICommandHandler<SetUnitPolicyCommand, UnitPolicyDto>, SetUnitPolicyHandler>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IUnitInvitationStore, PostgresUnitInvitationStore>();
         services.AddScoped<ICommandHandler<InviteToUnitCommand, UnitInvitationDto>, InviteToUnitHandler>();

@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-23: module 005, unit policy (FR-ORG-005): additive; two declared fields are refused
+
+New: `getUnitPolicy`; `putUnitPolicy` is now served and needs a fresh sign-in with MFA. Only `mfaRequired` is supported: `sessionMaxMinutes` and `allowedAuthMethods` are refused (`422 unit.policy_not_supported`) rather than stored and not enforced.
+
 ## 2026-12-23: module 005, unit invitations (FR-ORG-002, AS-ORG-03): additive; one declared operation is not what is served
 
 New: `revokeUnitInvitation`; `InvitationResult.notificationQueued`. `inviteToUnit` is now served. **Not as declared:** `acceptInvitation` (`POST /auth/accept-invitation`, a token alone) is not built for units; that path is module 004's account invitation page. A unit invitation is accepted on the page `/auth/accept-unit-invitation`, signed in. The declared operation is left in the file: removing it is a breaking finding, for the owner to decide.

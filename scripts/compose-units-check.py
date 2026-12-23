@@ -107,6 +107,15 @@ def scenario(base):
     status, _, page = recovery.limited(lambda: person.request(page_path))
     check("Invitation not valid" in page, f"a used link answered {status}: {page[-400:]}")
 
+    # A unit that requires MFA (FR-ORG-005): read back, and refused for what is not enforced. That a password-only grant ends under it is in the .NET tests; here everyone has MFA.
+    policy = f"{organization}/units/{unit}/policy"
+    owner.sign_in_again()
+    expect(owner, 200, policy, {"mfaRequired": True}, "PUT")
+    check(expect(owner, 200, policy) == {"mfaRequired": True}, "the policy must be read back")
+    refused = expect(owner, 422, policy, {"mfaRequired": True, "sessionMaxMinutes": 30}, "PUT")
+    check(refused.get("code") == "unit.policy_not_supported", f"unexpected refusal: {refused}")
+    expect(person, 200, "me/capabilities")
+
     stored = sql(f"select count(*) from audit.audit_events where organization_id='{tenant}' and action='group.roles.replace' and outcome='success'")
     check(stored == "2", f"both role changes must be in the trail: {stored}")
 

@@ -212,4 +212,19 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
         return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
     }
 
+    public async Task<bool> GetMfaRequiredAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("""SELECT EXISTS (SELECT 1 FROM units.units WHERE id = @id AND policy_jsonb @> '{"mfaRequired": true}')""");
+        cmd.Parameters.AddWithValue("id", unitId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task SetPolicyAsync(Guid unitId, bool mfaRequired, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("UPDATE units.units SET policy_jsonb = jsonb_build_object('mfaRequired', @mfa), updated_at = now() WHERE id = @id");
+        cmd.Parameters.AddWithValue("id", unitId);
+        cmd.Parameters.AddWithValue("mfa", mfaRequired);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
 }

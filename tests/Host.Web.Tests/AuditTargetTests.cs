@@ -76,6 +76,7 @@ public sealed class AuditTargetTests
         yield return Of(new PutGroupRolesCommand(Id, ["auditor"], "\"v\""), new GroupRolesDto(["auditor"]), "group", Id, ["auditor"]);
         yield return Of(new PutGroupApplicationsCommand(Id, [Other], null), new GroupApplicationsDto([Other]), "group", Id);
         yield return Of(new InviteToUnitCommand(Id, "a@example.com", "member"), new UnitInvitationDto(Other, At, true), "unit", Id);
+        yield return Of(new SetUnitPolicyCommand(Id, true), new UnitPolicyDto(true), "unit", Id);
         yield return Of(new RevokeUnitInvitationCommand(Id, Other), new UnitMemberDto(Guid.Empty, string.Empty), "unit", Id);
         yield return Of(new DeleteUnitCommand(Id, null, null), new UnitMemberDto(Guid.Empty, string.Empty), "unit", Id);
         yield return Of(new AddUnitMemberCommand(Id, Other, "member"), new UnitMemberDto(Other, "member", true), "unit", Id);

@@ -143,7 +143,7 @@ public static class AuthFlowsEndpoints
         return await CompleteAsync(http, sessions, organizationId, result.Value.UserId, ["pwd"], returnUrl);
     }
 
-    /// <summary>MFA is required for an active platform administrator (FR-PLT-003, AS-PLT-06), when the organization says so, or when the application this sign-in is for does (FR-MFA-004). The application comes from the <c>client_id</c> of the validated return URL, never from a separate field.</summary>
+    /// <summary>MFA is required for an active platform administrator (FR-PLT-003, AS-PLT-06), when the organization or one of the person's units says so, or when the application this sign-in is for does (FR-MFA-004). The application comes from the <c>client_id</c> of the validated return URL, never from a separate field.</summary>
     private static async Task<bool> MfaRequiredAsync(HttpContext http, Guid organizationId, Guid userId, string returnUrl)
     {
         if (http.RequestServices.GetService(typeof(Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource)) is Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource admins
@@ -153,6 +153,12 @@ public static class AuthFlowsEndpoints
         }
 
         if (http.RequestServices.GetService(typeof(IOrganizationAuthPolicy)) is IOrganizationAuthPolicy policy && await policy.IsMfaRequiredAsync(organizationId, http.RequestAborted))
+        {
+            return true;
+        }
+
+        if (http.RequestServices.GetService(typeof(Synvro.Modules.UnitsGroups.Contracts.IUnitSignInPolicy)) is Synvro.Modules.UnitsGroups.Contracts.IUnitSignInPolicy units
+            && await units.IsMfaRequiredAsync(organizationId, userId, http.RequestAborted))
         {
             return true;
         }

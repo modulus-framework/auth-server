@@ -89,6 +89,33 @@ public static class UnitsEndpoints
                 : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
         });
 
+        g.MapGet("/{unitId:guid}/policy", async (Guid organizationId, Guid unitId, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.GetPolicyAsync(unitId, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
+        g.MapPut("/{unitId:guid}/policy", async (Guid organizationId, Guid unitId, UnitPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (body is null)
+            {
+                return ProblemResults.From(Error.Validation("unit.policy_invalid", "A policy is required."));
+            }
+
+            var result = await bus.SendAsync(new SetUnitPolicyCommand(unitId, body.MfaRequired, body.SessionMaxMinutes, body.AllowedAuthMethods), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         g.MapPost("/{unitId:guid}/invitations", async (Guid organizationId, Guid unitId, UnitInvitationRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
@@ -427,6 +454,8 @@ public sealed record GroupWriteRequest(string? Name, Guid? UnitId, Guid? ParentI
 
 /// <summary>Body of <c>addGroupMember</c> (<c>GroupMember</c>).</summary>
 public sealed record GroupMemberRequest(Guid? UserId);
+
+public sealed record UnitPolicyRequest(bool? MfaRequired, int? SessionMaxMinutes, IReadOnlyList<string>? AllowedAuthMethods);
 
 public sealed record UnitInvitationRequest(string? Email, string? Role);
 
