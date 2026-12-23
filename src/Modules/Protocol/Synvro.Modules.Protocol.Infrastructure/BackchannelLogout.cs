@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Synvro.BuildingBlocks.Infrastructure.Configuration;
+using Synvro.BuildingBlocks.Infrastructure.Http;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 
 namespace Synvro.Modules.Protocol.Infrastructure;
@@ -229,69 +230,6 @@ public sealed partial class BackchannelLogoutDelivery(NpgsqlDataSource dataSourc
 
     [LoggerMessage(EventId = 21, Level = LogLevel.Warning, Message = "Back-channel logout dead-lettered for organization {OrganizationId}, client {ClientId}: {Reason}")]
     private static partial void LogDead(ILogger logger, Guid organizationId, string clientId, string reason);
-}
-
-/// <summary>The resolved address of an outbound call is private, loopback or otherwise not routable on the public internet.</summary>
-public sealed class SsrfBlockedException(string message) : Exception(message);
-
-/// <summary>
-/// Outbound connection guard (AB-16): the name is resolved here and the connection goes to the checked address itself, so a DNS answer cannot change between the check and the connect (rebinding).
-/// Redirects are never followed.
-/// </summary>
-public static class SsrfGuard
-{
-    public static bool IsPublic(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4();
-        }
-
-        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast)
-        {
-            return false;
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            var bytes = address.GetAddressBytes();
-            return (bytes[0] & 0xFE) != 0xFC; // fc00::/7 unique local
-        }
-
-        var b = address.GetAddressBytes();
-        return !(b[0] == 10
-            || (b[0] == 172 && b[1] is >= 16 and <= 31)
-            || (b[0] == 192 && b[1] == 168)
-            || (b[0] == 169 && b[1] == 254)
-            || (b[0] == 100 && b[1] is >= 64 and <= 127)
-            || (b[0] == 192 && b[1] == 0 && b[2] == 0)
-            || (b[0] == 198 && b[1] is 18 or 19)
-            || b[0] >= 224
-            || b[0] == 0);
-    }
-
-    public static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, bool allowPrivate, CancellationToken cancellationToken)
-    {
-        var host = context.DnsEndPoint.Host;
-        var addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(host, cancellationToken);
-        var allowed = addresses.Where(a => allowPrivate || IsPublic(a)).ToArray();
-        if (allowed.Length == 0)
-        {
-            throw new SsrfBlockedException("The address is not allowed.");
-        }
-
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-        try
-        {
-            await socket.ConnectAsync(allowed, context.DnsEndPoint.Port, cancellationToken);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-    }
 }
 
 /// <summary>Runs the delivery every few seconds; never throws into the host.</summary>
