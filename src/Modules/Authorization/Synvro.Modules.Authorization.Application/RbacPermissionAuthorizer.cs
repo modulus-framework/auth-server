@@ -2,6 +2,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.Modules.Authorization.Domain;
 using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.UnitsGroups.Contracts;
 
 namespace Synvro.Modules.Authorization.Application;
 
@@ -51,6 +52,22 @@ public sealed class RbacPermissionAuthorizer(
 
         await decisions.RecordDenyAsync(permission, organizationId, actor.Actor, cancellationToken);
         return false;
+    }
+}
+
+/// <summary>Adds the roles a person holds through groups (module 005, FR-ORG-004) to the assigned ones. A service client is in no group.</summary>
+public sealed class GroupAwareRoleDirectory(ISubjectRoleDirectory inner, IGroupDirectory groups) : ISubjectRoleDirectory
+{
+    public async Task<IReadOnlyList<string>> RoleIdsAsync(Guid organizationId, EventActor actor, CancellationToken cancellationToken)
+    {
+        var assigned = await inner.RoleIdsAsync(organizationId, actor, cancellationToken);
+        if (actor.Type == "client" || actor.Id is not { } userId)
+        {
+            return assigned;
+        }
+
+        var inherited = await groups.RoleRefsOfMemberAsync(organizationId, userId, cancellationToken);
+        return inherited.Count == 0 ? assigned : [.. assigned.Union(inherited, StringComparer.Ordinal)];
     }
 }
 

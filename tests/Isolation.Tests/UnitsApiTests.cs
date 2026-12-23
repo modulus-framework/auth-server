@@ -35,6 +35,11 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
         public Task<bool> IsSatisfiedAsync(CancellationToken ct) => Task.FromResult(true);
     }
 
+    private sealed class AllowRoles : IRoleGrantGate
+    {
+        public Task<Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken ct) => Task.FromResult(Result.Success());
+    }
+
     private sealed class Admin : ICurrentActor
     {
         public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
@@ -75,6 +80,7 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddUnitsGroupsModule();
+                    s.AddSingleton<IRoleGrantGate, AllowRoles>(); // the real gate of module 013 is exercised by GroupRoleTests
                     s.AddSingleton<IUserDirectory>(_users);
                     s.AddSingleton<IPermissionAuthorizer>(_allow);
                     s.AddSingleton<IStepUpVerifier>(_allow);
@@ -418,5 +424,37 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
         {
             _allow.Denied.Clear();
         }
+    }
+
+    [Fact]
+    [Trait("FR", "FR-ORG-004")]
+    public async Task The_roles_of_a_group_are_read_and_replaced_with_an_etag_over_HTTP()
+    {
+        var client = Client();
+        var created = await client.PostAsync(GroupsUrl(OrgA), Json(JsonSerializer.Serialize(new { name = "Roles " + Guid.NewGuid().ToString("N")[..6] })));
+        var url = GroupsUrl(OrgA, $"/{(await BodyAsync(created)).GetProperty("id").GetGuid()}/role-assignments");
+        async Task<HttpResponseMessage> PutAsync(string body, string? etag)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Put, url) { Content = Json(body) };
+            if (etag is not null)
+            {
+                request.Headers.Add("If-Match", etag);
+            }
+
+            return await client.SendAsync(request);
+        }
+
+        var empty = await client.GetAsync(url);
+        var tag = empty.Headers.ETag!.Tag;
+
+        Assert.Equal(0, (await BodyAsync(empty)).GetProperty("ids").GetArrayLength());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutAsync("""{"ids":["auditor"]}""", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutAsync("""{}""", tag)).StatusCode);
+        var replaced = await PutAsync("""{"ids":["security-admin","auditor","auditor"]}""", tag);
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal(["auditor", "security-admin"], (await BodyAsync(replaced)).GetProperty("ids").EnumerateArray().Select(e => e.GetString()!));
+        Assert.Equal((await client.GetAsync(url)).Headers.ETag!.Tag, replaced.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutAsync("""{"ids":[]}""", tag)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(url)).StatusCode);
     }
 }

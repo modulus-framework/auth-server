@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Web;
@@ -155,6 +156,47 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new DeleteGroupCommand(groupId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
+        g.MapGet("/{groupId:guid}/role-assignments", async (Guid organizationId, Guid groupId, HttpResponse response, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.GetRolesAsync(groupId, ct);
+            if (result.IsFailure)
+            {
+                return ProblemResults.From(result.Error);
+            }
+
+            response.Headers.ETag = ContentVersion.Of(result.Value.Ids);
+            return Results.Ok(result.Value);
+        });
+
+        // Replaces the roles of the group; If-Match carries the ETag of the GET.
+        g.MapPut("/{groupId:guid}/role-assignments", async (Guid organizationId, Guid groupId, GroupRolesRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (body?.Ids is not { } ids)
+            {
+                return ProblemResults.From(Error.Validation("group.roles_invalid", "A JSON object with ids is required."));
+            }
+
+            var ifMatch = http.Headers.IfMatch.Count == 0 ? null : http.Headers.IfMatch.ToString();
+            var result = await bus.SendAsync(new PutGroupRolesCommand(groupId, ids, ifMatch), ct);
+            if (result.IsFailure)
+            {
+                return ProblemResults.From(result.Error);
+            }
+
+            http.HttpContext.Response.Headers.ETag = ContentVersion.Of(result.Value.Ids);
+            return Results.Ok(result.Value);
         });
 
         g.MapGet("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
@@ -322,3 +364,5 @@ public sealed record GroupWriteRequest(string? Name, Guid? UnitId, Guid? ParentI
 
 /// <summary>Body of <c>addGroupMember</c> (<c>GroupMember</c>).</summary>
 public sealed record GroupMemberRequest(Guid? UserId);
+
+public sealed record GroupRolesRequest(IReadOnlyList<string>? Ids);

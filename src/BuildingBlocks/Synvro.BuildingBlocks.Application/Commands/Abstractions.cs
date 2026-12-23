@@ -51,6 +51,29 @@ public sealed class DenyAllStepUpVerifier : IStepUpVerifier
 }
 
 /// <summary>
+/// For a change that gives or takes roles without naming them in the command, such as putting a person into a group that has roles (FR-ORG-004, AB-14). Implemented by module 013, which
+/// asks what assigning those roles directly would ask: <c>role.assign</c>, step-up, and for every role gained that it exists, may be given to a group and is within the caller's own
+/// permissions. Nothing to gain and nothing to lose is always allowed. Call it inside the command's unit of work: the roles gained are held until it ends.
+/// </summary>
+public interface IRoleGrantGate
+{
+    Task<Synvro.BuildingBlocks.Domain.Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken cancellationToken);
+}
+
+/// <summary>Without module 013 no change of roles is allowed (fail closed).</summary>
+public sealed class DenyRoleGrantGate : IRoleGrantGate
+{
+    public Task<Synvro.BuildingBlocks.Domain.Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(gained);
+        ArgumentNullException.ThrowIfNull(lost);
+        return Task.FromResult(gained.Count == 0 && lost.Count == 0
+            ? Synvro.BuildingBlocks.Domain.Result.Success()
+            : Synvro.BuildingBlocks.Domain.Result.Failure(Synvro.BuildingBlocks.Domain.Error.Forbidden("authz.denied", "You are not allowed to perform this action.")));
+    }
+}
+
+/// <summary>
 /// A command only the platform itself may issue (scheduled jobs, saga steps reported by other modules). It has no permission in the catalogue: the pipeline requires the current
 /// actor to be of type <see cref="SystemActorType"/>, so a user token can never run it. Never map such a command to an HTTP endpoint.
 /// </summary>

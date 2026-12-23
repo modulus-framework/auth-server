@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <ProjectReference Include="..\..\UnitsGroups\Synvro.Modules.UnitsGroups.Contracts\Synvro.Modules.UnitsGroups.Contracts.csproj" />
     <ProjectReference Include="..\..\UsersCredentials\Synvro.Modules.UsersCredentials.Contracts\Synvro.Modules.UsersCredentials.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.Authorization.Contracts\Synvro.Modules.Authorization.Contracts.csproj" />
     <ProjectReference Include="..\..\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Contracts\Synvro.Modules.PlatformBootstrap.Contracts.csproj" />

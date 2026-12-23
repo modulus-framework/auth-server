@@ -74,6 +74,12 @@ public sealed class PostgresGroupStore(IDbSession session) : IGroupStore
         return await TryAsync(cmd, 1, cancellationToken);
     }
 
+    public async Task LockTreeAsync(CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT pg_advisory_xact_lock(hashtextextended('units.groups/' || current_setting('app.organization_id'), 0))");
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<bool> MoveAsync(Group before, Group after, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(before);
@@ -89,8 +95,65 @@ public sealed class PostgresGroupStore(IDbSession session) : IGroupStore
         return await TryAsync(cmd, 1, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<string>> RolesAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT role_ref FROM units.group_role_links WHERE group_id = @id ORDER BY role_ref COLLATE \"C\"");
+        cmd.Parameters.AddWithValue("id", groupId);
+        return await StringsAsync(cmd, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<string>> EffectiveRolesAsync(Group group, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        // A group holds its own roles and those of every group it is inside: the groups whose path begins its own.
+        await using var cmd = Command("SELECT DISTINCT l.role_ref FROM units.groups g JOIN units.group_role_links l ON l.group_id = g.id WHERE starts_with(@path, g.path)");
+        cmd.Parameters.AddWithValue("path", group.Path);
+        return await StringsAsync(cmd, cancellationToken);
+    }
+
+    public async Task<bool> IsMemberAsync(Guid groupId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.group_members WHERE group_id = @group AND user_id = @user)");
+        cmd.Parameters.AddWithValue("group", groupId);
+        cmd.Parameters.AddWithValue("user", userId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task SetRolesAsync(Guid organizationId, Guid groupId, IReadOnlyCollection<string> roleRefs, Guid assignedBy, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(roleRefs);
+        await using (var delete = Command("DELETE FROM units.group_role_links WHERE group_id = @id AND NOT (role_ref = ANY(@roles))"))
+        {
+            delete.Parameters.AddWithValue("id", groupId);
+            delete.Parameters.AddWithValue("roles", roleRefs.ToArray());
+            await delete.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var insert = Command("INSERT INTO units.group_role_links (group_id, organization_id, role_ref, assigned_by) SELECT @id, @org, r, @by FROM unnest(@roles) AS r ON CONFLICT DO NOTHING");
+        insert.Parameters.AddWithValue("id", groupId);
+        insert.Parameters.AddWithValue("org", organizationId);
+        insert.Parameters.AddWithValue("by", assignedBy);
+        insert.Parameters.AddWithValue("roles", roleRefs.ToArray());
+        await insert.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<string>> StringsAsync(NpgsqlCommand cmd, CancellationToken cancellationToken)
+    {
+        var rows = new List<string>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await r.ReadAsync(cancellationToken))
+        {
+            rows.Add(r.GetString(0));
+        }
+
+        return rows;
+    }
+
     public async Task DeleteAsync(Guid groupId, CancellationToken cancellationToken)
     {
+        await using var links = Command("DELETE FROM units.group_role_links WHERE group_id = @id");
+        links.Parameters.AddWithValue("id", groupId);
+        await links.ExecuteNonQueryAsync(cancellationToken);
         await using var members = Command("DELETE FROM units.group_members WHERE group_id = @id");
         members.Parameters.AddWithValue("id", groupId);
         await members.ExecuteNonQueryAsync(cancellationToken);

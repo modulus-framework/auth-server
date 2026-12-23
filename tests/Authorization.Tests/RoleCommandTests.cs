@@ -41,6 +41,8 @@ public class RoleCommandTests
     {
         public Task LockSubjectAsync(Guid organizationId, string subjectType, Guid subjectId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task HoldRolesAsync(IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken) => Task.CompletedTask;
+
         public HashSet<(Guid Subject, string Role)> Assignments { get; } = [];
         /// <summary>The people who hold the owner role.</summary>
         public List<Guid> Holders { get; } = [Target, Guid.Parse("0192a000-0000-7000-8000-000000000002")];

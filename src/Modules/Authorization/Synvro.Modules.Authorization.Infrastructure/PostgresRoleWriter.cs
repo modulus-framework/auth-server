@@ -2,12 +2,20 @@ using Npgsql;
 using NpgsqlTypes;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.Authorization.Application.Roles;
+using Synvro.Modules.UnitsGroups.Contracts;
 
 namespace Synvro.Modules.Authorization.Infrastructure;
 
 /// <summary>Writes custom roles and assignments inside the command's unit of work: <c>synvro_app</c> with <c>app.organization_id</c> set, so RLS (WITH CHECK) rejects any other organization.</summary>
-public sealed class PostgresRoleWriter(IDbSession session) : IRoleWriter
+public sealed class PostgresRoleWriter(IDbSession session, IEnumerable<IGroupRoleUsage> groups) : IRoleWriter
 {
+    public async Task HoldRolesAsync(IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT id FROM authz.roles WHERE id = ANY(@ids) FOR SHARE");
+        cmd.Parameters.AddWithValue("ids", roleIds.ToArray());
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<bool> AddRoleAsync(Guid organizationId, Guid roleId, string name, string? parentId, IReadOnlyCollection<string> permissions, CancellationToken cancellationToken)
     {
         await using (var cmd = Command("INSERT INTO authz.roles (id, organization_id, name, parent_role_id) VALUES (@id, @org, @name, @parent) ON CONFLICT DO NOTHING"))
@@ -100,6 +108,14 @@ public sealed class PostgresRoleWriter(IDbSession session) : IRoleWriter
             used.Parameters.AddWithValue("ref", roleId.ToString());
             used.Parameters.AddWithValue("id", roleId);
             if ((bool)(await used.ExecuteScalarAsync(cancellationToken))!)
+            {
+                return RoleChange.InUse;
+            }
+        }
+
+        foreach (var usage in groups)
+        {
+            if (await usage.IsLinkedAsync(roleId.ToString(), cancellationToken))
             {
                 return RoleChange.InUse;
             }

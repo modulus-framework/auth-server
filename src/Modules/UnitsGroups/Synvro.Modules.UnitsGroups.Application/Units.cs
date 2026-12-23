@@ -72,6 +72,12 @@ public interface IUnitStore
 
     /// <summary>The unit with the new parent, depth and path, and every unit below it moved along. False when a sibling at the new place has the name.</summary>
     Task<bool> MoveAsync(Unit before, Unit after, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Holds every other change of the shape of this organization's unit tree until the unit of work ends. Taken before any row is read for such a change: a parent read by one change
+    /// is otherwise moved or deleted by another, and two moves at once can put each unit under the other.
+    /// </summary>
+    Task LockTreeAsync(CancellationToken cancellationToken);
 }
 
 internal static class UnitErrors
@@ -106,6 +112,7 @@ public sealed class CreateUnitHandler(IUnitStore store, IOrganizationContextAcce
         ArgumentNullException.ThrowIfNull(command);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         var id = Guid.CreateVersion7();
+        await store.LockTreeAsync(cancellationToken);
         Result<Unit> created;
         if (command.ParentId is { } parentId)
         {
@@ -164,6 +171,11 @@ public sealed class PatchUnitHandler(IUnitStore store) : ICommandHandler<PatchUn
     public async Task<Result<UnitDto>> HandleAsync(PatchUnitCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (command.Move)
+        {
+            await store.LockTreeAsync(cancellationToken);
+        }
+
         if (await store.FindAsync(command.UnitId, forUpdate: true, cancellationToken) is not { } stored)
         {
             return Result.Failure<UnitDto>(UnitErrors.NotFound);
@@ -336,6 +348,7 @@ public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAcce
     public async Task<Result<UnitMemberDto>> HandleAsync(DeleteUnitCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        await store.LockTreeAsync(cancellationToken);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         var strategy = string.IsNullOrEmpty(command.Strategy) ? DeleteUnitCommand.Block : command.Strategy;
         // The unit is locked: a member added at the same time waits and then finds the unit gone.

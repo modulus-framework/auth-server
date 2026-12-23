@@ -15,6 +15,9 @@ public interface IRoleWriter
     /// <summary>Holds other replacements of this subject's roles until the current unit of work ends.</summary>
     Task LockSubjectAsync(Guid organizationId, string subjectType, Guid subjectId, CancellationToken cancellationToken);
 
+    /// <summary>Keeps these custom roles of the organization from being deleted until the current unit of work ends.</summary>
+    Task HoldRolesAsync(IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken);
+
     /// <summary>Adds a custom role; false when the name is already used in this organization.</summary>
     Task<bool> AddRoleAsync(Guid organizationId, Guid roleId, string name, string? parentId, IReadOnlyCollection<string> permissions, CancellationToken cancellationToken);
 

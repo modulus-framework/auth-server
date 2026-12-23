@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Migrations\Sql\*.sql" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\UnitsGroups\Synvro.Modules.UnitsGroups.Contracts\Synvro.Modules.UnitsGroups.Contracts.csproj" />
     <ProjectReference Include="..\..\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
     <ProjectReference Include="..\..\PlatformBootstrap\Synvro.Modules.PlatformBootstrap.Contracts\Synvro.Modules.PlatformBootstrap.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.Authorization.Application\Synvro.Modules.Authorization.Application.csproj" />

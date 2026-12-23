@@ -33,6 +33,9 @@ public sealed record GroupMemberDto(Guid UserId, bool Created = false);
 
 public sealed record GroupMemberPage(IReadOnlyList<GroupMemberDto> Items, string? NextCursor);
 
+/// <summary>The roles a group itself holds (FR-ORG-004), in ordinal order: built-in role names and custom role ids. Its version (<c>ContentVersion</c>) is the ETag.</summary>
+public sealed record GroupRolesDto(IReadOnlyList<string> Ids);
+
 /// <summary>Persistence port for groups. Every call runs inside the command's unit of work, with the organization set for row-level security.</summary>
 public interface IGroupStore
 {
@@ -53,7 +56,21 @@ public interface IGroupStore
     /// <summary>The group with its new parent, depth and path, and every group below it moved along. False when a sibling at the new place has the name.</summary>
     Task<bool> MoveAsync(Group before, Group after, CancellationToken cancellationToken);
 
-    /// <summary>Takes the group and its memberships away.</summary>
+    /// <summary>See <c>IUnitStore.LockTreeAsync</c>.</summary>
+    Task LockTreeAsync(CancellationToken cancellationToken);
+
+    /// <summary>The roles linked to the group itself.</summary>
+    Task<IReadOnlyList<string>> RolesAsync(Guid groupId, CancellationToken cancellationToken);
+
+    /// <summary>The roles its members hold through it: its own and those of every group it is inside.</summary>
+    Task<IReadOnlyList<string>> EffectiveRolesAsync(Group group, CancellationToken cancellationToken);
+
+    Task<bool> IsMemberAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Makes the roles of the group exactly these.</summary>
+    Task SetRolesAsync(Guid organizationId, Guid groupId, IReadOnlyCollection<string> roleRefs, Guid assignedBy, CancellationToken cancellationToken);
+
+    /// <summary>Takes the group, its memberships and its roles away.</summary>
     Task DeleteAsync(Guid groupId, CancellationToken cancellationToken);
 
     /// <summary>True when the membership is new.</summary>
@@ -94,6 +111,7 @@ public sealed class CreateGroupHandler(IGroupStore groups, IUnitStore units, IOr
         ArgumentNullException.ThrowIfNull(command);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         var id = Guid.CreateVersion7();
+        await groups.LockTreeAsync(cancellationToken);
         Result<Group> created;
         if (command.ParentId is { } parentId)
         {
@@ -143,11 +161,16 @@ public sealed record PatchGroupCommand(Guid GroupId, int? IfMatch, string? Name,
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
 }
 
-public sealed class PatchGroupHandler(IGroupStore store) : ICommandHandler<PatchGroupCommand, GroupDto>
+public sealed class PatchGroupHandler(IGroupStore store, IRoleGrantGate gate) : ICommandHandler<PatchGroupCommand, GroupDto>
 {
     public async Task<Result<GroupDto>> HandleAsync(PatchGroupCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (command.Move)
+        {
+            await store.LockTreeAsync(cancellationToken);
+        }
+
         if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is not { } stored)
         {
             return Result.Failure<GroupDto>(GroupErrors.NotFound);
@@ -206,6 +229,15 @@ public sealed class PatchGroupHandler(IGroupStore store) : ICommandHandler<Patch
             }
 
             moved = result.Value;
+
+            // The members of the group, and of the groups inside it, trade the roles of the groups above the old place for those above the new one.
+            var was = await InheritedAsync(before.ParentId, cancellationToken);
+            var becomes = await InheritedAsync(moved.ParentId, cancellationToken);
+            var allowed = await gate.CheckAsync([.. becomes.Except(was)], [.. was.Except(becomes)], cancellationToken);
+            if (allowed.IsFailure)
+            {
+                return Result.Failure<GroupDto>(allowed.Error);
+            }
         }
 
         if ((command.Move && !await store.MoveAsync(before, moved, cancellationToken)) || !await store.RenameAsync(moved, cancellationToken))
@@ -215,6 +247,11 @@ public sealed class PatchGroupHandler(IGroupStore store) : ICommandHandler<Patch
 
         return await store.FindAsync(command.GroupId, forUpdate: false, cancellationToken) is { } after ? Result.Success(GroupDto.Of(after)) : Result.Failure<GroupDto>(GroupErrors.NotFound);
     }
+
+    private async Task<IReadOnlyList<string>> InheritedAsync(Guid? parentId, CancellationToken cancellationToken) =>
+        parentId is { } id && await store.FindAsync(id, forUpdate: false, cancellationToken) is { } parent
+            ? await store.EffectiveRolesAsync(parent.Group, cancellationToken)
+            : [];
 }
 
 /// <summary>FR-ORG-003: delete a group and its memberships. Refused while groups are inside it.</summary>
@@ -230,14 +267,21 @@ public sealed record DeleteGroupCommand(Guid GroupId)
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
 }
 
-public sealed class DeleteGroupHandler(IGroupStore store) : ICommandHandler<DeleteGroupCommand, GroupMemberDto>
+public sealed class DeleteGroupHandler(IGroupStore store, IRoleGrantGate gate) : ICommandHandler<DeleteGroupCommand, GroupMemberDto>
 {
     public async Task<Result<GroupMemberDto>> HandleAsync(DeleteGroupCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is null)
+        await store.LockTreeAsync(cancellationToken);
+        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is not { } stored)
         {
             return Result.Failure<GroupMemberDto>(GroupErrors.NotFound);
+        }
+
+        var allowed = await gate.CheckAsync([], await store.EffectiveRolesAsync(stored.Group, cancellationToken), cancellationToken);
+        if (allowed.IsFailure)
+        {
+            return Result.Failure<GroupMemberDto>(allowed.Error);
         }
 
         if (await store.HasChildrenAsync(command.GroupId, cancellationToken))
@@ -263,14 +307,14 @@ public sealed record AddGroupMemberCommand(Guid GroupId, Guid UserId)
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
 }
 
-public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory users, IOrganizationContextAccessor context) : ICommandHandler<AddGroupMemberCommand, GroupMemberDto>
+public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory users, IOrganizationContextAccessor context, IRoleGrantGate gate) : ICommandHandler<AddGroupMemberCommand, GroupMemberDto>
 {
     public async Task<Result<GroupMemberDto>> HandleAsync(AddGroupMemberCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
         // The group is locked: a delete at the same time waits, and a member is never added to a group that is gone.
-        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is null)
+        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is not { } stored)
         {
             return Result.Failure<GroupMemberDto>(GroupErrors.NotFound);
         }
@@ -278,6 +322,16 @@ public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory user
         if (!await users.ExistsAsync(organization, command.UserId, cancellationToken))
         {
             return Result.Failure<GroupMemberDto>(UnitErrors.UserNotFound);
+        }
+
+        // Joining a group with roles is being given them.
+        if (!await store.IsMemberAsync(command.GroupId, command.UserId, cancellationToken))
+        {
+            var allowed = await gate.CheckAsync(await store.EffectiveRolesAsync(stored.Group, cancellationToken), [], cancellationToken);
+            if (allowed.IsFailure)
+            {
+                return Result.Failure<GroupMemberDto>(allowed.Error);
+            }
         }
 
         return Result.Success(new GroupMemberDto(command.UserId, await store.AddMemberAsync(organization, command.GroupId, command.UserId, cancellationToken)));
@@ -297,18 +351,85 @@ public sealed record RemoveGroupMemberCommand(Guid GroupId, Guid UserId)
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
 }
 
-public sealed class RemoveGroupMemberHandler(IGroupStore store) : ICommandHandler<RemoveGroupMemberCommand, GroupMemberDto>
+public sealed class RemoveGroupMemberHandler(IGroupStore store, IRoleGrantGate gate) : ICommandHandler<RemoveGroupMemberCommand, GroupMemberDto>
 {
     public async Task<Result<GroupMemberDto>> HandleAsync(RemoveGroupMemberCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (await store.FindAsync(command.GroupId, forUpdate: false, cancellationToken) is null)
+        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is not { } stored)
         {
             return Result.Failure<GroupMemberDto>(GroupErrors.NotFound);
         }
 
+        if (await store.IsMemberAsync(command.GroupId, command.UserId, cancellationToken))
+        {
+            var allowed = await gate.CheckAsync([], await store.EffectiveRolesAsync(stored.Group, cancellationToken), cancellationToken);
+            if (allowed.IsFailure)
+            {
+                return Result.Failure<GroupMemberDto>(allowed.Error);
+            }
+        }
+
         await store.RemoveMemberAsync(command.GroupId, command.UserId, cancellationToken);
         return Result.Success(new GroupMemberDto(command.UserId));
+    }
+}
+
+/// <summary>
+/// FR-ORG-004: make the roles of a group exactly this set, from the version read (<see cref="IfMatch"/>, the ETag of the roles). Its members, and the members of the groups inside it,
+/// hold them from the next decision on (AS-ORG-06). The same rules as for a direct assignment: <c>role.assign</c>, step-up, grant ceiling; ownership is never given to a group.
+/// </summary>
+public sealed record PutGroupRolesCommand(Guid GroupId, IReadOnlyList<string> RoleRefs, string? IfMatch)
+    : ICommand<GroupRolesDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<GroupRolesDto>
+{
+    public const int MaxRoles = 50;
+
+    string IPermissionGuarded.Permission => "role.assign";
+
+    string IAuditedCommand.AuditAction => "group.roles.replace";
+
+    AuditDetails IAuditedCommand<GroupRolesDto>.Audit(GroupRolesDto response, OrganizationId? organization) => AuditDetails.On("group", GroupId, [.. response.Ids]);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
+}
+
+public sealed class PutGroupRolesHandler(IGroupStore store, IRoleGrantGate gate, ICurrentActor actor, IOrganizationContextAccessor context) : ICommandHandler<PutGroupRolesCommand, GroupRolesDto>
+{
+    public async Task<Result<GroupRolesDto>> HandleAsync(PutGroupRolesCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        if (command.RoleRefs.Count > PutGroupRolesCommand.MaxRoles || command.RoleRefs.Any(string.IsNullOrWhiteSpace) || actor.Actor.Id is not { } by)
+        {
+            return Result.Failure<GroupRolesDto>(Error.Validation("group.roles_invalid", $"Give at most {PutGroupRolesCommand.MaxRoles} roles."));
+        }
+
+        if (command.IfMatch is not { } ifMatch)
+        {
+            return Result.Failure<GroupRolesDto>(Error.Validation("group.if_match_required", "An If-Match header with the ETag you read is required."));
+        }
+
+        // Locked before the read: of two saves from one version the second waits and then sees the first, and a member added meanwhile waits for these roles.
+        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is null)
+        {
+            return Result.Failure<GroupRolesDto>(GroupErrors.NotFound);
+        }
+
+        var current = await store.RolesAsync(command.GroupId, cancellationToken);
+        if (!ContentVersion.Matches(ifMatch, current))
+        {
+            return Result.Failure<GroupRolesDto>(Error.PreconditionFailed("group.roles_stale", "The roles of this group were changed by someone else; reload and retry."));
+        }
+
+        var wanted = command.RoleRefs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        var allowed = await gate.CheckAsync([.. wanted.Except(current)], [.. current.Except(wanted)], cancellationToken);
+        if (allowed.IsFailure)
+        {
+            return Result.Failure<GroupRolesDto>(allowed.Error);
+        }
+
+        await store.SetRolesAsync(organization, command.GroupId, wanted, by, cancellationToken);
+        return Result.Success(new GroupRolesDto(wanted));
     }
 }
 
@@ -354,6 +475,27 @@ public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer author
             var rows = await store.ListAsync(size + 1, after, cancellationToken);
             var items = rows.Take(size).Select(GroupDto.Of).ToList();
             return Result.Success(new GroupPage(items, rows.Count > size ? Cursors.Write(items[^1].Id) : null));
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The roles the group itself holds (permission <c>role.read</c>).</summary>
+    public async Task<Result<GroupRolesDto>> GetRolesAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("role.read", cancellationToken))
+        {
+            return Result.Failure<GroupRolesDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            return await store.FindAsync(groupId, forUpdate: false, cancellationToken) is null
+                ? Result.Failure<GroupRolesDto>(GroupErrors.NotFound)
+                : Result.Success(new GroupRolesDto(await store.RolesAsync(groupId, cancellationToken)));
         }
         finally
         {

@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.Modules.UnitsGroups.Application;
+using Synvro.Modules.UnitsGroups.Contracts;
 
 namespace Synvro.Modules.UnitsGroups.Infrastructure;
 
@@ -24,6 +26,10 @@ public static class UnitsExtensions
         services.AddScoped<ICommandHandler<DeleteGroupCommand, GroupMemberDto>, DeleteGroupHandler>();
         services.AddScoped<ICommandHandler<AddGroupMemberCommand, GroupMemberDto>, AddGroupMemberHandler>();
         services.AddScoped<ICommandHandler<RemoveGroupMemberCommand, GroupMemberDto>, RemoveGroupMemberHandler>();
+        services.AddScoped<ICommandHandler<PutGroupRolesCommand, GroupRolesDto>, PutGroupRolesHandler>();
+        services.TryAddScoped<IRoleGrantGate, DenyRoleGrantGate>(); // module 013 replaces it
+        services.AddSingleton<IGroupDirectory, PostgresGroupDirectory>();
+        services.AddScoped<IGroupRoleUsage, PostgresGroupRoleUsage>();
         services.AddScoped<GroupQueries>();
         services.AddScoped<UnitQueries>();
         return services;

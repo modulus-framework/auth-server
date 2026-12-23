@@ -60,6 +60,7 @@
           "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
           "Synvro.Modules.Authorization.Domain": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Contracts": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
@@ -90,6 +91,9 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
         }
+      },
+      "synvro.modules.unitsgroups.contracts": {
+        "type": "Project"
       },
       "synvro.modules.userscredentials.contracts": {
         "type": "Project",

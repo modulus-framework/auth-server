@@ -5,6 +5,7 @@ using Synvro.Modules.Authorization.Application;
 using Synvro.Modules.Authorization.Application.Roles;
 using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.PlatformBootstrap.Contracts;
+using Synvro.Modules.UnitsGroups.Contracts;
 
 namespace Synvro.Modules.Authorization.Infrastructure;
 
@@ -19,9 +20,16 @@ public static class AuthorizationExtensions
         services.AddSingleton(AuthorizationErasure.Step);
         services.AddSingleton<PostgresRoleReader>();
         // Platform administrators (module 002) get their role in the Platform Organization; without module 002 registered only assignments count.
-        services.AddSingleton<ISubjectRoleDirectory>(sp => sp.GetService<IPlatformAdminRoleSource>() is { } source
-            ? new PlatformAwareRoleDirectory(sp.GetRequiredService<PostgresRoleReader>(), source)
-            : sp.GetRequiredService<PostgresRoleReader>());
+        services.AddSingleton<ISubjectRoleDirectory>(sp =>
+        {
+            ISubjectRoleDirectory directory = sp.GetRequiredService<PostgresRoleReader>();
+            if (sp.GetService<IGroupDirectory>() is { } groups)
+            {
+                directory = new GroupAwareRoleDirectory(directory, groups);
+            }
+
+            return sp.GetService<IPlatformAdminRoleSource>() is { } source ? new PlatformAwareRoleDirectory(directory, source) : directory;
+        });
         services.AddSingleton<ICustomRoleStore>(sp => sp.GetRequiredService<PostgresRoleReader>());
         services.TryAddSingleton<IDecisionLog, StructuredLogDecisionLog>();
         services.RemoveAll<IPermissionAuthorizer>();
@@ -32,6 +40,8 @@ public static class AuthorizationExtensions
         services.AddSingleton<IOrganizationOwnerDirectory, PostgresOrganizationOwnerDirectory>();
         services.AddSingleton<IInvitedOwnerRolePort, InvitedOwnerRolePort>();
         services.AddScoped<ActorPermissions>();
+        services.RemoveAll<IRoleGrantGate>();
+        services.AddScoped<IRoleGrantGate, RoleGrantGate>();
         services.AddScoped<IRoleReader, PostgresRoleQueryReader>();
         services.AddScoped<RoleQueries>();
         services.AddScoped<CapabilityQueries>();

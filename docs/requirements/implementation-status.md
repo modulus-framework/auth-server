@@ -1,8 +1,10 @@
 # Implementation status
 
-> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-21**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
+> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-23**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Start here
+
+**2026-12-23, module 005, slice 7: groups hold roles (FR-ORG-004, roles part).** Details: `specs/005-units-groups/tasks.md`. **Verified (Windows, Docker Desktop, Debug):** build 0 warnings; Architecture 41, UnitsGroups 19, Authorization 56, Host.Web 399, Isolation 1067 (one full run with one failure, a missing erasure seed row; fixed, and the erasure, unit and group tests run again, then one HTTP test added and its classes run). **Not run:** the other test projects, licence gate, `check-all`, Compose checks, web tests, CI. **Upgrading** needs the migrator (`units/0005`) and web and worker images together (new erasure step). **Awaiting the owner:** the contract gate reports one breaking finding, a required `If-Match` on the never-served `putGroupRoleAssignments` (`contract-changes.md`). **Found, not fixed:** module 005 has no personal-data step, so a deleted or exported account's unit and group memberships are neither removed nor exported; do this next. **Then:** application assignment with "assignment required" (AS-APP-08), unit administrators' own scope, invitations, unit policy, Console screens.
 
 ### 2026-12-20: hardening (owner: harden what is built; no new major feature)
 

@@ -155,6 +155,12 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
         }
     }
 
+    public async Task LockTreeAsync(CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT pg_advisory_xact_lock(hashtextextended('units.units/' || current_setting('app.organization_id'), 0))");
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<bool> MoveAsync(Unit before, Unit after, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(before);

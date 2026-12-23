@@ -524,6 +524,7 @@
           "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
           "Synvro.Modules.Authorization.Domain": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Contracts": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
@@ -553,7 +554,8 @@
           "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
           "Synvro.Modules.Authorization.Domain": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
-          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )"
+          "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.consent.application": {
@@ -903,6 +905,9 @@
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
+      "synvro.modules.unitsgroups.contracts": {
+        "type": "Project"
+      },
       "synvro.modules.unitsgroups.domain": {
         "type": "Project",
         "dependencies": {
@@ -918,6 +923,7 @@
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.UnitsGroups.Application": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Contracts": "[1.0.0, )",
           "Synvro.Modules.UnitsGroups.Domain": "[1.0.0, )"
         }
       },
