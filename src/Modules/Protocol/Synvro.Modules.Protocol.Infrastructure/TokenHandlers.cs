@@ -169,6 +169,14 @@ public sealed class HandleTokenRequest(
                 return;
             }
 
+            // AS-APP-08 again at every exchange: someone taken out of the group gets no further tokens.
+            if (context.Current is { } organization && Guid.TryParse(source.GetClaim(Claims.Subject), out var subject)
+                && !await AssignmentGate.AllowsAsync(services, handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.UserClientProperty) as ProtocolApplication, organization.OrganizationId.Value, subject, handlerContext.CancellationToken))
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
             // AS-SES-19: nothing issued under a sign-in outlives the organization's session lifetime, offline_access included. A grant whose session cannot be found is refused.
             if (!await SignInStillWithinLifetimeAsync(source, handlerContext.CancellationToken))
             {

@@ -366,8 +366,8 @@ public sealed class OAuthApplication
     private static Error SystemManaged() =>
         Error.Conflict("application.system_managed", "The platform manages this application; its secret, addresses and permissions cannot be changed here. It can be deactivated.");
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty) };
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired };
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
     public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty, string? consentMode = null)
@@ -611,6 +611,21 @@ public sealed class OAuthApplication
         }
 
         AllowedOrigins = origins;
+        return Result.Success();
+    }
+
+    /// <summary>Only people assigned to the application may sign in to it (FR-APP-004).</summary>
+    public bool AssignmentRequired { get; private set; }
+
+    /// <summary>Not for the platform's own sign-in clients: requiring an assignment there would shut administrators out.</summary>
+    public Result SetAssignmentRequired(bool required)
+    {
+        if (required && SystemPurpose is not null)
+        {
+            return Result.Failure(Error.Conflict("application.system_managed", "This application is managed by the system."));
+        }
+
+        AssignmentRequired = required;
         return Result.Success();
     }
 

@@ -110,6 +110,12 @@ public static class ProtocolEndpoints
             return Results.Redirect($"{LoginPath}?return_url={Uri.EscapeDataString(ReturnUrl(http))}");
         }
 
+        // Before consent: nobody is asked to share with an application they may not use (AS-APP-08).
+        if (!await AssignmentGate.AllowsAsync(http.RequestServices, client, current.OrganizationId.Value, session!.UserId, http.RequestAborted))
+        {
+            return Refuse(Errors.AccessDenied, "The user is not assigned to this application.");
+        }
+
         // Consent (FR-CNS-001, FR-CNS-002). The platform's own sign-in clients are never asked about and never recorded.
         IReadOnlyList<string> granted = [.. request.GetScopes()];
         if (client is null || (!client.MayActAsAdministrator && !client.IsAccountPortal))

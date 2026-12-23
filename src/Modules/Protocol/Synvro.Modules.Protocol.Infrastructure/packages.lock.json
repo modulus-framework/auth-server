@@ -453,6 +453,9 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.unitsgroups.contracts": {
+        "type": "Project"
+      },
       "synvro.modules.userscredentials.contracts": {
         "type": "Project",
         "dependencies": {

@@ -111,7 +111,8 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
                 application.SystemPurpose == SystemPurposes.AdminSignIn,
                 application.Id,
                 application.SystemPurpose == SystemPurposes.AccountPortal,
-                application.ConsentMode)
+                application.ConsentMode,
+                application.AssignmentRequired)
             : null;
     }
 }

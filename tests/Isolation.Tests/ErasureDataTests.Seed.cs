@@ -48,6 +48,7 @@ public partial class ErasureDataTests
         "INSERT INTO units.groups (id, organization_id, unit_id, parent_id, name, depth, path) VALUES (gen_random_uuid(), @o, NULL, NULL, 'Staff', 1, '/y/')",
         "INSERT INTO units.group_members (group_id, organization_id, user_id) VALUES (gen_random_uuid(), @o, gen_random_uuid())",
         "INSERT INTO units.group_role_links (group_id, organization_id, role_ref, assigned_by) VALUES (gen_random_uuid(), @o, 'auditor', gen_random_uuid())",
+        "INSERT INTO units.group_application_links (group_id, organization_id, application_id, assigned_by) VALUES (gen_random_uuid(), @o, gen_random_uuid(), gen_random_uuid())",
         $"INSERT INTO apps.allowed_origins (id, organization_id, application_id, origin) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test')",
         $"INSERT INTO apps.application_scopes (application_id, organization_id, scope_name) VALUES ({App}, @o, 'openid'), ({App}, @o, 'profile')",
         "INSERT INTO apps.resources (id, organization_id, identifier, name, introspection_client_id) VALUES (gen_random_uuid(), @o, 'https://orders.test', 'Orders', 'c')",

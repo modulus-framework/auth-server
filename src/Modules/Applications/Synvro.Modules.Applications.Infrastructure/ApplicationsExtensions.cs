@@ -72,6 +72,7 @@ public static class ApplicationsExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IApplicationStore, PostgresApplicationStore>();
         services.AddScoped<IApplicationNames, ApplicationNameLookup>();
+        services.AddScoped<IApplicationCatalog, ApplicationCatalog>();
         services.AddSingleton<IAdminSignInClientPort, AdminSignInClientPort>();
         services.RemoveAll<IProtocolClientDirectory>();
         services.AddSingleton<IProtocolClientDirectory, PostgresClientDirectory>();
@@ -93,6 +94,7 @@ public static class ApplicationsExtensions
         services.AddScoped<ICommandHandler<ReplaceApplicationOriginsCommand, UriListDto>, ReplaceApplicationOriginsHandler>();
         services.AddScoped<ICommandHandler<SetBackchannelLogoutCommand, BackchannelLogoutDto>, SetBackchannelLogoutHandler>();
         services.AddScoped<ICommandHandler<SetApplicationMfaPolicyCommand, MfaPolicyDto>, SetApplicationMfaPolicyHandler>();
+        services.AddScoped<ICommandHandler<SetApplicationAssignmentPolicyCommand, AssignmentPolicyDto>, SetApplicationAssignmentPolicyHandler>();
         services.AddScoped<ICommandHandler<PatchApplicationCommand, ApplicationDto>, PatchApplicationHandler>();
         return services;
     }

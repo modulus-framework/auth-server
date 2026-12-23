@@ -36,6 +36,31 @@ public sealed class PostgresGroupDirectory(NpgsqlDataSource dataSource) : IGroup
 
         return roles;
     }
+
+    public async Task<bool> IsAssignedToApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+        {
+            setup.Parameters.AddWithValue("org", organizationId.ToString());
+            await setup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT EXISTS (
+              SELECT 1
+              FROM units.group_members m
+              JOIN units.groups g ON g.id = m.group_id
+              JOIN units.groups above ON starts_with(g.path, above.path)
+              JOIN units.group_application_links l ON l.group_id = above.id
+              WHERE m.user_id = @user AND l.application_id = @application)
+            """, connection, transaction);
+        cmd.Parameters.AddWithValue("user", userId);
+        cmd.Parameters.AddWithValue("application", applicationId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
 }
 
 public sealed class PostgresGroupRoleUsage(IDbSession session) : IGroupRoleUsage

@@ -51,12 +51,19 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.applications.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.unitsgroups.application": {
         "type": "Project",
         "dependencies": {
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
           "Synvro.Modules.UnitsGroups.Domain": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }

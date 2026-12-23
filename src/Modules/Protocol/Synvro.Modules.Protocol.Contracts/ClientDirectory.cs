@@ -21,7 +21,8 @@ public sealed record ProtocolApplication(
     bool MayActAsAdministrator = false,
     Guid? ApplicationId = null,
     bool IsAccountPortal = false,
-    string ConsentMode = "required");
+    string ConsentMode = "required",
+    bool AssignmentRequired = false);
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,

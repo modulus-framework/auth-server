@@ -913,6 +913,44 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/groups/{groupId}/application-assignments:
+    get:
+      tags:
+      - Groups
+      operationId: getGroupApplicationAssignments
+      summary: Read the applications a group is assigned to
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: app.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdList'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
     put:
       tags:
       - Groups
@@ -926,6 +964,12 @@ paths:
         schema:
           type: string
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      - name: If-Match
+        in: header
+        required: false
+        description: The ETag of the GET. When sent and stale, 412.
+        schema:
+          type: string
       security:
       - bearerAuth: []
       x-required-permission: app.assign
@@ -940,6 +984,10 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -954,6 +1002,8 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '409':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '412':
+          description: The applications of the group changed since they were read
         '422':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':

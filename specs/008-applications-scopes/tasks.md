@@ -83,3 +83,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Slice (2026-12-14): Console Resources screen (T015c).** Generated client regenerated for draft.6; `ResourcesScreen` (list, create, edit with `If-Match` and a reload on 412, delete after typing the name), navigation on `resource.read`. 7 screen tests (`resources-screen.test.tsx`, axe included). Not run in a browser.
 
 **Slice (2026-12-19): caller-chosen `clientId` (FR-APP-001, AS-APP-24).** `ClientIds.Check` (domain), `CreateApplicationCommand.ClientId`, the endpoint passes it on. Tests: `ApplicationTests` (14 new cases), `AdminApiEndToEndTests` (kept, conflict, reserved over HTTP). Not done: the Console has no field for it.
+
+**2026-12-23, assignment required (the `group/role access requirement` of FR-APP-004, AS-APP-08; groups only).** Migration `0013_assignment_required.sql`, `PUT .../assignment-policy` (`app.assign`). Test: `LoginFlowEndToEndTests.Assignment.cs`. T012 and T013 stay open for AS-APP-07 and the rest of the per-application policy.

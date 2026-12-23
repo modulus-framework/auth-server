@@ -74,6 +74,7 @@ public sealed class AuditTargetTests
         yield return Of(new AddGroupMemberCommand(Id, Other), new GroupMemberDto(Other, true), "group", Id);
         yield return Of(new RemoveGroupMemberCommand(Id, Other), new GroupMemberDto(Other), "group", Id);
         yield return Of(new PutGroupRolesCommand(Id, ["auditor"], "\"v\""), new GroupRolesDto(["auditor"]), "group", Id, ["auditor"]);
+        yield return Of(new PutGroupApplicationsCommand(Id, [Other], null), new GroupApplicationsDto([Other]), "group", Id);
         yield return Of(new DeleteUnitCommand(Id, null, null), new UnitMemberDto(Guid.Empty, string.Empty), "unit", Id);
         yield return Of(new AddUnitMemberCommand(Id, Other, "member"), new UnitMemberDto(Other, "member", true), "unit", Id);
         yield return Of(new RemoveUnitMemberCommand(Id, Other), new UnitMemberDto(Other, string.Empty), "unit", Id);
@@ -138,6 +139,7 @@ public sealed class AuditTargetTests
         yield return Of(new ReplaceApplicationOriginsCommand(Id, []), new UriListDto([]), "application", Id);
         yield return Of(new SetBackchannelLogoutCommand(Id, null, false), new BackchannelLogoutDto(null, false), "application", Id);
         yield return Of(new SetApplicationMfaPolicyCommand(Id, true), new MfaPolicyDto(true), "application", Id);
+        yield return Of(new SetApplicationAssignmentPolicyCommand(Id, true), new AssignmentPolicyDto(true), "application", Id);
         yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);
         yield return Of(new SetApplicationStatusCommand(Id, false), App(), "application", Id);
         yield return Of(new CreateResourceCommand("https://orders.example", "Orders", [], null, null), Resource(), "resource", Id);

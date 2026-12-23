@@ -2,6 +2,7 @@ using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.UnitsGroups.Domain;
 using Synvro.Modules.UsersCredentials.Contracts;
 
@@ -67,6 +68,11 @@ public interface IGroupStore
     Task<IReadOnlyList<string>> EffectiveRolesAsync(Group group, CancellationToken cancellationToken);
 
     Task<bool> IsMemberAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The applications the group itself is assigned to, in id order.</summary>
+    Task<IReadOnlyList<Guid>> ApplicationsAsync(Guid groupId, CancellationToken cancellationToken);
+
+    Task SetApplicationsAsync(Guid organizationId, Guid groupId, IReadOnlyList<Guid> applicationIds, Guid assignedBy, CancellationToken cancellationToken);
 
     /// <summary>Makes the roles of the group exactly these.</summary>
     Task SetRolesAsync(Guid organizationId, Guid groupId, IReadOnlyCollection<string> roleRefs, Guid assignedBy, CancellationToken cancellationToken);
@@ -445,6 +451,67 @@ public sealed class PutGroupRolesHandler(IGroupStore store, IRoleGrantGate gate,
     }
 }
 
+/// <summary>The applications a group is assigned to; <see cref="ETag"/> is what <c>If-Match</c> compares.</summary>
+public sealed record GroupApplicationsDto(IReadOnlyList<Guid> Ids)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ETag => ContentVersion.Of([.. Ids.Select(i => i.ToString())]);
+}
+
+/// <summary>
+/// FR-ORG-004, AS-APP-08: make the applications of a group exactly this set. Its members, and the members of the groups inside it, may sign in to those that require an assignment, from
+/// the next request on. <see cref="IfMatch"/> is compared when given.
+/// </summary>
+public sealed record PutGroupApplicationsCommand(Guid GroupId, IReadOnlyList<Guid> ApplicationIds, string? IfMatch)
+    : ICommand<GroupApplicationsDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<GroupApplicationsDto>
+{
+    public const int MaxApplications = 100;
+
+    string IPermissionGuarded.Permission => "app.assign";
+
+    string IAuditedCommand.AuditAction => "group.applications.replace";
+
+    AuditDetails IAuditedCommand<GroupApplicationsDto>.Audit(GroupApplicationsDto response, OrganizationId? organization) => AuditDetails.On("group", GroupId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
+}
+
+public sealed class PutGroupApplicationsHandler(IGroupStore store, IApplicationCatalog applications, ICurrentActor actor, IOrganizationContextAccessor context) : ICommandHandler<PutGroupApplicationsCommand, GroupApplicationsDto>
+{
+    public async Task<Result<GroupApplicationsDto>> HandleAsync(PutGroupApplicationsCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var wanted = command.ApplicationIds.Distinct().Order().ToList();
+        if (wanted.Count > PutGroupApplicationsCommand.MaxApplications || actor.Actor.Id is not { } by)
+        {
+            return Result.Failure<GroupApplicationsDto>(Error.Validation("group.applications_invalid", $"Give at most {PutGroupApplicationsCommand.MaxApplications} applications."));
+        }
+
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        if (await store.FindAsync(command.GroupId, forUpdate: true, cancellationToken) is null)
+        {
+            return Result.Failure<GroupApplicationsDto>(GroupErrors.NotFound);
+        }
+
+        var current = await store.ApplicationsAsync(command.GroupId, cancellationToken);
+        if (command.IfMatch is { } ifMatch && !ContentVersion.Matches(ifMatch, [.. current.Select(i => i.ToString())]))
+        {
+            return Result.Failure<GroupApplicationsDto>(Error.PreconditionFailed("group.applications_stale", "The applications of this group were changed by someone else; reload and retry."));
+        }
+
+        foreach (var id in wanted.Except(current))
+        {
+            if (!await applications.ExistsAsync(id, cancellationToken))
+            {
+                return Result.Failure<GroupApplicationsDto>(Error.NotFound("application.not_found", "No such application."));
+            }
+        }
+
+        await store.SetApplicationsAsync(organization, command.GroupId, wanted, by, cancellationToken);
+        return Result.Success(new GroupApplicationsDto(await store.ApplicationsAsync(command.GroupId, cancellationToken)));
+    }
+}
+
 /// <summary>Read side of the groups (permission <c>group.read</c>).</summary>
 public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
@@ -509,6 +576,27 @@ public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer author
             return await store.FindAsync(groupId, forUpdate: false, cancellationToken) is null
                 ? Result.Failure<GroupRolesDto>(GroupErrors.NotFound)
                 : Result.Success(new GroupRolesDto(await store.RolesAsync(groupId, cancellationToken)));
+        }
+        finally
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The applications the group itself is assigned to (permission <c>app.read</c>).</summary>
+    public async Task<Result<GroupApplicationsDto>> GetApplicationsAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("app.read", cancellationToken))
+        {
+            return Result.Failure<GroupApplicationsDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            return await store.FindAsync(groupId, forUpdate: false, cancellationToken) is null
+                ? Result.Failure<GroupApplicationsDto>(GroupErrors.NotFound)
+                : Result.Success(new GroupApplicationsDto(await store.ApplicationsAsync(groupId, cancellationToken)));
         }
         finally
         {

@@ -73,6 +73,9 @@ public static class ApplicationEndpoints
         g.MapPut("/{appId:guid}/backchannel-logout", async (Guid organizationId, Guid appId, BackchannelLogoutRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetBackchannelLogoutCommand(appId, body?.Uri, body?.SessionRequired ?? false), ct)));
 
+        g.MapPut("/{appId:guid}/assignment-policy", async (Guid organizationId, Guid appId, AssignmentPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : body?.Required is not { } required ? Map(Result.Failure<AssignmentPolicyDto>(Error.Validation("application.assignment_policy_invalid", "A JSON object with required is required."))) : Map(await bus.SendAsync(new SetApplicationAssignmentPolicyCommand(appId, required), ct)));
+
         g.MapPut("/{appId:guid}/mfa-policy", async (Guid organizationId, Guid appId, MfaPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct)));
 
@@ -212,6 +215,9 @@ public sealed record UriListRequest(IReadOnlyList<string>? Values);
 /// <summary>Body of <c>putBackchannelLogout</c>; a null or absent <c>uri</c> clears the registration.</summary>
 /// <summary>Body of <c>putMfaPolicy</c>.</summary>
 public sealed record MfaPolicyRequest(bool Required);
+
+/// <summary>Body of <c>putAssignmentPolicy</c>.</summary>
+public sealed record AssignmentPolicyRequest(bool? Required);
 
 public sealed record BackchannelLogoutRequest(string? Uri, bool? SessionRequired);
 

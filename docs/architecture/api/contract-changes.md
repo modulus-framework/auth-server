@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-23: modules 005 and 008, application assignment (FR-APP-004, FR-ORG-004, AS-APP-08): additive only
+
+New: `getGroupApplicationAssignments`; `putAssignmentPolicy` (module 008). `putGroupApplicationAssignments`, declared before and never served, is now served; it gains an optional `If-Match` header, a 412 and an `ETag`. No breaking finding expected from the gate.
+
 ## 2026-12-23: module 005, group role assignments (FR-ORG-004, AS-ORG-06): **one breaking finding, accepted 2026-12-23** (owner: "decide for me")
 - New `GET .../groups/{groupId}/role-assignments` (`role.read`, ETag). `putGroupRoleAssignments` is served for the first time: body and answer are `RoleRefList` (`ids` are role names and custom role ids, not only uuids; at most 50), 412 when stale.
 - **Gate:** FAILED with one violation, `PUT .../role-assignments`: new required parameter `If-Match`. The operation was in the draft and never served, so no client sends it without. Required because of two saves from one version the later would silently win (the fault of G-41). Not suppressed.

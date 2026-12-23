@@ -28,6 +28,7 @@ public static class UnitsExtensions
         services.AddScoped<ICommandHandler<AddGroupMemberCommand, GroupMemberDto>, AddGroupMemberHandler>();
         services.AddScoped<ICommandHandler<RemoveGroupMemberCommand, GroupMemberDto>, RemoveGroupMemberHandler>();
         services.AddScoped<ICommandHandler<PutGroupRolesCommand, GroupRolesDto>, PutGroupRolesHandler>();
+        services.AddScoped<ICommandHandler<PutGroupApplicationsCommand, GroupApplicationsDto>, PutGroupApplicationsHandler>();
         services.TryAddScoped<IRoleGrantGate, DenyRoleGrantGate>(); // module 013 replaces it
         services.AddSingleton<IGroupDirectory, PostgresGroupDirectory>();
         services.AddSingleton<IUnitAdminDirectory, PostgresUnitAdminDirectory>();

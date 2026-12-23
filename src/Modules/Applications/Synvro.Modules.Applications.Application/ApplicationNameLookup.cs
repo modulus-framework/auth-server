@@ -29,3 +29,9 @@ public sealed class ApplicationNameLookup(IApplicationStore store, IUnitOfWork u
         return names;
     }
 }
+
+/// <summary><see cref="IApplicationCatalog"/> over the store, in the unit of work of the caller.</summary>
+public sealed class ApplicationCatalog(IApplicationStore store) : IApplicationCatalog
+{
+    public async Task<bool> ExistsAsync(Guid applicationId, CancellationToken cancellationToken) => await store.FindAsync(applicationId, cancellationToken) is not null;
+}

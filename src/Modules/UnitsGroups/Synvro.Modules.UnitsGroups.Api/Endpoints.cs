@@ -199,6 +199,47 @@ public static class UnitsEndpoints
             return Results.Ok(result.Value);
         });
 
+        g.MapGet("/{groupId:guid}/application-assignments", async (Guid organizationId, Guid groupId, HttpResponse response, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.GetApplicationsAsync(groupId, ct);
+            if (result.IsFailure)
+            {
+                return ProblemResults.From(result.Error);
+            }
+
+            response.Headers.ETag = result.Value.ETag;
+            return Results.Ok(result.Value);
+        });
+
+        // Replaces the applications of the group; If-Match, when sent, carries the ETag of the GET.
+        g.MapPut("/{groupId:guid}/application-assignments", async (Guid organizationId, Guid groupId, GroupApplicationsRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (body?.Ids is not { } ids)
+            {
+                return ProblemResults.From(Error.Validation("group.applications_invalid", "A JSON object with ids is required."));
+            }
+
+            var ifMatch = http.Headers.IfMatch.Count == 0 ? null : http.Headers.IfMatch.ToString();
+            var result = await bus.SendAsync(new PutGroupApplicationsCommand(groupId, ids, ifMatch), ct);
+            if (result.IsFailure)
+            {
+                return ProblemResults.From(result.Error);
+            }
+
+            http.HttpContext.Response.Headers.ETag = result.Value.ETag;
+            return Results.Ok(result.Value);
+        });
+
         g.MapGet("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(groupId, limit, cursor, ct)));
 
@@ -364,5 +405,7 @@ public sealed record GroupWriteRequest(string? Name, Guid? UnitId, Guid? ParentI
 
 /// <summary>Body of <c>addGroupMember</c> (<c>GroupMember</c>).</summary>
 public sealed record GroupMemberRequest(Guid? UserId);
+
+public sealed record GroupApplicationsRequest(IReadOnlyList<Guid>? Ids);
 
 public sealed record GroupRolesRequest(IReadOnlyList<string>? Ids);

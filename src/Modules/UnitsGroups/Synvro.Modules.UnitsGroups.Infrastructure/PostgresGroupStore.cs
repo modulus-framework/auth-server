@@ -152,6 +152,9 @@ public sealed class PostgresGroupStore(IDbSession session) : IGroupStore
 
     public async Task DeleteAsync(Guid groupId, CancellationToken cancellationToken)
     {
+        await using var applications = Command("DELETE FROM units.group_application_links WHERE group_id = @id");
+        applications.Parameters.AddWithValue("id", groupId);
+        await applications.ExecuteNonQueryAsync(cancellationToken);
         await using var links = Command("DELETE FROM units.group_role_links WHERE group_id = @id");
         links.Parameters.AddWithValue("id", groupId);
         await links.ExecuteNonQueryAsync(cancellationToken);
@@ -213,4 +216,35 @@ public sealed class PostgresGroupStore(IDbSession session) : IGroupStore
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);
+    public async Task<IReadOnlyList<Guid>> ApplicationsAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT application_id FROM units.group_application_links WHERE group_id = @id ORDER BY application_id");
+        cmd.Parameters.AddWithValue("id", groupId);
+        var ids = new List<Guid>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await r.ReadAsync(cancellationToken))
+        {
+            ids.Add(r.GetGuid(0));
+        }
+
+        return ids;
+    }
+
+    public async Task SetApplicationsAsync(Guid organizationId, Guid groupId, IReadOnlyList<Guid> applicationIds, Guid assignedBy, CancellationToken cancellationToken)
+    {
+        await using (var delete = Command("DELETE FROM units.group_application_links WHERE group_id = @id AND NOT (application_id = ANY(@keep))"))
+        {
+            delete.Parameters.AddWithValue("id", groupId);
+            delete.Parameters.AddWithValue("keep", applicationIds.ToArray());
+            await delete.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var insert = Command("INSERT INTO units.group_application_links (group_id, organization_id, application_id, assigned_by) SELECT @id, @org, a, @by FROM unnest(@apps) a ON CONFLICT DO NOTHING");
+        insert.Parameters.AddWithValue("id", groupId);
+        insert.Parameters.AddWithValue("org", organizationId);
+        insert.Parameters.AddWithValue("by", assignedBy);
+        insert.Parameters.AddWithValue("apps", applicationIds.ToArray());
+        await insert.ExecuteNonQueryAsync(cancellationToken);
+    }
+
 }

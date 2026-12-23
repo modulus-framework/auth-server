@@ -8,6 +8,9 @@ public interface IGroupDirectory
     /// before a unit of work exists (authorization).
     /// </summary>
     Task<IReadOnlyList<string>> RoleRefsOfMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Whether the person is in a group assigned to the application, or in a group inside one (FR-APP-004). No without an implementation.</summary>
+    Task<bool> IsAssignedToApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken) => Task.FromResult(false);
 }
 
 /// <summary>Whether a role is held by any group of the current organization, asked inside the current unit of work (a held role is not deleted).</summary>

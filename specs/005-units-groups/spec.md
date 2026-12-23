@@ -64,6 +64,12 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 4. Making someone a unit administrator needs step-up and holding everything it gives.
 5. Not yet given: `user.read`, `session.*` and `device.*` of the catalogue's unit-admin row, until they can be limited to the members of the unit.
 
+**Application assignment (decided 2026-12-23; owner: "complete full implementation").**
+1. An application that requires an assignment (`assignment-policy`, permission `app.assign`) serves the members of the groups assigned to it and of the groups inside those. People are assigned through groups only; assignment by role is not built.
+2. Checked at the authorization request (`access_denied`, before consent) and at every code and refresh exchange (`invalid_grant`). Access tokens already issued work until they expire. Client credentials are not affected.
+3. The platform's own sign-in clients cannot require an assignment.
+4. Who may change the members of a group is unchanged, so `group.member.manage` on an assigned group gives and takes access; a unit administrator does so only for members of their unit.
+
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 

@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\KeyLifecycle\Synvro.Modules.KeyLifecycle.Contracts\Synvro.Modules.KeyLifecycle.Contracts.csproj" />
+    <ProjectReference Include="..\..\UnitsGroups\Synvro.Modules.UnitsGroups.Contracts\Synvro.Modules.UnitsGroups.Contracts.csproj" />
     <ProjectReference Include="..\..\Consent\Synvro.Modules.Consent.Contracts\Synvro.Modules.Consent.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.Protocol.Contracts\Synvro.Modules.Protocol.Contracts.csproj" />
     <ProjectReference Include="..\..\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />

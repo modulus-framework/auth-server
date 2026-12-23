@@ -19,6 +19,9 @@ public sealed record BackchannelLogoutDto(string? Uri, bool SessionRequired);
 /// <summary>Whether the application requires a second factor of everyone who signs in to it.</summary>
 public sealed record MfaPolicyDto(bool Required);
 
+/// <summary>Whether only assigned people may sign in (FR-APP-004).</summary>
+public sealed record AssignmentPolicyDto(bool Required);
+
 /// <summary>A list of URIs as the admin API shows it (<c>UriList</c>).</summary>
 public sealed record UriListDto(IReadOnlyList<string> Values);
 

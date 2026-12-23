@@ -490,6 +490,54 @@ public sealed class SetApplicationMfaPolicyHandler(
     }
 }
 
+/// <summary>FR-APP-004, AS-APP-08: limit an application to the people assigned to it, or open it to everyone of the organization. Applies to the next authorization and token request.</summary>
+public sealed record SetApplicationAssignmentPolicyCommand(Guid ApplicationId, bool Required)
+    : ICommand<AssignmentPolicyDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<AssignmentPolicyDto>
+{
+    string IPermissionGuarded.Permission => "app.assign";
+
+    string IAuditedCommand.AuditAction => "application.assignment_policy.set";
+
+    AuditDetails IAuditedCommand<AssignmentPolicyDto>.Audit(AssignmentPolicyDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+}
+
+public sealed class SetApplicationAssignmentPolicyHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<SetApplicationAssignmentPolicyCommand, AssignmentPolicyDto>
+{
+    public async Task<Result<AssignmentPolicyDto>> HandleAsync(SetApplicationAssignmentPolicyCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<AssignmentPolicyDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (application.SetAssignmentRequired(command.Required) is { IsFailure: true } refused)
+        {
+            return Result.Failure<AssignmentPolicyDto>(refused.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(
+            outbox,
+            ApplicationEventTypes.ApplicationUpdated,
+            new ApplicationUpdated(application.Id, application.Status.ToString(), ["assignmentRequired"]),
+            AppMapper.Org(context),
+            correlation,
+            actor,
+            clock,
+            cancellationToken);
+        return Result.Success(new AssignmentPolicyDto(application.AssignmentRequired));
+    }
+}
+
 /// <summary>FR-APP-001: change an application (merge semantics: an absent field is unchanged). Last write wins; the application type cannot change.</summary>
 public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null, string? ConsentMode = null)
     : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ApplicationDto>

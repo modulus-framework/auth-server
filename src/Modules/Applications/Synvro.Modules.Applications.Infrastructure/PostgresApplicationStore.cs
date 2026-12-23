@@ -112,7 +112,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
     public async Task<bool> UpdateAsync(OAuthApplication application, CancellationToken cancellationToken, int? expectedVersion = null)
     {
         ArgumentNullException.ThrowIfNull(application);
-        await using (var cmd = Command("UPDATE apps.applications SET status = @status, name = @name, grant_types = @grants, first_party = @first, backchannel_logout_uri = @bcl, backchannel_logout_session_required = @bclsid, mfa_required = @mfa, consent_mode = @consent, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND (@expected::int IS NULL OR row_version = @expected::int)"))
+        await using (var cmd = Command("UPDATE apps.applications SET status = @status, name = @name, grant_types = @grants, first_party = @first, backchannel_logout_uri = @bcl, backchannel_logout_session_required = @bclsid, mfa_required = @mfa, assignment_required = @assignment, consent_mode = @consent, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND (@expected::int IS NULL OR row_version = @expected::int)"))
         {
             cmd.Parameters.Add(new NpgsqlParameter("expected", NpgsqlDbType.Integer) { Value = (object?)expectedVersion ?? DBNull.Value });
             cmd.Parameters.AddWithValue("status", application.Status.ToString());
@@ -122,6 +122,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
             cmd.Parameters.Add(new NpgsqlParameter("bcl", NpgsqlDbType.Text) { Value = (object?)application.BackchannelLogoutUri ?? DBNull.Value });
             cmd.Parameters.AddWithValue("bclsid", application.BackchannelLogoutSessionRequired);
             cmd.Parameters.AddWithValue("mfa", application.MfaRequired);
+            cmd.Parameters.AddWithValue("assignment", application.AssignmentRequired);
             cmd.Parameters.AddWithValue("consent", application.ConsentMode);
             cmd.Parameters.AddWithValue("id", application.Id);
             if (await cmd.ExecuteNonQueryAsync(cancellationToken) == 0)
@@ -206,9 +207,10 @@ internal static class ApplicationReader
         string? backchannelUri;
         bool backchannelSid;
         bool mfaRequired;
+        bool assignmentRequired;
         string? systemPurpose;
         string consentMode;
-        await using (var cmd = new NpgsqlCommand($"SELECT id, organization_id, client_id, name, type, status, grant_types, row_version, first_party, backchannel_logout_uri, backchannel_logout_session_required, mfa_required, system_purpose, consent_mode FROM apps.applications WHERE {where}", connection, transaction))
+        await using (var cmd = new NpgsqlCommand($"SELECT id, organization_id, client_id, name, type, status, grant_types, row_version, first_party, backchannel_logout_uri, backchannel_logout_session_required, mfa_required, system_purpose, consent_mode, assignment_required FROM apps.applications WHERE {where}", connection, transaction))
         {
             cmd.Parameters.AddWithValue(parameter.Name, parameter.Value);
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -229,6 +231,7 @@ internal static class ApplicationReader
             backchannelUri = r.IsDBNull(9) ? null : r.GetString(9);
             backchannelSid = r.GetBoolean(10);
             mfaRequired = r.GetBoolean(11);
+            assignmentRequired = r.GetBoolean(14);
             systemPurpose = r.IsDBNull(12) ? null : r.GetString(12);
             consentMode = r.GetString(13);
         }
@@ -249,7 +252,7 @@ internal static class ApplicationReader
             return null; // unknown type in the database: treat as not found, fail closed
         }
 
-        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose, consentMode, origins);
+        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose, consentMode, origins, assignmentRequired);
     }
 
     private static async Task<List<T>> ListAsync<T>(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, Guid id, Func<NpgsqlDataReader, T> map, CancellationToken cancellationToken)
