@@ -323,3 +323,8 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 ## 2026-12-23: module 014, registering and changing an identity provider require step-up
 - **Decided by:** the implementation, under the owner's delegation of 014's open points ("implement all"); reversible (`specs/014-oidc-federation/spec.md` section 9).
 - **Changed:** `createIdentityProvider` and `updateIdentityProvider` carry `x-step-up` (300 s), as `deleteIdentityProvider` already did. Neither was served before. The OpenAPI diff gate reports OK.
+
+## 2026-12-23: module 014, an administrator sees and removes a user's linked accounts (additive)
+- **Decided by:** the implementation, under the owner's delegation of 014's open points; reversible.
+- **Added:** `GET /admin/v1/organizations/{organizationId}/users/{userId}/linked-accounts` (`user.read`) and `DELETE .../linked-accounts/{linkId}` (`user.update`, step-up). FR-FED-004 says "user and admin"; the contract had only the account operations.
+- **Also added:** `LinkedAccount.displayName`, the provider's name for the screen.
