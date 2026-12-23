@@ -664,6 +664,7 @@
           "Synvro.Modules.Audit.Contracts": "[1.0.0, )",
           "Synvro.Modules.Consent.Contracts": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
@@ -891,8 +892,13 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
-          "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )"
+          "Synvro.Modules.OidcFederation.Contracts": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )",
+          "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
+      },
+      "synvro.modules.oidcfederation.contracts": {
+        "type": "Project"
       },
       "synvro.modules.oidcfederation.domain": {
         "type": "Project",
@@ -903,12 +909,15 @@
       "synvro.modules.oidcfederation.infrastructure": {
         "type": "Project",
         "dependencies": {
+          "Microsoft.Bcl.Cryptography": "[10.0.16, )",
+          "Microsoft.IdentityModel.JsonWebTokens": "[8.23.0, )",
           "Npgsql": "[10.0.4, )",
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.OidcFederation.Application": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Contracts": "[1.0.0, )",
           "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )"
         }
       },

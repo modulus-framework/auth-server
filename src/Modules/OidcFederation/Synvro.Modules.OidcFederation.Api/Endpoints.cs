@@ -86,6 +86,30 @@ public static class FederationEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
         });
 
+        var links = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/users/{userId:guid}/linked-accounts");
+
+        links.MapGet("/", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, LinkQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.ListAsync(userId, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
+        links.MapDelete("/{linkId:guid}", async (Guid organizationId, Guid userId, Guid linkId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new UnlinkAccountCommand(userId, linkId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
         return app;
     }
 

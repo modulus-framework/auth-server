@@ -19,7 +19,16 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.oidcfederation.contracts": {
+        "type": "Project"
+      },
       "synvro.modules.oidcfederation.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.userscredentials.contracts": {
         "type": "Project",
         "dependencies": {
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"

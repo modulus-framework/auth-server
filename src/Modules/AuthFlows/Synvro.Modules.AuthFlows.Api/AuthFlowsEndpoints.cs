@@ -43,11 +43,13 @@ public static class AuthFlowsEndpoints
         endpoints.MapPost("/auth/login", SubmitLogin).ExcludeFromDescription().DisableAntiforgery().Limited();
         endpoints.MapPost("/auth/login/enroll", SubmitEnrollment).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapPost("/auth/login/mfa", SubmitMfa).ExcludeFromDescription().DisableAntiforgery();
+        endpoints.MapFederationLogin();
         endpoints.MapForcedPasswordEndpoints();
         endpoints.MapUnitInvitationEndpoints();
         endpoints.MapConsentEndpoints();
         endpoints.MapAccountPasswordApi();
         endpoints.MapAccountSessionsApi();
+        endpoints.MapAccountLinkedAccountsApi();
         endpoints.MapAccountMfaApi();
         endpoints.MapAccountProfileApi();
         endpoints.MapAccountLoginHistoryApi();
@@ -82,6 +84,7 @@ public static class AuthFlowsEndpoints
             http.Items[RegistrationOpenItem] = await registration.SelfRegistrationAsync(current.OrganizationId.Value, http.RequestAborted);
         }
 
+        await OfferProvidersAsync(http, current.OrganizationId.Value);
         return Render(http, return_url!, string.Empty, error: null);
     }
 
@@ -101,6 +104,8 @@ public static class AuthFlowsEndpoints
         var returnUrl = form["return_url"].ToString();
         var username = form["username"].ToString();
         var password = form["password"].ToString();
+        // Present only in the form a return from a provider showed (FR-FED-003).
+        var link = form["link"].ToString() is { Length: > 0 and <= 100 } offered ? offered : null;
         if (!CsrfValid(http, form["csrf"].ToString()) || !IsSafeReturnUrl(returnUrl) || username.Length > MaxIdentifierLength || password.Length > MaxPasswordLength)
         {
             return Results.BadRequest();
@@ -110,7 +115,8 @@ public static class AuthFlowsEndpoints
         if (result.IsFailure)
         {
             // One message for every failure: unknown user, wrong password, inactive and locked accounts look the same (AS-AUT-01).
-            return Render(http, returnUrl, username, GenericFailure);
+            await OfferProvidersAsync(http, current.OrganizationId.Value);
+            return Render(http, returnUrl, username, GenericFailure, link: link);
         }
 
         var organizationId = current.OrganizationId.Value;
@@ -123,7 +129,7 @@ public static class AuthFlowsEndpoints
             // Every method the person has enrolled for the second step counts, whichever it is: 009 asks the registry and never names a method (FR-MFA-008).
             if (await EnrolledAsync(http, organizationId, userId) is { Count: > 0 })
             {
-                SetChallengeCookie(http, await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted));
+                await ChallengeAsync(http, mfa, organizationId, userId, link);
                 return Render(http, returnUrl, string.Empty, error: null, mfa: true);
             }
 
@@ -135,16 +141,22 @@ public static class AuthFlowsEndpoints
                     return Render(http, returnUrl, username, GenericFailure);
                 }
 
-                SetChallengeCookie(http, await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted));
+                await ChallengeAsync(http, mfa, organizationId, userId, link);
                 return EnrollmentPage(http, returnUrl, started.Value.Method, started.Value.Enrollment, error: null);
             }
+        }
+
+        // No second step: the password has proven who is linking.
+        if (link is not null && Federation(http) is { } federation)
+        {
+            await federation.LinkAsync(organizationId, link, result.Value.UserId, http.RequestAborted);
         }
 
         return await CompleteAsync(http, sessions, organizationId, result.Value.UserId, ["pwd"], returnUrl);
     }
 
     /// <summary>MFA is required for an active platform administrator (FR-PLT-003, AS-PLT-06), when the organization or one of the person's units says so, or when the application this sign-in is for does (FR-MFA-004). The application comes from the <c>client_id</c> of the validated return URL, never from a separate field.</summary>
-    private static async Task<bool> MfaRequiredAsync(HttpContext http, Guid organizationId, Guid userId, string returnUrl)
+    internal static async Task<bool> MfaRequiredAsync(HttpContext http, Guid organizationId, Guid userId, string returnUrl)
     {
         if (http.RequestServices.GetService(typeof(Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource)) is Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource admins
             && await admins.RoleOfAsync(organizationId, userId, http.RequestAborted) is not null)
@@ -175,7 +187,7 @@ public static class AuthFlowsEndpoints
             ? await policy.MinimumLengthAsync(organizationId, http.RequestAborted)
             : IOrganizationPasswordPolicy.Floor;
 
-    private static void SetChallengeCookie(HttpContext http, string challenge) =>
+    internal static void SetChallengeCookie(HttpContext http, string challenge) =>
         http.Response.Cookies.Append(MfaCookie, challenge, new CookieOptions
         {
             HttpOnly = true,
@@ -193,7 +205,7 @@ public static class AuthFlowsEndpoints
             : [];
 
     /// <summary>Starts enrolment with the first method that can (one that cannot, or whose person has it already, answers null). Null when none can.</summary>
-    private static async Task<(IAuthenticator Method, AuthenticatorEnrollment Enrollment)?> BeginEnrollmentAsync(HttpContext http, Guid organizationId, Guid userId, string issuer, string accountName)
+    internal static async Task<(IAuthenticator Method, AuthenticatorEnrollment Enrollment)?> BeginEnrollmentAsync(HttpContext http, Guid organizationId, Guid userId, string issuer, string accountName)
     {
         foreach (var method in EnrollableMethods(http))
         {
@@ -206,7 +218,7 @@ public static class AuthFlowsEndpoints
         return null;
     }
 
-    private static IResult EnrollmentPage(HttpContext http, string returnUrl, IAuthenticator method, AuthenticatorEnrollment? enrollment, string? error)
+    internal static IResult EnrollmentPage(HttpContext http, string returnUrl, IAuthenticator method, AuthenticatorEnrollment? enrollment, string? error)
     {
         var csrf = NewCsrf(http);
         static string E(string value) => WebUtility.HtmlEncode(value);
@@ -292,8 +304,8 @@ public static class AuthFlowsEndpoints
         http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
         // The codes are shown first either way. With a password to replace there is no session yet, and the link leads to that step (AS-USR-40).
         var next = returnUrl;
-        IReadOnlyList<string> amr = ["pwd", .. chosen.Descriptor.Amr];
-        if (await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, amr))
+        IReadOnlyList<string> amr = [await FirstFactorAsync(http, organizationId, userId, challenge), .. chosen.Descriptor.Amr];
+        if (amr.Contains("pwd") && await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, amr))
         {
             next = ForcedPasswordPages.Path + "?return_url=" + Uri.EscapeDataString(returnUrl);
         }
@@ -332,12 +344,14 @@ public static class AuthFlowsEndpoints
         }
 
         var organizationId = current.OrganizationId.Value;
-        var result = await VerifySecondStepAsync(http, mfa, organizationId, http.Request.Cookies[MfaCookie], code);
+        var challenge = http.Request.Cookies[MfaCookie];
+        var result = await VerifySecondStepAsync(http, mfa, organizationId, challenge, code);
         switch (result.Outcome)
         {
             case MfaOutcome.Success:
                 http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
-                return await CompleteAsync(http, sessions, organizationId, result.UserId!.Value, ["pwd", .. result.Amr], returnUrl);
+                var first = await FirstFactorAsync(http, organizationId, result.UserId!.Value, challenge);
+                return await CompleteAsync(http, sessions, organizationId, result.UserId!.Value, [first, .. result.Amr], returnUrl);
             case MfaOutcome.ChallengeInvalid or MfaOutcome.NotEnrolled:
                 // Expired, used or missing: the password has to be entered again.
                 http.Response.Cookies.Delete(MfaCookie, new CookieOptions { Secure = true, Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict });
@@ -369,7 +383,7 @@ public static class AuthFlowsEndpoints
     /// The methods the person may answer the second step with: those of the Secondary role first, then the Recovery role (the way back in), each strongest first (FR-MFA-008). Empty when the installation has no
     /// registry or the person has nothing enrolled.
     /// </summary>
-    private static Task<IReadOnlyList<IAuthenticator>> EnrolledAsync(HttpContext http, Guid organizationId, Guid userId) =>
+    internal static Task<IReadOnlyList<IAuthenticator>> EnrolledAsync(HttpContext http, Guid organizationId, Guid userId) =>
         SecondStepMethods.EnrolledAsync(http.RequestServices, organizationId, userId, http.RequestAborted);
 
     /// <summary>
@@ -401,9 +415,10 @@ public static class AuthFlowsEndpoints
             : invalid;
     }
 
-    private static async Task<IResult> CompleteAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr, string returnUrl)
+    internal static async Task<IResult> CompleteAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr, string returnUrl)
     {
-        if (await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, amr))
+        // Only a sign-in with the password replaces it: a provider sign-in must never be a way to set the local password.
+        if (amr.Contains("pwd") && await ForcedPasswordPages.HoldBackAsync(http, organizationId, userId, amr))
         {
             return await ForcedPasswordPages.FormAsync(http, organizationId, returnUrl, error: null);
         }
@@ -529,9 +544,43 @@ public static class AuthFlowsEndpoints
             && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(cookie), Encoding.UTF8.GetBytes(field));
     }
 
+    private const string ProvidersItem = "synvro.authflows.providers";
+
+    private static Synvro.Modules.OidcFederation.Contracts.IFederatedSignIn? Federation(HttpContext http) =>
+        http.RequestServices.GetService<Synvro.Modules.OidcFederation.Contracts.IFederatedSignIn>();
+
+    internal static async Task OfferProvidersAsync(HttpContext http, Guid organizationId)
+    {
+        if (Federation(http) is { } federation)
+        {
+            http.Items[ProvidersItem] = await federation.ProvidersAsync(organizationId, http.RequestAborted);
+        }
+    }
+
+    private static string ProviderLinks(HttpContext http, string returnUrl) =>
+        http.Items.TryGetValue(ProvidersItem, out var value) && value is IReadOnlyList<Synvro.Modules.OidcFederation.Contracts.FederationButton> providers
+            ? string.Concat(providers.Select(p =>
+                $"\n<p><a href=\"/auth/federation/{WebUtility.HtmlEncode(p.Alias)}/start?return_url={Uri.EscapeDataString(returnUrl)}\">Continue with {WebUtility.HtmlEncode(p.DisplayName)}</a></p>"))
+            : string.Empty;
+
+    /// <summary>Starts the second step of a password sign-in; a link offered with that form now waits for this challenge alone.</summary>
+    private static async Task ChallengeAsync(HttpContext http, IMfaService mfa, Guid organizationId, Guid userId, string? link)
+    {
+        var challenge = await mfa.CreateLoginChallengeAsync(organizationId, userId, http.RequestAborted);
+        SetChallengeCookie(http, challenge);
+        if (link is not null && Federation(http) is { } federation)
+        {
+            await federation.HoldLinkAsync(organizationId, link, userId, challenge, http.RequestAborted);
+        }
+    }
+
+    /// <summary>What the first step behind a completed second step was, for the session's methods: a provider (<c>fed</c>) or the password.</summary>
+    private static async Task<string> FirstFactorAsync(HttpContext http, Guid organizationId, Guid userId, string? challenge) =>
+        Federation(http) is { } federation && await federation.CompleteChallengeAsync(organizationId, userId, challenge, http.RequestAborted) ? "fed" : "pwd";
+
     private static string Token(int bytes) => Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static IResult Render(HttpContext http, string returnUrl, string username, string? error, bool mfa = false)
+    internal static IResult Render(HttpContext http, string returnUrl, string username, string? error, bool mfa = false, string? link = null, string? notice = null)
     {
         var csrf = NewCsrf(http);
         static string E(string value) => WebUtility.HtmlEncode(value);
@@ -548,7 +597,7 @@ public static class AuthFlowsEndpoints
             : $"""
               <form method="post" action="/auth/login">
               <input type="hidden" name="csrf" value="{csrf}">
-              <input type="hidden" name="return_url" value="{E(returnUrl)}">
+              <input type="hidden" name="return_url" value="{E(returnUrl)}">{(link is null ? string.Empty : $"\n<input type=\"hidden\" name=\"link\" value=\"{E(link)}\">")}
               <label for="username">Username or email</label>
               <input id="username" name="username" type="text" autocomplete="username" maxlength="254" required autofocus value="{E(username)}">
               <label for="password">Password</label>
@@ -556,8 +605,10 @@ public static class AuthFlowsEndpoints
               <button type="submit">Sign in</button>
               </form>
               <p><a href="/auth/forgot-password">Forgot your password?</a></p>
-              """ + (http.Items.TryGetValue(RegistrationOpenItem, out var open) && open is true ? "\n<p><a href=\"/auth/register\">Create an account</a></p>" : string.Empty);
-        return Page(http, mfa ? "Verify your sign-in" : "Sign in", (error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>\n") + form);
+              """ + (http.Items.TryGetValue(RegistrationOpenItem, out var open) && open is true ? "\n<p><a href=\"/auth/register\">Create an account</a></p>" : string.Empty)
+                  + ProviderLinks(http, returnUrl);
+        return Page(http, mfa ? "Verify your sign-in" : "Sign in", (error is null ? string.Empty : $"<p class=\"error\" role=\"alert\">{E(error)}</p>\n")
+            + (notice is null ? string.Empty : $"<p class=\"note\">{E(notice)}</p>\n") + form);
     }
 
     /// <summary>Sets a fresh double-submit CSRF cookie and returns its value for the form.</summary>

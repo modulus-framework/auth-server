@@ -150,6 +150,7 @@
           "Synvro.Modules.Audit.Contracts": "[1.0.0, )",
           "Synvro.Modules.Consent.Contracts": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
@@ -169,6 +170,9 @@
         "dependencies": {
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
+      },
+      "synvro.modules.oidcfederation.contracts": {
+        "type": "Project"
       },
       "synvro.modules.organizationtenancy.contracts": {
         "type": "Project",

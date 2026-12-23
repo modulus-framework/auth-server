@@ -205,6 +205,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationLister, Organizations>();
                     s.AddAccountDeletionJob();
                     s.AddSingleton(Synvro.Modules.Protocol.Infrastructure.ProtocolPersonalData.Step);
+                    s.AddSingleton(Synvro.Modules.OidcFederation.Infrastructure.FederationPersonalData.Step);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers, Issuers>();
                     s.AddSingleton<Synvro.Modules.Protocol.Infrastructure.DeletionLogoutSigner>(); // the signer alone: its schedule would race the tests
                     s.AddSingleton<RegistrationCleanupJob>(); // the job alone: the hourly schedule would race the tests
@@ -235,6 +236,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<IClock, UtcClock>();
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(_passwordPolicy);
                     s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+                    AddFederation(s);
                 })
                 .Configure(app =>
                 {

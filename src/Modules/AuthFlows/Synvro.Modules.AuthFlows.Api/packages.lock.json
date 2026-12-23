@@ -48,6 +48,9 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.oidcfederation.contracts": {
+        "type": "Project"
+      },
       "synvro.modules.organizationtenancy.contracts": {
         "type": "Project",
         "dependencies": {

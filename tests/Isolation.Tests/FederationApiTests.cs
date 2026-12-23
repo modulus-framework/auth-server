@@ -112,6 +112,8 @@ public sealed class FederationApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);
                     s.AddOidcFederationModule(allowPrivateNetworks: false, "secret");
+                    s.AddSingleton(TimeProvider.System);
+                    s.AddScoped<Synvro.Modules.UsersCredentials.Contracts.IFederatedUsers, Synvro.Modules.UsersCredentials.Infrastructure.PostgresFederatedUsers>();
                     s.AddSingleton<IProviderDiscovery>(_discovery);
                     s.AddSingleton<ISecretVault>(_vault);
                     s.AddScoped<IPlatformCaller>(sp => new Platform(sp.GetRequiredService<IOrganizationContextAccessor>(), _platform));
@@ -257,5 +259,43 @@ public sealed class FederationApiTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.Empty(_vault.Stored);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Url(_orgA, "/corp"))).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FED-004")]
+    [Trait("AS", "AS-FED-06")]
+    public async Task An_administrator_sees_and_removes_a_persons_links_in_their_own_organization_only()
+    {
+        await Client().PostAsync(Url(_orgA), Json(New()));
+        var user = Guid.CreateVersion7();
+        await using (var seed = pg.Migrator.CreateCommand(
+            "INSERT INTO users.users (id, organization_id, username, status) VALUES (@u, @o, 'linked-' || @u::text, 'Active'); " +
+            "INSERT INTO users.password_credentials (user_id, organization_id, hash, algorithm) VALUES (@u, @o, 'x', 'pbkdf2-sha256'); " +
+            "INSERT INTO federation.external_accounts (id, organization_id, user_id, idp_id, subject) SELECT gen_random_uuid(), @o, @u, id, 'sub-9' FROM federation.identity_providers WHERE organization_id = @o"))
+        {
+            seed.Parameters.AddWithValue("u", user);
+            seed.Parameters.AddWithValue("o", _orgA);
+            await seed.ExecuteNonQueryAsync();
+        }
+
+        var path = $"/admin/v1/organizations/{_orgA}/users/{user}/linked-accounts";
+        var listed = Assert.Single((await BodyAsync(await Client().GetAsync(path))).GetProperty("items").EnumerateArray());
+        var link = listed.GetProperty("id").GetGuid();
+        Assert.Equal("corp", listed.GetProperty("alias").GetString());
+        Assert.DoesNotContain("sub-9", listed.GetRawText(), StringComparison.Ordinal);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(path)).StatusCode);
+        Assert.Empty((await BodyAsync(await Client("b").GetAsync($"/admin/v1/organizations/{_orgB}/users/{user}/linked-accounts"))).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").DeleteAsync($"/admin/v1/organizations/{_orgB}/users/{user}/linked-accounts/{link}")).StatusCode);
+
+        _allow.SteppedUp = false;
+        Assert.Equal("auth.step_up_required", await CodeAsync(await Client().DeleteAsync($"{path}/{link}")));
+        _allow.SteppedUp = true;
+        _allow.Denied.Add("user.update");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client().DeleteAsync($"{path}/{link}")).StatusCode);
+        _allow.Denied.Clear();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Client().DeleteAsync($"{path}/{link}")).StatusCode);
+        Assert.Empty((await BodyAsync(await Client().GetAsync(path))).GetProperty("items").EnumerateArray());
     }
 }

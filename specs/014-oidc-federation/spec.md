@@ -88,3 +88,6 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 | FR-FED-004 | §5.12 |
 | FR-FED-005 | AB-16 |
 | FR-FED-006 | §5.12 |
+12. **A provider that is down** (AS-FED-09) is said so when its button is used, before the browser leaves, with the password form still on the page. The login page itself calls no provider: that would make every sign-in wait on every provider. The pages are not localised yet, as the other sign-in messages are not.
+13. **A provider sign-in never replaces a password.** A password change that is waiting applies to the next sign-in with the password, not to one through a provider.
+14. **A fresh sign-in asked by an application** (`prompt=login`, `max_age`) sends `prompt=login` to the provider. Synvro does not check that the provider obeyed. Step-up still needs a second step taken just now, at Synvro.

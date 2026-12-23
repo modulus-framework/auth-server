@@ -27,6 +27,7 @@ public static class UsersExtensions
         services.AddValidatedOptions<Argon2Options>(Argon2Options.Section);
         services.AddSingleton<IPasswordHasher>(sp => new Argon2idPasswordHasher(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Argon2Options>>().Value));
         services.AddScoped<IUserStore, PostgresUserStore>();
+        services.AddScoped<IFederatedUsers, PostgresFederatedUsers>();
         services.AddScoped<ILoginStore, PostgresLoginStore>(); // scoped: each audit record carries the request's correlation id
         services.AddSingleton<IUserProfileReader, PostgresUserProfileReader>();
         services.AddSingleton<IUserDirectory, PostgresUserDirectory>();

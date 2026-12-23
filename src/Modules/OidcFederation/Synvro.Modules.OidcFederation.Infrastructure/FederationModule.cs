@@ -1,10 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Secrets;
+using Synvro.BuildingBlocks.Infrastructure.Configuration;
 using Synvro.BuildingBlocks.Infrastructure.Http;
 using Synvro.BuildingBlocks.Infrastructure.Migrations;
 using Synvro.Modules.OidcFederation.Application;
+using Synvro.Modules.OidcFederation.Contracts;
 
 namespace Synvro.Modules.OidcFederation.Infrastructure;
 
@@ -18,7 +22,7 @@ public static class FederationMigrations
 /// <summary>Module 014's data step of the erasure of an organization (FR-RLM-010). The secrets go with the organization's OpenBao folder.</summary>
 public static class FederationErasure
 {
-    public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("federation", [new("federation.identity_providers", ["id"])]);
+    public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("federation", [new("federation.sign_in_states", ["id"]), new("federation.external_accounts", ["id"]), new("federation.identity_providers", ["id"])]);
 }
 
 public static class FederationExtensions
@@ -42,6 +46,16 @@ public static class FederationExtensions
         services.AddSingleton<IProviderSecrets>(sp => new VaultProviderSecrets(sp.GetRequiredService<ProviderSecretMount>(), sp.GetService<ISecretVault>()));
         services.AddScoped<IProviderStore, PostgresProviderStore>();
         services.AddScoped<ProviderQueries>();
+        services.AddScoped<LinkQueries>();
+        services.AddScoped<ICommandHandler<UnlinkAccountCommand, LinkedAccount>, UnlinkAccountHandler>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ProviderKeyCache>();
+        services.AddSingleton<IProviderClient>(sp => new ProviderClient(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ProviderKeyCache>(),
+            sp.GetRequiredService<ILogger<ProviderClient>>(), sp.GetService<ISecretResolver>()));
+        services.AddScoped<ISignInStore, PostgresSignInStore>();
+        services.AddScoped<IFederatedSignIn, FederatedSignInService>();
+        services.AddScoped<LinkRemoval>();
+        services.AddScoped<IAccountLinks, AccountLinks>();
         services.AddScoped<ICommandHandler<CreateProviderCommand, IdentityProviderDto>, CreateProviderHandler>();
         services.AddScoped<ICommandHandler<UpdateProviderCommand, IdentityProviderDto>, UpdateProviderHandler>();
         services.AddScoped<ICommandHandler<DeleteProviderCommand, IdentityProviderDto>, DeleteProviderHandler>();

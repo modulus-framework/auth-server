@@ -73,6 +73,8 @@ public sealed class AuditTargetTests
         yield return Of(new CreateProviderCommand(input, null), provider, "identity-provider", "corp");
         yield return Of(new UpdateProviderCommand("corp", 1, input), provider, "identity-provider", "corp");
         yield return Of(new DeleteProviderCommand("corp"), provider, "identity-provider", "corp");
+        var linkOwner = Guid.CreateVersion7();
+        yield return Of(new UnlinkAccountCommand(linkOwner, Guid.CreateVersion7()), new Synvro.Modules.OidcFederation.Contracts.LinkedAccount(Guid.CreateVersion7(), "corp", "Corp", "0f", DateTimeOffset.UtcNow), "user", linkOwner.ToString());
         yield return Of(new DiscoverProviderCommand("corp"), new DiscoverResultDto("https://idp.example", new Dictionary<string, string>(), []), "identity-provider", "corp");
 
         // Units

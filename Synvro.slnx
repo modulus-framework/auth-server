@@ -62,6 +62,7 @@
   <Folder Name="/src/Modules/OidcFederation/">
     <Project Path="src/Modules/OidcFederation/Synvro.Modules.OidcFederation.Api/Synvro.Modules.OidcFederation.Api.csproj" />
     <Project Path="src/Modules/OidcFederation/Synvro.Modules.OidcFederation.Application/Synvro.Modules.OidcFederation.Application.csproj" />
+    <Project Path="src/Modules/OidcFederation/Synvro.Modules.OidcFederation.Contracts/Synvro.Modules.OidcFederation.Contracts.csproj" />
     <Project Path="src/Modules/OidcFederation/Synvro.Modules.OidcFederation.Domain/Synvro.Modules.OidcFederation.Domain.csproj" />
     <Project Path="src/Modules/OidcFederation/Synvro.Modules.OidcFederation.Infrastructure/Synvro.Modules.OidcFederation.Infrastructure.csproj" />
   </Folder>

@@ -35,3 +35,7 @@ A single-page application on its own origin can call the issuer with script when
 | Failed client authentication (token, introspection and revocation endpoints together) | 10 failures a minute and 30 in 10 minutes for one client id from one address; 30 and 90 for one address | per organization; a used-up limit answers 429 even to the right secret (spec 007 section 9, AB-10) |
 
 Fixed one-minute windows, shared between instances; while the counters are down each instance allows half (`docs/operations/deployment.md`, "Sign-in rate limits" and "Admin API request limits"). Do not retry before `Retry-After`.
+
+## Sign-in through an external provider
+An organization may let people sign in with Google, Microsoft Entra ID, another OpenID Connect provider or another Synvro. Nothing changes for your application: you get the same tokens from Synvro. Two things differ in them: `amr` holds `fed` where it would hold `pwd`, and the subject is the person's Synvro id, never the provider's.
+

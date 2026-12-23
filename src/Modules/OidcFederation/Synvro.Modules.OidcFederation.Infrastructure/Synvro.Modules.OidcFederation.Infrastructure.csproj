@@ -4,12 +4,16 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" />
+    <!-- Not used directly: lifts the version IdentityModel asks for past advisory GHSA-jhxf-6qff-p2jg (Directory.Packages.props). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Migrations\Sql\*.sql" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Synvro.Modules.OidcFederation.Application\Synvro.Modules.OidcFederation.Application.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.OidcFederation.Contracts\Synvro.Modules.OidcFederation.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.OidcFederation.Domain\Synvro.Modules.OidcFederation.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Infrastructure\Synvro.BuildingBlocks.Infrastructure.csproj" />

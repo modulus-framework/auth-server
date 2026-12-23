@@ -3,6 +3,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\OidcFederation\Synvro.Modules.OidcFederation.Contracts\Synvro.Modules.OidcFederation.Contracts.csproj" />
     <ProjectReference Include="..\..\UnitsGroups\Synvro.Modules.UnitsGroups.Contracts\Synvro.Modules.UnitsGroups.Contracts.csproj" />
     <ProjectReference Include="..\..\UsersCredentials\Synvro.Modules.UsersCredentials.Contracts\Synvro.Modules.UsersCredentials.Contracts.csproj" />
     <ProjectReference Include="..\..\Protocol\Synvro.Modules.Protocol.Contracts\Synvro.Modules.Protocol.Contracts.csproj" />
