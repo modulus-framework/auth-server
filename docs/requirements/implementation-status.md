@@ -8,16 +8,17 @@
 
 Built: unit tree, members, unit administrators, invitations, unit MFA rule, nested groups, roles given to groups, applications limited to groups, Console screens for units and groups.
 
-**For the owner:**
-1. **Confirm the unit MFA rule.** AS-ORG-04 says each unit's policy applies "only within that unit"; a sign-in happens in no unit, so the strictest of a person's units is applied to every sign-in (`specs/005-units-groups/spec.md` section 7).
-2. **The declared `POST /auth/accept-invitation` of module 005 is not built** (that path is module 004's account invitation). Removing it from the contract is a breaking finding; recommended, since it was never served for units.
-3. Nothing after `57219d9` is pushed, so CI has not seen it.
+**Decided by the owner, 2026-12-23:** the unit MFA rule (the strictest of a person's units applies to every sign-in), removing the never-built `POST /auth/accept-invitation` from contract 005, and `Application.assignmentRequired`.
+
+**For the owner:** nothing after `57219d9` is pushed, so CI has not seen it.
 
 **Not built in 005:** allowed sign-in methods and session length per unit (refused, not stored); a list of open invitations (the Console revokes only one it has just sent).
 
 **2026-12-23, verification (Linux, rootless Podman, `15ff08e`):** the two open items of section 1 of `verification-backlog.md` are closed: the Compose checks listed there pass (the console check needed a fix for the unit administrator rule), and a unit's MFA rule is now checked on the live stack. Not run: `compose-production-check.py`, the rehearsals, CI.
 
-**2026-12-23, Console: the three pieces module 005 lacked** (move, application assignment, revoking an invitation just sent; `specs/005-units-groups/tasks.md`, slice 13). `Application.assignmentRequired` added (additive, **for the owner to accept**). **Verified:** build 0 warnings, ApplicationsIntegrationTests 18, Applications 155, Architecture 41, console tests 166, type check, build, OpenAPI gate, `compose-console-check.py --browser`. Later the same day: all 16 .NET test projects pass in Release on this change (2,599 tests, build 0 warnings), and `compose-console-check.py --browser`, extended to drive move, revoke and both assignment controls, passes. **Not run:** the other Compose checks on this change, CI. **For the owner:** should invitations be listed (needs the address stored, or a list without it)?
+**2026-12-23, Console: the three pieces module 005 lacked** (move, application assignment, revoking an invitation just sent; `specs/005-units-groups/tasks.md`, slice 13). `Application.assignmentRequired` added (additive, accepted). **Verified:** build 0 warnings, ApplicationsIntegrationTests 18, Applications 155, Architecture 41, console tests 166, type check, build, OpenAPI gate, `compose-console-check.py --browser`. Later the same day: all 16 .NET test projects pass in Release on this change (2,599 tests, build 0 warnings), and `compose-console-check.py --browser`, extended to drive move, revoke and both assignment controls, passes. **Not run:** the other Compose checks on this change, CI. **For the owner:** should invitations be listed (needs the address stored, or a list without it)?
+
+**2026-12-23, Console layout redone** (at the owner's request: as professional as Keycloak or Casdoor). Top bar, grouped sidebar with icons, list, create and detail pages with tabs, status badges; own stylesheets; source grouped by concern (`web/README.md`). No API, CSP or package change. **Verified:** console tests 166, account 41, shared 29, type checks, both builds, `compose-console-check.py --browser` (screenshots looked at). **Not run:** the Console check behind the proxies and on three instances, a check at phone width, CI.
 
 **Next for release 1:** external sign-in (module 014), which needs security decisions first.
 
