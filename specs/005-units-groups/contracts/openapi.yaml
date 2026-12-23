@@ -819,6 +819,44 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments:
+    get:
+      tags:
+      - Groups
+      operationId: getGroupRoleAssignments
+      summary: Read the roles a group itself holds (ETag header)
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: role.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleRefList'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
     put:
       tags:
       - Groups
@@ -829,6 +867,12 @@ paths:
       - name: groupId
         in: path
         required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: The ETag of the roles as read; missing is 422, stale 412.
         schema:
           type: string
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
@@ -842,14 +886,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IdList'
+              $ref: '#/components/schemas/RoleRefList'
       responses:
         '200':
           description: Success
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IdList'
+                $ref: '#/components/schemas/RoleRefList'
         '400':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/BadRequest
         '401':
@@ -860,6 +904,8 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '409':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
+        '412':
+          description: The roles changed since they were read
         '422':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
         '429':
@@ -1133,6 +1179,17 @@ components:
           items:
             type: string
             format: uuid
+      required:
+      - ids
+    RoleRefList:
+      type: object
+      description: Built-in role names and custom role ids. organization-owner and platform roles are never held by a group.
+      properties:
+        ids:
+          type: array
+          maxItems: 50
+          items:
+            type: string
       required:
       - ids
     UnitPolicy:
