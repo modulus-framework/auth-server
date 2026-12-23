@@ -5,6 +5,8 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { Tabs } from "../../ui/Tabs.js";
 
 type Paths = AdminNotificationsPaths;
 type Settings = Paths["/admin/v1/organizations/{organizationId}/notifications/email"]["get"]["responses"]["200"]["content"]["application/json"];
@@ -152,7 +154,7 @@ export function NotificationsScreen(props: NotificationsScreenProps): ReactNode 
 
   return (
     <section aria-labelledby="email-heading">
-      <h2 id="email-heading">Email</h2>
+      <PageHeader id="email-heading" title="Email" description="The mail server this organization sends through, the messages it sends, and what was delivered." />
       {notice !== null && <p role="status">{notice}</p>}
       {failure !== null && (
         <div role="alert">
@@ -164,113 +166,144 @@ export function NotificationsScreen(props: NotificationsScreenProps): ReactNode 
           )}
         </div>
       )}
-      {form !== null && (
-        <form onSubmit={(e) => void saveSettings(e)}>
-          <h3>Mail server</h3>
-          {input("host", "Server", true)}
-          {input("port", "Port", true, "number")}
-          <label>
-            Security
-            <select value={form.security} disabled={!canSaveSettings} onChange={(e) => setForm({ ...form, security: e.target.value })}>
-              <option value="starttls">starttls</option>
-              <option value="tls">tls</option>
-              <option value="none">none</option>
-            </select>
-          </label>
-          {input("username", "Username")}
-          {input("passwordRef", "Password secret reference (not the password)")}
-          {input("fromAddress", "From address", true, "email")}
-          {input("fromName", "From name")}
-          <label>
-            <input type="checkbox" checked={form.enabled} disabled={!canSaveSettings} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-            Send through this server
-          </label>
-          {canSaveSettings && <button type="submit">Save mail server</button>}
-        </form>
-      )}
-      {canReadTemplates && (
-        <>
-          <h3>Templates</h3>
-          <label>
-            Message
-            <select value={key} onChange={(e) => setKey(e.target.value)}>
-              {TEMPLATES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Language
-            <input value={locale} onChange={(e) => setLocale(e.target.value)} />
-          </label>
-          <button type="button" onClick={() => void open()}>
-            Open template
-          </button>
-          {template !== null && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void templateCall("save");
-              }}
-            >
-              <label>
-                Subject
-                <input value={template.subject} readOnly={!canSaveTemplates} onChange={(e) => setTemplate({ ...template, subject: e.target.value })} />
-              </label>
-              <label>
-                HTML body
-                <textarea rows={8} value={template.bodyHtml} readOnly={!canSaveTemplates} onChange={(e) => setTemplate({ ...template, bodyHtml: e.target.value })} />
-              </label>
-              <label>
-                Text body
-                <textarea rows={5} value={template.bodyText} readOnly={!canSaveTemplates} onChange={(e) => setTemplate({ ...template, bodyText: e.target.value })} />
-              </label>
-              <button type="button" onClick={() => void templateCall("preview")}>
-                Preview
-              </button>
-              {canSaveTemplates && <button type="submit">Save template</button>}
-            </form>
-          )}
-          {preview !== null && (
-            <div className="table-scroll" tabIndex={0} role="region" aria-label="Preview">
-              <p>{preview.subject}</p>
-              <pre>{preview.bodyHtml}</pre>
-              <pre>{preview.bodyText}</pre>
-            </div>
-          )}
-        </>
-      )}
-      {deliveries !== null && (
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Deliveries">
-          <table>
-            <caption>Recent deliveries (recipients are shown as fingerprints)</caption>
-            <thead>
-              <tr>
-                <th scope="col">Time</th>
-                <th scope="col">Message</th>
-                <th scope="col">Recipient</th>
-                <th scope="col">Status</th>
-                <th scope="col">Attempts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {deliveries.map((d) => (
-                <tr key={d.id}>
-                  <td className="nowrap">{d.createdAt?.replace("T", " ").slice(0, 19)}</td>
-                  <td>{d.template}</td>
-                  <td>
-                    <code>{d.recipientFingerprint}</code>
-                  </td>
-                  <td>{d.status}</td>
-                  <td>{d.attempts}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Tabs
+        label="Email"
+        tabs={[
+          {
+            id: "server",
+            label: "Mail server",
+            content: (
+              <>
+                {form !== null && (
+                  <form onSubmit={(e) => void saveSettings(e)}>
+                                        {input("host", "Server", true)}
+                    {input("port", "Port", true, "number")}
+                    <label>
+                      Security
+                      <select value={form.security} disabled={!canSaveSettings} onChange={(e) => setForm({ ...form, security: e.target.value })}>
+                        <option value="starttls">starttls</option>
+                        <option value="tls">tls</option>
+                        <option value="none">none</option>
+                      </select>
+                    </label>
+                    {input("username", "Username")}
+                    {input("passwordRef", "Password secret reference (not the password)")}
+                    {input("fromAddress", "From address", true, "email")}
+                    {input("fromName", "From name")}
+                    <label>
+                      <input type="checkbox" checked={form.enabled} disabled={!canSaveSettings} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+                      Send through this server
+                    </label>
+                    {canSaveSettings && <button type="submit">Save mail server</button>}
+                  </form>
+                )}
+              </>
+            ),
+          },
+          ...(canReadTemplates
+            ? [
+                {
+                  id: "templates",
+                  label: "Templates",
+                  content: (
+                    <div className="card">
+                      {canReadTemplates && (
+                        <>
+                          <label>
+                            Message
+                            <select value={key} onChange={(e) => setKey(e.target.value)}>
+                              {TEMPLATES.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Language
+                            <input value={locale} onChange={(e) => setLocale(e.target.value)} />
+                          </label>
+                          <button type="button" onClick={() => void open()}>
+                            Open template
+                          </button>
+                          {template !== null && (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void templateCall("save");
+                              }}
+                            >
+                              <label>
+                                Subject
+                                <input value={template.subject} readOnly={!canSaveTemplates} onChange={(e) => setTemplate({ ...template, subject: e.target.value })} />
+                              </label>
+                              <label>
+                                HTML body
+                                <textarea rows={8} value={template.bodyHtml} readOnly={!canSaveTemplates} onChange={(e) => setTemplate({ ...template, bodyHtml: e.target.value })} />
+                              </label>
+                              <label>
+                                Text body
+                                <textarea rows={5} value={template.bodyText} readOnly={!canSaveTemplates} onChange={(e) => setTemplate({ ...template, bodyText: e.target.value })} />
+                              </label>
+                              <button type="button" onClick={() => void templateCall("preview")}>
+                                Preview
+                              </button>
+                              {canSaveTemplates && <button type="submit">Save template</button>}
+                            </form>
+                          )}
+                          {preview !== null && (
+                            <div className="table-scroll" tabIndex={0} role="region" aria-label="Preview">
+                              <p>{preview.subject}</p>
+                              <pre>{preview.bodyHtml}</pre>
+                              <pre>{preview.bodyText}</pre>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ),
+                },
+              ]
+            : []),
+          {
+            id: "deliveries",
+            label: "Deliveries",
+            content: (
+              <>
+                {deliveries !== null && (
+                  <div className="table-scroll" tabIndex={0} role="region" aria-label="Deliveries">
+                    <table>
+                      <caption>Recent deliveries (recipients are shown as fingerprints)</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Time</th>
+                          <th scope="col">Message</th>
+                          <th scope="col">Recipient</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Attempts</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {deliveries.map((d) => (
+                          <tr key={d.id}>
+                            <td className="nowrap">{d.createdAt?.replace("T", " ").slice(0, 19)}</td>
+                            <td>{d.template}</td>
+                            <td>
+                              <code>{d.recipientFingerprint}</code>
+                            </td>
+                            <td>{d.status}</td>
+                            <td>{d.attempts}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   );
 }

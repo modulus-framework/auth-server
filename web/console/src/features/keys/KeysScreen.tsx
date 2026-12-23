@@ -5,6 +5,8 @@ import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@sy
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
 
 type Key = AdminKeysPaths["/admin/v1/organizations/{organizationId}/keys"]["get"]["responses"]["200"]["content"]["application/json"]["items"][number];
 
@@ -100,7 +102,19 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
 
   return (
     <section aria-labelledby="keys-heading">
-      <h2 id="keys-heading">Signing keys</h2>
+      <PageHeader
+        id="keys-heading"
+        title="Signing keys"
+        description="The keys that sign and protect this organization's tokens."
+        actions={
+          keys !== null &&
+          canRotate && (
+            <button type="button" className="primary" onClick={() => setPending({ rotate: true })}>
+              Rotate signing key
+            </button>
+          )
+        }
+      />
       {notice !== null && <p role="status">{notice}</p>}
       {failure !== null && (
         <div role="alert">
@@ -113,17 +127,10 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
         </div>
       )}
       {keys === null && failure === null && <p aria-busy="true">Loading…</p>}
-      {keys !== null && canRotate && (
-        <p>
-          <button type="button" onClick={() => setPending({ rotate: true })}>
-            Rotate signing key
-          </button>
-        </p>
-      )}
       {keys !== null && (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Keys">
           <table>
-            <caption>Keys of this organization</caption>
+            <caption className="sr-only">Keys of this organization</caption>
             <thead>
               <tr>
                 <th scope="col">Key ID</th>
@@ -141,7 +148,9 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
                     <code>{k.kid}</code>
                   </td>
                   <td>{k.algorithm}</td>
-                  <td>{k.state}</td>
+                  <td>
+                    <StatusBadge status={k.state} />
+                  </td>
                   <td className="nowrap">{day(k.activateAt)}</td>
                   <td className="nowrap">{day(k.retireAt)}</td>
                   <td>
@@ -166,7 +175,7 @@ export function KeysScreen({ organizationId, getCsrfToken, canRotate, canRevoke,
         </div>
       )}
       {keys !== null && platform && canRevoke && (
-        <fieldset>
+        <fieldset className="card">
           <legend>Requests to revoke a platform key</legend>
           <p>Revoking a key of the Platform Organization needs two platform owners. Revoke opens a request; a different platform owner approves it here within 15 minutes with the request id, or either of you cancels it.</p>
           {requests.length > 0 && (

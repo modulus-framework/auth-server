@@ -5,6 +5,7 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 
 export interface RolesScreenProps {
@@ -33,6 +34,7 @@ export function RolesScreen({ organizationId, getCsrfToken, canManage, reauthent
   const [chosen, setChosen] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<Role | null>(null);
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const fail = (error: unknown, status: number): void => {
     const p = parseProblem(error, status);
@@ -91,6 +93,7 @@ export function RolesScreen({ organizationId, getCsrfToken, canManage, reauthent
 
   function reset(): void {
     setEditing(null);
+    setCreating(false);
     setName("");
     setChosen([]);
   }
@@ -127,9 +130,27 @@ export function RolesScreen({ organizationId, getCsrfToken, canManage, reauthent
     if (done) reset();
   }
 
+  const listed = !creating && editing === null;
+
   return (
     <section aria-labelledby="roles-heading">
-      <h2 id="roles-heading">Roles</h2>
+      {listed ? (
+        <PageHeader
+          id="roles-heading"
+          title="Roles"
+          description="Named sets of permissions. Give them to people on the Users screen, or to a group."
+          actions={
+            canManage &&
+            roles !== null && (
+              <button type="button" className="primary" onClick={() => setCreating(true)}>
+                New role
+              </button>
+            )
+          }
+        />
+      ) : (
+        <PageHeader id="roles-heading" title={creating ? "New role" : "Change the role"} back={{ label: "Roles", onClick: reset }} />
+      )}
       {notice !== null && <p role="status">{notice}</p>}
       {failure !== null && (
         <div role="alert">
@@ -142,9 +163,9 @@ export function RolesScreen({ organizationId, getCsrfToken, canManage, reauthent
         </div>
       )}
       {roles === null && failure === null && <p aria-busy="true">Loading…</p>}
-      {roles !== null && (
+      {listed && roles !== null && (
         <table>
-          <caption>Roles of this organization</caption>
+          <caption className="sr-only">Roles of this organization</caption>
           <thead>
             <tr>
               <th scope="col">Name</th>
@@ -185,14 +206,13 @@ export function RolesScreen({ organizationId, getCsrfToken, canManage, reauthent
           </tbody>
         </table>
       )}
-      {next !== null && (
+      {listed && next !== null && (
         <button type="button" onClick={() => void load(next)}>
           Show more
         </button>
       )}
-      {canManage && roles !== null && (
+      {canManage && roles !== null && !listed && (
         <form onSubmit={(e) => void save(e)}>
-          <h3>{editing === null ? "Create a role" : "Change the role"}</h3>
           <label>
             Role name
             <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="off" />
@@ -209,11 +229,9 @@ export function RolesScreen({ organizationId, getCsrfToken, canManage, reauthent
           <button type="submit" disabled={busy}>
             {editing === null ? "Create role" : "Save role"}
           </button>
-          {editing !== null && (
-            <button type="button" onClick={reset}>
-              Cancel editing
-            </button>
-          )}
+          <button type="button" onClick={reset}>
+            Cancel
+          </button>
         </form>
       )}
       {deleting !== null && (

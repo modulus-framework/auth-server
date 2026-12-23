@@ -51,6 +51,7 @@ describe("platform administrators [FR=FR-CON-004]", () => {
 
   it("invites after the address is typed again, and resends only to the invited", async () => {
     show();
+    await userEvent.click(await screen.findByRole("button", { name: "New administrator" }));
     await userEvent.type(await screen.findByLabelText("Email"), "new@example.com");
     await userEvent.selectOptions(screen.getByLabelText("Role"), "platform-auditor");
     await userEvent.click(screen.getByRole("button", { name: "Invite administrator" }));

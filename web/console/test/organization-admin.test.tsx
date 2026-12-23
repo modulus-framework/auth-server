@@ -49,6 +49,7 @@ const show = (capabilities = all) => render(<OrganizationsScreen getCsrfToken={(
 describe("organization administration [FR=FR-CON-004]", () => {
   it("creates an organization with an idempotency key", async () => {
     show();
+    await userEvent.click(await screen.findByRole("button", { name: "New organization" }));
     await userEvent.type(await screen.findByLabelText("Name"), "New");
     await userEvent.type(screen.getByLabelText("Slug"), "new");
     await userEvent.type(screen.getByLabelText("Hostname"), "new.test");
@@ -95,6 +96,7 @@ describe("organization administration [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check without creating" }));
     expect(await screen.findByText(/"add": "role"/)).toBeTruthy();
     expect(calls[0]!.body).toEqual({ document: { schemaVersion: 1 }, dryRun: true });
+    await userEvent.click(screen.getByRole("button", { name: "Organizations" }));
     await userEvent.click(screen.getByRole("button", { name: "Reserved slugs" }));
     await userEvent.click(await screen.findByRole("button", { name: "Remove admin" }));
     await userEvent.click(screen.getByRole("button", { name: "Save reserved slugs" }));

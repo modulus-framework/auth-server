@@ -220,7 +220,7 @@ export function OwnOrganization(props: Common & { organizationId: string; canRen
   if (!canRename && !canExport) return null;
   return (
     <section aria-labelledby="own-organization">
-      <h2 id="own-organization">Organization</h2>
+      <h3 id="own-organization">Organization</h3>
       {messages}
       {name !== null && (
         <form

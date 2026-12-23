@@ -3,6 +3,8 @@ import { createAdminApplicationsClient, createAdminRolesClient, createAdminUnits
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { Tabs } from "../../ui/Tabs.js";
 import { MoveForm } from "../../ui/MoveForm.js";
 import { PeopleList } from "../../ui/PeopleList.js";
 import { readAll, signInAgain, subtree, treeOrder, useAdminChange, type Person } from "../../lib/useAdminChange.js";
@@ -48,6 +50,8 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
   const [deleting, setDeleting] = useState<Group | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState("");
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -124,6 +128,7 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
     if (await change(() => client.POST("/admin/v1/organizations/{organizationId}/groups", { params: { path: { organizationId }, header: { "Idempotency-Key": key } }, body }), `Group ${name} created.`)) {
       setName("");
       setParent("");
+      setCreating(false);
       await load();
     }
   }
@@ -141,39 +146,75 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
   // organization-owner and the platform's roles are never held by a group; the server refuses them, so they are not offered.
   const offered = roles.filter((r) => r.id !== "organization-owner" && r.id !== "unit-admin" && !r.id.startsWith("platform-"));
 
+  const shown = rows.filter(({ item }) => item.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  const list = () => {
+    setSelected(null);
+    setCreating(false);
+  };
+
   return (
     <section aria-labelledby="groups-heading">
-      <h2 id="groups-heading">Groups</h2>
+      {creating ? (
+        <PageHeader id="groups-heading" title="New group" back={{ label: "Groups", onClick: list }} />
+      ) : selected !== null ? (
+        <PageHeader id="groups-heading" title={`Group ${selected.group.name}`} back={{ label: "Groups", onClick: list }} />
+      ) : (
+        <PageHeader
+          id="groups-heading"
+          title="Groups"
+          description="People who get the same roles and applications. Whoever is in a group inside another has the outer group's too."
+          actions={
+            can("group.create") && (
+              <button type="button" className="primary" onClick={() => setCreating(true)}>
+                New group
+              </button>
+            )
+          }
+        />
+      )}
       {messages}
       {groups === null && <p aria-busy="true">Loading…</p>}
-      {groups !== null && (
-        <table>
-          <caption>Groups of this organization</caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ item, level }) => (
-              <tr key={item.id}>
-                <td>
-                  <span style={{ paddingInlineStart: `${level * 1.5}rem` }}>{item.name}</span>
-                </td>
-                <td>
-                  <button type="button" aria-label={`Manage ${item.name}`} onClick={() => void open(item.id)}>
-                    Manage
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {groups !== null && !creating && selected === null && (
+        <>
+          {groups.length === 0 ? (
+            <p className="empty">No groups yet.</p>
+          ) : (
+            <>
+              <div className="toolbar">
+                <label>
+                  Filter groups
+                  <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                </label>
+              </div>
+              <table>
+                <caption className="sr-only">Groups of this organization</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map(({ item, level }) => (
+                    <tr key={item.id}>
+                      <td>
+                        <span style={{ paddingInlineStart: `${level * 1.5}rem` }}>{item.name}</span>
+                      </td>
+                      <td>
+                        <button type="button" aria-label={`Manage ${item.name}`} onClick={() => void open(item.id)}>
+                          Manage
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </>
       )}
-      {groups !== null && can("group.create") && (
+      {groups !== null && creating && (
         <form onSubmit={(e) => void create(e)}>
-          <h3>Create a group</h3>
           <label>
             Group name
             <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="off" />
@@ -192,106 +233,152 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
           <button type="submit" disabled={busy}>
             Create group
           </button>
+          <button type="button" onClick={list}>
+            Cancel
+          </button>
         </form>
       )}
-      {selected !== null && (
-        <section aria-labelledby="group-heading">
-          <h3 id="group-heading">Group {selected.group.name}</h3>
-          <PeopleList
-            caption={`Members of ${selected.group.name}`}
-            members={selected.members}
-            people={people}
-            canManage={can("group.member.manage")}
-            busy={busy}
-            onAdd={async (userId) => {
-              const groupId = selected.group.id;
-              const key = crypto.randomUUID();
-              const ok = await change(
-                () => client.POST("/admin/v1/organizations/{organizationId}/groups/{groupId}/members", { params: { path: { organizationId, groupId }, header: { "Idempotency-Key": key } }, body: { userId } }),
-                "Member added.",
-              );
-              if (ok) await open(groupId);
-              return ok;
-            }}
-            onRemove={(userId) => {
-              const groupId = selected.group.id;
-              void change(
-                () => client.DELETE("/admin/v1/organizations/{organizationId}/groups/{groupId}/members", { params: { path: { organizationId, groupId }, query: { userId } } }),
-                "Member removed.",
-              ).then(() => open(groupId));
-            }}
-          />
-          {readsRoles && (
-            <fieldset disabled={busy || !can("role.assign")}>
-              <legend>Roles given to everyone in this group</legend>
-              {offered.map((role) => (
-                <label key={role.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.roleIds.includes(role.id)}
-                    onChange={(e) => {
+      {!creating && selected !== null && (
+        <Tabs
+          key={selected.group.id}
+          label="Group"
+          tabs={[
+            {
+              id: "members",
+              label: "Members",
+              content: (
+                <div className="card">
+                  <PeopleList
+                    caption={`Members of ${selected.group.name}`}
+                    members={selected.members}
+                    people={people}
+                    canManage={can("group.member.manage")}
+                    busy={busy}
+                    onAdd={async (userId) => {
                       const groupId = selected.group.id;
-                      const ids = e.target.checked ? [...selected.roleIds, role.id] : selected.roleIds.filter((x) => x !== role.id);
+                      const key = crypto.randomUUID();
+                      const ok = await change(
+                        () => client.POST("/admin/v1/organizations/{organizationId}/groups/{groupId}/members", { params: { path: { organizationId, groupId }, header: { "Idempotency-Key": key } }, body: { userId } }),
+                        "Member added.",
+                      );
+                      if (ok) await open(groupId);
+                      return ok;
+                    }}
+                    onRemove={(userId) => {
+                      const groupId = selected.group.id;
                       void change(
-                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.rolesEtag } }, body: { ids } }),
-                        "Roles saved.",
+                        () => client.DELETE("/admin/v1/organizations/{organizationId}/groups/{groupId}/members", { params: { path: { organizationId, groupId }, query: { userId } } }),
+                        "Member removed.",
                       ).then(() => open(groupId));
                     }}
                   />
-                  {role.name}
-                </label>
-              ))}
-            </fieldset>
-          )}
-          {selected.applications !== undefined && (
-            <fieldset disabled={busy || !can("app.assign")}>
-              <legend>Applications assigned to everyone in this group</legend>
-              <p className="help">This matters for applications that only let their assigned groups sign in.</p>
-              {applications.map((application) => (
-                <label key={application.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.applications?.ids.includes(application.id) === true}
-                    onChange={(e) => {
-                      const groupId = selected.group.id;
-                      const current = selected.applications ?? { ids: [], etag: "" };
-                      const ids = e.target.checked ? [...current.ids, application.id] : current.ids.filter((x) => x !== application.id);
-                      void change(
-                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/application-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": current.etag } }, body: { ids } }),
-                        "Applications saved.",
-                      ).then(() => open(groupId));
-                    }}
-                  />
-                  {application.name}
-                </label>
-              ))}
-            </fieldset>
-          )}
-          {can("group.update") && (
-            <MoveForm
-              key={`${selected.group.id}-${selected.etag}`}
-              // A group stays in the organization or unit it was made in.
-              places={rows.filter(({ item }) => item.unitId === selected.group.unitId && !subtree(groups ?? [], selected.group.id).has(item.id)).map(({ item }) => item)}
-              parentId={selected.group.parentId}
-              submitLabel="Move group"
-              busy={busy}
-              onMove={(parentId) => {
-                const groupId = selected.group.id;
-                void change(
-                  () => client.PATCH("/admin/v1/organizations/{organizationId}/groups/{groupId}", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.etag } }, body: { parentId } }),
-                  "Group moved.",
-                )
-                  .then(load)
-                  .then(() => open(groupId));
-              }}
-            />
-          )}
-          {can("group.delete") && (
-            <button type="button" disabled={busy} onClick={() => setDeleting(selected.group)}>
-              Delete group
-            </button>
-          )}
-        </section>
+                </div>
+              ),
+            },
+            ...(readsRoles
+              ? [
+                  {
+                    id: "roles",
+                    label: "Roles",
+                    content: (
+                      <div className="card">
+                          {readsRoles && (
+                            <fieldset disabled={busy || !can("role.assign")}>
+                              <legend>Roles given to everyone in this group</legend>
+                              {offered.map((role) => (
+                                <label key={role.id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={selected.roleIds.includes(role.id)}
+                                    onChange={(e) => {
+                                      const groupId = selected.group.id;
+                                      const ids = e.target.checked ? [...selected.roleIds, role.id] : selected.roleIds.filter((x) => x !== role.id);
+                                      void change(
+                                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.rolesEtag } }, body: { ids } }),
+                                        "Roles saved.",
+                                      ).then(() => open(groupId));
+                                    }}
+                                  />
+                                  {role.name}
+                                </label>
+                              ))}
+                            </fieldset>
+                          )}
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
+            ...(selected.applications !== undefined
+              ? [
+                  {
+                    id: "applications",
+                    label: "Applications",
+                    content: (
+                      <div className="card">
+                          {selected.applications !== undefined && (
+                            <fieldset disabled={busy || !can("app.assign")}>
+                              <legend>Applications assigned to everyone in this group</legend>
+                              <p className="help">This matters for applications that only let their assigned groups sign in.</p>
+                              {applications.map((application) => (
+                                <label key={application.id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={selected.applications?.ids.includes(application.id) === true}
+                                    onChange={(e) => {
+                                      const groupId = selected.group.id;
+                                      const current = selected.applications ?? { ids: [], etag: "" };
+                                      const ids = e.target.checked ? [...current.ids, application.id] : current.ids.filter((x) => x !== application.id);
+                                      void change(
+                                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/application-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": current.etag } }, body: { ids } }),
+                                        "Applications saved.",
+                                      ).then(() => open(groupId));
+                                    }}
+                                  />
+                                  {application.name}
+                                </label>
+                              ))}
+                            </fieldset>
+                          )}
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
+            {
+              id: "settings",
+              label: "Settings",
+              content: (
+                <div className="card">
+                  {can("group.update") && (
+                    <MoveForm
+                      key={`${selected.group.id}-${selected.etag}`}
+                      // A group stays in the organization or unit it was made in.
+                      places={rows.filter(({ item }) => item.unitId === selected.group.unitId && !subtree(groups ?? [], selected.group.id).has(item.id)).map(({ item }) => item)}
+                      parentId={selected.group.parentId}
+                      submitLabel="Move group"
+                      busy={busy}
+                      onMove={(parentId) => {
+                        const groupId = selected.group.id;
+                        void change(
+                          () => client.PATCH("/admin/v1/organizations/{organizationId}/groups/{groupId}", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.etag } }, body: { parentId } }),
+                          "Group moved.",
+                        )
+                          .then(load)
+                          .then(() => open(groupId));
+                      }}
+                    />
+                  )}
+                  {can("group.delete") && (
+                    <button type="button" className="danger" disabled={busy} onClick={() => setDeleting(selected.group)}>
+                      Delete group
+                    </button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       )}
       {deleting !== null && (
         <ConfirmDialog

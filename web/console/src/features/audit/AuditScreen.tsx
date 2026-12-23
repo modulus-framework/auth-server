@@ -5,6 +5,8 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, type OperationResult } from "@synvro/shared/step-up";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
 
 type Events = AuditPaths["/admin/v1/organizations/{organizationId}/audit-events"]["get"];
 type AuditEvent = NonNullable<Events["responses"]["200"]["content"]["application/json"]["items"]>[number];
@@ -104,14 +106,18 @@ export function AuditScreen({ organizationId, getCsrfToken, canVerify, refreshSe
 
   return (
     <section aria-labelledby="audit-heading">
-      <h2 id="audit-heading">Audit log</h2>
-      {canVerify && (
-        <p>
-          <button type="button" disabled={checking} onClick={() => void verify()}>
-            Check integrity
-          </button>
-        </p>
-      )}
+      <PageHeader
+        id="audit-heading"
+        title="Audit log"
+        description="What was done in this organization, by whom, and whether it succeeded."
+        actions={
+          canVerify && (
+            <button type="button" disabled={checking} onClick={() => void verify()}>
+              Check integrity
+            </button>
+          )
+        }
+      />
       {verification !== null && verification.verified && (
         <p role="status">
           {verification.eventsChecked} records checked, none altered.{" "}
@@ -126,8 +132,7 @@ export function AuditScreen({ organizationId, getCsrfToken, canVerify, refreshSe
           </p>
         </div>
       )}
-      <form onSubmit={search}>
-        <h3>Search</h3>
+      <form className="filters" aria-label="Search" onSubmit={search}>
         {input("action", "Action")}
         <label>
           Outcome
@@ -160,7 +165,7 @@ export function AuditScreen({ organizationId, getCsrfToken, canVerify, refreshSe
       {items !== null && items.length > 0 && (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Records">
           <table>
-            <caption>Audit records, newest first (times in UTC)</caption>
+            <caption>Newest first. Times are in UTC.</caption>
             <thead>
               <tr>
                 <th scope="col">Time</th>
@@ -176,7 +181,9 @@ export function AuditScreen({ organizationId, getCsrfToken, canVerify, refreshSe
                 <tr key={e.id}>
                   <td className="nowrap">{e.occurredAt.replace("T", " ").slice(0, 19)}</td>
                   <td>{e.action}</td>
-                  <td>{e.outcome}</td>
+                  <td>
+                    <StatusBadge status={e.outcome} />
+                  </td>
                   <td>
                     {e.actorType} {e.actorId !== undefined && <code>{e.actorId}</code>}
                   </td>

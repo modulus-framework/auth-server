@@ -64,6 +64,8 @@ function show(capabilities: string[] = all, reauthenticate = vi.fn(async () => u
   const view = render(<UsersScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={capabilities} reauthenticate={reauthenticate} />);
   return { view, reauthenticate };
 }
+const newUser = async () => userEvent.click(await screen.findByRole("button", { name: "New user" }));
+const tab = async (name: string) => userEvent.click(await screen.findByRole("tab", { name }));
 const manage = async (name: string) => userEvent.click(await screen.findByRole("button", { name: `Manage ${name}` }));
 async function confirm(username: string, label: string, reason?: string) {
   const dialog = await screen.findByRole("alertdialog");
@@ -75,7 +77,8 @@ async function confirm(username: string, label: string, reason?: string) {
 describe("user management [FR=FR-CON-004]", () => {
   it("creates a user and then sends the invitation", async () => {
     const { view } = show();
-    await userEvent.type(await screen.findByLabelText("Username"), "new");
+    await newUser();
+    await userEvent.type(screen.getByLabelText("Username"), "new");
     await userEvent.type(screen.getByLabelText("Email"), "new@acme.example");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
 
@@ -88,7 +91,8 @@ describe("user management [FR=FR-CON-004]", () => {
   it("says when the user was created but the invitation was not", async () => {
     server.use(http.post(`${base}/u3/invitation`, () => HttpResponse.json({ status: 403, code: "authz.denied", title: "Not allowed" }, { status: 403 })));
     show();
-    await userEvent.type(await screen.findByLabelText("Username"), "new");
+    await newUser();
+    await userEvent.type(screen.getByLabelText("Username"), "new");
     await userEvent.type(screen.getByLabelText("Email"), "new@acme.example");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Not allowed");
@@ -153,6 +157,7 @@ describe("user management [FR=FR-CON-004]", () => {
   it("shows the roles a user holds and saves the whole set", async () => {
     show(["role.read", "role.assign"]);
     await manage("jane");
+    await tab("Roles");
     const auditorBox = await screen.findByRole("checkbox", { name: "Auditor" });
     expect((auditorBox as HTMLInputElement).checked).toBe(true);
     await userEvent.click(screen.getByRole("checkbox", { name: "Helpdesk" }));

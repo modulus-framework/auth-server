@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createAdminUsersClient } from "@synvro/shared/api";
 import type { CsrfProvider } from "@synvro/shared/api";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
 import { CreateUserForm, ManageUser, type UserActionContext } from "./UserActions.js";
 
 export interface UsersScreenProps {
@@ -41,6 +43,7 @@ const PAGE_SIZE = 25;
 export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], reauthenticate = signInAgain, refreshSession = async () => undefined }: UsersScreenProps): ReactNode {
   const [selected, setSelected] = useState<UserRow | null>(null);
   const [version, setVersion] = useState(0);
+  const [creating, setCreating] = useState(false);
   const [page, setPage] = useState<UsersPage | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [cursors, setCursors] = useState<string[]>([]);
@@ -105,14 +108,38 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
   const context: UserActionContext = { organizationId, getCsrfToken, capabilities, reauthenticate, refreshSession, changed: () => setVersion((v) => v + 1) };
   const canManage = MANAGE.some((p) => capabilities.includes(p));
 
+  if (creating || selected !== null) {
+    const list = () => {
+      setCreating(false);
+      setSelected(null);
+    };
+    return (
+      <section aria-labelledby="users-heading">
+        <PageHeader id="users-heading" title={selected === null ? "New user" : selected.username} back={{ label: "Users", onClick: list }} />
+        {selected === null ? <CreateUserForm {...context} /> : <ManageUser key={selected.id} {...context} user={selected} />}
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="users-heading">
-      <h2 id="users-heading">Users</h2>
+      <PageHeader
+        id="users-heading"
+        title="Users"
+        description="Everyone who can sign in to this organization."
+        actions={
+          capabilities.includes("user.create") && (
+            <button type="button" className="primary" onClick={() => setCreating(true)}>
+              New user
+            </button>
+          )
+        }
+      />
       {page.items.length === 0 ? (
-        <p>No users in this organization yet.</p>
+        <p className="empty">No users in this organization yet.</p>
       ) : (
         <table>
-          <caption>Users of this organization</caption>
+          <caption className="sr-only">Users of this organization</caption>
           <thead>
             <tr>
               <th scope="col">Name</th>
@@ -128,7 +155,9 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
                 <td>{u.displayName}</td>
                 <td>{u.username}</td>
                 <td>{u.email}</td>
-                <td>{u.status}</td>
+                <td>
+                  <StatusBadge status={u.status} />
+                </td>
                 {canManage && (
                   <td>
                     <button type="button" aria-label={`Manage ${u.username}`} onClick={() => setSelected(u)}>
@@ -153,8 +182,6 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
           </button>
         )}
       </nav>
-      {selected !== null && <ManageUser key={selected.id} {...context} user={selected} close={() => setSelected(null)} />}
-      {capabilities.includes("user.create") && <CreateUserForm {...context} />}
     </section>
   );
 }

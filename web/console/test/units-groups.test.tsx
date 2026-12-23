@@ -85,9 +85,11 @@ describe("units [FR=FR-ORG-005]", () => {
   it("saves the MFA rule and sends an invitation, and passes axe", async () => {
     const view = render(<UnitsScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={all} />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage Sales" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Security" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /Require two-step verification/ }));
     await screen.findByText("Policy saved.");
-    await userEvent.type(screen.getByLabelText("Invite by email"), "a@x.example");
+    await userEvent.click(await screen.findByRole("tab", { name: "Members" }));
+    await userEvent.type(await screen.findByLabelText("Invite by email"), "a@x.example");
     await userEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     await screen.findByText("Invitation sent to a@x.example.");
     expect(calls.map((c) => c.body)).toEqual([{ mfaRequired: true }, { email: "a@x.example", role: "member" }]);
@@ -97,11 +99,13 @@ describe("units [FR=FR-ORG-005]", () => {
   it("offers a reader nothing to change", async () => {
     render(<UnitsScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={["unit.read"]} />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage Sales" }));
-    const rule = await screen.findByRole("checkbox", { name: /Require two-step verification/ });
-    expect((rule as HTMLInputElement).disabled).toBe(true);
-    for (const name of ["Create unit", "Rename", "Add member", "Send invitation", "Delete unit"]) {
-      expect(screen.queryByRole("button", { name })).toBeNull();
-    }
+    const absent = (names: string[]) => names.forEach((name) => expect(screen.queryByRole("button", { name })).toBeNull());
+    await screen.findByRole("tab", { name: "Members" });
+    absent(["New unit", "Add member", "Send invitation"]);
+    await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    absent(["Rename", "Delete unit"]);
+    await userEvent.click(screen.getByRole("tab", { name: "Security" }));
+    expect((screen.getByRole("checkbox", { name: /Require two-step verification/ }) as HTMLInputElement).disabled).toBe(true);
   });
 });
 
@@ -109,11 +113,13 @@ describe("groups [FR=FR-ORG-004]", () => {
   it("gives a role against the version read, never offers the owner role, and adds a member", async () => {
     const view = render(<GroupsScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={all} />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage Finance" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Roles" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: "Auditor" }));
     await screen.findByText("Roles saved.");
     expect(screen.queryByRole("checkbox", { name: "Owner" })).toBeNull();
     expect(calls[0]).toMatchObject({ method: "PUT", body: { ids: ["auditor"] }, ifMatch: '"r0"' });
-    await userEvent.selectOptions(screen.getByLabelText("Person to add"), "p1");
+    await userEvent.click(await screen.findByRole("tab", { name: "Members" }));
+    await userEvent.selectOptions(await screen.findByLabelText("Person to add"), "p1");
     await userEvent.click(screen.getByRole("button", { name: "Add member" }));
     await screen.findByText("Member added.");
     expect(calls[1]).toMatchObject({ method: "POST", body: { userId: "p1" } });
@@ -125,12 +131,14 @@ describe("moving and assigning [FR=FR-ORG-001, FR-ORG-004]", () => {
   it("moves a unit under another against the version read, and revokes an invitation it has sent", async () => {
     const view = render(<UnitsScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={all} />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage Sales" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Settings" }));
     await userEvent.selectOptions(await screen.findByLabelText("Move inside"), "u2");
     await userEvent.click(screen.getByRole("button", { name: "Move unit" }));
     await screen.findByText("Unit moved.");
     expect(calls[0]).toMatchObject({ method: "PATCH", body: { parentId: "u2" }, ifMatch: '"2"' });
 
-    await userEvent.type(screen.getByLabelText("Invite by email"), "a@x.example");
+    await userEvent.click(await screen.findByRole("tab", { name: "Members" }));
+    await userEvent.type(await screen.findByLabelText("Invite by email"), "a@x.example");
     await userEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     await userEvent.click(await screen.findByRole("button", { name: "Revoke invitation to a@x.example" }));
     await screen.findByText("Invitation revoked.");
@@ -142,10 +150,12 @@ describe("moving and assigning [FR=FR-ORG-001, FR-ORG-004]", () => {
   it("moves a group against the group's version and gives it an application against the assignments' version", async () => {
     const view = render(<GroupsScreen organizationId="t-1" getCsrfToken={() => "tok"} capabilities={all} />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage Finance" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Applications" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: "Orders" }));
     await screen.findByText("Applications saved.");
     expect(calls[0]).toMatchObject({ method: "PUT", body: { ids: ["a1"] }, ifMatch: '"a0"' });
-    await userEvent.selectOptions(screen.getByLabelText("Move inside"), "g2");
+    await userEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    await userEvent.selectOptions(await screen.findByLabelText("Move inside"), "g2");
     await userEvent.click(screen.getByRole("button", { name: "Move group" }));
     await screen.findByText("Group moved.");
     expect(calls[1]).toMatchObject({ method: "PATCH", body: { parentId: "g2" }, ifMatch: '"g7"' });

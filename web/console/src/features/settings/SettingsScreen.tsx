@@ -253,7 +253,7 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
 
   return (
     <section aria-labelledby="settings-heading" className="settings">
-      <h2 id="settings-heading">Organization settings</h2>
+      <h3 id="settings-heading">Organization settings</h3>
       {!canUpdate && <p>You can view these settings but not change them.</p>}
       <form onSubmit={(e) => void save(e)} noValidate>
         <fieldset disabled={!canUpdate}>

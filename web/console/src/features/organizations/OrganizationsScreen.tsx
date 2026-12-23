@@ -6,6 +6,8 @@ import { retryOnceOnCsrfInvalid, runWithStepUp } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CreateOrganization, ImportOrganization, OwnerInvitation, ReservedSlugs } from "./OrganizationAdmin.js";
 import { OrganizationSafeguards } from "./OrganizationSafeguards.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 import { SignOutEveryone } from "../settings/SignOutEveryone.js";
 import { TenantKeys } from "./TenantKeys.js";
@@ -54,6 +56,7 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
   const [keysOf, setKeysOf] = useState<Organization | null>(null);
   const [invitation, setInvitation] = useState<Organization | null>(null);
   const [tool, setTool] = useState<"import" | "slugs" | null>(null);
+  const [creating, setCreating] = useState(false);
   const [action, setAction] = useState<(typeof LIFECYCLE)[number] | null>(null);
   const [page, setPage] = useState<OrganizationsPage | null>(null);
   const [confirmOrganization, setConfirmOrganization] = useState<Organization | null>(null);
@@ -157,84 +160,141 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
     setCursor(last === "" || last === undefined ? null : last);
   };
 
+  const list = () => {
+    setKeysOf(null);
+    setSignOutOf(null);
+    setSecretsOf(null);
+    setInvitation(null);
+    setSafeguards(null);
+    setTool(null);
+    setCreating(false);
+  };
+  const about = keysOf ?? signOutOf ?? secretsOf ?? invitation ?? safeguards;
+  const title = about !== null ? about.name : creating ? "New organization" : tool === "import" ? "Import configuration" : tool === "slugs" ? "Reserved slugs" : null;
+
   return (
     <section aria-labelledby="organizations-heading">
-      <h2 id="organizations-heading">Organizations</h2>
+      {title !== null ? (
+        <PageHeader id="organizations-heading" title={title} back={{ label: "Organizations", onClick: list }} />
+      ) : (
+        <PageHeader
+          id="organizations-heading"
+          title="Organizations"
+          description="Each organization has its own people, applications and signing keys."
+          actions={
+            <>
+              {capabilities.includes("organization.config.import") && (
+                <button type="button" onClick={() => setTool("import")}>
+                  Import configuration
+                </button>
+              )}
+              {capabilities.includes("platform.reserved_slugs.manage") && (
+                <button type="button" onClick={() => setTool("slugs")}>
+                  Reserved slugs
+                </button>
+              )}
+              {capabilities.includes("organization.create") && (
+                <button type="button" className="primary" onClick={() => setCreating(true)}>
+                  New organization
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
       {alert}
-      <table>
-        <caption>Organizations in this platform</caption>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Hostname</th>
-            <th scope="col">Status</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {page.items.map((organization) => (
-            <tr key={organization.id}>
-              <td>{organization.name}</td>
-              <td>{organization.primaryHostname}</td>
-              <td>{organization.status}</td>
-              <td>
-                {capabilities.includes("platform.client_secret.rotate") && (
-                  <button type="button" aria-label={`Client secrets of ${organization.name}`} onClick={() => setSecretsOf(organization)}>
-                    Client secrets
-                  </button>
-                )}
-                {organization.slug !== "platform" && capabilities.includes("key.read_tenant") && (
-                  <button type="button" aria-label={`Keys of ${organization.name}`} onClick={() => setKeysOf(organization)}>
-                    Keys
-                  </button>
-                )}
-                {organization.slug !== "platform" && capabilities.includes("session.revoke_tenant") && (
-                  <button type="button" aria-label={`Sign out everyone in ${organization.name}`} onClick={() => setSignOutOf(organization)}>
-                    Sign out everyone
-                  </button>
-                )}
-                {organization.slug !== "platform" && capabilities.some((c) => c === "organization.legal_hold.manage" || c.startsWith("organization.owner_recovery.")) && (
-                  <button type="button" aria-label={`Hold and recovery for ${organization.name}`} onClick={() => setSafeguards(organization)}>
-                    Hold and recovery
-                  </button>
-                )}
-                {organization.slug !== "platform" &&
-                  LIFECYCLE.filter((l) => (l.from as readonly string[]).includes(organization.status) && capabilities.includes(l.permission)).map((l) => (
-                    <button
-                      key={l.verb}
-                      type="button"
-                      aria-label={`${l.label} ${organization.name}`}
-                      onClick={() => {
-                        setReason("");
-                        setAction(l);
-                        setConfirmOrganization(organization);
-                      }}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
-                {organization.slug !== "platform" && capabilities.includes("organization.create") && (
-                  <button type="button" aria-label={`Owner invitation for ${organization.name}`} onClick={() => setInvitation(organization)}>
-                    Owner invitation
-                  </button>
-                )}
-                {organization.status === "Active" && organization.slug !== "platform" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReason("");
-                      setAction(null);
-                      setConfirmOrganization(organization);
-                    }}
-                  >
-                    Suspend
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {title === null && (
+        <>
+          <table>
+            <caption className="sr-only">Organizations in this platform</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Hostname</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {page.items.map((organization) => (
+                <tr key={organization.id}>
+                  <td>{organization.name}</td>
+                  <td>{organization.primaryHostname}</td>
+                  <td>
+                    <StatusBadge status={organization.status} />
+                  </td>
+                  <td>
+                    {capabilities.includes("platform.client_secret.rotate") && (
+                      <button type="button" aria-label={`Client secrets of ${organization.name}`} onClick={() => setSecretsOf(organization)}>
+                        Client secrets
+                      </button>
+                    )}
+                    {organization.slug !== "platform" && capabilities.includes("key.read_tenant") && (
+                      <button type="button" aria-label={`Keys of ${organization.name}`} onClick={() => setKeysOf(organization)}>
+                        Keys
+                      </button>
+                    )}
+                    {organization.slug !== "platform" && capabilities.includes("session.revoke_tenant") && (
+                      <button type="button" aria-label={`Sign out everyone in ${organization.name}`} onClick={() => setSignOutOf(organization)}>
+                        Sign out everyone
+                      </button>
+                    )}
+                    {organization.slug !== "platform" && capabilities.some((c) => c === "organization.legal_hold.manage" || c.startsWith("organization.owner_recovery.")) && (
+                      <button type="button" aria-label={`Hold and recovery for ${organization.name}`} onClick={() => setSafeguards(organization)}>
+                        Hold and recovery
+                      </button>
+                    )}
+                    {organization.slug !== "platform" &&
+                      LIFECYCLE.filter((l) => (l.from as readonly string[]).includes(organization.status) && capabilities.includes(l.permission)).map((l) => (
+                        <button
+                          key={l.verb}
+                          type="button"
+                          aria-label={`${l.label} ${organization.name}`}
+                          onClick={() => {
+                            setReason("");
+                            setAction(l);
+                            setConfirmOrganization(organization);
+                          }}
+                        >
+                          {l.label}
+                        </button>
+                      ))}
+                    {organization.slug !== "platform" && capabilities.includes("organization.create") && (
+                      <button type="button" aria-label={`Owner invitation for ${organization.name}`} onClick={() => setInvitation(organization)}>
+                        Owner invitation
+                      </button>
+                    )}
+                    {organization.status === "Active" && organization.slug !== "platform" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReason("");
+                          setAction(null);
+                          setConfirmOrganization(organization);
+                        }}
+                      >
+                        Suspend
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <nav aria-label="Pagination">
+            {cursors.length > 0 && (
+              <button type="button" onClick={goToPrevious}>
+                Previous
+              </button>
+            )}
+            {page.nextCursor !== null && page.nextCursor !== undefined && (
+              <button type="button" onClick={goToNext}>
+                Next
+              </button>
+            )}
+          </nav>
+        </>
+      )}
       {confirmOrganization !== null && (
         <ConfirmDialog
           open={true}
@@ -252,31 +312,22 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
       {keysOf !== null && (
         <section aria-label={`Keys panel for ${keysOf.name}`}>
           <TenantKeys key={keysOf.id} organizationId={keysOf.id} organizationName={keysOf.name} canRevoke={capabilities.includes("key.revoke_tenant")} getCsrfToken={getCsrfToken} refreshSession={refreshSession} reauthenticate={reauthenticate} />
-          <button type="button" onClick={() => setKeysOf(null)}>
-            Close
-          </button>
         </section>
       )}
       {signOutOf !== null && (
         <section aria-label={`Sign out ${signOutOf.name}`}>
           <SignOutEveryone key={signOutOf.id} organizationId={signOutOf.id} organizationName={signOutOf.name} ownOrganization={false} getCsrfToken={getCsrfToken} refreshSession={refreshSession} reauthenticate={reauthenticate} />
-          <button type="button" onClick={() => setSignOutOf(null)}>
-            Close
-          </button>
         </section>
       )}
-      {secretsOf !== null && <SystemClientSecrets key={secretsOf.id} organization={secretsOf} {...shared} close={() => setSecretsOf(null)} />}
-      {invitation !== null && <OwnerInvitation key={invitation.id} organization={invitation} {...shared} close={() => setInvitation(null)} />}
-      {capabilities.includes("organization.create") && <CreateOrganization {...shared} created={() => void reload()} />}
-      {capabilities.includes("organization.config.import") && (
-        <button type="button" onClick={() => setTool("import")}>
-          Import configuration
-        </button>
-      )}
-      {capabilities.includes("platform.reserved_slugs.manage") && (
-        <button type="button" onClick={() => setTool("slugs")}>
-          Reserved slugs
-        </button>
+      {secretsOf !== null && <SystemClientSecrets key={secretsOf.id} organization={secretsOf} {...shared} close={list} />}
+      {invitation !== null && <OwnerInvitation key={invitation.id} organization={invitation} {...shared} close={list} />}
+      {creating && (
+        <CreateOrganization
+          {...shared}
+          created={() => {
+            void reload();
+          }}
+        />
       )}
       {tool === "import" && <ImportOrganization {...shared} created={() => void reload()} />}
       {tool === "slugs" && <ReservedSlugs {...shared} />}
@@ -288,21 +339,9 @@ export function OrganizationsScreen({ getCsrfToken, reauthenticate = defaultReau
           getCsrfToken={getCsrfToken}
           reauthenticate={reauthenticate}
           refreshSession={refreshSession}
-          close={() => setSafeguards(null)}
+          close={list}
         />
       )}
-      <nav aria-label="Pagination">
-        {cursors.length > 0 && (
-          <button type="button" onClick={goToPrevious}>
-            Previous
-          </button>
-        )}
-        {page.nextCursor !== null && page.nextCursor !== undefined && (
-          <button type="button" onClick={goToNext}>
-            Next
-          </button>
-        )}
-      </nav>
     </section>
   );
 }

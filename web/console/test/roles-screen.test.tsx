@@ -56,6 +56,7 @@ describe("roles [FR=FR-CON-004]", () => {
 
   it("creates a role from the permissions chosen", async () => {
     show();
+    await userEvent.click(await screen.findByRole("button", { name: "New role" }));
     await userEvent.type(await screen.findByLabelText("Role name"), "Reader");
     await userEvent.click(screen.getByRole("checkbox", { name: "audit.read" }));
     await userEvent.click(screen.getByRole("button", { name: "Create role" }));

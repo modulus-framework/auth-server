@@ -40,11 +40,14 @@ const show = (may = true) => render(<NotificationsScreen organizationId="t-1" ge
 describe("email [FR=FR-CON-004]", () => {
   it("saves the settings against the version read and passes axe", async () => {
     const view = show();
-    const host = await screen.findByDisplayValue("smtp.acme.example");
+    await screen.findByDisplayValue("smtp.acme.example");
+    await userEvent.click(await screen.findByRole("tab", { name: "Deliveries" }));
     expect(await screen.findByText("ab12")).toBeTruthy();
     expect((await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
-    await userEvent.clear(host);
-    await userEvent.type(host, "mail.acme.example");
+    await userEvent.click(screen.getByRole("tab", { name: "Mail server" }));
+    const again = screen.getByDisplayValue("smtp.acme.example");
+    await userEvent.clear(again);
+    await userEvent.type(again, "mail.acme.example");
     await userEvent.click(screen.getByRole("button", { name: "Save mail server" }));
     expect(await screen.findByText("Mail server saved.")).toBeTruthy();
     expect(calls[0]).toMatchObject({ ifMatch: '"2"', body: { host: "mail.acme.example", port: 587, passwordRef: settings.passwordRef } });
@@ -63,6 +66,7 @@ describe("email [FR=FR-CON-004]", () => {
 
   it("edits a template and shows the preview as text", async () => {
     const view = show();
+    await userEvent.click(await screen.findByRole("tab", { name: "Templates" }));
     await userEvent.click(await screen.findByRole("button", { name: "Open template" }));
     await screen.findByDisplayValue("<p>{{link}}</p>");
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));

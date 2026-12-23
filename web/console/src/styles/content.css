@@ -1,0 +1,372 @@
+h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0 0 1rem;
+}
+h3 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  margin: 0 0 0.25rem;
+}
+h4 {
+  font-weight: 650;
+  margin: 1.25rem 0 0.25rem;
+}
+p {
+  margin-block: 0.5rem;
+}
+.help,
+.description {
+  color: var(--muted);
+}
+code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+  background: var(--ground);
+  border-radius: 0.25rem;
+  padding: 0.0625rem 0.3125rem;
+  overflow-wrap: anywhere;
+}
+
+/* The head of a screen: where you are, what it is, and what can be done with all of it. */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-block-end: 1.25rem;
+}
+.page-header h2 {
+  margin: 0;
+}
+.page-header .description {
+  margin: 0.25rem 0 0;
+  max-inline-size: 40rem;
+}
+.page-header .actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.breadcrumb {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+}
+
+/* Cards: a panel of one subject. A table, a form, or a section of a screen. */
+.card,
+main form,
+main table,
+main section section,
+main .settings {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.card,
+main form,
+main section section,
+main .settings {
+  padding: 1.25rem 1.5rem;
+  margin-block-end: 1rem;
+}
+/* One card inside another is not drawn twice. */
+main .card section,
+main section.card {
+  margin-block-end: 0;
+}
+main .card section {
+  border: 0;
+  padding: 0;
+}
+.card form,
+.card table,
+main section section form,
+main form form {
+  border: 0;
+  border-radius: 0;
+  padding-inline: 0;
+  padding-block: 0;
+  margin-block-end: 0;
+}
+.card form + form,
+main section section form + form {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+  margin-block-start: 1rem;
+}
+/* Fields read top to bottom, at a width that suits them. */
+main form > label,
+main form > fieldset,
+main form > p {
+  max-inline-size: 32rem;
+}
+main form > button {
+  margin-block-start: 1rem;
+  margin-inline-end: 0.5rem;
+}
+fieldset {
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 0 0;
+}
+legend {
+  float: inline-start;
+  inline-size: 100%;
+  font-weight: 650;
+  padding: 0;
+}
+legend + * {
+  clear: both;
+}
+fieldset label {
+  margin-block: 0.5rem 0;
+}
+
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  inline-size: 100%;
+  margin-block-end: 1rem;
+  overflow: hidden;
+}
+caption {
+  caption-side: top;
+  text-align: start;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  padding-block-end: 0.375rem;
+}
+th,
+td {
+  text-align: start;
+  padding: 0.6875rem 1rem;
+  border-block-end: 1px solid var(--line);
+}
+tbody tr:last-child > td {
+  border-block-end: 0;
+}
+thead th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: #fafbfc;
+}
+tbody tr:hover {
+  background: #f7fafb;
+}
+td button {
+  padding: 0.1875rem 0.625rem;
+  min-block-size: 1.875rem;
+  margin-inline-end: 0.375rem;
+  font-size: 0.8125rem;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.nowrap {
+  white-space: nowrap;
+}
+
+main section ul {
+  list-style: none;
+  padding: 0;
+  margin-block: 0.5rem;
+}
+main section li {
+  padding-block: 0.625rem;
+  border-block-start: 1px solid var(--line);
+}
+main section li p {
+  margin-block: 0.125rem;
+  color: var(--muted);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block-end: 0.75rem;
+}
+.toolbar label {
+  margin: 0;
+  inline-size: min(20rem, 100%);
+}
+.empty {
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  padding: 2rem;
+  text-align: center;
+  color: var(--muted);
+}
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.0625rem 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background: var(--ground);
+  color: var(--muted);
+}
+.badge.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.badge.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.badge.bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+[role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-block-end: 1px solid var(--line);
+  margin-block-end: 1rem;
+}
+[role="tab"] {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  border-block-end: 2px solid transparent;
+  margin-block-end: -1px;
+}
+button[role="tab"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+[role="tab"][aria-selected="true"] {
+  color: var(--accent-strong);
+  border-block-end-color: var(--accent);
+}
+
+/* Messages */
+[role="alert"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #f0c8c3;
+  border-radius: var(--radius);
+  padding: 0.625rem 0.875rem;
+  margin-block: 0 1rem;
+}
+p[role="status"] {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border: 1px solid #bfe5d0;
+  border-radius: var(--radius);
+  padding: 0.625rem 0.875rem;
+  margin-block: 0 1rem;
+}
+
+.confirm-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(10 28 36 / 0.55);
+  z-index: 10;
+}
+.confirm-dialog {
+  position: fixed;
+  z-index: 11;
+  inset-block-start: 15vh;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: min(30rem, calc(100vw - 2rem));
+  max-block-size: 75vh;
+  overflow: auto;
+  padding: 1.5rem;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgb(10 28 36 / 0.35);
+}
+.confirm-dialog h2 {
+  font-size: 1.125rem;
+}
+.confirm-dialog p {
+  margin-block: 0.75rem;
+}
+.confirm-dialog input:not([type="checkbox"]),
+.confirm-dialog textarea {
+  display: block;
+  inline-size: 100%;
+}
+.confirm-dialog > div:last-child {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-block-start: 1.25rem;
+}
+.settings {
+  max-inline-size: 44rem;
+}
+.settings .help {
+  display: block;
+  font-size: 0.8125rem;
+}
+.settings input[type="number"] {
+  display: block;
+  inline-size: 8rem;
+  margin-block: 0.3125rem;
+}
+
+/* The first thing in a panel starts at its top edge. */
+.card > :first-child,
+.card > * > :first-child,
+main form > :first-child,
+main section section > :first-child {
+  margin-block-start: 0;
+}
+fieldset:first-child {
+  border-block-start: 0;
+  margin-block-start: 0;
+  padding-block-start: 0;
+}
+/* Settings: the panel is the card; the form inside it is not another. */
+main .settings form {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.settings .toggle {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.25rem;
+}
+.settings .toggle label {
+  margin: 0;
+}
+.settings .toggle .help {
+  grid-column: 2;
+}
+main section > h3 {
+  margin-block: 1.25rem 0.75rem;
+}
+
+/* A search over a list: fields side by side, the list below in view. */
+main form.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+main form.filters > * {
+  margin: 0;
+}
+main form.filters > button {
+  justify-self: start;
+}
+fieldset.card {
+  padding: 1.25rem 1.5rem;
+}
+/* A button that follows a panel is not against it. */
+main section > button {
+  margin-block-end: 1rem;
+}

@@ -5,6 +5,8 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
 import { ApplicationEditor } from "./ApplicationEditor.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 
@@ -48,6 +50,7 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [type, setType] = useState<(typeof TYPES)[number][0]>("web");
   const [redirects, setRedirects] = useState("");
@@ -124,6 +127,7 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
     if (typeof created.clientSecret === "string") setSecret({ name: created.application.name, clientId: created.application.clientId, value: created.clientSecret });
     setName("");
     setRedirects("");
+    setCreating(false);
     await load();
   }
 
@@ -148,11 +152,33 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
     if (credential?.secret !== undefined) setSecret({ name: application.name, clientId: application.clientId, value: credential.secret });
   }
 
+  const edited = editing === null ? undefined : items?.find((a) => a.id === editing);
+  const listed = !creating && editing === null;
+  const list = () => {
+    setCreating(false);
+    setEditing(null);
+  };
+
   return (
     <section aria-labelledby="applications-heading">
-      <h2 id="applications-heading">Applications</h2>
+      {listed ? (
+        <PageHeader
+          id="applications-heading"
+          title="Applications"
+          description="What signs people in through this organization, and how."
+          actions={
+            canCreate && (
+              <button type="button" className="primary" onClick={() => setCreating(true)}>
+                New application
+              </button>
+            )
+          }
+        />
+      ) : (
+        <PageHeader id="applications-heading" title={creating ? "New application" : (edited?.name ?? "Application")} back={{ label: "Applications", onClick: list }} />
+      )}
       {secret !== null && (
-        <div role="status">
+        <div role="status" className="card">
           <p>
             Client secret of <strong>{secret.name}</strong> (client ID <code>{secret.clientId}</code>). It is shown only now: copy it to a safe place.
           </p>
@@ -175,10 +201,10 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
         </div>
       )}
       {items === null && failure === null && <p aria-busy="true">Loading…</p>}
-      {items !== null && items.length === 0 && <p>No applications yet.</p>}
-      {items !== null && items.length > 0 && (
+      {listed && items !== null && items.length === 0 && <p className="empty">No applications yet.</p>}
+      {listed && items !== null && items.length > 0 && (
         <table>
-          <caption>Applications of this organization</caption>
+          <caption className="sr-only">Applications of this organization</caption>
           <thead>
             <tr>
               <th scope="col">Name</th>
@@ -198,7 +224,9 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
                 </td>
                 <td>{a.type}</td>
                 <td>{a.consentMode}</td>
-                <td>{a.status}</td>
+                <td>
+                  <StatusBadge status={a.status} />
+                </td>
                 <td>
                   {canUpdate && (
                     <button type="button" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a.id)}>
@@ -226,7 +254,7 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
           </tbody>
         </table>
       )}
-      {next !== null && (
+      {listed && next !== null && (
         <button type="button" onClick={() => void load(next)}>
           Show more
         </button>
@@ -246,12 +274,10 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
           reauthenticate={reauthenticate}
           refreshSession={refreshSession}
           saved={() => void load()}
-          close={() => setEditing(null)}
         />
       )}
-      {canCreate && (
+      {creating && (
         <form onSubmit={(e) => void register(e)}>
-          <h3>Register an application</h3>
           <label>
             Name
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
@@ -284,6 +310,9 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
           </label>
           <button type="submit" disabled={busy}>
             Register application
+          </button>
+          <button type="button" onClick={list}>
+            Cancel
           </button>
         </form>
       )}

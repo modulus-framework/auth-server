@@ -158,15 +158,17 @@ try {
   await page.getByRole("alertdialog").getByRole("button", { name: "Place hold" }).click();
   await page.getByText("Legal hold: browser check").waitFor();
   await snapshot("5a-safeguards");
-  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Organizations", exact: true }).click();
 
   step = "the owner creates an organization and reads the reserved slugs";
+  await page.getByRole("button", { name: "New organization", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Second");
   await page.getByLabel("Slug", { exact: true }).fill("second-browser");
   await page.getByLabel("Hostname", { exact: true }).fill("second-browser.auth.localhost");
   await page.getByLabel("First owner's email").fill("second-owner@mail.example");
   await page.getByRole("button", { name: "Create organization" }).click();
   await page.getByText("Organization requested").waitFor();
+  await page.getByRole("button", { name: "Organizations", exact: true }).click();
   await page.getByRole("button", { name: "Reserved slugs" }).click();
   await page.getByRole("button", { name: "Save reserved slugs" }).waitFor();
   await snapshot("5b-organization-admin");
@@ -341,15 +343,19 @@ try {
   // FR-CON-004: the users screen creates a user, invites them, and archives them with a reason.
   step = "the tenant owner creates and archives a user";
   await page.getByRole("link", { name: "Users" }).click();
+  await page.getByRole("button", { name: "New user", exact: true }).click();
   await page.getByLabel("Username").fill("clerk");
   await page.getByLabel("Email", { exact: true }).fill("clerk@mail.example");
   await page.getByRole("button", { name: "Create user" }).click();
   await page.getByText("User clerk created. The invitation is queued for delivery.").waitFor();
+  await page.getByRole("button", { name: "Users", exact: true }).click();
   await page.getByRole("button", { name: "Manage clerk" }).click();
+  await page.getByRole("tab", { name: "Roles" }).click();
   await page.getByRole("checkbox", { name: /auditor/i }).check();
   await page.getByRole("button", { name: "Save roles" }).click();
   await page.getByText("Roles saved.").waitFor();
   await snapshot("11b-user");
+  await page.getByRole("tab", { name: "Account" }).click();
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("textbox", { name: /to confirm/ }).fill("clerk");
   await page.getByRole("alertdialog").getByLabel("Reason").fill("browser check");
@@ -360,6 +366,7 @@ try {
   step = "the tenant owner registers an application";
   await page.getByRole("link", { name: "Applications" }).click();
   await page.getByRole("heading", { name: "Applications", exact: true }).waitFor();
+  await page.getByRole("button", { name: "New application", exact: true }).click();
   await page.getByLabel("Name").fill("Orders");
   await page.getByLabel("Redirect URIs (one per line)").fill("https://orders.example/cb");
   await page.getByRole("button", { name: "Register application" }).click();
@@ -370,6 +377,7 @@ try {
   await page.getByRole("button", { name: "Edit Orders" }).click();
   await page.getByRole("button", { name: "Save details" }).click();
   await page.getByText("Details saved.").waitFor();
+  await page.getByRole("tab", { name: "URLs" }).click();
   await page.getByRole("button", { name: "Save redirect URIs" }).click();
   await page.getByText("Redirect URIs saved.").waitFor();
   // FR-APP-003, AS-APP-06 (G-47): an origin typed into the editor is answered on the real token endpoint; one nobody lists is not.
@@ -383,14 +391,16 @@ try {
   assert.equal(allowed.headers()["access-control-allow-credentials"], undefined);
   assert.equal((await preflight("https://evil.example")).headers()["access-control-allow-origin"], undefined);
   // FR-APP-004: the "only assigned groups" switch is saved and read back when the editor is opened again.
+  await page.getByRole("tab", { name: "Access" }).click();
   await page.getByLabel(/Only members of its assigned groups/).click();
   await page.getByText("Assignment requirement saved.").waitFor();
-  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Applications", exact: true }).click();
   await page.getByRole("button", { name: "Edit Orders" }).click();
+  await page.getByRole("tab", { name: "Access" }).click();
   await page.getByLabel(/Only members of its assigned groups/).waitFor();
   assert.equal(await page.getByLabel(/Only members of its assigned groups/).isChecked(), true);
   await snapshot("11b-application-edit");
-  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Applications", exact: true }).click();
   await page.getByRole("button", { name: "Deactivate Orders" }).click();
   await page.getByRole("alertdialog").getByRole("textbox").fill("Orders");
   await page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }).click();
@@ -401,6 +411,7 @@ try {
   step = "the tenant owner creates, renames and deletes a resource";
   await page.getByRole("link", { name: "Resources" }).click();
   await page.getByRole("heading", { name: "Resources", exact: true }).waitFor();
+  await page.getByRole("button", { name: "New resource", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Orders API");
   await page.getByLabel("Identifier (cannot be changed later)").fill("https://orders.example");
   await page.getByLabel("Scopes (separated by spaces)").fill("orders.read");
@@ -420,6 +431,7 @@ try {
   step = "the tenant owner creates and deletes a role";
   await page.getByRole("link", { name: "Roles & permissions" }).click();
   await page.getByRole("heading", { name: "Roles", exact: true }).waitFor();
+  await page.getByRole("button", { name: "New role", exact: true }).click();
   await page.getByLabel("Role name").fill("Helpdesk");
   await page.getByRole("checkbox", { name: "user.read", exact: true }).check();
   await page.getByRole("button", { name: "Create role" }).click();
@@ -437,28 +449,35 @@ try {
     await page.getByRole("link", { name: link, exact: true }).click();
     await page.getByRole("heading", { name: link, exact: true }).waitFor();
     for (const name of ["Finance", "Payroll"]) {
+      await page.getByRole("button", { name: `New ${kind}` }).click();
       await page.getByLabel(`${Kind} name`).fill(name);
       await page.getByRole("button", { name: `Create ${kind}` }).click();
       await page.getByText(`${Kind} ${name} created.`).waitFor();
     }
+    await snapshot(`12b-${link.toLowerCase()}-list`);
     await page.getByRole("button", { name: "Manage Payroll" }).click();
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByLabel("Move inside").selectOption({ label: "Finance" });
     await page.getByRole("button", { name: `Move ${kind}` }).click();
     await page.getByText(`${Kind} moved.`).waitFor();
     if (kind === "unit") {
+      await page.getByRole("tab", { name: "Members" }).click();
       await page.getByLabel("Invite by email").fill("never-comes@mail.example");
       await page.getByRole("button", { name: "Send invitation" }).click();
       await page.getByRole("button", { name: "Revoke invitation to never-comes@mail.example" }).click();
       await page.getByText("Invitation revoked.").waitFor();
     } else {
+      await page.getByRole("tab", { name: "Applications" }).click();
       await page.getByRole("checkbox", { name: "Orders", exact: true }).click();
       await page.getByText("Applications saved.").waitFor();
     }
     await snapshot(`12b-${link.toLowerCase()}`);
-    // The one inside first.
+    // Back to the list, then the one inside first.
+    await page.getByRole("button", { name: link, exact: true }).click();
     for (const name of ["Payroll", "Finance"]) {
       await page.getByRole("button", { name: `Manage ${name}` }).click();
       await page.getByRole("heading", { name: `${Kind} ${name}`, exact: true }).waitFor();
+      await page.getByRole("tab", { name: "Settings" }).click();
       await page.getByRole("button", { name: `Delete ${kind}`, exact: true }).click();
       await page.getByRole("alertdialog").getByRole("textbox").fill(name);
       await page.getByRole("alertdialog").getByRole("button", { name: `Delete ${kind}` }).click();
@@ -469,6 +488,7 @@ try {
   // FR-CON-004: the email screen reads templates and shows deliveries.
   step = "the tenant owner opens a template";
   await page.getByRole("link", { name: "Email" }).click();
+  await page.getByRole("tab", { name: "Templates" }).click();
   await page.getByRole("button", { name: "Open template" }).click();
   await page.getByRole("button", { name: "Preview" }).click();
   await page.getByRole("region", { name: "Preview" }).waitFor();

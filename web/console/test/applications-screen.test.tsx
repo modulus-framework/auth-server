@@ -64,6 +64,7 @@ describe("applications [FR=FR-CON-004]", () => {
   it("registers an application and shows its secret once", async () => {
     show();
     await screen.findByText("orders-client");
+    await userEvent.click(screen.getByRole("button", { name: "New application" }));
     await userEvent.type(screen.getByLabelText("Name"), "New app");
     await userEvent.type(screen.getByLabelText("Redirect URIs (one per line)"), "https://new.example/cb\n\nhttps://new.example/two");
     await userEvent.click(screen.getByRole("button", { name: "Register application" }));
@@ -78,6 +79,7 @@ describe("applications [FR=FR-CON-004]", () => {
     server.use(http.post(base, () => HttpResponse.json({ status: 422, code: "application.redirect_uri_required", title: "A redirect URI is required.", correlationId: "corr-1" }, { status: 422 })));
     show();
     await screen.findByText("orders-client");
+    await userEvent.click(screen.getByRole("button", { name: "New application" }));
     await userEvent.type(screen.getByLabelText("Name"), "x");
     await userEvent.click(screen.getByRole("button", { name: "Register application" }));
     const alert = await screen.findByRole("alert");

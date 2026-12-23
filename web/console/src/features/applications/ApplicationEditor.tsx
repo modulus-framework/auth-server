@@ -4,6 +4,7 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { Tabs } from "../../ui/Tabs.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 
 export interface ApplicationEditorProps {
@@ -15,7 +16,6 @@ export interface ApplicationEditorProps {
   onSecret?: (value: string) => void;
   getCsrfToken: CsrfProvider;
   saved: () => void;
-  close: () => void;
   reauthenticate?: () => Promise<void>;
   refreshSession?: () => Promise<void>;
 }
@@ -26,7 +26,7 @@ async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-export function ApplicationEditor({ canAssign = false, canRotate = false, onSecret = () => undefined, organizationId, appId, getCsrfToken, saved, close, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationEditorProps): ReactNode {
+export function ApplicationEditor({ canAssign = false, canRotate = false, onSecret = () => undefined, organizationId, appId, getCsrfToken, saved, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationEditorProps): ReactNode {
   const client = useMemo(
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -138,137 +138,184 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
   type Consent = "implicit" | "required" | "explicit-every-time";
 
   return (
-    <section aria-labelledby="edit-application">
-      <h3 id="edit-application">Edit {form.name}</h3>
+    <>
       {alert}
       {notice !== null && <p role="status">{notice}</p>}
-      <form
-        onSubmit={submit(
-          () =>
-            void send(
-              () =>
-                client.PATCH("/admin/v1/organizations/{organizationId}/applications/{appId}", {
-                  params: { ...params, header: { "If-Match": etag } },
-                  body: { name: form.name, scopes: lines(form.scopes), firstParty: form.firstParty, consentMode: form.consentMode as Consent },
-                }),
-              "Details saved.",
-            ),
-        )}
-      >
-        <label>
-          Application name
-          <input value={form.name} required maxLength={100} onChange={(e) => set({ name: e.target.value })} />
-        </label>
-        <label>
-          Allowed scopes
-          <input value={form.scopes} onChange={(e) => set({ scopes: e.target.value })} />
-        </label>
-        <label>
-          Consent
-          <select value={form.consentMode} onChange={(e) => set({ consentMode: e.target.value })}>
-            <option value="implicit">implicit</option>
-            <option value="required">required</option>
-            <option value="explicit-every-time">explicit-every-time</option>
-          </select>
-        </label>
-        <label>
-          <input type="checkbox" checked={form.firstParty} onChange={(e) => set({ firstParty: e.target.checked })} />
-          Our own application
-        </label>
-        <button type="submit">Save details</button>
-      </form>
-      <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/redirect-uris", { params, body: { values: lines(form.redirects) } }), "Redirect URIs saved."))}>
-        <label>
-          Redirect URIs, one per line
-          <textarea rows={3} value={form.redirects} onChange={(e) => set({ redirects: e.target.value })} />
-        </label>
-        <button type="submit">Save redirect URIs</button>
-      </form>
-      <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/post-logout-uris", { params, body: { values: lines(form.postLogout) } }), "Post-logout URIs saved."))}>
-        <label>
-          Post-logout URIs, one per line
-          <textarea rows={3} value={form.postLogout} onChange={(e) => set({ postLogout: e.target.value })} />
-        </label>
-        <button type="submit">Save post-logout URIs</button>
-      </form>
-      <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/origins", { params, body: { values: lines(form.origins) } }), "Allowed origins saved."))}>
-        <label>
-          Allowed origins (CORS), one per line
-          <textarea rows={3} value={form.origins} placeholder="https://app.example.com" onChange={(e) => set({ origins: e.target.value })} />
-        </label>
-        <p className="help">
-          Browser applications on these origins may call discovery, keys, token, userinfo and revocation. Write each as scheme, host and port only, with no path or wildcard. The list is shared by every active application of this organization.
-        </p>
-        <button type="submit">Save allowed origins</button>
-      </form>
-      <form
-        onSubmit={submit(
-          () =>
-            void send(
-              () => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/backchannel-logout", { params, body: { uri: form.backchannel || null, sessionRequired: form.sessionRequired } }),
-              "Back-channel sign-out saved.",
-            ),
-        )}
-      >
-        <label>
-          Back-channel sign-out URL (empty to remove)
-          <input type="url" value={form.backchannel} onChange={(e) => set({ backchannel: e.target.value })} />
-        </label>
-        <label>
-          <input type="checkbox" checked={form.sessionRequired} onChange={(e) => set({ sessionRequired: e.target.checked })} />
-          The application needs the session id
-        </label>
-        <button type="submit">Save back-channel sign-out</button>
-      </form>
-      <label>
-        <input
-          type="checkbox"
-          checked={form.mfa}
-          onChange={(e) => {
-            const required = e.target.checked;
-            void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy", { params, body: { required } }), "MFA requirement saved.").then((r) => r && set({ mfa: required }));
-          }}
-        />
-        Require multi-factor authentication
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={form.assignment}
-          disabled={!canAssign}
-          onChange={(e) => {
-            const required = e.target.checked;
-            void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/assignment-policy", { params, body: { required } }), "Assignment requirement saved.").then((r) => r && set({ assignment: required }));
-          }}
-        />
-        Only members of its assigned groups may sign in (assign groups on the Groups screen)
-      </label>
-      {credentials.length > 0 && (
-        <>
-          <h4>Credentials</h4>
-          <ul>
-            {credentials.map((c) => {
-              const when = c.createdAt.slice(0, 10);
-              return (
-                <li key={c.id}>
-                  {c.kind}, {c.state}, created {when}
-                  {c.expiresAt ? `, ends ${c.expiresAt.slice(0, 10)}` : ""}{" "}
-                  {canRotate && c.state === "Active" && (
-                    <button type="button" aria-label={`Rotate credential created ${when}`} onClick={() => void rotateCredential(c.id)}>
-                      Rotate
-                    </button>
+      <Tabs
+        label="Application"
+        tabs={[
+          {
+            id: "general",
+            label: "General",
+            content: (
+              <div className="card">
+                <form
+                  onSubmit={submit(
+                    () =>
+                      void send(
+                        () =>
+                          client.PATCH("/admin/v1/organizations/{organizationId}/applications/{appId}", {
+                            params: { ...params, header: { "If-Match": etag } },
+                            body: { name: form.name, scopes: lines(form.scopes), firstParty: form.firstParty, consentMode: form.consentMode as Consent },
+                          }),
+                        "Details saved.",
+                      ),
                   )}
-                  {canRotate && (c.state === "Active" || c.state === "Expiring") && (
-                    <button type="button" aria-label={`Revoke credential created ${when}`} onClick={() => setRevoking(c.id)}>
-                      Revoke
-                    </button>
+                >
+                  <label>
+                    Application name
+                    <input value={form.name} required maxLength={100} onChange={(e) => set({ name: e.target.value })} />
+                  </label>
+                  <label>
+                    Allowed scopes
+                    <input value={form.scopes} onChange={(e) => set({ scopes: e.target.value })} />
+                  </label>
+                  <label>
+                    Consent
+                    <select value={form.consentMode} onChange={(e) => set({ consentMode: e.target.value })}>
+                      <option value="implicit">implicit</option>
+                      <option value="required">required</option>
+                      <option value="explicit-every-time">explicit-every-time</option>
+                    </select>
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={form.firstParty} onChange={(e) => set({ firstParty: e.target.checked })} />
+                    Our own application
+                  </label>
+                  <button type="submit">Save details</button>
+                </form>
+              </div>
+            ),
+          },
+          {
+            id: "access",
+            label: "Access",
+            content: (
+              <div className="card">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={form.mfa}
+                    onChange={(e) => {
+                      const required = e.target.checked;
+                      void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy", { params, body: { required } }), "MFA requirement saved.").then((r) => r && set({ mfa: required }));
+                    }}
+                  />
+                  Require multi-factor authentication
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={form.assignment}
+                    disabled={!canAssign}
+                    onChange={(e) => {
+                      const required = e.target.checked;
+                      void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/assignment-policy", { params, body: { required } }), "Assignment requirement saved.").then((r) => r && set({ assignment: required }));
+                    }}
+                  />
+                  Only members of its assigned groups may sign in (assign groups on the Groups screen)
+                </label>
+              </div>
+            ),
+          },
+          {
+            id: "urls",
+            label: "URLs",
+            content: (
+              <div className="card">
+                <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/redirect-uris", { params, body: { values: lines(form.redirects) } }), "Redirect URIs saved."))}>
+                  <label>
+                    Redirect URIs, one per line
+                    <textarea rows={3} value={form.redirects} onChange={(e) => set({ redirects: e.target.value })} />
+                  </label>
+                  <button type="submit">Save redirect URIs</button>
+                </form>
+                <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/post-logout-uris", { params, body: { values: lines(form.postLogout) } }), "Post-logout URIs saved."))}>
+                  <label>
+                    Post-logout URIs, one per line
+                    <textarea rows={3} value={form.postLogout} onChange={(e) => set({ postLogout: e.target.value })} />
+                  </label>
+                  <button type="submit">Save post-logout URIs</button>
+                </form>
+                <form onSubmit={submit(() => void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/origins", { params, body: { values: lines(form.origins) } }), "Allowed origins saved."))}>
+                  <label>
+                    Allowed origins (CORS), one per line
+                    <textarea rows={3} value={form.origins} placeholder="https://app.example.com" onChange={(e) => set({ origins: e.target.value })} />
+                  </label>
+                  <p className="help">
+                    Browser applications on these origins may call discovery, keys, token, userinfo and revocation. Write each as scheme, host and port only, with no path or wildcard. The list is shared by every active application of this organization.
+                  </p>
+                  <button type="submit">Save allowed origins</button>
+                </form>
+              </div>
+            ),
+          },
+          {
+            id: "signout",
+            label: "Sign-out",
+            content: (
+              <div className="card">
+                <form
+                  onSubmit={submit(
+                    () =>
+                      void send(
+                        () => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/backchannel-logout", { params, body: { uri: form.backchannel || null, sessionRequired: form.sessionRequired } }),
+                        "Back-channel sign-out saved.",
+                      ),
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+                >
+                  <label>
+                    Back-channel sign-out URL (empty to remove)
+                    <input type="url" value={form.backchannel} onChange={(e) => set({ backchannel: e.target.value })} />
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={form.sessionRequired} onChange={(e) => set({ sessionRequired: e.target.checked })} />
+                    The application needs the session id
+                  </label>
+                  <button type="submit">Save back-channel sign-out</button>
+                </form>
+              </div>
+            ),
+          },
+          ...(credentials.length > 0
+            ? [
+                {
+                  id: "credentials",
+                  label: "Credentials",
+                  content: (
+                    <section className="card" aria-label="Credentials">
+                      {credentials.length > 0 && (
+                        <>
+                          <ul>
+                            {credentials.map((c) => {
+                              const when = c.createdAt.slice(0, 10);
+                              return (
+                                <li key={c.id}>
+                                  {c.kind}, {c.state}, created {when}
+                                  {c.expiresAt ? `, ends ${c.expiresAt.slice(0, 10)}` : ""}{" "}
+                                  {canRotate && c.state === "Active" && (
+                                    <button type="button" aria-label={`Rotate credential created ${when}`} onClick={() => void rotateCredential(c.id)}>
+                                      Rotate
+                                    </button>
+                                  )}
+                                  {canRotate && (c.state === "Active" || c.state === "Expiring") && (
+                                    <button type="button" aria-label={`Revoke credential created ${when}`} onClick={() => setRevoking(c.id)}>
+                                      Revoke
+                                    </button>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </>
+                      )}
+                    </section>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
       {revoking !== null && (
         <ConfirmDialog
           open
@@ -284,9 +331,6 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
           }}
         />
       )}
-      <button type="button" onClick={close}>
-        Close
-      </button>
-    </section>
+    </>
   );
 }

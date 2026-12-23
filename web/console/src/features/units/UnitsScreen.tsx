@@ -3,6 +3,9 @@ import { createAdminUnitsClient, createAdminUsersClient, type CsrfProvider, type
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
+import { Tabs } from "../../ui/Tabs.js";
 import { MoveForm } from "../../ui/MoveForm.js";
 import { PeopleList } from "../../ui/PeopleList.js";
 import { readAll, signInAgain, subtree, treeOrder, useAdminChange, type Person } from "../../lib/useAdminChange.js";
@@ -41,6 +44,8 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("member");
   const [deleting, setDeleting] = useState<Unit | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState("");
   // Invitations sent since the screen was opened. The server keeps no address and has no list of them, so only these can be revoked here.
   const [sent, setSent] = useState<{ id: string; unitId: string; email: string }[]>([]);
 
@@ -100,6 +105,7 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
     if (await change(() => client.POST("/admin/v1/organizations/{organizationId}/units", { params: { path: { organizationId }, header: { "Idempotency-Key": key } }, body }), `Unit ${name} created.`)) {
       setName("");
       setParent("");
+      setCreating(false);
       await load();
     }
   }
@@ -152,41 +158,79 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
 
   const rows = useMemo(() => treeOrder(units ?? []), [units]);
 
+  const shown = rows.filter(({ item }) => item.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  const list = () => {
+    setSelected(null);
+    setCreating(false);
+  };
+
   return (
     <section aria-labelledby="units-heading">
-      <h2 id="units-heading">Units</h2>
+      {creating ? (
+        <PageHeader id="units-heading" title="New unit" back={{ label: "Units", onClick: list }} />
+      ) : selected !== null ? (
+        <PageHeader id="units-heading" title={`Unit ${selected.unit.name}`} back={{ label: "Units", onClick: list }} actions={<StatusBadge status={selected.unit.status} />} />
+      ) : (
+        <PageHeader
+          id="units-heading"
+          title="Units"
+          description="The parts of your organization. A unit has members, its own administrators and may require two-step verification."
+          actions={
+            can("unit.create") && (
+              <button type="button" className="primary" onClick={() => setCreating(true)}>
+                New unit
+              </button>
+            )
+          }
+        />
+      )}
       {messages}
       {units === null && <p aria-busy="true">Loading…</p>}
-      {units !== null && (
-        <table>
-          <caption>Units of this organization</caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Status</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ item, level }) => (
-              <tr key={item.id}>
-                <td>
-                  <span style={{ paddingInlineStart: `${level * 1.5}rem` }}>{item.name}</span>
-                </td>
-                <td>{item.status}</td>
-                <td>
-                  <button type="button" aria-label={`Manage ${item.name}`} onClick={() => void open(item.id)}>
-                    Manage
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {units !== null && !creating && selected === null && (
+        <>
+          {units.length === 0 ? (
+            <p className="empty">No units yet.</p>
+          ) : (
+            <>
+              <div className="toolbar">
+                <label>
+                  Filter units
+                  <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                </label>
+              </div>
+              <table>
+                <caption className="sr-only">Units of this organization</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map(({ item, level }) => (
+                    <tr key={item.id}>
+                      <td>
+                        <span style={{ paddingInlineStart: `${level * 1.5}rem` }}>{item.name}</span>
+                      </td>
+                      <td>
+                        <StatusBadge status={item.status} />
+                      </td>
+                      <td>
+                        <button type="button" aria-label={`Manage ${item.name}`} onClick={() => void open(item.id)}>
+                          Manage
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </>
       )}
-      {units !== null && can("unit.create") && (
+      {units !== null && creating && (
         <form onSubmit={(e) => void create(e)}>
-          <h3>Create a unit</h3>
           <label>
             Unit name
             <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="off" />
@@ -205,127 +249,157 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
           <button type="submit" disabled={busy}>
             Create unit
           </button>
+          <button type="button" onClick={list}>
+            Cancel
+          </button>
         </form>
       )}
-      {selected !== null && (
-        <section aria-labelledby="unit-heading">
-          <h3 id="unit-heading">Unit {selected.unit.name}</h3>
-          {can("unit.update") && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void patch({ name: newName }, "Unit renamed.");
-              }}
-            >
-              <label>
-                New name
-                <input value={newName} onChange={(e) => setNewName(e.target.value)} required autoComplete="off" />
-              </label>
-              <button type="submit" disabled={busy}>
-                Rename
-              </button>
-              <button type="button" disabled={busy} onClick={() => void patch({ status: selected.unit.status === "Active" ? "Disabled" : "Active" }, "Status changed.")}>
-                {selected.unit.status === "Active" ? "Disable unit" : "Enable unit"}
-              </button>
-            </form>
-          )}
-          {can("unit.update") && (
-            <MoveForm
-              key={`${selected.unit.id}-${selected.etag}`}
-              places={rows.filter(({ item }) => !subtree(units ?? [], selected.unit.id).has(item.id)).map(({ item }) => item)}
-              parentId={selected.unit.parentId}
-              submitLabel="Move unit"
-              busy={busy}
-              onMove={(parentId) => void patch({ parentId }, "Unit moved.")}
-            />
-          )}
-          <label>
-            <input
-              type="checkbox"
-              checked={selected.mfaRequired}
-              disabled={busy || !can("unit.policy.manage")}
-              onChange={(e) => {
-                const mfaRequired = e.target.checked;
-                const unitId = selected.unit.id;
-                void change(
-                  () => client.PUT("/admin/v1/organizations/{organizationId}/units/{unitId}/policy", { params: { path: { organizationId, unitId } }, body: { mfaRequired } }),
-                  "Policy saved.",
-                ).then(() => open(unitId));
-              }}
-            />
-            Require two-step verification of members, including those of units below
-          </label>
-          <PeopleList
-            caption={`Members of ${selected.unit.name}`}
-            members={selected.members}
-            people={people}
-            canManage={can("unit.member.manage")}
-            busy={busy}
-            roles={["member", "unit-admin"]}
-            onAdd={async (userId, role) => {
-              const unitId = selected.unit.id;
-              const key = crypto.randomUUID();
-              const ok = await change(
-                () => client.POST("/admin/v1/organizations/{organizationId}/units/{unitId}/members", { params: { path: { organizationId, unitId }, header: { "Idempotency-Key": key } }, body: { userId, role } }),
-                "Member added.",
-              );
-              if (ok) await open(unitId);
-              return ok;
-            }}
-            onRemove={(userId) => {
-              const unitId = selected.unit.id;
-              void change(
-                () => client.DELETE("/admin/v1/organizations/{organizationId}/units/{unitId}/members", { params: { path: { organizationId, unitId }, query: { userId } } }),
-                "Member removed.",
-              ).then(() => open(unitId));
-            }}
-          />
-          {can("unit.member.manage") && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void invite(selected.unit.id);
-              }}
-            >
-              <label>
-                Invite by email
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />
-              </label>
-              <label>
-                Invite as
-                <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
-                  <option value="member">member</option>
-                  <option value="unit-admin">unit-admin</option>
-                </select>
-              </label>
-              <button type="submit" disabled={busy}>
-                Send invitation
-              </button>
-            </form>
-          )}
-          {can("unit.member.manage") && sent.some((i) => i.unitId === selected.unit.id) && (
-            <>
-              <h4>Invitations sent just now</h4>
-              <ul>
-                {sent
-                  .filter((i) => i.unitId === selected.unit.id)
-                  .map((i) => (
-                    <li key={i.id}>
-                      {i.email}{" "}
-                      <button type="button" disabled={busy} aria-label={`Revoke invitation to ${i.email}`} onClick={() => void revoke(i.unitId, i.id)}>
-                        Revoke
+      {!creating && selected !== null && (
+        <Tabs
+          key={selected.unit.id}
+          label="Unit"
+          tabs={[
+            {
+              id: "members",
+              label: "Members",
+              content: (
+                <div className="card">
+                  <PeopleList
+                    caption={`Members of ${selected.unit.name}`}
+                    members={selected.members}
+                    people={people}
+                    canManage={can("unit.member.manage")}
+                    busy={busy}
+                    roles={["member", "unit-admin"]}
+                    onAdd={async (userId, role) => {
+                      const unitId = selected.unit.id;
+                      const key = crypto.randomUUID();
+                      const ok = await change(
+                        () => client.POST("/admin/v1/organizations/{organizationId}/units/{unitId}/members", { params: { path: { organizationId, unitId }, header: { "Idempotency-Key": key } }, body: { userId, role } }),
+                        "Member added.",
+                      );
+                      if (ok) await open(unitId);
+                      return ok;
+                    }}
+                    onRemove={(userId) => {
+                      const unitId = selected.unit.id;
+                      void change(
+                        () => client.DELETE("/admin/v1/organizations/{organizationId}/units/{unitId}/members", { params: { path: { organizationId, unitId }, query: { userId } } }),
+                        "Member removed.",
+                      ).then(() => open(unitId));
+                    }}
+                  />
+                  {can("unit.member.manage") && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void invite(selected.unit.id);
+                      }}
+                    >
+                      <label>
+                        Invite by email
+                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />
+                      </label>
+                      <label>
+                        Invite as
+                        <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+                          <option value="member">member</option>
+                          <option value="unit-admin">unit-admin</option>
+                        </select>
+                      </label>
+                      <button type="submit" disabled={busy}>
+                        Send invitation
                       </button>
-                    </li>
-                  ))}
-              </ul>
-            </>
-          )}
-          {can("unit.delete") && (
-            <button type="button" disabled={busy} onClick={() => setDeleting(selected.unit)}>
-              Delete unit
-            </button>
-          )}
-        </section>
+                    </form>
+                  )}
+                  {can("unit.member.manage") && sent.some((i) => i.unitId === selected.unit.id) && (
+                    <>
+                      <h3>Invitations sent just now</h3>
+                      <ul>
+                        {sent
+                          .filter((i) => i.unitId === selected.unit.id)
+                          .map((i) => (
+                            <li key={i.id}>
+                              {i.email}{" "}
+                              <button type="button" disabled={busy} aria-label={`Revoke invitation to ${i.email}`} onClick={() => void revoke(i.unitId, i.id)}>
+                                Revoke
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              ),
+            },
+            {
+              id: "security",
+              label: "Security",
+              content: (
+                <div className="card">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selected.mfaRequired}
+                      disabled={busy || !can("unit.policy.manage")}
+                      onChange={(e) => {
+                        const mfaRequired = e.target.checked;
+                        const unitId = selected.unit.id;
+                        void change(
+                          () => client.PUT("/admin/v1/organizations/{organizationId}/units/{unitId}/policy", { params: { path: { organizationId, unitId } }, body: { mfaRequired } }),
+                          "Policy saved.",
+                        ).then(() => open(unitId));
+                      }}
+                    />
+                    Require two-step verification of members, including those of units below
+                  </label>
+                </div>
+              ),
+            },
+            {
+              id: "settings",
+              label: "Settings",
+              content: (
+                <div className="card">
+                  {can("unit.update") && (
+                    <>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void patch({ name: newName }, "Unit renamed.");
+                        }}
+                      >
+                        <label>
+                          New name
+                          <input value={newName} onChange={(e) => setNewName(e.target.value)} required autoComplete="off" />
+                        </label>
+                        <button type="submit" disabled={busy}>
+                          Rename
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => void patch({ status: selected.unit.status === "Active" ? "Disabled" : "Active" }, "Status changed.")}>
+                          {selected.unit.status === "Active" ? "Disable unit" : "Enable unit"}
+                        </button>
+                      </form>
+                      <MoveForm
+                        key={`${selected.unit.id}-${selected.etag}`}
+                        places={rows.filter(({ item }) => !subtree(units ?? [], selected.unit.id).has(item.id)).map(({ item }) => item)}
+                        parentId={selected.unit.parentId}
+                        submitLabel="Move unit"
+                        busy={busy}
+                        onMove={(parentId) => void patch({ parentId }, "Unit moved.")}
+                      />
+                    </>
+                  )}
+                  {can("unit.delete") && (
+                    <button type="button" className="danger" disabled={busy} onClick={() => setDeleting(selected.unit)}>
+                      Delete unit
+                    </button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       )}
       {deleting !== null && (
         <ConfirmDialog

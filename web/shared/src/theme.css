@@ -1,4 +1,4 @@
-/* One look for the Identity Console and the Account Portal; the server-rendered sign-in pages use the same colours (AuthFlowsEndpoints.Page).
+/* The Account Portal's look; the server-rendered sign-in pages use the same colours (AuthFlowsEndpoints.Page).
    Plain CSS from the app's own origin, so it runs under style-src 'self'. Logical properties keep it RTL-ready (NFR-I18N-001). */
 :root {
   --ink: #101828;
@@ -285,42 +285,6 @@ p[role="status"] {
   white-space: nowrap;
 }
 
-/* Identity Console: dark side navigation with groups, like other administration consoles. The Account Portal has no .brand and keeps the light one. */
-#root > nav:has(.brand) {
-  grid-column: 1;
-  grid-row: 1 / -1;
-  background: var(--side);
-  border: 0;
-  color: var(--side-ink);
-}
-#root:has(> nav .brand) > .organization-banner,
-#root:has(> nav .brand) > main {
-  grid-column: 2;
-}
-#root > nav .brand {
-  margin: 0 0.75rem 1rem;
-  font-size: 1.0625rem;
-  font-weight: 700;
-  color: #fff;
-}
-#root > nav .nav-group {
-  margin: 1.25rem 0.75rem 0.25rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--side-muted);
-}
-#root > nav:has(.brand) a {
-  color: var(--side-ink);
-}
-#root > nav:has(.brand) a:hover {
-  background: var(--side-hover);
-}
-#root > nav:has(.brand) li[aria-current="page"] a {
-  background: var(--accent);
-  color: #fff;
-}
 #root > main > * {
   max-inline-size: 78rem;
 }
@@ -384,9 +348,4 @@ main form label > textarea {
 }
 main form > button {
   justify-self: start;
-}
-@media (max-width: 44rem) {
-  #root > nav:has(.brand) ul {
-    flex-direction: row;
-  }
 }

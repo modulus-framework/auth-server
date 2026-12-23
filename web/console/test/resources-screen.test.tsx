@@ -63,6 +63,7 @@ describe("resources [FR=FR-CON-004] [AS=AS-APP-22]", () => {
   it("creates a resource with its scopes and introspection client", async () => {
     show();
     await screen.findByText("https://billing.example");
+    await userEvent.click(await screen.findByRole("button", { name: "New resource" }));
     await userEvent.type(screen.getByLabelText("Name"), "Orders");
     await userEvent.type(screen.getByLabelText("Identifier (cannot be changed later)"), "https://orders.example");
     await userEvent.type(screen.getByLabelText("Scopes (separated by spaces)"), "orders.read  orders.write");
@@ -103,6 +104,7 @@ describe("resources [FR=FR-CON-004] [AS=AS-APP-22]", () => {
     server.use(http.post(base, () => problem(409, "resource.scope_taken", "A scope belongs to at most one resource; another resource owns one of these.")));
     show();
     await screen.findByText("https://billing.example");
+    await userEvent.click(await screen.findByRole("button", { name: "New resource" }));
     await userEvent.type(screen.getByLabelText("Name"), "x");
     await userEvent.type(screen.getByLabelText("Identifier (cannot be changed later)"), "https://x.example");
     await userEvent.click(screen.getByRole("button", { name: "Create resource" }));
@@ -135,6 +137,7 @@ describe("resources [FR=FR-CON-004] [AS=AS-APP-22]", () => {
     const reauthenticate = vi.fn(async () => undefined);
     show({ reauthenticate });
     await screen.findByText("https://billing.example");
+    await userEvent.click(await screen.findByRole("button", { name: "New resource" }));
     await userEvent.type(screen.getByLabelText("Name"), "x");
     await userEvent.type(screen.getByLabelText("Identifier (cannot be changed later)"), "https://x.example");
     await userEvent.click(screen.getByRole("button", { name: "Create resource" }));

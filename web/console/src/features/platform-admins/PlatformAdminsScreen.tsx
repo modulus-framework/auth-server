@@ -6,6 +6,8 @@ import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@sy
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
+import { PageHeader } from "../../ui/PageHeader.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
 
 export interface PlatformAdminsScreenProps {
   getCsrfToken: CsrfProvider;
@@ -34,6 +36,7 @@ export function PlatformAdminsScreen({ getCsrfToken, canManage, reauthenticate =
   const [role, setRole] = useState<(typeof ROLES)[number]>("platform-admin");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [changing, setChanging] = useState<Change | null>(null);
 
   const fail = (error: unknown, status: number): void => {
@@ -87,7 +90,10 @@ export function PlatformAdminsScreen({ getCsrfToken, canManage, reauthenticate =
     const key = crypto.randomUUID();
     const body = { email, role };
     const done = await change(() => clients.platform.POST("/admin/v1/platform/admins", { params: { header: { "Idempotency-Key": key } }, body }), `Invitation for ${email} requested.`);
-    if (done) setEmail("");
+    if (done) {
+      setEmail("");
+      setInviting(false);
+    }
   }
 
   async function apply({ admin, role: newRole, status }: Change): Promise<void> {
@@ -108,7 +114,23 @@ export function PlatformAdminsScreen({ getCsrfToken, canManage, reauthenticate =
 
   return (
     <section aria-labelledby="platform-admins-heading">
-      <h2 id="platform-admins-heading">Platform administrators</h2>
+      {inviting ? (
+        <PageHeader id="platform-admins-heading" title="Invite an administrator" back={{ label: "Platform administrators", onClick: () => setInviting(false) }} />
+      ) : (
+        <PageHeader
+          id="platform-admins-heading"
+          title="Platform administrators"
+          description="The people who run the platform and its organizations."
+          actions={
+            canManage &&
+            admins !== null && (
+              <button type="button" className="primary" onClick={() => setInviting(true)}>
+                New administrator
+              </button>
+            )
+          }
+        />
+      )}
       {notice !== null && <p role="status">{notice}</p>}
       {failure !== null && (
         <div role="alert">
@@ -121,9 +143,9 @@ export function PlatformAdminsScreen({ getCsrfToken, canManage, reauthenticate =
         </div>
       )}
       {admins === null && failure === null && <p aria-busy="true">Loading…</p>}
-      {admins !== null && (
+      {!inviting && admins !== null && (
         <table>
-          <caption>People who administer the platform</caption>
+          <caption className="sr-only">People who administer the platform</caption>
           <thead>
             <tr>
               <th scope="col">Email</th>
@@ -149,7 +171,9 @@ export function PlatformAdminsScreen({ getCsrfToken, canManage, reauthenticate =
                     a.role
                   )}
                 </td>
-                <td>{a.status}</td>
+                <td>
+                  <StatusBadge status={a.status} />
+                </td>
                 <td>
                   {canManage && a.status === "Invited" && (
                     <button
@@ -172,9 +196,8 @@ export function PlatformAdminsScreen({ getCsrfToken, canManage, reauthenticate =
           </tbody>
         </table>
       )}
-      {canManage && admins !== null && (
+      {inviting && (
         <form onSubmit={submit}>
-          <h3>Invite an administrator</h3>
           <label>
             Email
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />

@@ -1,0 +1,173 @@
+/* Bar across the top, navigation at the side, the screen beside it. */
+#root {
+  display: grid;
+  grid-template-columns: 15.5rem minmax(0, 1fr);
+  grid-template-rows: var(--bar-height) 1fr;
+  min-block-size: 100vh;
+}
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding-inline: 1.25rem;
+  background: var(--bar);
+  color: var(--bar-ink);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+}
+.topbar p {
+  margin: 0;
+}
+.topbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: 13rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.brand svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  fill: #5fc4d6;
+}
+.brand .brand-key {
+  fill: var(--bar);
+}
+.org-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--bar-muted);
+}
+.org-chip strong {
+  color: #fff;
+}
+.org-chip .monogram {
+  display: grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: var(--radius);
+  background: #5fc4d6;
+  color: var(--bar);
+  font-weight: 800;
+}
+/* The platform organization governs the others: it is marked so that nobody mistakes where they are. */
+.org-chip.platform .monogram {
+  background: var(--platform);
+}
+.topbar .account {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.topbar a {
+  color: #fff;
+  border: 1px solid #4a6773;
+  border-radius: var(--radius);
+  padding: 0.25rem 0.75rem;
+  text-decoration: none;
+}
+.topbar a:hover {
+  background: #1c3d4a;
+}
+.topbar :focus-visible {
+  outline-color: #5fc4d6;
+}
+
+.sidebar {
+  background: var(--surface);
+  border-inline-end: 1px solid var(--line);
+  padding: 0.5rem 0.75rem 2rem;
+}
+.sidebar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sidebar .nav-group {
+  margin: 1.125rem 0.625rem 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.sidebar a {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.sidebar a:hover {
+  background: var(--ground);
+}
+.sidebar li[aria-current="page"] a {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+[dir="rtl"] .sidebar li[aria-current="page"] a {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+.nav-icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#root > main {
+  min-inline-size: 0;
+  padding: 1.5rem 2rem 3rem;
+}
+#root > main > * {
+  max-inline-size: 72rem;
+}
+/* Loading, error and redirect states have no shell. */
+#root > p,
+#root > div[role="alert"] {
+  grid-column: 1 / -1;
+  margin: 2rem;
+}
+
+@media (max-width: 52rem) {
+  #root {
+    display: block;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    block-size: auto;
+    padding-block: 0.5rem;
+    gap: 0.5rem 1rem;
+    position: static;
+  }
+  .topbar .brand {
+    inline-size: auto;
+  }
+  .topbar .who {
+    display: none;
+  }
+  .sidebar {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+    padding-block-end: 0.75rem;
+  }
+  .sidebar ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  #root > main {
+    padding: 1rem;
+  }
+}

@@ -9,6 +9,7 @@ import { ApplicationEditor } from "../src/features/applications/ApplicationEdito
 
 const root = "*/bff/api/organizations/t/applications/a1";
 const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false };
+const tab = async (name: string) => userEvent.click(await screen.findByRole("tab", { name }));
 const calls: { path: string; body: unknown; ifMatch: string | null }[] = [];
 const record = async ({ request }: { request: Request }) => {
   calls.push({ path: new URL(request.url).pathname.split("/a1")[1]!, body: await request.json(), ifMatch: request.headers.get("if-match") });
@@ -39,16 +40,19 @@ afterAll(() => server.close());
 
 describe("editing an application [FR=FR-CON-004]", () => {
   it("saves each part to its own endpoint and passes axe", async () => {
-    const view = render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
+    const view = render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} />);
     await screen.findByDisplayValue("Orders");
     expect((await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Save details" }));
     await screen.findByText("Details saved.");
+    await tab("URLs");
     await userEvent.click(screen.getByRole("button", { name: "Save redirect URIs" }));
     await screen.findByText("Redirect URIs saved.");
+    await tab("Sign-out");
     await userEvent.type(screen.getByLabelText("Back-channel sign-out URL (empty to remove)"), "https://o.test/bc");
     await userEvent.click(screen.getByRole("button", { name: "Save back-channel sign-out" }));
     await screen.findByText("Back-channel sign-out saved.");
+    await tab("Access");
     await userEvent.click(screen.getByLabelText("Require multi-factor authentication"));
     await screen.findByText("MFA requirement saved.");
     expect(calls).toEqual([
@@ -60,16 +64,20 @@ describe("editing an application [FR=FR-CON-004]", () => {
   });
 
   it("shows the sign-out settings and saves them as shown", async () => {
-    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} />);
+    await tab("URLs");
     await screen.findByDisplayValue("https://o.test/bye");
+    await tab("Sign-out");
     expect((screen.getByLabelText("The application needs the session id") as HTMLInputElement).checked).toBe(true);
+    await tab("URLs");
     await userEvent.click(screen.getByRole("button", { name: "Save post-logout URIs" }));
     await screen.findByText("Post-logout URIs saved.");
     expect(calls).toEqual([{ path: "/post-logout-uris", ifMatch: null, body: { values: ["https://o.test/bye"] } }]);
   });
 
   it("shows the CORS origins and saves them as shown, one per line [AS=AS-APP-06]", async () => {
-    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} />);
+    await tab("URLs");
     const box = (await screen.findByLabelText(/Allowed origins/)) as HTMLTextAreaElement;
     expect(box.value).toBe("https://o.test\nhttp://localhost:3000");
     expect(screen.getByText(/shared by every active application of this organization/i)).toBeDefined();
@@ -84,7 +92,8 @@ describe("editing an application [FR=FR-CON-004]", () => {
 
   it("lists credentials, shows a rotated secret once and revokes after confirmation", async () => {
     const secrets: string[] = [];
-    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} canRotate onSecret={(v) => secrets.push(v)} saved={() => undefined} close={() => undefined} />);
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} canRotate onSecret={(v) => secrets.push(v)} saved={() => undefined} />);
+    await tab("Credentials");
     await userEvent.click(await screen.findByRole("button", { name: "Rotate credential created 2026-12-01" }));
     await expect.poll(() => secrets).toEqual(["shown-once"]);
     await userEvent.click(screen.getByRole("button", { name: "Revoke credential created 2026-12-01" }));
@@ -95,12 +104,14 @@ describe("editing an application [FR=FR-CON-004]", () => {
   });
 
   it("sets whether only assigned groups may sign in, for those who may assign [FR=FR-APP-004]", async () => {
-    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} canAssign saved={() => undefined} close={() => undefined} />);
-    await userEvent.click(await screen.findByLabelText(/Only members of its assigned groups/));
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} canAssign saved={() => undefined} />);
+    await tab("Access");
+    await userEvent.click(screen.getByLabelText(/Only members of its assigned groups/));
     await screen.findByText("Assignment requirement saved.");
     expect(calls).toEqual([{ path: "/assignment-policy", ifMatch: null, body: { required: true } }]);
     cleanup();
-    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
-    expect(((await screen.findByLabelText(/Only members of its assigned groups/)) as HTMLInputElement).disabled).toBe(true);
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} />);
+    await tab("Access");
+    expect((screen.getByLabelText(/Only members of its assigned groups/) as HTMLInputElement).disabled).toBe(true);
   });
 });

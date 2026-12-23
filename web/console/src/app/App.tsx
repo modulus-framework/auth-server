@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { createTranslator, getCatalog } from "@synvro/shared/i18n";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { visibleRoutes } from "./nav.js";
-import { OrganizationBanner } from "../layout/OrganizationBanner.js";
+import { Sidebar } from "../layout/Sidebar.js";
+import { TopBar } from "../layout/TopBar.js";
 import { redirectToLogin, useSession, type BffUser, type Session } from "./session.js";
 import { RolesScreen } from "../features/roles/RolesScreen.js";
 import { ResourcesScreen } from "../features/resources/ResourcesScreen.js";
@@ -16,18 +17,12 @@ import { AuditScreen } from "../features/audit/AuditScreen.js";
 import { ApplicationsScreen } from "../features/applications/ApplicationsScreen.js";
 import { DashboardScreen } from "../features/dashboard/DashboardScreen.js";
 import { OrganizationsScreen } from "../features/organizations/OrganizationsScreen.js";
+import { PageHeader } from "../ui/PageHeader.js";
 import { SettingsScreen } from "../features/settings/SettingsScreen.js";
 import { SignOutEveryone } from "../features/settings/SignOutEveryone.js";
 import { UsersScreen } from "../features/users/UsersScreen.js";
 import { UnitsScreen } from "../features/units/UnitsScreen.js";
 import { GroupsScreen } from "../features/groups/GroupsScreen.js";
-
-const NAV_GROUPS: [string, string[]][] = [
-  ["Platform", ["dashboard", "organizations", "admins"]],
-  ["Identity", ["users", "units", "groups", "roles"]],
-  ["Access", ["applications", "resources", "keys"]],
-  ["Organization", ["settings", "notifications", "audit"]],
-];
 
 export function App() {
   const session = useSession();
@@ -76,25 +71,8 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <OrganizationBanner user={user} />
-      <nav aria-label="Primary">
-        <p className="brand">Synvro Identity</p>
-        {NAV_GROUPS.map(([title, ids]) => {
-          const group = routes.filter((r) => ids.includes(r.id));
-          return group.length === 0 ? null : (
-            <div key={title}>
-              <p className="nav-group">{title}</p>
-              <ul>
-                {group.map((r) => (
-                  <li key={r.id} aria-current={r.id === routeId ? "page" : undefined}>
-                    <a href={r.id === "dashboard" ? "/console/" : `/console/#${r.path.slice(1)}`}>{t(r.labelKey)}</a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </nav>
+      <TopBar user={user} />
+      <Sidebar routes={routes} current={routeId} label={t} />
       <main id="main">{routeId === undefined ? <p>This account has no administrative access.</p> : renderScreen(routeId, user, session)}</main>
     </ErrorBoundary>
   );
@@ -108,6 +86,7 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
     case "settings":
       return (
         <>
+          <PageHeader title="Settings" description="How people sign in to this organization, and the organization itself." />
           {user.capabilities.includes("organization.owner_recovery.cancel") && user.platformCapabilities.length === 0 && (
             <OwnerRecoveryNotice getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} />
           )}

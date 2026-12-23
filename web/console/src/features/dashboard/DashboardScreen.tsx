@@ -3,6 +3,7 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CsrfProvider } from "@synvro/shared/api";
 import { createProxiedAdminPlatformClient } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
 
 interface Stats {
   [key: string]: unknown;
@@ -51,7 +52,7 @@ export function DashboardScreen({ getCsrfToken }: { getCsrfToken: CsrfProvider }
   if (unavailable) {
     return (
       <section aria-labelledby="dashboard-heading">
-        <h2 id="dashboard-heading">Dashboard</h2>
+        <PageHeader id="dashboard-heading" title="Dashboard" />
         <p>Platform statistics are not available yet.</p>
       </section>
     );
@@ -63,7 +64,7 @@ export function DashboardScreen({ getCsrfToken }: { getCsrfToken: CsrfProvider }
 
   return (
     <section aria-labelledby="dashboard-heading">
-      <h2 id="dashboard-heading">Dashboard</h2>
+      <PageHeader id="dashboard-heading" title="Dashboard" />
       <dl>
         {Object.entries(stats).map(([key, value]) => (
           <div key={key}>

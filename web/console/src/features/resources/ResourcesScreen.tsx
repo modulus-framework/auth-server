@@ -5,6 +5,7 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { PageHeader } from "../../ui/PageHeader.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 
 export interface ResourcesScreenProps {
@@ -50,6 +51,7 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Resource | null>(null);
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const fail = useCallback((error: unknown, response?: Response): void => {
     const p = parseProblem(error, response?.status ?? 0);
@@ -143,6 +145,7 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
     );
     if (!done) return;
     setForm(EMPTY);
+    setCreating(false);
     await load();
   }
 
@@ -169,10 +172,30 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
     await load();
   }
 
+  const listed = !creating && editing === null;
+  const list = () => {
+    setCreating(false);
+    setEditing(null);
+  };
+
   return (
     <section aria-labelledby="resources-heading">
-      <h2 id="resources-heading">Resources</h2>
-      <p>A resource is an API of this organization. An access token granted one of its scopes names the resource as its audience.</p>
+      {listed ? (
+        <PageHeader
+          id="resources-heading"
+          title="Resources"
+          description="A resource is an API of this organization. An access token granted one of its scopes names the resource as its audience."
+          actions={
+            canCreate && (
+              <button type="button" className="primary" onClick={() => setCreating(true)}>
+                New resource
+              </button>
+            )
+          }
+        />
+      ) : (
+        <PageHeader id="resources-heading" title={editing === null ? "New resource" : `Edit ${editing.title}`} back={{ label: "Resources", onClick: list }} />
+      )}
       {failure !== null && (
         <div role="alert">
           <p>{failure.title}</p>
@@ -193,10 +216,10 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
       )}
       {notice !== null && <p role="status">{notice}</p>}
       {items === null && failure === null && <p aria-busy="true">Loading…</p>}
-      {items !== null && items.length === 0 && <p>No resources yet.</p>}
-      {items !== null && items.length > 0 && (
+      {listed && items !== null && items.length === 0 && <p className="empty">No resources yet.</p>}
+      {listed && items !== null && items.length > 0 && (
         <table>
-          <caption>Resources of this organization</caption>
+          <caption className="sr-only">Resources of this organization</caption>
           <thead>
             <tr>
               <th scope="col">Name</th>
@@ -232,14 +255,13 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
           </tbody>
         </table>
       )}
-      {next !== null && (
+      {listed && next !== null && (
         <button type="button" onClick={() => void load(next)}>
           Show more
         </button>
       )}
       {editing !== null && (
-        <form aria-labelledby="edit-resource" onSubmit={(e) => void save(e, editing)}>
-          <h3 id="edit-resource">Edit {editing.title}</h3>
+        <form aria-label={`Edit ${editing.title}`} onSubmit={(e) => void save(e, editing)}>
           <p>
             Identifier: <code>{editing.identifier}</code> (cannot be changed)
           </p>
@@ -258,14 +280,13 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
           <button type="submit" disabled={busy}>
             Save resource
           </button>
-          <button type="button" onClick={() => setEditing(null)}>
-            Close
+          <button type="button" onClick={list}>
+            Cancel
           </button>
         </form>
       )}
-      {canCreate && (
+      {creating && (
         <form onSubmit={(e) => void create(e)}>
-          <h3>Create a resource</h3>
           <label>
             Name
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
@@ -284,6 +305,9 @@ export function ResourcesScreen({ organizationId, getCsrfToken, canCreate, canUp
           </label>
           <button type="submit" disabled={busy}>
             Create resource
+          </button>
+          <button type="button" onClick={list}>
+            Cancel
           </button>
         </form>
       )}

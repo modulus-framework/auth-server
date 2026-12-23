@@ -5,6 +5,8 @@ import { parseProblem } from "@synvro/shared/problem-details";
 import { retryOnceOnCsrfInvalid, runWithStepUp, type OperationResult } from "@synvro/shared/step-up";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../../lib/adminClient.js";
+import { StatusBadge } from "../../ui/StatusBadge.js";
+import { Tabs, type Tab } from "../../ui/Tabs.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 import { UserSessions } from "./UserSessions.js";
 
@@ -125,7 +127,6 @@ export function CreateUserForm(context: UserActionContext): ReactNode {
 
   return (
     <form onSubmit={(e) => void create(e)}>
-      <h3>Create a user</h3>
       {messages}
       <label>
         Username
@@ -240,7 +241,7 @@ const ACTIONS: { id: Dangerous; label: string; permission: string; from: (status
   { id: "reset-mfa", label: "Reset two-step verification", permission: "user.mfa.reset", from: (s) => s === "Active" || s === "Locked", consequence: "Their authenticator and recovery codes stop working. Check who is asking first." },
 ];
 
-export function ManageUser({ user, close, ...context }: UserActionContext & { user: ManagedUser; close: () => void }): ReactNode {
+export function ManageUser({ user, ...context }: UserActionContext & { user: ManagedUser }): ReactNode {
   const { organizationId, capabilities, changed } = context;
   const { users, mfa, send, setNotice, busy, messages } = useUserApi(context);
   const [pending, setPending] = useState<(typeof ACTIONS)[number] | null>(null);
@@ -291,64 +292,79 @@ export function ManageUser({ user, close, ...context }: UserActionContext & { us
     if (done !== null) setNotice(method === "send" ? "Invitation queued for delivery." : "Invitation revoked.");
   }
 
+  const offered = ACTIONS.filter((a) => a.from(status) && capabilities.includes(a.permission));
+  const tabs: Tab[] = [];
+  if (capabilities.includes("user.update") || offered.length > 0 || (status === "Pending" && capabilities.includes("user.invite"))) {
+    tabs.push({
+      id: "account",
+      label: "Account",
+      content: (
+        <div className="card">
+          {capabilities.includes("user.update") && (
+            <form onSubmit={(e) => void rename(e)}>
+              <label>
+                Display name of {user.username}
+                <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="off" />
+              </label>
+              <button type="submit" disabled={busy}>
+                Save name
+              </button>
+            </form>
+          )}
+          <div className="toolbar">
+            {status === "Pending" && capabilities.includes("user.invite") && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void send(() => users.GET("/admin/v1/organizations/{organizationId}/users/{userId}/invitation", { params })).then((read) => {
+                      if (read?.data !== undefined) setNotice(`Invitation ${read.data.status}, expires ${read.data.expiresAt.slice(0, 10)}.`);
+                    })
+                  }
+                >
+                  Invitation status
+                </button>
+                <button type="button" disabled={busy} onClick={() => void invitation("send")}>
+                  Send invitation
+                </button>
+                <button type="button" disabled={busy} onClick={() => void invitation("revoke")}>
+                  Revoke invitation
+                </button>
+              </>
+            )}
+            {offered.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setReason("");
+                  setPending(a);
+                }}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ),
+    });
+  }
+  if (capabilities.includes("role.read") && capabilities.includes("role.assign")) {
+    tabs.push({ id: "roles", label: "Roles", content: <div className="card"><UserRoles {...context} userId={user.id} /></div> });
+  }
+  if (capabilities.includes("session.read")) {
+    tabs.push({ id: "sessions", label: "Sessions", content: <div className="card"><UserSessions {...context} userId={user.id} username={user.username} /></div> });
+  }
+
   return (
-    <section aria-labelledby="manage-user-heading">
-      <h3 id="manage-user-heading">
-        {user.username} ({status})
-      </h3>
-      {messages}
-      {capabilities.includes("role.read") && capabilities.includes("role.assign") && <UserRoles {...context} userId={user.id} />}
-      {capabilities.includes("session.read") && <UserSessions {...context} userId={user.id} username={user.username} />}
-      {capabilities.includes("user.update") && (
-        <form onSubmit={(e) => void rename(e)}>
-          <label>
-            Display name of {user.username}
-            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="off" />
-          </label>
-          <button type="submit" disabled={busy}>
-            Save name
-          </button>
-        </form>
-      )}
+    <>
       <p>
-        {status === "Pending" && capabilities.includes("user.invite") && (
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void send(() => users.GET("/admin/v1/organizations/{organizationId}/users/{userId}/invitation", { params })).then((read) => {
-                  if (read?.data !== undefined) setNotice(`Invitation ${read.data.status}, expires ${read.data.expiresAt.slice(0, 10)}.`);
-                })
-              }
-            >
-              Invitation status
-            </button>
-            <button type="button" disabled={busy} onClick={() => void invitation("send")}>
-              Send invitation
-            </button>
-            <button type="button" disabled={busy} onClick={() => void invitation("revoke")}>
-              Revoke invitation
-            </button>
-          </>
-        )}
-        {ACTIONS.filter((a) => a.from(status) && capabilities.includes(a.permission)).map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setReason("");
-              setPending(a);
-            }}
-          >
-            {a.label}
-          </button>
-        ))}
-        <button type="button" onClick={close}>
-          Close
-        </button>
+        <StatusBadge status={status} />
       </p>
+      {messages}
+      <Tabs label="User" tabs={tabs} />
       {pending !== null && (
         <ConfirmDialog
           open
@@ -365,6 +381,6 @@ export function ManageUser({ user, close, ...context }: UserActionContext & { us
           }}
         />
       )}
-    </section>
+    </>
   );
 }
