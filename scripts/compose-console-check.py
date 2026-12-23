@@ -253,12 +253,15 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         # Whatever organization roles its administrator takes, nothing of the platform or of another organization opens (AS-PLT-07).
         status, _, body = call(f"organizations/{tenant}/users?limit=25")
         user_id = next(u["id"] for u in json.loads(body)["items"] if u["username"] == email)
-        roles = ["organization-owner", "organization-admin", "security-admin", "app-admin", "unit-admin", "auditor"]
+        roles = ["organization-owner", "organization-admin", "security-admin", "app-admin", "auditor"]
         status, _, body = call(f"organizations/{tenant}/role-assignments", body={"assignments": [{"subjectId": user_id, "roleId": role} for role in roles]}, method="PUT", headers={"If-Match": call(f"organizations/{tenant}/role-assignments?subjectType=user&subjectId={user_id}")[1].get("ETag")})
         check(status == 200, f"assigning organization roles answered {status}: {body}")
         check(set(roles) <= set(json.loads(call("me/capabilities")[2])["organizations"][0]["roles"]), "the roles must be held for the refusals to mean anything")
         status, _, body = call(f"organizations/{tenant}/role-assignments", body={"assignments": [{"subjectId": user_id, "roleId": r} for r in roles + ["platform-owner"]]}, method="PUT", headers={"If-Match": call(f"organizations/{tenant}/role-assignments?subjectType=user&subjectId={user_id}")[1].get("ETag")})
         check(status in (403, 422), f"a platform role answered {status}: {body}")
+        # The unit administrator role is held in a unit, never across the organization (FR-ORG-001, AS-ORG-02).
+        status, _, body = call(f"organizations/{tenant}/role-assignments", body={"assignments": [{"subjectId": user_id, "roleId": r} for r in roles + ["unit-admin"]]}, method="PUT", headers={"If-Match": call(f"organizations/{tenant}/role-assignments?subjectType=user&subjectId={user_id}")[1].get("ETag")})
+        check(status == 422 and "role.not_assignable" in body, f"the unit administrator role across the organization answered {status}: {body}")
         reason = {"reason": "check"}
         attempts = [("GET", "platform/admins", None), ("POST", "platform/admins", {"email": "intruder@mail.example", "role": "platform-owner"}),
                     ("PATCH", f"platform/admins/{user_id}", {"status": "Disabled"}), ("GET", "organizations", None),

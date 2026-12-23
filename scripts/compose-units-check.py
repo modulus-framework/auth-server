@@ -8,23 +8,67 @@ Then, all through the admin API behind the BFF:
    change who is in a group;
 3. a second save from the version already used is refused (412), and a custom role a group holds is not deleted (409);
 4. the person is taken out of the group: their next request is refused again;
-5. the owner invites them to a unit: the mail arrives, they confirm on the sign-in pages, and the link does not work a second time.
+5. the owner invites them to a unit: the mail arrives, they confirm on the sign-in pages, and the link does not work a second time;
+6. a unit requires MFA: a third person in a unit below it, signed in with a password only to an application of the tenant, is refused at the next refresh, is sent to sign in again,
+   and the password alone then asks them to set up an authenticator (FR-ORG-005, AS-ORG-07).
 The changes of roles are in the stored audit trail.
 
 Needs the Console stack and the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Reads PostgreSQL, writes
 nothing to it. Standard library only.
 """
-import importlib.util, json, os, secrets, shutil, ssl, subprocess, sys, tempfile, urllib.request
+import base64, hashlib, importlib.util, json, os, re, secrets, shutil, ssl, subprocess, sys, tempfile, urllib.parse, urllib.request
 from pathlib import Path
 
 import compose_owner
-from compose_owner import OWNER, OWNER_PASSWORD, Browser, Failed, check
+from compose_owner import CALLBACK, OWNER, OWNER_PASSWORD, Browser, Failed, check, field
 
 _here = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("owner_recovery_check", _here / "compose-owner-recovery-check.py")
 recovery = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(recovery)
 console = recovery.console
+
+
+class PasswordOnly:
+    """A person signed in to a public application of a tenant with the password alone: the session cookie and a refresh token."""
+
+    def __init__(self, base, host, client):
+        self.base, self.host, self.client = base, host, client
+        compose_owner.HOST = host
+        self.browser = Browser(base)
+
+    def authorize(self, extra=""):
+        compose_owner.HOST = self.host
+        self.verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).decode().rstrip("=")
+        query = urllib.parse.urlencode({"response_type": "code", "client_id": self.client, "redirect_uri": CALLBACK, "scope": "openid offline_access", "state": "s", "code_challenge": challenge, "code_challenge_method": "S256"})
+        status, headers, page = self.browser.request("/connect/authorize?" + query + extra)
+        check(status in (302, 303), f"authorize answered {status}: {page[-400:]}")
+        return headers.get("Location", "")
+
+    def password(self, location, username):
+        """The login page authorize redirected to, answered with the password."""
+        parsed = urllib.parse.urlparse(location)
+        check(parsed.path == "/auth/login", f"authorize must ask for a sign-in, got {location}")
+        _, _, page = self.browser.request(parsed.path + "?" + parsed.query)
+        form = {"username": username, "password": recovery.PASSWORD, "csrf": field(page, "csrf"), "return_url": field(page, "return_url")}
+        status, _, answer = recovery.limited(lambda: self.browser.request("/auth/login", form))
+        return status, answer, form["return_url"]
+
+    def token(self, form):
+        compose_owner.HOST = self.host
+        status, _, body = Browser(self.base).request("/connect/token", {"client_id": self.client, **form})
+        return status, json.loads(body)
+
+    def sign_in(self, username):
+        status, answer, return_url = self.password(self.authorize(), username)
+        check(status in (302, 303), f"the password alone must sign {username} in ({status}): {answer[-400:]}")
+        _, headers, _ = self.browser.request(return_url)
+        code = urllib.parse.parse_qs(urllib.parse.urlparse(headers.get("Location", "")).query).get("code")
+        check(code, f"no code after sign-in: {headers.get('Location')}")
+        status, tokens = self.token({"grant_type": "authorization_code", "code": code[0], "code_verifier": self.verifier, "redirect_uri": CALLBACK})
+        check(status == 200 and "refresh_token" in tokens, f"the code exchange answered {status}: {tokens}")
+        return tokens["refresh_token"]
 
 
 def scenario(base):
@@ -107,14 +151,37 @@ def scenario(base):
     status, _, page = recovery.limited(lambda: person.request(page_path))
     check("Invitation not valid" in page, f"a used link answered {status}: {page[-400:]}")
 
-    # A unit that requires MFA (FR-ORG-005): read back, and refused for what is not enforced. That a password-only grant ends under it is in the .NET tests; here everyone has MFA.
-    policy = f"{organization}/units/{unit}/policy"
+    # A unit that requires MFA (FR-ORG-005, AS-ORG-07). Carol has no authenticator and signs in to an application that asks for none.
     owner.sign_in_again()
+    application = expect(owner, 201, f"{organization}/applications", {"name": "Intranet", "type": "spa", "scopes": ["openid", "offline_access"], "redirectUris": [CALLBACK], "firstParty": True},
+                         "POST", "app-" + slug)
+    client = application["application"]["clientId"]
+    carol_address = f"carol-{slug}@mail.example"
+    carol = expect(owner, 201, f"{organization}/users", {"username": carol_address, "email": carol_address, "displayName": "Carol", "sendInvitation": True}, "POST", "carol-" + slug)
+    expect(owner, 201, f"{organization}/units/{child}/members", {"userId": carol.get("id") or carol.get("userId"), "role": "member"}, "POST", "carol-member-" + slug)
+    invitation = recovery.new_mail(carol_address, set(), "accept-invitation?token=")
+    recovery.accept_invitation(recovery.Person(base, host), recovery.token_in(invitation, host, "accept-invitation"))
+    application_user = PasswordOnly(base, host, client)
+    refresh = application_user.sign_in(carol_address)
+    status, tokens = application_user.token({"grant_type": "refresh_token", "refresh_token": refresh})
+    check(status == 200, f"before the rule the refresh must work ({status}): {tokens}")
+    refresh = tokens["refresh_token"]
+
+    # The rule is on the unit above; Carol is a member of the one below. Read back, and refused for what is not enforced.
+    policy = f"{organization}/units/{unit}/policy"
+    owner.on_host()
     expect(owner, 200, policy, {"mfaRequired": True}, "PUT")
     check(expect(owner, 200, policy) == {"mfaRequired": True}, "the policy must be read back")
     refused = expect(owner, 422, policy, {"mfaRequired": True, "sessionMaxMinutes": 30}, "PUT")
     check(refused.get("code") == "unit.policy_not_supported", f"unexpected refusal: {refused}")
     expect(person, 200, "me/capabilities")
+
+    status, answer = application_user.token({"grant_type": "refresh_token", "refresh_token": refresh})
+    check(status == 400 and answer.get("error") == "invalid_grant", f"the refresh of a password-only grant answered {status}: {answer}")
+    silent = application_user.authorize("&prompt=none")
+    check("error=login_required" in silent, f"prompt=none answered {silent}")
+    status, page, _ = application_user.password(application_user.authorize(), carol_address)
+    check(status == 200 and re.search(r"<strong>Key</strong><br><code>[A-Z2-7 ]+</code>", page), f"the password alone must now ask for an authenticator ({status}): {page[-400:]}")
 
     stored = sql(f"select count(*) from audit.audit_events where organization_id='{tenant}' and action='group.roles.replace' and outcome='success'")
     check(stored == "2", f"both role changes must be in the trail: {stored}")
@@ -141,7 +208,7 @@ def main():
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
         print("OK: units and groups on the real stack; a role given to a group reaches a member of a group inside it at their next request and leaves with them, a used version is "
-              "refused, a held role is not deleted, a unit invitation is mailed and accepted once, and the changes are in the audit trail")
+              "refused, a held role is not deleted, a unit invitation is mailed and accepted once, a unit's MFA rule ends a password-only grant, and the changes are in the audit trail")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
