@@ -30,10 +30,11 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
         return await r.ReadAsync(cancellationToken) ? Read(r) : null;
     }
 
-    public async Task<IReadOnlyList<StoredUnit>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<StoredUnit>> ListAsync(int limit, Guid? after, IReadOnlyList<Guid>? only, CancellationToken cancellationToken)
     {
-        await using var cmd = Command("SELECT id, parent_id, name, status, depth, path, row_version, created_at FROM units.units WHERE (@after::uuid IS NULL OR id > @after) ORDER BY id LIMIT @limit");
+        await using var cmd = Command("SELECT id, parent_id, name, status, depth, path, row_version, created_at FROM units.units WHERE (@after::uuid IS NULL OR id > @after) AND (@only::uuid[] IS NULL OR id = ANY(@only)) ORDER BY id LIMIT @limit");
         cmd.Parameters.Add(new NpgsqlParameter("after", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)after ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)only?.ToArray() ?? DBNull.Value });
         cmd.Parameters.AddWithValue("limit", limit);
         var rows = new List<StoredUnit>();
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -185,4 +186,19 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);
+    public async Task<bool> IsMemberAsync(Guid unitId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.unit_members WHERE unit_id = @unit AND user_id = @user)");
+        cmd.Parameters.AddWithValue("unit", unitId);
+        cmd.Parameters.AddWithValue("user", userId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task<bool> HasAdminsAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.unit_members WHERE unit_id = @unit AND role = 'unit-admin')");
+        cmd.Parameters.AddWithValue("unit", unitId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
 }

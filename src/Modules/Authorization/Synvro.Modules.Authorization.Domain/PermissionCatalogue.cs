@@ -144,6 +144,16 @@ public static class PermissionCatalogue
         return map.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
     }
 
+    public const string UnitAdminRole = "unit-admin";
+
+    /// <summary>
+    /// What a <c>unit-admin</c> membership gives in that unit. The built-in role also lists user, session and device permissions; those are not given until they can be limited to the
+    /// members of the unit.
+    /// </summary>
+    public static IReadOnlyList<string> UnitAdministratorPermissions { get; } = ["unit.read", "unit.update", "unit.member.manage", "group.read", "group.member.manage"];
+
+    public static bool HeldByUnitAdministrators(string permission) => UnitAdministratorPermissions.Contains(permission, StringComparer.Ordinal);
+
     public static IEnumerable<string> All => Rows.Select(r => r.Permission);
 
     public static bool Exists(string permission) => Rows.Any(r => r.Permission == permission);

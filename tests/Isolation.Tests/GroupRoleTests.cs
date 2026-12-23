@@ -21,7 +21,7 @@ namespace Synvro.Isolation.Tests;
 /// </summary>
 [Collection("postgres")]
 [Trait("Category", "Isolation")]
-public sealed class GroupRoleTests(PostgresFixture pg)
+public sealed partial class GroupRoleTests(PostgresFixture pg)
 {
     private sealed class StepUp : IStepUpVerifier
     {
@@ -271,29 +271,6 @@ public sealed class GroupRoleTests(PostgresFixture pg)
         Assert.Empty(await w.RolesOfAsync(person));
         Assert.Equal(0, await w.CountAsync("SELECT count(*) FROM units.group_members WHERE organization_id = @o", ("o", w.Org)));
         Assert.Equal(0, await w.CountAsync("SELECT count(*) FROM units.groups WHERE organization_id = @o AND parent_id IS NOT NULL", ("o", w.Org)));
-    }
-
-    // AB-14: unit-admin may manage group members, but not who holds which role.
-    [Fact]
-    [Trait("FR", "FR-ORG-004")]
-    public async Task Without_role_assign_the_members_of_a_group_with_roles_cannot_be_changed()
-    {
-        await using var w = await WorldAsync();
-        var unitAdmin = await w.PersonAsync("unit-admin");
-        var auditors = await w.GroupAsync("Auditors");
-        var inside = await w.GroupAsync("Interns", auditors.Id);
-        var plain = await w.GroupAsync("Plain");
-        var person = await w.PersonAsync();
-        await w.Ok(w.Owner, new AddGroupMemberCommand(auditors.Id, person));
-        Assert.True((await w.SetRolesAsync(w.Owner, auditors.Id, "auditor")).IsSuccess);
-
-        Assert.Equal("authz.denied", (await w.As(unitAdmin, new AddGroupMemberCommand(auditors.Id, unitAdmin))).Error.Code);
-        Assert.Equal("authz.denied", (await w.As(unitAdmin, new AddGroupMemberCommand(inside.Id, unitAdmin))).Error.Code);
-        Assert.Equal("authz.denied", (await w.As(unitAdmin, new RemoveGroupMemberCommand(auditors.Id, person))).Error.Code);
-        Assert.True((await w.As(unitAdmin, new AddGroupMemberCommand(plain.Id, person))).IsSuccess);
-        Assert.True((await w.As(unitAdmin, new RemoveGroupMemberCommand(plain.Id, person))).IsSuccess);
-        Assert.Equal(["auditor"], await w.RolesOfAsync(person));
-        Assert.DoesNotContain("auditor", await w.RolesOfAsync(unitAdmin));
     }
 
     [Fact]

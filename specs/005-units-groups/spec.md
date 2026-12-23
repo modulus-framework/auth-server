@@ -57,6 +57,13 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 ## 7. Edge cases and design notes
 - unit admin cannot see other units' members; cycle creation rejected; deleting a unit with members requires explicit strategy (`reassign|remove|block`).
 
+**Unit administrators (decided 2026-12-23; owner: "decide for me", "complete full implementation"; the conservative reading, reversible).**
+1. The administration of a unit is its `unit-admin` membership. It covers that unit only, **not the units below it**, and none while the unit is disabled.
+2. It gives `unit.read`, `unit.update` (the name only; moving and disabling stay with the organization), `unit.member.manage`, `group.read` and `group.member.manage` (groups of that unit; only members of the unit may be put into them; groups with roles still need `role.assign`). An administrator of another unit reading this one is answered 404 (AS-ORG-02).
+3. The built-in role `unit-admin` is not assigned for the organization or a group (`role.not_assignable`); an assignment grants nothing.
+4. Making someone a unit administrator needs step-up and holding everything it gives.
+5. Not yet given: `user.read`, `session.*` and `device.*` of the catalogue's unit-admin row, until they can be limited to the members of the unit.
+
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 

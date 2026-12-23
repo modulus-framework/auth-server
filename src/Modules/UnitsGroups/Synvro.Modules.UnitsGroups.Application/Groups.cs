@@ -44,7 +44,8 @@ public interface IGroupStore
 
     Task<StoredGroup?> FindAsync(Guid groupId, bool forUpdate, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<StoredGroup>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken);
+    /// <param name="onlyUnits">When given, only groups in these units are returned.</param>
+    Task<IReadOnlyList<StoredGroup>> ListAsync(int limit, Guid? after, IReadOnlyList<Guid>? onlyUnits, CancellationToken cancellationToken);
 
     Task<int> SubtreeHeightAsync(Group group, CancellationToken cancellationToken);
 
@@ -296,9 +297,11 @@ public sealed class DeleteGroupHandler(IGroupStore store, IRoleGrantGate gate) :
 
 /// <summary>FR-ORG-003: put a person of the organization into a group (once; asking again changes nothing).</summary>
 public sealed record AddGroupMemberCommand(Guid GroupId, Guid UserId)
-    : ICommand<GroupMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<GroupMemberDto>
+    : ICommand<GroupMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<GroupMemberDto>
 {
     string IPermissionGuarded.Permission => "group.member.manage";
+
+    ResourceScope IResourceScoped.Scope => ResourceScope.Group(GroupId);
 
     string IAuditedCommand.AuditAction => "group.member.add";
 
@@ -307,7 +310,7 @@ public sealed record AddGroupMemberCommand(Guid GroupId, Guid UserId)
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("group", GroupId);
 }
 
-public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory users, IOrganizationContextAccessor context, IRoleGrantGate gate) : ICommandHandler<AddGroupMemberCommand, GroupMemberDto>
+public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory users, IOrganizationContextAccessor context, IRoleGrantGate gate, IPermissionAuthorizer authorizer, IUnitStore units) : ICommandHandler<AddGroupMemberCommand, GroupMemberDto>
 {
     public async Task<Result<GroupMemberDto>> HandleAsync(AddGroupMemberCommand command, CancellationToken cancellationToken)
     {
@@ -322,6 +325,13 @@ public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory user
         if (!await users.ExistsAsync(organization, command.UserId, cancellationToken))
         {
             return Result.Failure<GroupMemberDto>(UnitErrors.UserNotFound);
+        }
+
+        // A unit administrator manages the members of their own unit: they put nobody else in its groups.
+        if (!await authorizer.HoldsAsync("group.member.manage", cancellationToken)
+            && (stored.Group.UnitId is not { } unit || !await units.IsMemberAsync(unit, command.UserId, cancellationToken)))
+        {
+            return Result.Failure<GroupMemberDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
         }
 
         // Joining a group with roles is being given them.
@@ -340,9 +350,11 @@ public sealed class AddGroupMemberHandler(IGroupStore store, IUserDirectory user
 
 /// <summary>FR-ORG-003: take a person out of a group. Succeeds when they were not in it, so a request repeated after a failure finishes the job.</summary>
 public sealed record RemoveGroupMemberCommand(Guid GroupId, Guid UserId)
-    : ICommand<GroupMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<GroupMemberDto>
+    : ICommand<GroupMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<GroupMemberDto>
 {
     string IPermissionGuarded.Permission => "group.member.manage";
+
+    ResourceScope IResourceScoped.Scope => ResourceScope.Group(GroupId);
 
     string IAuditedCommand.AuditAction => "group.member.remove";
 
@@ -440,9 +452,9 @@ public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer author
 
     public async Task<Result<GroupDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("group.read", cancellationToken))
+        if (await Reads.RefusalAsync(authorizer, "group.read", ResourceScope.Group(id), GroupErrors.NotFound, cancellationToken) is { } refused)
         {
-            return Result.Failure<GroupDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return Result.Failure<GroupDto>(refused);
         }
 
         await unitOfWork.BeginAsync(cancellationToken);
@@ -458,9 +470,10 @@ public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer author
 
     public async Task<Result<GroupPage>> ListAsync(int? limit, string? cursor, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("group.read", cancellationToken))
+        var (only, refused) = await Reads.ListScopeAsync(authorizer, "group.read", cancellationToken);
+        if (refused is not null)
         {
-            return Result.Failure<GroupPage>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return Result.Failure<GroupPage>(refused);
         }
 
         if (!Cursors.TryRead(cursor, out var after))
@@ -472,7 +485,7 @@ public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer author
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            var rows = await store.ListAsync(size + 1, after, cancellationToken);
+            var rows = await store.ListAsync(size + 1, after, only, cancellationToken);
             var items = rows.Take(size).Select(GroupDto.Of).ToList();
             return Result.Success(new GroupPage(items, rows.Count > size ? Cursors.Write(items[^1].Id) : null));
         }
@@ -505,9 +518,9 @@ public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer author
 
     public async Task<Result<GroupMemberPage>> ListMembersAsync(Guid groupId, int? limit, string? cursor, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("group.read", cancellationToken))
+        if (await Reads.RefusalAsync(authorizer, "group.read", ResourceScope.Group(groupId), GroupErrors.NotFound, cancellationToken) is { } refused)
         {
-            return Result.Failure<GroupMemberPage>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return Result.Failure<GroupMemberPage>(refused);
         }
 
         if (!Cursors.TryRead(cursor, out var after))

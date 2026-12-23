@@ -33,26 +33,75 @@ public sealed class RbacPermissionAuthorizer(
     IOrganizationContextAccessor context,
     ISubjectRoleDirectory directory,
     ICustomRoleStore customRoles,
-    IDecisionLog decisions) : IPermissionAuthorizer
+    IDecisionLog decisions,
+    IUnitAdminDirectory? unitAdmins = null) : IPermissionAuthorizer
 {
-    public async Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken)
+    public async Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken) =>
+        Known(permission) && (await HoldsAsync(permission, cancellationToken) || await DenyAsync(permission, cancellationToken));
+
+    public async Task<bool> IsAllowedAsync(string permission, ResourceScope scope, CancellationToken cancellationToken)
     {
-        if (context.Current is not { } current || actor.Actor.Id is null || !PermissionCatalogue.Exists(permission))
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!Known(permission))
         {
             return false;
         }
 
-        var organizationId = current.OrganizationId.Value;
-        var roleIds = await directory.RoleIdsAsync(organizationId, actor.Actor, cancellationToken);
-        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken));
-        if (roles.EffectivePermissions(roleIds).Contains(permission))
+        if (await HoldsAsync(permission, cancellationToken))
         {
             return true;
         }
 
-        await decisions.RecordDenyAsync(permission, organizationId, actor.Actor, cancellationToken);
+        var units = await UnitsWhereAllowedAsync(permission, cancellationToken);
+        if (units.Count > 0)
+        {
+            var target = scope.Kind == ResourceScope.GroupKind
+                ? await unitAdmins!.UnitOfGroupAsync(context.Current!.OrganizationId.Value, scope.Id, cancellationToken)
+                : scope.Id;
+            if (target is { } unit && units.Contains(unit))
+            {
+                return true;
+            }
+        }
+
+        return await DenyAsync(permission, cancellationToken);
+    }
+
+    public async Task<bool> HoldsAsync(string permission, CancellationToken cancellationToken)
+    {
+        if (!Known(permission))
+        {
+            return false;
+        }
+
+        var organizationId = context.Current!.OrganizationId.Value;
+        var roleIds = await directory.RoleIdsAsync(organizationId, actor.Actor, cancellationToken);
+        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken));
+        return roles.EffectivePermissions(roleIds).Contains(permission);
+    }
+
+    public async Task<IReadOnlyList<Guid>> UnitsWhereAllowedAsync(string permission, CancellationToken cancellationToken) =>
+        unitAdmins is not null && Known(permission) && actor.Actor.Type != "client" && PermissionCatalogue.HeldByUnitAdministrators(permission)
+            ? await unitAdmins.AdministeredUnitsAsync(context.Current!.OrganizationId.Value, actor.Actor.Id!.Value, cancellationToken)
+            : [];
+
+    private bool Known(string permission) => context.Current is not null && actor.Actor.Id is not null && PermissionCatalogue.Exists(permission);
+
+    private async Task<bool> DenyAsync(string permission, CancellationToken cancellationToken)
+    {
+        await decisions.RecordDenyAsync(permission, context.Current!.OrganizationId.Value, actor.Actor, cancellationToken);
         return false;
     }
+}
+
+/// <summary>
+/// <c>unit-admin</c> is held in a unit (module 005), never for the whole organization: an organization-wide assignment of it grants nothing (permission catalogue: "only to members of
+/// the administrator's own unit").
+/// </summary>
+public sealed class UnitScopedRoleDirectory(ISubjectRoleDirectory inner) : ISubjectRoleDirectory
+{
+    public async Task<IReadOnlyList<string>> RoleIdsAsync(Guid organizationId, EventActor actor, CancellationToken cancellationToken) =>
+        [.. (await inner.RoleIdsAsync(organizationId, actor, cancellationToken)).Where(r => r != PermissionCatalogue.UnitAdminRole)];
 }
 
 /// <summary>Adds the roles a person holds through groups (module 005, FR-ORG-004) to the assigned ones. A service client is in no group.</summary>

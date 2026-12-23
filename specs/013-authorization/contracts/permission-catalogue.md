@@ -2,7 +2,7 @@
 
 > Fixed in code; built-in roles are immutable; custom roles may only compose permissions from this catalogue (grant-ceiling rule: nobody can grant a permission they do not hold). Generated from the `x-required-permission` extension of every `specs/*/contracts/openapi.yaml` on 2026-11-20; the OpenAPI files and this table must stay in sync (CI check proposed in task T-final of module 013).
 > The default role mapping follows the capability matrix in `docs/requirements/SRS.md` §3. `authz.evaluate` is not a control-plane permission: it is an OAuth scope for resource-server clients (FR-AZ-004).
-> Unit Admin permissions apply only to members of the administrator's own unit. Platform roles have no access to organization end-user data except through break-glass (A-10).
+> Unit Admin permissions apply only to members of the administrator's own unit: they come from the `unit-admin` membership of a unit, not from a role assignment, and the user, session and device rows are not given yet (specs/005-units-groups/spec.md section 7). Platform roles have no access to organization end-user data except through break-glass (A-10).
 
 | Permission | Modules | Built-in roles granted |
 |---|---|---|

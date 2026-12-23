@@ -177,6 +177,11 @@ public sealed class AssignRoleHandler(
             return Result.Failure<RoleAssignmentDto>(Error.Validation("role.not_assignable", "Platform roles are assigned through platform administrators."));
         }
 
+        if (command.RoleRef == PermissionCatalogue.UnitAdminRole)
+        {
+            return Result.Failure<RoleAssignmentDto>(Error.Validation("role.not_assignable", "The unit administrator role is held in a unit: make the person a unit-admin member of it."));
+        }
+
         _ = customRoles;
         var (roles, held) = await actorPermissions.ResolveAsync(cancellationToken);
         if (!roles.Contains(command.RoleRef))
@@ -489,6 +494,11 @@ public sealed class ReplaceRoleAssignmentsHandler(
             if (role.StartsWith("platform-", StringComparison.Ordinal))
             {
                 return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Validation("role.not_assignable", "Platform roles are assigned through platform administrators."));
+            }
+
+            if (role == PermissionCatalogue.UnitAdminRole)
+            {
+                return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.Validation("role.not_assignable", "The unit administrator role is held in a unit: make the person a unit-admin member of it."));
             }
 
             if (!roles.Contains(role))

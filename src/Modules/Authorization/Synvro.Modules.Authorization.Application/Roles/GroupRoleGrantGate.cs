@@ -35,9 +35,9 @@ public sealed class RoleGrantGate(IPermissionAuthorizer authorizer, IStepUpVerif
             return Result.Success();
         }
 
-        if (gained.Any(r => r == UnassignRoleHandler.OwnerRole || r.StartsWith("platform-", StringComparison.Ordinal)))
+        if (gained.Any(r => r == UnassignRoleHandler.OwnerRole || r == PermissionCatalogue.UnitAdminRole || r.StartsWith("platform-", StringComparison.Ordinal)))
         {
-            return Result.Failure(Error.Validation("role.not_assignable", "Ownership and platform roles are given to people directly, not through groups."));
+            return Result.Failure(Error.Validation("role.not_assignable", "Ownership, unit administrator and platform roles are given to people directly, not through groups."));
         }
 
         // Held before the roles are read: a role deleted at the same time is either gone here or finds the link.
@@ -49,5 +49,24 @@ public sealed class RoleGrantGate(IPermissionAuthorizer authorizer, IStepUpVerif
         }
 
         return GrantCeiling.Check(held, roles.EffectivePermissions(gained));
+    }
+
+    public async Task<Result> CheckUnitAdminAsync(Guid unitId, CancellationToken cancellationToken)
+    {
+        if (!await stepUp.IsSatisfiedAsync(cancellationToken))
+        {
+            return Result.Failure(Error.Forbidden("auth.step_up_required", "A recent strong authentication is required for this action."));
+        }
+
+        // Grant ceiling: nobody makes a unit administrator who could do in the unit what they themselves cannot.
+        foreach (var permission in PermissionCatalogue.UnitAdministratorPermissions)
+        {
+            if (!await authorizer.IsAllowedAsync(permission, ResourceScope.Unit(unitId), cancellationToken))
+            {
+                return Result.Failure(Error.Forbidden("authz.grant_ceiling", "You cannot make someone a unit administrator: you do not hold everything it gives."));
+            }
+        }
+
+        return Result.Success();
     }
 }

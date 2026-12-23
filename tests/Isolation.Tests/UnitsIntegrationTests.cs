@@ -22,8 +22,12 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
     private static readonly Guid OrgA = Guid.CreateVersion7();
     private static readonly Guid OrgB = Guid.CreateVersion7();
 
-    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
+    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier, IRoleGrantGate
     {
+        public Task<Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken cancellationToken) => Task.FromResult(Result.Success());
+
+        public Task<Result> CheckUnitAdminAsync(Guid unitId, CancellationToken cancellationToken) => Task.FromResult(Result.Success());
+
         public HashSet<string> Denied { get; } = [];
 
         public Task<bool> IsAllowedAsync(string permission, CancellationToken ct) => Task.FromResult(!Denied.Contains(permission));
@@ -73,6 +77,7 @@ public sealed class UnitsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<IUserDirectory>(_users);
                     s.AddSingleton<IPermissionAuthorizer>(_allow);
                     s.AddSingleton<IStepUpVerifier>(_allow);
+                    s.AddSingleton<IRoleGrantGate>(_allow);
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();
                     s.AddSingleton<IClock, UtcClock>();

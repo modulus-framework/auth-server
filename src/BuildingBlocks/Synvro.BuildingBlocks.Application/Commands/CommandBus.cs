@@ -91,7 +91,10 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         if (command is IPermissionGuarded required)
         {
             var authorizer = services.GetRequiredService<IPermissionAuthorizer>();
-            if (!await authorizer.IsAllowedAsync(required.Permission, cancellationToken))
+            var allowed = required is IResourceScoped scoped
+                ? await authorizer.IsAllowedAsync(required.Permission, scoped.Scope, cancellationToken)
+                : await authorizer.IsAllowedAsync(required.Permission, cancellationToken);
+            if (!allowed)
             {
                 return await RefusedAsync(services, typed, organization, Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
             }

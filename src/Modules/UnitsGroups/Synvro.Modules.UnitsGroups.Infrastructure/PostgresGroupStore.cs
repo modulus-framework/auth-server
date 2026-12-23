@@ -33,10 +33,11 @@ public sealed class PostgresGroupStore(IDbSession session) : IGroupStore
         return await r.ReadAsync(cancellationToken) ? Read(r) : null;
     }
 
-    public async Task<IReadOnlyList<StoredGroup>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<StoredGroup>> ListAsync(int limit, Guid? after, IReadOnlyList<Guid>? onlyUnits, CancellationToken cancellationToken)
     {
-        await using var cmd = Command($"SELECT {Columns} FROM units.groups WHERE (@after::uuid IS NULL OR id > @after) ORDER BY id LIMIT @limit");
+        await using var cmd = Command($"SELECT {Columns} FROM units.groups WHERE (@after::uuid IS NULL OR id > @after) AND (@only::uuid[] IS NULL OR unit_id = ANY(@only)) ORDER BY id LIMIT @limit");
         cmd.Parameters.Add(new NpgsqlParameter("after", NpgsqlDbType.Uuid) { Value = (object?)after ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyUnits?.ToArray() ?? DBNull.Value });
         cmd.Parameters.AddWithValue("limit", limit);
         var rows = new List<StoredGroup>();
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);

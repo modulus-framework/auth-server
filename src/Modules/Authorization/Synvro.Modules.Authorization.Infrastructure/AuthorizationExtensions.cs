@@ -28,6 +28,7 @@ public static class AuthorizationExtensions
                 directory = new GroupAwareRoleDirectory(directory, groups);
             }
 
+            directory = new UnitScopedRoleDirectory(directory);
             return sp.GetService<IPlatformAdminRoleSource>() is { } source ? new PlatformAwareRoleDirectory(directory, source) : directory;
         });
         services.AddSingleton<ICustomRoleStore>(sp => sp.GetRequiredService<PostgresRoleReader>());

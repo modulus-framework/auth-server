@@ -58,6 +58,10 @@ public sealed class DenyAllStepUpVerifier : IStepUpVerifier
 public interface IRoleGrantGate
 {
     Task<Synvro.BuildingBlocks.Domain.Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken cancellationToken);
+
+    /// <summary>What giving someone the administration of a unit asks: step-up, and holding in that unit everything a unit administrator holds. Refused unless module 013 is there.</summary>
+    Task<Synvro.BuildingBlocks.Domain.Result> CheckUnitAdminAsync(Guid unitId, CancellationToken cancellationToken) =>
+        Task.FromResult(Synvro.BuildingBlocks.Domain.Result.Failure(Synvro.BuildingBlocks.Domain.Error.Forbidden("authz.denied", "You are not allowed to perform this action.")));
 }
 
 /// <summary>Without module 013 no change of roles is allowed (fail closed).</summary>
@@ -168,7 +172,35 @@ public interface IValidator<in TCommand>
 
 public interface IPermissionAuthorizer
 {
+    /// <summary>Whether the actor holds the permission for the whole organization. A refusal is recorded.</summary>
     Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken);
+
+    /// <summary>Whether the actor holds it for the whole organization, or for this resource (a unit administrator in their own unit). A refusal is recorded.</summary>
+    Task<bool> IsAllowedAsync(string permission, ResourceScope scope, CancellationToken cancellationToken) => IsAllowedAsync(permission, cancellationToken);
+
+    /// <summary>As <see cref="IsAllowedAsync(string, CancellationToken)"/> without recording a refusal: for a rule that only narrows what a permitted actor may do.</summary>
+    Task<bool> HoldsAsync(string permission, CancellationToken cancellationToken) => IsAllowedAsync(permission, cancellationToken);
+
+    /// <summary>The units in which the actor holds the permission without holding it for the whole organization.</summary>
+    Task<IReadOnlyList<Guid>> UnitsWhereAllowedAsync(string permission, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Guid>>([]);
+}
+
+/// <summary>What a command acts on, for permissions that can be held for one unit only. A group stands for the unit it is in.</summary>
+public sealed record ResourceScope(string Kind, Guid Id)
+{
+    public const string UnitKind = "unit";
+
+    public const string GroupKind = "group";
+
+    public static ResourceScope Unit(Guid id) => new(UnitKind, id);
+
+    public static ResourceScope Group(Guid id) => new(GroupKind, id);
+}
+
+/// <summary>A guarded command that a permission held for its resource is enough for.</summary>
+public interface IResourceScoped : IPermissionGuarded
+{
+    ResourceScope Scope { get; }
 }
 
 /// <summary>Default authorizer until module 013 registers the real one: everything is denied (fail closed).</summary>

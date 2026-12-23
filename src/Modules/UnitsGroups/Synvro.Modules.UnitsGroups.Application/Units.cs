@@ -43,7 +43,8 @@ public interface IUnitStore
     Task<StoredUnit?> FindAsync(Guid unitId, bool forUpdate, CancellationToken cancellationToken);
 
     /// <summary>Up to <paramref name="limit"/> units after <paramref name="after"/>, in id order (ids are time-ordered).</summary>
-    Task<IReadOnlyList<StoredUnit>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken);
+    /// <param name="only">When given, no unit outside these is returned.</param>
+    Task<IReadOnlyList<StoredUnit>> ListAsync(int limit, Guid? after, IReadOnlyList<Guid>? only, CancellationToken cancellationToken);
 
     /// <summary>Makes the person a member with the role, or sets the role of a member. True when the membership is new.</summary>
     Task<bool> UpsertMemberAsync(Guid organizationId, Guid unitId, Guid userId, string role, CancellationToken cancellationToken);
@@ -56,6 +57,10 @@ public interface IUnitStore
     Task<bool> HasGroupsAsync(Guid unitId, CancellationToken cancellationToken);
 
     Task<int> CountMembersAsync(Guid unitId, CancellationToken cancellationToken);
+
+    Task<bool> IsMemberAsync(Guid unitId, Guid userId, CancellationToken cancellationToken);
+
+    Task<bool> HasAdminsAsync(Guid unitId, CancellationToken cancellationToken);
 
     /// <summary>Moves every member of one unit to another and ends their membership of the first. Where a person is in both, the higher role stays. Returns how many were in the first.</summary>
     Task<int> MoveMembersAsync(Guid organizationId, Guid fromUnitId, Guid toUnitId, CancellationToken cancellationToken);
@@ -142,7 +147,7 @@ public sealed class CreateUnitHandler(IUnitStore store, IOrganizationContextAcce
 /// (<see cref="IfMatch"/>, the version of the ETag). Everything below a moved unit moves with it.
 /// </summary>
 public sealed record PatchUnitCommand(Guid UnitId, int? IfMatch, string? Name, bool Move, Guid? NewParentId, bool? Disabled)
-    : ICommand<UnitDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitDto>
+    : ICommand<UnitDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitDto>
 {
     public static PatchUnitCommand RenameTo(Guid unitId, string? name) => new(unitId, null, name ?? string.Empty, false, null, null) { Unchecked = true };
 
@@ -157,6 +162,8 @@ public sealed record PatchUnitCommand(Guid UnitId, int? IfMatch, string? Name, b
 
     string IPermissionGuarded.Permission => "unit.update";
 
+    ResourceScope IResourceScoped.Scope => ResourceScope.Unit(UnitId);
+
     string IAuditedCommand.AuditAction => Changes != 1 ? "unit.update" : Name is not null ? "unit.rename" : Move ? "unit.move" : Disabled == true ? "unit.disable" : "unit.enable";
 
     AuditDetails IAuditedCommand<UnitDto>.Audit(UnitDto response, OrganizationId? organization) => AuditDetails.On("unit", response.Id);
@@ -166,11 +173,17 @@ public sealed record PatchUnitCommand(Guid UnitId, int? IfMatch, string? Name, b
     internal bool Empty => Changes == 0;
 }
 
-public sealed class PatchUnitHandler(IUnitStore store) : ICommandHandler<PatchUnitCommand, UnitDto>
+public sealed class PatchUnitHandler(IUnitStore store, IPermissionAuthorizer authorizer) : ICommandHandler<PatchUnitCommand, UnitDto>
 {
     public async Task<Result<UnitDto>> HandleAsync(PatchUnitCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        // A unit administrator may rename their unit; where it stands in the tree and whether it is in use is decided for the organization.
+        if ((command.Move || command.Disabled is not null) && !await authorizer.HoldsAsync("unit.update", cancellationToken))
+        {
+            return Result.Failure<UnitDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
         if (command.Move)
         {
             await store.LockTreeAsync(cancellationToken);
@@ -253,9 +266,11 @@ public sealed class PatchUnitHandler(IUnitStore store) : ICommandHandler<PatchUn
 
 /// <summary>FR-ORG-002: add a person of the organization to a unit with a role, or change the role of a member (one membership per person and unit). Not into a disabled unit.</summary>
 public sealed record AddUnitMemberCommand(Guid UnitId, Guid UserId, string? Role)
-    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitMemberDto>
+    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitMemberDto>
 {
     string IPermissionGuarded.Permission => "unit.member.manage";
+
+    ResourceScope IResourceScoped.Scope => ResourceScope.Unit(UnitId);
 
     string IAuditedCommand.AuditAction => "unit.member.add";
 
@@ -264,7 +279,7 @@ public sealed record AddUnitMemberCommand(Guid UnitId, Guid UserId, string? Role
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("unit", UnitId);
 }
 
-public sealed class AddUnitMemberHandler(IUnitStore store, IUserDirectory users, IOrganizationContextAccessor context) : ICommandHandler<AddUnitMemberCommand, UnitMemberDto>
+public sealed class AddUnitMemberHandler(IUnitStore store, IUserDirectory users, IOrganizationContextAccessor context, IRoleGrantGate gate) : ICommandHandler<AddUnitMemberCommand, UnitMemberDto>
 {
     public async Task<Result<UnitMemberDto>> HandleAsync(AddUnitMemberCommand command, CancellationToken cancellationToken)
     {
@@ -290,6 +305,15 @@ public sealed class AddUnitMemberHandler(IUnitStore store, IUserDirectory users,
             return Result.Failure<UnitMemberDto>(UnitErrors.UserNotFound);
         }
 
+        if (command.Role == UnitRoles.UnitAdmin)
+        {
+            var allowed = await gate.CheckUnitAdminAsync(command.UnitId, cancellationToken);
+            if (allowed.IsFailure)
+            {
+                return Result.Failure<UnitMemberDto>(allowed.Error);
+            }
+        }
+
         var created = await store.UpsertMemberAsync(organization, command.UnitId, command.UserId, command.Role!, cancellationToken);
         return Result.Success(new UnitMemberDto(command.UserId, command.Role!, created));
     }
@@ -297,9 +321,11 @@ public sealed class AddUnitMemberHandler(IUnitStore store, IUserDirectory users,
 
 /// <summary>FR-ORG-002: take a person out of a unit. Succeeds when they were not a member, so a request repeated after a failure finishes the job.</summary>
 public sealed record RemoveUnitMemberCommand(Guid UnitId, Guid UserId)
-    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitMemberDto>
+    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitMemberDto>
 {
     string IPermissionGuarded.Permission => "unit.member.manage";
+
+    ResourceScope IResourceScoped.Scope => ResourceScope.Unit(UnitId);
 
     string IAuditedCommand.AuditAction => "unit.member.remove";
 
@@ -343,7 +369,7 @@ public sealed record DeleteUnitCommand(Guid UnitId, string? Strategy, Guid? Reas
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("unit", UnitId);
 }
 
-public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAccessor context) : ICommandHandler<DeleteUnitCommand, UnitMemberDto>
+public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAccessor context, IRoleGrantGate gate) : ICommandHandler<DeleteUnitCommand, UnitMemberDto>
 {
     public async Task<Result<UnitMemberDto>> HandleAsync(DeleteUnitCommand command, CancellationToken cancellationToken)
     {
@@ -390,6 +416,16 @@ public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAcce
                 return Result.Failure<UnitMemberDto>(Error.Conflict("unit.disabled", "Members cannot be moved to a disabled unit."));
             }
 
+            // Moving the unit's administrators gives them the other unit.
+            if (await store.HasAdminsAsync(command.UnitId, cancellationToken))
+            {
+                var allowed = await gate.CheckUnitAdminAsync(target.Unit.Id, cancellationToken);
+                if (allowed.IsFailure)
+                {
+                    return Result.Failure<UnitMemberDto>(allowed.Error);
+                }
+            }
+
             await store.MoveMembersAsync(organization, command.UnitId, target.Unit.Id, cancellationToken);
         }
 
@@ -405,9 +441,9 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
 
     public async Task<Result<UnitDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("unit.read", cancellationToken))
+        if (await Reads.RefusalAsync(authorizer, "unit.read", ResourceScope.Unit(id), UnitErrors.NotFound, cancellationToken) is { } refused)
         {
-            return Result.Failure<UnitDto>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return Result.Failure<UnitDto>(refused);
         }
 
         await unitOfWork.BeginAsync(cancellationToken);
@@ -423,9 +459,10 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
 
     public async Task<Result<UnitPage>> ListAsync(int? limit, string? cursor, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("unit.read", cancellationToken))
+        var (only, refused) = await Reads.ListScopeAsync(authorizer, "unit.read", cancellationToken);
+        if (refused is not null)
         {
-            return Result.Failure<UnitPage>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return Result.Failure<UnitPage>(refused);
         }
 
         Guid? after = null;
@@ -443,7 +480,7 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            var rows = await store.ListAsync(size + 1, after, cancellationToken);
+            var rows = await store.ListAsync(size + 1, after, only, cancellationToken);
             var items = rows.Take(size).Select(UnitDto.Of).ToList();
             return Result.Success(new UnitPage(items, rows.Count > size ? Encode(items[^1].Id) : null));
         }
@@ -455,9 +492,9 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
 
     public async Task<Result<UnitMemberPage>> ListMembersAsync(Guid unitId, int? limit, string? cursor, CancellationToken cancellationToken)
     {
-        if (!await authorizer.IsAllowedAsync("unit.read", cancellationToken))
+        if (await Reads.RefusalAsync(authorizer, "unit.read", ResourceScope.Unit(unitId), UnitErrors.NotFound, cancellationToken) is { } refused)
         {
-            return Result.Failure<UnitMemberPage>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+            return Result.Failure<UnitMemberPage>(refused);
         }
 
         Guid? after = null;
@@ -505,5 +542,29 @@ public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authoriz
         {
             return false;
         }
+    }
+}
+
+/// <summary>Who may read, for permissions a unit administrator holds in their own unit.</summary>
+internal static class Reads
+{
+    private static Error Denied => Error.Forbidden("authz.denied", "You are not allowed to perform this action.");
+
+    /// <summary>Null when allowed. An administrator of another unit is told there is no such thing (AS-ORG-02), anyone else that they may not.</summary>
+    public static async Task<Error?> RefusalAsync(IPermissionAuthorizer authorizer, string permission, ResourceScope scope, Error notFound, CancellationToken cancellationToken) =>
+        await authorizer.IsAllowedAsync(permission, scope, cancellationToken) ? null
+        : (await authorizer.UnitsWhereAllowedAsync(permission, cancellationToken)).Count > 0 ? notFound
+        : Denied;
+
+    /// <summary>What a list is limited to: nothing for the whole organization, the administered units for a unit administrator, a refusal otherwise.</summary>
+    public static async Task<(IReadOnlyList<Guid>? Only, Error? Refused)> ListScopeAsync(IPermissionAuthorizer authorizer, string permission, CancellationToken cancellationToken)
+    {
+        if (await authorizer.HoldsAsync(permission, cancellationToken))
+        {
+            return (null, null);
+        }
+
+        var units = await authorizer.UnitsWhereAllowedAsync(permission, cancellationToken);
+        return units.Count > 0 ? (units, null) : await authorizer.IsAllowedAsync(permission, cancellationToken) ? (null, null) : (null, Denied);
     }
 }

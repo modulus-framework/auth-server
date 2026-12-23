@@ -37,6 +37,8 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
 
     private sealed class AllowRoles : IRoleGrantGate
     {
+        public Task<Result> CheckUnitAdminAsync(Guid unitId, CancellationToken cancellationToken) => Task.FromResult(Result.Success());
+
         public Task<Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken ct) => Task.FromResult(Result.Success());
     }
 
