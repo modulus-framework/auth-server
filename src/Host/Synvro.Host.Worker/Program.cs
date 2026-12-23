@@ -66,7 +66,7 @@ builder.Services.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizati
 builder.Services.AddSingleton<PostgresPlatformDirectory>();
 builder.Services.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
 builder.Services.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
-foreach (var step in new[] { MfaPersonalData.Step, AuthorizationPersonalData.Step, SessionsPersonalData.Step, ConsentPersonalData.Step, ProtocolPersonalData.Step, UsersPersonalData.Removal })
+foreach (var step in new[] { MfaPersonalData.Step, AuthorizationPersonalData.Step, SessionsPersonalData.Step, ConsentPersonalData.Step, ProtocolPersonalData.Step, UsersPersonalData.Removal, UnitsPersonalData.Step })
 {
     builder.Services.AddSingleton(step);
 }

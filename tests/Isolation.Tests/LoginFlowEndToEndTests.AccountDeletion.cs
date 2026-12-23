@@ -34,6 +34,19 @@ public sealed partial class LoginFlowEndToEndTests
     private async Task AssignRoleAsync(Guid user, string role) =>
         await ExecAsync("INSERT INTO authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) VALUES (@id, @o, 'user', @u, @r, @u)", ("id", Guid.CreateVersion7()), ("o", OrgA), ("u", user), ("r", role));
 
+    /// <summary>Puts the person into one unit and one group of module 005.</summary>
+    private async Task JoinAsync(Guid user, string name)
+    {
+        var (unit, group) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await ExecAsync("INSERT INTO units.units (id, organization_id, name, status, depth, path) VALUES (@id, @o, @n, 'Active', 1, '/' || @id::text || '/')", ("id", unit), ("o", OrgA), ("n", name + " unit"));
+        await ExecAsync("INSERT INTO units.unit_members (unit_id, organization_id, user_id, role) VALUES (@id, @o, @u, 'member')", ("id", unit), ("o", OrgA), ("u", user));
+        await ExecAsync("INSERT INTO units.groups (id, organization_id, name, depth, path) VALUES (@id, @o, @n, 1, '/' || @id::text || '/')", ("id", group), ("o", OrgA), ("n", name + " group"));
+        await ExecAsync("INSERT INTO units.group_members (group_id, organization_id, user_id) VALUES (@id, @o, @u)", ("id", group), ("o", OrgA), ("u", user));
+    }
+
+    private Task<string> MembershipsAsync(Guid user) =>
+        OfUserAsync("SELECT ((SELECT count(*) FROM units.unit_members WHERE organization_id = @o AND user_id = @u) + (SELECT count(*) FROM units.group_members WHERE organization_id = @o AND user_id = @u))::text", user);
+
     /// <summary>Sets up an authenticator through the account API; returns the recovery codes.</summary>
     private async Task<List<string>> EnrolAsync(string token, Guid user)
     {
@@ -171,6 +184,8 @@ public sealed partial class LoginFlowEndToEndTests
         await GiveEmailAsync(neighbourId, neighbourName + "@mail.example");
         await AssignRoleAsync(userId, "auditor");
         await AssignRoleAsync(neighbourId, "auditor");
+        await JoinAsync(userId, username);
+        await JoinAsync(neighbourId, neighbourName);
         var mine = await SignInThroughPortalAsync(username);
         var codes = await EnrolAsync(mine.AccessToken, userId);
         var neighbourHash = await StoredHashAsync(neighbourId);
@@ -195,7 +210,9 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.False(await SignsInAsync(username, Password));
         Assert.Equal("1", await EventsAsync("user.deleted", userId));
         Assert.Equal("1", await AuditedAsync("user.delete", userId));
+        Assert.Equal("0", await MembershipsAsync(userId));
         // The neighbour keeps everything.
+        Assert.Equal("2", await MembershipsAsync(neighbourId));
         Assert.Equal("Active", await StatusOfAsync(neighbourId));
         Assert.Equal(neighbourHash, await StoredHashAsync(neighbourId));
         Assert.Equal("1", await OfUserAsync("SELECT count(*) FROM authz.role_assignments WHERE organization_id = @o AND subject_id = @u", neighbourId));
@@ -272,8 +289,10 @@ public sealed partial class LoginFlowEndToEndTests
     public async Task An_export_holds_the_persons_own_data_and_no_secret_and_only_they_can_download_it()
     {
         var (userId, username) = await AccountUserAsync();
-        var (_, neighbourName) = await AccountUserAsync();
+        var (neighbourId, neighbourName) = await AccountUserAsync();
         var address = username + "@mail.example";
+        await JoinAsync(userId, username);
+        await JoinAsync(neighbourId, neighbourName);
         await GiveEmailAsync(userId, address);
         await AssignRoleAsync(userId, "auditor");
         var mine = await SignInThroughPortalAsync(username);
@@ -291,6 +310,8 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(username, document.GetProperty("profile").GetProperty("username").GetString());
         Assert.Contains(address, document.GetProperty("emails").GetRawText(), StringComparison.Ordinal);
         Assert.Contains("auditor", document.GetProperty("roles").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains(username + " unit", document.GetProperty("memberships").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains(username + " group", document.GetProperty("memberships").GetRawText(), StringComparison.Ordinal);
         Assert.Contains("totp", document.GetProperty("authenticator").GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.NotEqual(0, document.GetProperty("sessions").GetArrayLength());
         Assert.NotEqual(0, document.GetProperty("activity").GetArrayLength());

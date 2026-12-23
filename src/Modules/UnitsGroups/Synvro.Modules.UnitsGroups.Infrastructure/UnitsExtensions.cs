@@ -14,6 +14,7 @@ public static class UnitsExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(UnitsMigrations.Source);
         services.AddSingleton(UnitsErasure.Step);
+        services.AddSingleton(UnitsPersonalData.Step);
         services.AddScoped<IUnitStore, PostgresUnitStore>();
         services.AddScoped<ICommandHandler<CreateUnitCommand, UnitDto>, CreateUnitHandler>();
         services.AddScoped<ICommandHandler<PatchUnitCommand, UnitDto>, PatchUnitHandler>();

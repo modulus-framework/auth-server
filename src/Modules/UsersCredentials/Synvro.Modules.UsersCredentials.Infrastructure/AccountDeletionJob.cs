@@ -22,7 +22,7 @@ namespace Synvro.Modules.UsersCredentials.Infrastructure;
 public sealed partial class AccountDeletionJob(IServiceScopeFactory scopes, TimeProvider time, ILogger<AccountDeletionJob> logger)
 {
     /// <summary>The steps a deletion needs, by name.</summary>
-    private static readonly string[] Required = ["authenticator", "roles", "sessions", "consents", "protocol", "account"];
+    private static readonly string[] Required = ["authenticator", "roles", "sessions", "consents", "memberships", "protocol", "account"];
 
     /// <summary>One run over every organization; returns how many accounts were deleted.</summary>
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
