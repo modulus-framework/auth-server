@@ -81,6 +81,8 @@ jobs:
         run: python3 scripts/compose-password-check.py
       - name: Identity Console over HTTP
         run: python3 scripts/compose-console-check.py
+      - name: Units, groups and the roles of a group
+        run: python3 scripts/compose-units-check.py
       - name: Account Portal backend
         run: python3 scripts/compose-account-check.py
       - name: Client secret replacement

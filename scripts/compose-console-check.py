@@ -3,7 +3,7 @@
 
 The stack runs with compose.console.yaml: the web image holds the built Console and serves HTTPS with a development certificate (scripts/dev-cert.sh). The first owner signs in through /bff/login (setting up the
 authenticator that a platform administrator needs), reads and writes through /bff/api, and signs out. Checked along the way: no token reaches the browser, the logs or the database in clear; changes
-need the antiforgery token; requests from elsewhere are refused; step-up asks for a new authentication. This script reads PostgreSQL and never writes to it.
+need the antiforgery token; requests from elsewhere are refused; step-up asks for a new authentication. This script reads PostgreSQL and writes to it once: it makes the tenant owner's session older than the lifetime it sets.
 
 Tenant administration (AS-CON-09, AS-APP-15, AS-APP-16, gap G-23): the owner creates a tenant; its owner accepts the invitation from the real mail, signs in on the tenant's own host (where
 an authenticator is forced) and switches self-registration on through the API, then raises the password minimum, which a registering visitor and a new user must then meet (AS-USR-23). Sessions of one host do not work on the other. Then the tenant owner takes every built-in organization role
@@ -371,10 +371,13 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         check(owner.request("/auth/account/security")[0] == 200, "the tenant's sign-in session must be open")
         status, headers, body = call(f"organizations/{tenant}/settings")
         settings = json.loads(body)
-        settings["session"] = {**settings["session"], "absoluteLifetimeMinutes": 1}
+        settings["session"] = {**settings["session"], "absoluteLifetimeMinutes": 5}
         status, _, body = call(f"organizations/{tenant}/settings", body=settings, method="PUT", headers={"If-Match": headers.get("ETag")})
         check(status == 200, f"shortening the session lifetime answered {status}: {body}")
-        wait("the sign-in session to reach its one-minute lifetime", lambda: owner.request("/auth/account/security")[0] == 401)
+        # 5 minutes is the floor. Instead of waiting for it, the open session is made 6 minutes older; before that it is still good.
+        check(owner.request("/auth/account/security")[0] == 200, "a session younger than the new lifetime must stay")
+        sql(f"update sessions.sessions set created_at = created_at - interval '6 minutes', auth_time = auth_time - interval '6 minutes' where organization_id = '{tenant}' and revoked_at is null")
+        wait("the sign-in session to be past the tenant's lifetime", lambda: owner.request("/auth/account/security")[0] == 401)
 
         location, _ = go(owner, "/bff/logout", headers={"Sec-Fetch-Site": "same-origin"})
         check(location.startswith(browser_origin + "/connect/logout?"), "sign-out must end the tenant's sign-in session")

@@ -187,10 +187,10 @@ def scenario(base, compose, metrics_port):
     check(status in (409, 422), f"the reserved slug answered {status}: {body}")
     check(sql(f"select count(*) from audit.audit_events where scope_key='{gone['id']}'") != "0", "the organization's audit chain is kept")
     check(not sql("select string_agg(h.scope_key, ',') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v"), "an audit chain does not hold")
-    # (8): the platform's trail holds the start, each of the 13 steps and the completion, and the database's own record of the deletion (FR-RLM-013).
+    # (8): the platform's trail holds the start, each of the 14 steps and the completion, and the database's own record of the deletion (FR-RLM-013).
     trail = sql(f"select string_agg(action || ':' || n, ',' order by action) from (select action, count(*) n from audit.audit_events where scope_key='platform' and target_id='{gone['id']}' "
                 "and action like 'organization.erasure.%' and outcome='success' group by action) x")
-    check(trail == "organization.erasure.complete:1,organization.erasure.deletion_recorded:1,organization.erasure.start:1,organization.erasure.step_completed:13", f"the platform trail holds {trail}")
+    check(trail == "organization.erasure.complete:1,organization.erasure.deletion_recorded:1,organization.erasure.start:1,organization.erasure.step_completed:14", f"the platform trail holds {trail}")
     check(sql(f"select count(*) from core.outbox_messages where payload::text ilike '%{gone['email']}%'") == "0", "the owner's address is in an event or audit record")
     for name in ("web", "worker"):
         result = run(console.CLI, "logs", console.container(name))
