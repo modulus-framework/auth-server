@@ -15,6 +15,8 @@ Built: unit tree, members, unit administrators, invitations, unit MFA rule, nest
 
 **Not built in 005:** allowed sign-in methods and session length per unit (refused, not stored); in the Console: application assignment, moving a unit or group, revoking an invitation.
 
+**2026-12-23, verification (Linux, rootless Podman, `15ff08e`):** the two open items of section 1 of `verification-backlog.md` are closed: the Compose checks listed there pass (the console check needed a fix for the unit administrator rule), and a unit's MFA rule is now checked on the live stack. Not run: `compose-production-check.py`, the rehearsals, CI.
+
 **Next for release 1:** external sign-in (module 014), which needs security decisions first.
 
 **2026-12-23, Console: units and groups screens (spec 017, FR-CON-004).** Units: tree, create, rename, disable, delete, MFA rule, members, invite by email. Groups: tree, create, delete, members, roles. **Verified:** console tests (163) and shared tests (29), type checks, console build, `compose-console-check.py --browser` (creates, opens and deletes a unit and a group). **Not built:** application assignment of groups and the application's "requires assignment" switch in the Console (API only); moving a unit or group; revoking an invitation (no list of invitations). **Not run:** account portal tests, the Console check behind the proxies, CI.
