@@ -319,3 +319,7 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 ## 2026-12-23: module 005, `acceptInvitation` for units removed (breaking)
 - **Accepted by:** the owner, 2026-12-23 ("continue and implement all", after the recommendation to remove it).
 - **Removed:** `POST /auth/accept-invitation` (`acceptInvitation`) and its `AcceptInvitation` schema from contract 005. It was never built for units; that path belongs to module 004's account invitation, and unit invitations are accepted on the server-rendered page `/auth/accept-unit-invitation`. No running behaviour changes. The OpenAPI diff gate reports it as breaking; the gate is not suppressed.
+
+## 2026-12-23: module 014, registering and changing an identity provider require step-up
+- **Decided by:** the implementation, under the owner's delegation of 014's open points ("implement all"); reversible (`specs/014-oidc-federation/spec.md` section 9).
+- **Changed:** `createIdentityProvider` and `updateIdentityProvider` carry `x-step-up` (300 s), as `deleteIdentityProvider` already did. Neither was served before. The OpenAPI diff gate reports OK.

@@ -37,6 +37,8 @@ paths:
       - bearerAuth: []
       x-required-permission: idp.manage
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
@@ -171,6 +173,8 @@ paths:
       - bearerAuth: []
       x-required-permission: idp.manage
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
