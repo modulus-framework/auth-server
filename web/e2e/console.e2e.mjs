@@ -3,6 +3,7 @@
 import { chromium } from "@playwright/test";
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
+import { request as httpsRequest } from "node:https";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
@@ -21,6 +22,21 @@ function totp(base32) {
   const digest = createHmac("sha1", key).update(counter).digest();
   const start = digest[digest.length - 1] & 15;
   return String((digest.readUInt32BE(start) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
+// A CORS preflight with an Origin of our choosing, which a page cannot send. Sent by Node, which on Windows does not resolve names under .localhost as Chromium does, so it
+// is told where the stack is; the certificate is self-signed, as for the browser.
+function preflightOf(url, from) {
+  return new Promise((resolve, reject) => {
+    const lookup = (_host, options, done) => (options.all ? done(null, [{ address: "127.0.0.1", family: 4 }]) : done(null, "127.0.0.1", 4));
+    const headers = { Origin: from, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" };
+    const sent = httpsRequest(url, { method: "OPTIONS", headers, lookup, rejectUnauthorized: false }, (answer) => {
+      answer.resume();
+      resolve({ status: () => answer.statusCode, headers: () => answer.headers });
+    });
+    sent.on("error", reject);
+    sent.end();
+  });
 }
 
 if (shots) mkdirSync(shots, { recursive: true });
@@ -360,7 +376,7 @@ try {
   await page.getByLabel(/Allowed origins/).fill("https://spa.orders.example");
   await page.getByRole("button", { name: "Save allowed origins" }).click();
   await page.getByText("Allowed origins saved.").waitFor();
-  const preflight = (origin) => page.request.fetch(`${tenantOrigin}/connect/token`, { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" } });
+  const preflight = (from) => preflightOf(`${tenantOrigin}/connect/token`, from);
   const allowed = await preflight("https://spa.orders.example");
   assert.equal(allowed.status(), 204);
   assert.equal(allowed.headers()["access-control-allow-origin"], "https://spa.orders.example");
