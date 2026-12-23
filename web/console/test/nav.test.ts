@@ -17,7 +17,7 @@ describe("visibleRoutes [FR=FR-CON-002]", () => {
   it("lists no screen that does not exist yet, whatever the caller may do", () => {
     const everything = consoleRoutes.map((r) => r.capability);
 
-    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "admins", "users", "settings", "applications", "resources", "roles", "keys", "notifications", "audit"]);
+    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "admins", "users", "settings", "units", "groups", "applications", "resources", "roles", "keys", "notifications", "audit"]);
   });
 
   it("returns no routes for an empty capability set", () => {

@@ -19,6 +19,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { id: "users", path: "/users", labelKey: "nav.users", capability: "user.read" },
   { id: "settings", path: "/settings", labelKey: "nav.settings", capability: "organization.settings.read" },
   { id: "units", path: "/units", labelKey: "nav.units", capability: "unit.read" },
+  { id: "groups", path: "/groups", labelKey: "nav.groups", capability: "group.read" },
   { id: "applications", path: "/applications", labelKey: "nav.applications", capability: "app.read" },
   { id: "resources", path: "/resources", labelKey: "nav.resources", capability: "resource.read" },
   { id: "roles", path: "/roles", labelKey: "nav.roles", capability: "role.read" },
@@ -30,7 +31,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
 ];
 
 /** The screens that exist. A route without a screen is not offered, so the menu never promises what is not built. */
-const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users", "settings", "applications", "resources", "audit", "roles", "admins", "keys", "notifications"]);
+const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users", "settings", "applications", "resources", "audit", "roles", "admins", "keys", "notifications", "units", "groups"]);
 
 /** `capabilities`: everything the caller may do here. `platformCapabilities`: what they may do as a platform caller (empty on a tenant's host). */
 export function visibleRoutes(capabilities: readonly string[], platformCapabilities: readonly string[]): ConsoleRoute[] {

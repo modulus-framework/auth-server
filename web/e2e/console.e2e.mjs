@@ -274,7 +274,7 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Roles & permissions", "Applications", "Resources", "Settings", "Email", "Security events & audit"], "no screen of the platform");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Units", "Groups", "Roles & permissions", "Applications", "Resources", "Settings", "Email", "Security events & audit"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
@@ -422,6 +422,22 @@ try {
   await page.getByRole("alertdialog").getByRole("textbox").fill("Helpdesk");
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await page.getByText("Role Helpdesk deleted.").waitFor();
+
+  // FR-CON-004, spec 005: a unit and a group are created, opened and deleted.
+  for (const [link, kind] of [["Units", "unit"], ["Groups", "group"]]) {
+    step = `the tenant owner creates and deletes a ${kind}`;
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await page.getByRole("heading", { name: link, exact: true }).waitFor();
+    await page.getByLabel(`${kind === "unit" ? "Unit" : "Group"} name`).fill("Payroll");
+    await page.getByRole("button", { name: `Create ${kind}` }).click();
+    await page.getByRole("button", { name: "Manage Payroll" }).click();
+    await page.getByRole("button", { name: `Delete ${kind}`, exact: true }).waitFor();
+    await snapshot(`12b-${link.toLowerCase()}`);
+    await page.getByRole("button", { name: `Delete ${kind}`, exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("textbox").fill("Payroll");
+    await page.getByRole("alertdialog").getByRole("button", { name: `Delete ${kind}` }).click();
+    await page.getByText(`${kind === "unit" ? "Unit" : "Group"} Payroll deleted.`).waitFor();
+  }
 
   // FR-CON-004: the email screen reads templates and shows deliveries.
   step = "the tenant owner opens a template";

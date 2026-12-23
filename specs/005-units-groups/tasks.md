@@ -52,3 +52,5 @@
 **2026-12-23, tenth slice (unit invitations, AS-ORG-03).** Migration `0007_unit_invitations.sql`; `POST .../units/{unitId}/invitations` and `DELETE .../invitations/{id}` (`unit.member.manage`, audit `unit.invitation.send`/`revoke`), page `/auth/accept-unit-invitation` (audit `unit.invitation.accept`), mail template `unit-invitation`. Tests: `LoginFlowEndToEndTests.UnitInvitation.cs`, `scripts/compose-units-check.py`. Not built: listing or resending invitations; a Console screen. FR-ORG-002's "subject to unit policy" waits for FR-ORG-005.
 
 **2026-12-23, eleventh slice (unit MFA policy, FR-ORG-005, AS-ORG-07).** `GET`/`PUT .../units/{unitId}/policy` (`unit.policy.manage`, step-up, audit `unit.policy.update`); enforced at sign-in, authorization and token exchange (`UnitMfaGate`). Tests: `LoginFlowEndToEndTests.UnitPolicy.cs`, `scripts/compose-units-check.py`. Not built: allowed methods, session length; a Console screen.
+
+**2026-12-23, twelfth slice (Console screens).** `web/console`: `UnitsScreen.tsx`, `GroupsScreen.tsx` (spec 017). Not in the Console: application assignments, moving, revoking an invitation.

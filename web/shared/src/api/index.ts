@@ -4,6 +4,7 @@
 // CSRF token it handed us in GET /bff/user.
 
 import createClient from "openapi-fetch";
+import type { components as adminUnitsComponents, paths as adminUnitsPaths } from "./schema-admin-units.js";
 import type { paths as consolePaths } from "./schema-console.js";
 import type { paths as accountPaths } from "./schema-account.js";
 import type { paths as adminOrganizationsPaths } from "./schema-admin-organizations.js";
@@ -54,6 +55,12 @@ export function createAdminApplicationsClient(options: BffClientOptions) {
 export type Role = adminRolesComponents["schemas"]["Role"];
 export function createAdminRolesClient(options: BffClientOptions) {
   return createBffClient<adminRolesPaths>(options);
+}
+export type Unit = adminUnitsComponents["schemas"]["Unit"];
+export type UnitMember = adminUnitsComponents["schemas"]["Member"];
+export type Group = adminUnitsComponents["schemas"]["Group"];
+export function createAdminUnitsClient(options: BffClientOptions) {
+  return createBffClient<adminUnitsPaths>(options);
 }
 export function createAdminKeysClient(options: BffClientOptions) {
   return createBffClient<adminKeysPaths>(options);

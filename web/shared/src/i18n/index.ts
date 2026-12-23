@@ -26,6 +26,7 @@ export const en: Catalog = {
   "nav.platformAdmins": "Platform administrators",
   "nav.settings": "Settings",
   "nav.units": "Units",
+  "nav.groups": "Groups",
   "nav.applications": "Applications",
   "nav.resources": "Resources",
   "nav.roles": "Roles & permissions",

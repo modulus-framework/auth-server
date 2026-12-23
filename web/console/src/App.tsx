@@ -19,10 +19,12 @@ import { OrganizationsScreen } from "./screens/OrganizationsScreen.js";
 import { SettingsScreen } from "./screens/SettingsScreen.js";
 import { SignOutEveryone } from "./screens/SignOutEveryone.js";
 import { UsersScreen } from "./screens/UsersScreen.js";
+import { UnitsScreen } from "./screens/UnitsScreen.js";
+import { GroupsScreen } from "./screens/GroupsScreen.js";
 
 const NAV_GROUPS: [string, string[]][] = [
   ["Platform", ["dashboard", "organizations", "admins"]],
-  ["Identity", ["users", "roles"]],
+  ["Identity", ["users", "units", "groups", "roles"]],
   ["Access", ["applications", "resources", "keys"]],
   ["Organization", ["settings", "notifications", "audit"]],
 ];
@@ -130,6 +132,10 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
       );
     case "roles":
       return <RolesScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} canManage={user.capabilities.includes("role.manage")} />;
+    case "units":
+      return <UnitsScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} capabilities={user.capabilities} />;
+    case "groups":
+      return <GroupsScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} capabilities={user.capabilities} />;
     case "admins":
       return (
         <PlatformAdminsScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} canManage={user.capabilities.includes("platform.admin.manage")} />
