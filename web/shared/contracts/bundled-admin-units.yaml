@@ -482,30 +482,6 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /auth/accept-invitation:
-    post:
-      tags:
-        - Units
-      operationId: acceptInvitation
-      summary: Accept an invitation
-      parameters:
-        - $ref: '#/components/parameters/CorrelationId'
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AcceptInvitation'
-      responses:
-        '204':
-          description: No content
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
   /admin/v1/organizations/{organizationId}/groups:
     post:
       tags:
@@ -1218,13 +1194,6 @@ components:
       required:
         - id
         - expiresAt
-    AcceptInvitation:
-      type: object
-      properties:
-        token:
-          type: string
-      required:
-        - token
     Group:
       type: object
       properties:

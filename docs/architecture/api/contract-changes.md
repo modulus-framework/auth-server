@@ -313,5 +313,9 @@ New: `getGroupApplicationAssignments`; `putAssignmentPolicy` (module 008). `putG
 Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data-export/{jobId}`, optional fields `currentPassword` and `code` of `DeletionRequest` (the server requires them), the 202 body `PendingDeletion` and a 422 response.
 
 ## 2026-12-23: module 008, an application says whether it requires an assignment (additive)
-- **Accepted by:** **proposed, not yet confirmed** by the owner (built to finish the Console's assignment screen, "continue").
+- **Accepted by:** the owner, 2026-12-23 ("continue and implement all", after the recommendation to accept).
 - **Added:** `Application.assignmentRequired` (boolean, always sent). `putAssignmentPolicy` could set it and nothing read it back. No request changed. The OpenAPI diff gate reports OK.
+
+## 2026-12-23: module 005, `acceptInvitation` for units removed (breaking)
+- **Accepted by:** the owner, 2026-12-23 ("continue and implement all", after the recommendation to remove it).
+- **Removed:** `POST /auth/accept-invitation` (`acceptInvitation`) and its `AcceptInvitation` schema from contract 005. It was never built for units; that path belongs to module 004's account invitation, and unit invitations are accepted on the server-rendered page `/auth/accept-unit-invitation`. No running behaviour changes. The OpenAPI diff gate reports it as breaking; the gate is not suppressed.

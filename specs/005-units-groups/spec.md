@@ -77,7 +77,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 4. Inviting as `unit-admin` asks what adding one asks, at the time of inviting. Accepting as `member` does not take an administration away.
 
 **Unit policy (decided 2026-12-23; owner: "continue").**
-1. A sign-in happens in no unit, so the strictest rule applies: MFA is required of a person when any unit they are a member of, or any unit above it, requires it; a disabled unit still does. **This reads AS-ORG-04 ("each unit's policy applies only within that unit") strictly**: there is no per-unit sign-in to apply it in.
+1. A sign-in happens in no unit, so the strictest rule applies: MFA is required of a person when any unit they are a member of, or any unit above it, requires it; a disabled unit still does. **Confirmed by the owner 2026-12-23.** **This reads AS-ORG-04 ("each unit's policy applies only within that unit") strictly**: there is no per-unit sign-in to apply it in.
 2. Enforced at the password sign-in, at the authorization endpoint (an earlier session without a second factor signs in again) and at every code and refresh exchange. Access tokens already issued last until they expire.
 3. Only `mfaRequired` is built. Allowed authentication methods (part of FR-ORG-005) wait for a second way to sign in (module 014).
 4. Changing a policy is for `organization-owner` and `organization-admin` and needs step-up. Under an organization that requires MFA, `mfaRequired: false` is refused (AS-ORG-07).
