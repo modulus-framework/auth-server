@@ -44,6 +44,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapPost("/auth/login/enroll", SubmitEnrollment).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapPost("/auth/login/mfa", SubmitMfa).ExcludeFromDescription().DisableAntiforgery();
         endpoints.MapForcedPasswordEndpoints();
+        endpoints.MapUnitInvitationEndpoints();
         endpoints.MapConsentEndpoints();
         endpoints.MapAccountPasswordApi();
         endpoints.MapAccountSessionsApi();
@@ -500,6 +501,12 @@ public static class AuthFlowsEndpoints
         if (url is not null && url.StartsWith(Recovery, StringComparison.Ordinal))
         {
             return OwnerRecoveryEndpoints.IsToken(url[Recovery.Length..]);
+        }
+
+        const string UnitInvitation = UnitInvitationEndpoints.Path + "?token=";
+        if (url is not null && url.StartsWith(UnitInvitation, StringComparison.Ordinal))
+        {
+            return OwnerRecoveryEndpoints.IsToken(url[UnitInvitation.Length..]);
         }
 
         const string Prefix = "/connect/authorize";

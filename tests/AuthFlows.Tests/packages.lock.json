@@ -154,6 +154,7 @@
           "Synvro.Modules.PlatformBootstrap.Contracts": "[1.0.0, )",
           "Synvro.Modules.Protocol.Contracts": "[1.0.0, )",
           "Synvro.Modules.Sessions.Contracts": "[1.0.0, )",
+          "Synvro.Modules.UnitsGroups.Contracts": "[1.0.0, )",
           "Synvro.Modules.UsersCredentials.Contracts": "[1.0.0, )"
         }
       },
@@ -194,6 +195,9 @@
         "dependencies": {
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
+      },
+      "synvro.modules.unitsgroups.contracts": {
+        "type": "Project"
       },
       "synvro.modules.userscredentials.contracts": {
         "type": "Project",

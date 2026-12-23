@@ -56,7 +56,7 @@ public sealed class LinkTemplateTests
     [InlineData("<p>Help: https&colon;&sol;&sol;evil.example</p> {{ link }}")]
     public void A_link_template_that_could_send_the_link_elsewhere_is_rejected(string html)
     {
-        foreach (var key in new[] { TemplateKeys.Verification, TemplateKeys.Reset, TemplateKeys.Enrollment })
+        foreach (var key in new[] { TemplateKeys.Verification, TemplateKeys.Reset, TemplateKeys.Enrollment, TemplateKeys.UnitInvitation })
         {
             Assert.NotEmpty(TemplateEngine.Validate(key, new TemplateContent("Reset", html, null)));
         }

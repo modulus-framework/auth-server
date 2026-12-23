@@ -45,8 +45,12 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
     private const string Password = "correct-horse-battery";
     private static readonly string MfaKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
-    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier
+    private sealed class Allow : IPermissionAuthorizer, IStepUpVerifier, IRoleGrantGate
     {
+        public Task<Result> CheckAsync(IReadOnlyCollection<string> gained, IReadOnlyCollection<string> lost, CancellationToken ct) => Task.FromResult(Result.Success());
+
+        public Task<Result> CheckUnitAdminAsync(Guid unitId, CancellationToken ct) => Task.FromResult(Result.Success());
+
         public HashSet<string> Denied { get; } = [];
 
         public bool SteppedUp { get; set; } = true;
@@ -57,6 +61,19 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
     }
 
     private readonly Allow _access = new();
+
+    private sealed class Mail : Synvro.Modules.Notifications.Contracts.INotificationSender
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<Synvro.Modules.Notifications.Contracts.NotificationRequest> Sent { get; } = new();
+
+        public Task<bool> EnqueueAsync(Synvro.Modules.Notifications.Contracts.NotificationRequest request, CancellationToken cancellationToken)
+        {
+            Sent.Enqueue(request);
+            return Task.FromResult(true);
+        }
+    }
+
+    private readonly Mail _mail = new();
 
     /// <summary>Stands in for module 002: these users are active platform administrators of the organization asked about.</summary>
     private sealed class PlatformAdmins : Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource
@@ -194,6 +211,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton(Synvro.Modules.Authorization.Infrastructure.AuthorizationPersonalData.Step);
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
                     s.AddSessionsModule();
+                    s.AddSingleton<Synvro.Modules.Notifications.Contracts.INotificationSender>(_mail);
                     s.AddConsentModule();
                     Synvro.Modules.UnitsGroups.Infrastructure.UnitsExtensions.AddUnitsGroupsModule(s);
                     Synvro.Modules.Audit.Infrastructure.AuditExtensions.AddAuditModule(s, new Synvro.Modules.Audit.Infrastructure.AuditAnchorOptions(Path.Combine(Path.GetTempPath(), "synvro-anchors-" + Guid.NewGuid().ToString("N"))));
@@ -208,6 +226,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     var allow = _access;
                     s.AddSingleton<IPermissionAuthorizer>(allow);
                     s.AddSingleton<IStepUpVerifier>(allow);
+                    s.AddSingleton<IRoleGrantGate>(allow);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationAuthPolicy>(new RequireMfaFor(OrgB));
                     s.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(_platformAdmins);
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationRegistrationPolicy>(_registration);

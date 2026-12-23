@@ -14,7 +14,7 @@ public static partial class LinkTemplateRules
     // Stands for {{ link }} while checking. A template containing it is refused.
     private const char Link = '\u0001';
 
-    public static bool Applies(string key) => key is TemplateKeys.Verification or TemplateKeys.Reset or TemplateKeys.Enrollment;
+    public static bool Applies(string key) => key is TemplateKeys.Verification or TemplateKeys.Reset or TemplateKeys.Enrollment or TemplateKeys.UnitInvitation;
 
     /// <summary>Reasons the content is refused; empty when it is acceptable or the key carries no link.</summary>
     public static IReadOnlyList<string> Check(string key, TemplateContent content)

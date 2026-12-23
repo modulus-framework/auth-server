@@ -89,6 +89,28 @@ public static class UnitsEndpoints
                 : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
         });
 
+        g.MapPost("/{unitId:guid}/invitations", async (Guid organizationId, Guid unitId, UnitInvitationRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new InviteToUnitCommand(unitId, body?.Email, body?.Role), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/invitations/{result.Value.Id}", result.Value);
+        });
+
+        g.MapDelete("/{unitId:guid}/invitations/{invitationId:guid}", async (Guid organizationId, Guid unitId, Guid invitationId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new RevokeUnitInvitationCommand(unitId, invitationId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        });
+
         g.MapDelete("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, Guid? userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
@@ -405,6 +427,8 @@ public sealed record GroupWriteRequest(string? Name, Guid? UnitId, Guid? ParentI
 
 /// <summary>Body of <c>addGroupMember</c> (<c>GroupMember</c>).</summary>
 public sealed record GroupMemberRequest(Guid? UserId);
+
+public sealed record UnitInvitationRequest(string? Email, string? Role);
 
 public sealed record GroupApplicationsRequest(IReadOnlyList<Guid>? Ids);
 

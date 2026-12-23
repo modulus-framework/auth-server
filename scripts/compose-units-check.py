@@ -7,7 +7,8 @@ Then, all through the admin API behind the BFF:
 2. the owner gives the outer group the `auditor` role: the person's next request is allowed, in the same session, and the role is named in their capabilities; they still may not
    change who is in a group;
 3. a second save from the version already used is refused (412), and a custom role a group holds is not deleted (409);
-4. the person is taken out of the group: their next request is refused again.
+4. the person is taken out of the group: their next request is refused again;
+5. the owner invites them to a unit: the mail arrives, they confirm on the sign-in pages, and the link does not work a second time.
 The changes of roles are in the stored audit trail.
 
 Needs the Console stack and the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Reads PostgreSQL, writes
@@ -92,6 +93,20 @@ def scenario(base):
     expect(owner, 204, f"{organization}/groups/{inner}/members?userId={bob_id}", method="DELETE")
     expect(person, 403, f"{organization}/units")
 
+    # An invitation by mail (FR-ORG-002, AS-ORG-03): the invited person, signed in, confirms; the link works once.
+    seen = recovery.seen_by(address)
+    expect(owner, 201, f"{organization}/units/{unit}/invitations", {"email": address}, "POST", "invite-" + slug)
+    token = recovery.token_in(recovery.new_mail(address, seen, "accept-unit-invitation?token="), host, "accept-unit-invitation")
+    page_path = "/auth/accept-unit-invitation?token=" + token
+    status, _, page = recovery.limited(lambda: person.request(page_path))
+    check(status == 200 and "Manufacturing" in page, f"the invitation page answered {status}: {page[-400:]}")
+    status, _, answer = recovery.limited(lambda: person.request("/auth/accept-unit-invitation", {"csrf": compose_owner.field(page, "csrf"), "token": token}))
+    check("You have joined" in answer, f"accepting answered {status}: {answer[-400:]}")
+    members = expect(owner, 200, f"{organization}/units/{unit}/members")
+    check(bob_id in {m["userId"] for m in members["items"]}, f"the invited person must be a member: {members}")
+    status, _, page = recovery.limited(lambda: person.request(page_path))
+    check("Invitation not valid" in page, f"a used link answered {status}: {page[-400:]}")
+
     stored = sql(f"select count(*) from audit.audit_events where organization_id='{tenant}' and action='group.roles.replace' and outcome='success'")
     check(stored == "2", f"both role changes must be in the trail: {stored}")
 
@@ -117,7 +132,7 @@ def main():
         subprocess.run([*compose, "up", "-d", "--build"], cwd=directory, check=True)
         scenario(f"https://127.0.0.1:{port}")
         print("OK: units and groups on the real stack; a role given to a group reaches a member of a group inside it at their next request and leaves with them, a used version is "
-              "refused, a held role is not deleted, and the changes are in the audit trail")
+              "refused, a held role is not deleted, a unit invitation is mailed and accepted once, and the changes are in the audit trail")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

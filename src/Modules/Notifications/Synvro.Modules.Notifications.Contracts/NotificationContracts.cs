@@ -12,6 +12,9 @@ public static class TemplateKeys
     public const string Enrollment = "enrollment";
     public const string DeviceRequest = "device-request";
 
+    /// <summary>An invitation to a unit (FR-ORG-002).</summary>
+    public const string UnitInvitation = "unit-invitation";
+
     /// <summary>The deletion notice to an organization's owners (FR-RLM-012). Platform only: sent through the platform's mail server with the built-in text; an organization can neither change it nor redirect it.</summary>
     public const string OrganizationDeletion = "organization-deletion";
 }

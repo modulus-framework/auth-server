@@ -121,6 +121,9 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
 
     public async Task DeleteAsync(Guid unitId, CancellationToken cancellationToken)
     {
+        await using var invitations = Command("DELETE FROM units.unit_invitations WHERE unit_id = @id");
+        invitations.Parameters.AddWithValue("id", unitId);
+        await invitations.ExecuteNonQueryAsync(cancellationToken);
         await using var members = Command("DELETE FROM units.unit_members WHERE unit_id = @id");
         members.Parameters.AddWithValue("id", unitId);
         await members.ExecuteNonQueryAsync(cancellationToken);
@@ -198,6 +201,14 @@ public sealed class PostgresUnitStore(IDbSession session) : IUnitStore
     {
         await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.unit_members WHERE unit_id = @unit AND role = 'unit-admin')");
         cmd.Parameters.AddWithValue("unit", unitId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task<bool> IsAdminAsync(Guid unitId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT EXISTS (SELECT 1 FROM units.unit_members WHERE unit_id = @unit AND user_id = @user AND role = 'unit-admin')");
+        cmd.Parameters.AddWithValue("unit", unitId);
+        cmd.Parameters.AddWithValue("user", userId);
         return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
     }
 

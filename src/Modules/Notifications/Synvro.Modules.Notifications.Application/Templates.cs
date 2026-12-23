@@ -26,6 +26,7 @@ public static partial class TemplateRules
         [TemplateKeys.SecurityAlert] = ["event", "time"],
         [TemplateKeys.Enrollment] = ["link", "expires_in_minutes"],
         [TemplateKeys.DeviceRequest] = ["device", "code", "expires_in_minutes"],
+        [TemplateKeys.UnitInvitation] = ["link", "expires_in_minutes"],
     };
 
     /// <summary>Templates only the platform words and sends (<see cref="TemplateKeys.OrganizationDeletion"/>): no organization reads, saves or previews them, so they are not among <see cref="Keys"/>.</summary>

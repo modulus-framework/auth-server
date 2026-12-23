@@ -70,6 +70,12 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 3. The platform's own sign-in clients cannot require an assignment.
 4. Who may change the members of a group is unchanged, so `group.member.manage` on an assigned group gives and takes access; a unit administrator does so only for members of their unit.
 
+**Unit invitations (decided 2026-12-23; owner: "continue implementation").**
+1. An invitation is accepted by a signed-in, `Active` account whose **verified** address is the invited one. An invitation creates no account.
+2. Only hashes of the token and address are kept (the data model's `email_enc` is not built: nothing is mailed again from a row). It expires after the organization's invitation lifetime; a new one for the same unit and address replaces the earlier, not within 5 minutes; a unit has at most 200 open.
+3. The answer to an invite says nothing about whether an account exists. The mail carries nothing an administrator wrote, the unit's name included.
+4. Inviting as `unit-admin` asks what adding one asks, at the time of inviting. Accepting as `member` does not take an administration away.
+
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 

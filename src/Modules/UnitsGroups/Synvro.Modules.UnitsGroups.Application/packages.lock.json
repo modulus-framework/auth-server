@@ -25,6 +25,22 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.notifications.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.organizationtenancy.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.unitsgroups.contracts": {
+        "type": "Project"
+      },
       "synvro.modules.unitsgroups.domain": {
         "type": "Project",
         "dependencies": {

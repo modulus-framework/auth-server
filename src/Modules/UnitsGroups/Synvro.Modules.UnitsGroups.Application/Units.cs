@@ -62,6 +62,8 @@ public interface IUnitStore
 
     Task<bool> HasAdminsAsync(Guid unitId, CancellationToken cancellationToken);
 
+    Task<bool> IsAdminAsync(Guid unitId, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Moves every member of one unit to another and ends their membership of the first. Where a person is in both, the higher role stays. Returns how many were in the first.</summary>
     Task<int> MoveMembersAsync(Guid organizationId, Guid fromUnitId, Guid toUnitId, CancellationToken cancellationToken);
 

@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\..\Applications\Synvro.Modules.Applications.Contracts\Synvro.Modules.Applications.Contracts.csproj" />
+    <ProjectReference Include="..\..\Notifications\Synvro.Modules.Notifications.Contracts\Synvro.Modules.Notifications.Contracts.csproj" />
+    <ProjectReference Include="..\..\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.UnitsGroups.Contracts\Synvro.Modules.UnitsGroups.Contracts.csproj" />
     <ProjectReference Include="..\..\UsersCredentials\Synvro.Modules.UsersCredentials.Contracts\Synvro.Modules.UsersCredentials.Contracts.csproj" />
     <ProjectReference Include="..\Synvro.Modules.UnitsGroups.Domain\Synvro.Modules.UnitsGroups.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
