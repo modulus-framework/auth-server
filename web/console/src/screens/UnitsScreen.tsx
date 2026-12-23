@@ -3,8 +3,9 @@ import { createAdminUnitsClient, createAdminUsersClient, type CsrfProvider, type
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../adminClient.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { MoveForm } from "./MoveForm.js";
 import { PeopleList } from "./PeopleList.js";
-import { readAll, signInAgain, treeOrder, useAdminChange, type Person } from "./useAdminChange.js";
+import { readAll, signInAgain, subtree, treeOrder, useAdminChange, type Person } from "./useAdminChange.js";
 
 export interface UnitsScreenProps {
   organizationId: string;
@@ -40,6 +41,8 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("member");
   const [deleting, setDeleting] = useState<Unit | null>(null);
+  // Invitations sent since the screen was opened. The server keeps no address and has no list of them, so only these can be revoked here.
+  const [sent, setSent] = useState<{ id: string; unitId: string; email: string }[]>([]);
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -101,7 +104,7 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
     }
   }
 
-  async function patch(body: { name?: string; status?: "Active" | "Disabled" }, done: string): Promise<void> {
+  async function patch(body: { name?: string; status?: "Active" | "Disabled"; parentId?: string | null }, done: string): Promise<void> {
     if (selected === null) return;
     const unitId = selected.unit.id;
     if (await change(() => client.PATCH("/admin/v1/organizations/{organizationId}/units/{unitId}", { params: { path: { organizationId, unitId }, header: { "If-Match": selected.etag } }, body }), done)) {
@@ -119,6 +122,32 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
     }
     setDeleting(null);
     return true;
+  }
+
+  async function invite(unitId: string): Promise<void> {
+    const address = email;
+    const key = crypto.randomUUID();
+    let id: string | undefined;
+    const ok = await change(async () => {
+      const answer = await client.POST("/admin/v1/organizations/{organizationId}/units/{unitId}/invitations", {
+        params: { path: { organizationId, unitId }, header: { "Idempotency-Key": key } },
+        body: { email: address, role: inviteRole },
+      });
+      id = answer.data?.id;
+      return answer;
+    }, `Invitation sent to ${address}.`);
+    if (!ok) return;
+    setEmail("");
+    // A new invitation to the same address replaces the earlier one.
+    const made = id;
+    if (made !== undefined) setSent((all) => [...all.filter((i) => i.unitId !== unitId || i.email !== address), { id: made, unitId, email: address }]);
+  }
+
+  async function revoke(unitId: string, invitationId: string): Promise<void> {
+    const path = { organizationId, unitId, invitationId };
+    if (await change(() => client.DELETE("/admin/v1/organizations/{organizationId}/units/{unitId}/invitations/{invitationId}", { params: { path } }), "Invitation revoked.")) {
+      setSent((all) => all.filter((i) => i.id !== invitationId));
+    }
   }
 
   const rows = useMemo(() => treeOrder(units ?? []), [units]);
@@ -200,6 +229,16 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
               </button>
             </form>
           )}
+          {can("unit.update") && (
+            <MoveForm
+              key={`${selected.unit.id}-${selected.etag}`}
+              places={rows.filter(({ item }) => !subtree(units ?? [], selected.unit.id).has(item.id)).map(({ item }) => item)}
+              parentId={selected.unit.parentId}
+              submitLabel="Move unit"
+              busy={busy}
+              onMove={(parentId) => void patch({ parentId }, "Unit moved.")}
+            />
+          )}
           <label>
             <input
               type="checkbox"
@@ -245,14 +284,7 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const unitId = selected.unit.id;
-                const key = crypto.randomUUID();
-                void change(
-                  () => client.POST("/admin/v1/organizations/{organizationId}/units/{unitId}/invitations", { params: { path: { organizationId, unitId }, header: { "Idempotency-Key": key } }, body: { email, role: inviteRole } }),
-                  `Invitation sent to ${email}.`,
-                ).then((ok) => {
-                  if (ok) setEmail("");
-                });
+                void invite(selected.unit.id);
               }}
             >
               <label>
@@ -270,6 +302,23 @@ export function UnitsScreen({ organizationId, getCsrfToken, capabilities, reauth
                 Send invitation
               </button>
             </form>
+          )}
+          {can("unit.member.manage") && sent.some((i) => i.unitId === selected.unit.id) && (
+            <>
+              <h4>Invitations sent just now</h4>
+              <ul>
+                {sent
+                  .filter((i) => i.unitId === selected.unit.id)
+                  .map((i) => (
+                    <li key={i.id}>
+                      {i.email}{" "}
+                      <button type="button" disabled={busy} aria-label={`Revoke invitation to ${i.email}`} onClick={() => void revoke(i.unitId, i.id)}>
+                        Revoke
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </>
           )}
           {can("unit.delete") && (
             <button type="button" disabled={busy} onClick={() => setDeleting(selected.unit)}>

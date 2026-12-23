@@ -13,9 +13,11 @@ Built: unit tree, members, unit administrators, invitations, unit MFA rule, nest
 2. **The declared `POST /auth/accept-invitation` of module 005 is not built** (that path is module 004's account invitation). Removing it from the contract is a breaking finding; recommended, since it was never served for units.
 3. Nothing after `57219d9` is pushed, so CI has not seen it.
 
-**Not built in 005:** allowed sign-in methods and session length per unit (refused, not stored); in the Console: application assignment, moving a unit or group, revoking an invitation.
+**Not built in 005:** allowed sign-in methods and session length per unit (refused, not stored); a list of open invitations (the Console revokes only one it has just sent).
 
 **2026-12-23, verification (Linux, rootless Podman, `15ff08e`):** the two open items of section 1 of `verification-backlog.md` are closed: the Compose checks listed there pass (the console check needed a fix for the unit administrator rule), and a unit's MFA rule is now checked on the live stack. Not run: `compose-production-check.py`, the rehearsals, CI.
+
+**2026-12-23, Console: the three pieces module 005 lacked** (move, application assignment, revoking an invitation just sent; `specs/005-units-groups/tasks.md`, slice 13). `Application.assignmentRequired` added (additive, **for the owner to accept**). **Verified:** build 0 warnings, ApplicationsIntegrationTests 18, Applications 155, Architecture 41, console tests 166, type check, build, OpenAPI gate, `compose-console-check.py --browser`. **Not run:** the other .NET projects and Compose checks on this change, CI. **For the owner:** should invitations be listed (needs the address stored, or a list without it)?
 
 **Next for release 1:** external sign-in (module 014), which needs security decisions first.
 

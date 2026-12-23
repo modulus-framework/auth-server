@@ -14,6 +14,7 @@ export interface ApplicationsScreenProps {
   canCreate: boolean;
   canUpdate: boolean;
   canRotate: boolean;
+  canAssign?: boolean;
   /** Re-authentication (step-up); defaults to the BFF login redirect. */
   reauthenticate?: () => Promise<void>;
   refreshSession?: () => Promise<void>;
@@ -35,7 +36,7 @@ async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, canUpdate, canRotate, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationsScreenProps): ReactNode {
+export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, canUpdate, canRotate, canAssign = false, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationsScreenProps): ReactNode {
   const client = useMemo(
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -236,6 +237,7 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
           organizationId={organizationId}
           appId={editing}
           canRotate={canRotate}
+          canAssign={canAssign}
           onSecret={(value) => {
             const app = items?.find((a) => a.id === editing);
             if (app) setSecret({ name: app.name, clientId: app.clientId, value });

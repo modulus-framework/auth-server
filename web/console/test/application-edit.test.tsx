@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ApplicationEditor } from "../src/screens/ApplicationEditor.js";
 
 const root = "*/bff/api/organizations/t/applications/a1";
-const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true };
+const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false };
 const calls: { path: string; body: unknown; ifMatch: string | null }[] = [];
 const record = async ({ request }: { request: Request }) => {
   calls.push({ path: new URL(request.url).pathname.split("/a1")[1]!, body: await request.json(), ifMatch: request.headers.get("if-match") });
@@ -25,6 +25,7 @@ const server = setupServer(
   http.put(`${root}/origins`, record),
   http.put(`${root}/backchannel-logout`, record),
   http.put(`${root}/mfa-policy`, record),
+  http.put(`${root}/assignment-policy`, record),
 );
 beforeAll(() => server.listen());
 beforeEach(() => {
@@ -91,5 +92,15 @@ describe("editing an application [FR=FR-CON-004]", () => {
     await userEvent.type(within(dialog).getByRole("textbox"), "Orders");
     await userEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
     expect(await screen.findByText("Credential revoked.")).toBeTruthy();
+  });
+
+  it("sets whether only assigned groups may sign in, for those who may assign [FR=FR-APP-004]", async () => {
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} canAssign saved={() => undefined} close={() => undefined} />);
+    await userEvent.click(await screen.findByLabelText(/Only members of its assigned groups/));
+    await screen.findByText("Assignment requirement saved.");
+    expect(calls).toEqual([{ path: "/assignment-policy", ifMatch: null, body: { required: true } }]);
+    cleanup();
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} close={() => undefined} />);
+    expect(((await screen.findByLabelText(/Only members of its assigned groups/)) as HTMLInputElement).disabled).toBe(true);
   });
 });

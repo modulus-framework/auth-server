@@ -175,6 +175,7 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           canCreate={user.capabilities.includes("app.create")}
           canUpdate={user.capabilities.includes("app.update")}
           canRotate={user.capabilities.includes("app.secret.rotate")}
+          canAssign={user.capabilities.includes("app.assign")}
         />
       );
     case "resources":

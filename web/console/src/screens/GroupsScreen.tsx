@@ -1,10 +1,11 @@
 // Groups (FR-ORG-003, FR-ORG-004, spec 005): the tree, its members and the roles a group gives. Whoever is in a group inside another holds the outer group's roles too.
-import { createAdminRolesClient, createAdminUnitsClient, createAdminUsersClient, type CsrfProvider, type Group, type Role } from "@synvro/shared/api";
+import { createAdminApplicationsClient, createAdminRolesClient, createAdminUnitsClient, createAdminUsersClient, type CsrfProvider, type Group, type Role } from "@synvro/shared/api";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { rewriteToBff } from "../adminClient.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { MoveForm } from "./MoveForm.js";
 import { PeopleList } from "./PeopleList.js";
-import { readAll, signInAgain, treeOrder, useAdminChange, type Person } from "./useAdminChange.js";
+import { readAll, signInAgain, subtree, treeOrder, useAdminChange, type Person } from "./useAdminChange.js";
 
 export interface GroupsScreenProps {
   organizationId: string;
@@ -20,7 +21,11 @@ interface Selected {
   group: Group;
   members: { userId: string }[];
   roleIds: string[];
+  rolesEtag: string;
+  /** The group's own version, for a move; the role and application lists have their own. */
   etag: string;
+  /** Absent when the caller may not read applications. */
+  applications?: { ids: string[]; etag: string };
 }
 
 export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reauthenticate = signInAgain, refreshSession = noRefresh }: GroupsScreenProps): ReactNode {
@@ -28,14 +33,17 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
   const client = useMemo(() => createAdminUnitsClient(options), [options]);
   const usersClient = useMemo(() => createAdminUsersClient(options), [options]);
   const rolesClient = useMemo(() => createAdminRolesClient(options), [options]);
+  const applicationsClient = useMemo(() => createAdminApplicationsClient(options), [options]);
   const { change, fail, busy, messages } = useAdminChange(reauthenticate, refreshSession);
   const can = (permission: string): boolean => capabilities.includes(permission);
   const readsUsers = capabilities.includes("user.read");
   const readsRoles = capabilities.includes("role.read");
+  const readsApplications = capabilities.includes("app.read");
 
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [applications, setApplications] = useState<{ id: string; name: string }[]>([]);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
@@ -68,30 +76,45 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
           const all = await readAll<Role>((cursor) => rolesClient.GET("/admin/v1/organizations/{organizationId}/roles", { params: { path: { organizationId }, query: cursor === undefined ? {} : { cursor } } }));
           if ("items" in all) setRoles(all.items);
         }
+        if (readsApplications) {
+          const all = await readAll<{ id: string; name: string }>((cursor) =>
+            applicationsClient.GET("/admin/v1/organizations/{organizationId}/applications", { params: { path: { organizationId }, query: cursor === undefined ? {} : { cursor } } }),
+          );
+          if ("items" in all) setApplications(all.items);
+        }
       } catch {
         fail(null, 0);
       }
     })();
-  }, [usersClient, rolesClient, organizationId, readsUsers, readsRoles, fail]);
+  }, [usersClient, rolesClient, applicationsClient, organizationId, readsUsers, readsRoles, readsApplications, fail]);
 
   const open = useCallback(
     async (groupId: string): Promise<void> => {
       const path = { organizationId, groupId };
       try {
-        const [group, members, assigned] = await Promise.all([
+        const [group, members, assigned, apps] = await Promise.all([
           client.GET("/admin/v1/organizations/{organizationId}/groups/{groupId}", { params: { path } }),
           readAll<{ userId: string }>((cursor) => client.GET("/admin/v1/organizations/{organizationId}/groups/{groupId}/members", { params: { path, query: cursor === undefined ? {} : { cursor } } })),
           client.GET("/admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments", { params: { path } }),
+          readsApplications ? client.GET("/admin/v1/organizations/{organizationId}/groups/{groupId}/application-assignments", { params: { path } }) : Promise.resolve(null),
         ]);
         if (group.data === undefined) return fail(group.error, group.response.status);
         if (!("items" in members)) return fail(members.error, members.response.status);
         if (assigned.data === undefined) return fail(assigned.error, assigned.response.status);
-        setSelected({ group: group.data, members: members.items, roleIds: assigned.data.ids, etag: assigned.response.headers.get("etag") ?? "" });
+        if (apps !== null && apps.data === undefined) return fail(apps.error, apps.response.status);
+        setSelected({
+          group: group.data,
+          members: members.items,
+          roleIds: assigned.data.ids,
+          rolesEtag: assigned.response.headers.get("etag") ?? "",
+          etag: group.response.headers.get("etag") ?? "",
+          ...(apps?.data !== undefined ? { applications: { ids: apps.data.ids, etag: apps.response.headers.get("etag") ?? "" } } : {}),
+        });
       } catch {
         fail(null, 0);
       }
     },
-    [client, organizationId, fail],
+    [client, organizationId, readsApplications, fail],
   );
 
   async function create(event: FormEvent): Promise<void> {
@@ -210,7 +233,7 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
                       const groupId = selected.group.id;
                       const ids = e.target.checked ? [...selected.roleIds, role.id] : selected.roleIds.filter((x) => x !== role.id);
                       void change(
-                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.etag } }, body: { ids } }),
+                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/role-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.rolesEtag } }, body: { ids } }),
                         "Roles saved.",
                       ).then(() => open(groupId));
                     }}
@@ -219,6 +242,49 @@ export function GroupsScreen({ organizationId, getCsrfToken, capabilities, reaut
                 </label>
               ))}
             </fieldset>
+          )}
+          {selected.applications !== undefined && (
+            <fieldset disabled={busy || !can("app.assign")}>
+              <legend>Applications assigned to everyone in this group</legend>
+              <p className="help">This matters for applications that only let their assigned groups sign in.</p>
+              {applications.map((application) => (
+                <label key={application.id}>
+                  <input
+                    type="checkbox"
+                    checked={selected.applications?.ids.includes(application.id) === true}
+                    onChange={(e) => {
+                      const groupId = selected.group.id;
+                      const current = selected.applications ?? { ids: [], etag: "" };
+                      const ids = e.target.checked ? [...current.ids, application.id] : current.ids.filter((x) => x !== application.id);
+                      void change(
+                        () => client.PUT("/admin/v1/organizations/{organizationId}/groups/{groupId}/application-assignments", { params: { path: { organizationId, groupId }, header: { "If-Match": current.etag } }, body: { ids } }),
+                        "Applications saved.",
+                      ).then(() => open(groupId));
+                    }}
+                  />
+                  {application.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {can("group.update") && (
+            <MoveForm
+              key={`${selected.group.id}-${selected.etag}`}
+              // A group stays in the organization or unit it was made in.
+              places={rows.filter(({ item }) => item.unitId === selected.group.unitId && !subtree(groups ?? [], selected.group.id).has(item.id)).map(({ item }) => item)}
+              parentId={selected.group.parentId}
+              submitLabel="Move group"
+              busy={busy}
+              onMove={(parentId) => {
+                const groupId = selected.group.id;
+                void change(
+                  () => client.PATCH("/admin/v1/organizations/{organizationId}/groups/{groupId}", { params: { path: { organizationId, groupId }, header: { "If-Match": selected.etag } }, body: { parentId } }),
+                  "Group moved.",
+                )
+                  .then(load)
+                  .then(() => open(groupId));
+              }}
+            />
           )}
           {can("group.delete") && (
             <button type="button" disabled={busy} onClick={() => setDeleting(selected.group)}>

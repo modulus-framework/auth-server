@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog.js";
 export interface ApplicationEditorProps {
   organizationId: string;
   appId: string;
+  canAssign?: boolean;
   canRotate?: boolean;
   /** A new secret, to be shown once by the screen. */
   onSecret?: (value: string) => void;
@@ -25,12 +26,12 @@ async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-export function ApplicationEditor({ canRotate = false, onSecret = () => undefined, organizationId, appId, getCsrfToken, saved, close, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationEditorProps): ReactNode {
+export function ApplicationEditor({ canAssign = false, canRotate = false, onSecret = () => undefined, organizationId, appId, getCsrfToken, saved, close, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationEditorProps): ReactNode {
   const client = useMemo(
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
   );
-  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean } | null>(null);
+  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean; assignment: boolean } | null>(null);
   const [etag, setEtag] = useState("");
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -84,6 +85,7 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
           backchannel: data.backchannelLogoutUri ?? "",
           sessionRequired: data.backchannelLogoutSessionRequired,
           mfa: data.mfaRequired,
+          assignment: data.assignmentRequired,
         });
         await loadCredentials();
       } catch {
@@ -228,6 +230,18 @@ export function ApplicationEditor({ canRotate = false, onSecret = () => undefine
           }}
         />
         Require multi-factor authentication
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={form.assignment}
+          disabled={!canAssign}
+          onChange={(e) => {
+            const required = e.target.checked;
+            void send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/assignment-policy", { params, body: { required } }), "Assignment requirement saved.").then((r) => r && set({ assignment: required }));
+          }}
+        />
+        Only members of its assigned groups may sign in (assign groups on the Groups screen)
       </label>
       {credentials.length > 0 && (
         <>

@@ -101,6 +101,21 @@ export function treeOrder<T extends { id: string; name: string; parentId?: strin
   return out;
 }
 
+/** The ids of a node and of everything below it: a tree node cannot be moved there. */
+export function subtree<T extends { id: string; parentId?: string | null }>(items: T[], rootId: string): Set<string> {
+  const ids = new Set([rootId]);
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const i of items) {
+      if (!ids.has(i.id) && i.parentId != null && ids.has(i.parentId)) {
+        ids.add(i.id);
+        grown = true;
+      }
+    }
+  }
+  return ids;
+}
+
 export interface Person {
   id: string;
   name: string;
