@@ -34,7 +34,7 @@ if (string.IsNullOrWhiteSpace(settings.MigratorConnectionString))
 
 var runner = new MigrationRunner(
     settings.MigratorConnectionString,
-    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, ConsentMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source, Synvro.Modules.UnitsGroups.Infrastructure.UnitsMigrations.Source],
+    [CoreMigrations.Source, OrganizationTenancyMigrations.Source, PlatformMigrations.Source, AuthorizationMigrations.Source, UsersMigrations.Source, ApplicationsMigrations.Source, SessionsMigrations.Source, ConsentMigrations.Source, NotificationsMigrations.Source, MfaTotpMigrations.Source, ProtocolMigrations.Source, KeysMigrations.Source, Synvro.Bff.BffMigrations.Source, Synvro.Modules.Audit.Infrastructure.AuditMigrations.Source, Synvro.Modules.UnitsGroups.Infrastructure.UnitsMigrations.Source, Synvro.Modules.OidcFederation.Infrastructure.FederationMigrations.Source],
     new RolePasswords(settings.AppPassword, settings.RetentionPassword, settings.AcceptUncheckedRolePasswords),
     Console.Error.WriteLine);
 

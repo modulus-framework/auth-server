@@ -5,7 +5,7 @@ public static class ErasureStepNames
 {
     /// <summary>The data steps that must be complete before anything in OpenBao is destroyed.</summary>
     public static IReadOnlyList<string> Data { get; } =
-        ["users", "mfa", "sessions", "consent", "console-sessions", "applications", "units", "protocol", "authorization", "notifications", "events"];
+        ["users", "mfa", "sessions", "consent", "console-sessions", "applications", "units", "federation", "protocol", "authorization", "notifications", "events"];
 
     public const string Secrets = "openbao-secrets";
 

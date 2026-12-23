@@ -42,4 +42,26 @@ public sealed class OpenBaoKvVault(HttpClient http, OpenBaoOptions options, Open
             throw new InvalidOperationException("OpenBao could not store the secret.", ex);
         }
     }
+
+    public async Task DeleteAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        // KV v2: the metadata address removes every version, not only the latest.
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"v1/{options.KvMount}/metadata/{path.Trim('/')}");
+        try
+        {
+            var token = _tokens.GetToken();
+            request.Headers.Add("X-Vault-Token", token);
+            using var response = await http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.NotFound)
+            {
+                _tokens.Refused(response.StatusCode, token);
+                throw new InvalidOperationException($"OpenBao refused the secret removal ({(int)response.StatusCode}).");
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Contracts.KeysUnavailableException)
+        {
+            throw new InvalidOperationException("OpenBao could not remove the secret.", ex);
+        }
+    }
 }

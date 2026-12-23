@@ -27,6 +27,7 @@ using Synvro.Modules.PlatformBootstrap.Application.Admins;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.Sessions.Application;
+using Synvro.Modules.OidcFederation.Application;
 using Synvro.Modules.UnitsGroups.Application;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Contracts;
@@ -65,6 +66,14 @@ public sealed class AuditTargetTests
         yield return Of(new RevokeAllUserSessionsCommand(Id), new RevokedUserSessions(Id), "user", Id);
         yield return Of(new SignOutOrganizationCommand("r"), new OrganizationSignedOut(1, 1), "organization", Current);
         yield return Of(new SignOutTenantCommand(Id, "r"), new OrganizationSignedOut(1, 1), "organization", Id);
+
+        // Federation
+        var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");
+        var input = new ProviderInput("corp", "Corp", "oidc", "https://idp.example", null, "c", "s", null, null, null);
+        yield return Of(new CreateProviderCommand(input, null), provider, "identity-provider", "corp");
+        yield return Of(new UpdateProviderCommand("corp", 1, input), provider, "identity-provider", "corp");
+        yield return Of(new DeleteProviderCommand("corp"), provider, "identity-provider", "corp");
+        yield return Of(new DiscoverProviderCommand("corp"), new DiscoverResultDto("https://idp.example", new Dictionary<string, string>(), []), "identity-provider", "corp");
 
         // Units
         yield return Of(new CreateUnitCommand(null, "Sales"), new UnitDto(Id, null, "Sales", "Active", 1), "unit", Id);
@@ -190,6 +199,7 @@ public sealed class AuditTargetTests
     [
         "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
+        "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 

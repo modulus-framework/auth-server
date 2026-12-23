@@ -869,6 +869,33 @@
           "System.Security.Cryptography.Pkcs": "[10.0.15, )"
         }
       },
+      "synvro.modules.oidcfederation.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.oidcfederation.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.oidcfederation.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Application": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.organizationtenancy.application": {
         "type": "Project",
         "dependencies": {

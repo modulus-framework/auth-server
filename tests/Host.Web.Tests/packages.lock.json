@@ -527,6 +527,8 @@
           "Synvro.Modules.MfaTotp.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Notifications.Api": "[1.0.0, )",
           "Synvro.Modules.Notifications.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Api": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Api": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Api": "[1.0.0, )",
@@ -556,6 +558,7 @@
           "Synvro.Modules.KeyLifecycle.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Notifications.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.PlatformBootstrap.Infrastructure": "[1.0.0, )",
@@ -870,6 +873,43 @@
           "Synvro.Modules.Notifications.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )",
           "System.Security.Cryptography.Pkcs": "[10.0.15, )"
+        }
+      },
+      "synvro.modules.oidcfederation.api": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Web": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Application": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.oidcfederation.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.oidcfederation.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.oidcfederation.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Npgsql": "[10.0.4, )",
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Application": "[1.0.0, )",
+          "Synvro.Modules.OidcFederation.Domain": "[1.0.0, )"
         }
       },
       "synvro.modules.organizationtenancy.api": {

@@ -43,6 +43,7 @@ public partial class ErasureDataTests
         $"INSERT INTO apps.application_credentials (id, organization_id, application_id, kind, secret_hash, pepper_id, state) VALUES (gen_random_uuid(), @o, {App}, 'secret', {Hash}, 1, 'Active')",
         $"INSERT INTO apps.redirect_uris (id, organization_id, application_id, uri) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test/cb')",
         $"INSERT INTO apps.post_logout_uris (id, organization_id, application_id, uri) VALUES (gen_random_uuid(), @o, {App}, 'https://a.test/out')",
+        "INSERT INTO federation.identity_providers (id, organization_id, alias, display_name, type, issuer, config_jsonb, client_id, first_login_policy) VALUES (gen_random_uuid(), @o, 'corp', 'Corp', 'oidc', 'https://idp.example', '{}', 'c', 'deny')",
         "INSERT INTO units.units (id, organization_id, parent_id, name, status, depth, path) VALUES (gen_random_uuid(), @o, NULL, 'Sales', 'Active', 1, '/x/')",
         "INSERT INTO units.unit_members (unit_id, organization_id, user_id, role) VALUES (gen_random_uuid(), @o, gen_random_uuid(), 'member')",
         "INSERT INTO units.groups (id, organization_id, unit_id, parent_id, name, depth, path) VALUES (gen_random_uuid(), @o, NULL, NULL, 'Staff', 1, '/y/')",

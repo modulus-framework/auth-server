@@ -112,7 +112,7 @@ if (!string.IsNullOrEmpty(switchValue) && !bool.TryParse(switchValue, out erasur
 builder.Services.AddOrganizationErasureJob(
     new ErasureSettings(erasureOn, builder.Configuration[ErasureSettings.EraserSetting]),
     [
-        UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step, UnitsErasure.Step,
+        UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step, UnitsErasure.Step, Synvro.Modules.OidcFederation.Infrastructure.FederationErasure.Step,
         ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, CoreErasure.Step, KeyRecordsErasure.Step,
     ]);
 builder.Services.AddHostedService<WorkerHeartbeat>();

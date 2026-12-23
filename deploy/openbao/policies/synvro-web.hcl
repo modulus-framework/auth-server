@@ -34,3 +34,13 @@ path "secret/data/platform/console-client" {
 path "secret/data/organizations/+/console-client" {
   capabilities = ["create", "read", "update"]
 }
+
+# Client secrets of an organization's external identity providers (module 014): the web host writes one when a provider is registered, reads it at sign-in and removes it with the provider.
+# The erasure of an organization destroys them with the organization's other secrets.
+path "secret/data/organizations/+/identity-providers/+" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "secret/metadata/organizations/+/identity-providers/+" {
+  capabilities = ["delete"]
+}

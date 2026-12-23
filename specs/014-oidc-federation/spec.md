@@ -76,6 +76,8 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 7. **Templates:** `google` (issuer `https://accounts.google.com`), `entra` (a tenant's own issuer; `common` and `organizations` are refused), `synvro`, `oidc`.
 8. **Client secrets** are written to the secret store and only referenced in the database; removing a provider, or erasing the organization, removes them.
 9. **Outbound:** HTTPS only, private and link-local addresses refused (FR-FED-005). A development setting may allow private addresses; production refuses to start with it.
+10. **Step-up:** registering, changing and removing a provider each need a recent strong sign-in (the contract asked it of removal only).
+11. **What cannot change:** the alias, type and issuer of a provider. A change of its token address needs the client secret again, so that a stored secret is never sent to a new address.
 
 ## 10. BRS coverage
 | FR | BRS reference |

@@ -7,4 +7,7 @@ namespace Synvro.BuildingBlocks.Application.Secrets;
 public interface ISecretVault
 {
     Task PutAsync(string path, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken);
+
+    /// <summary>Removes every version of the secret; one that is not there is not an error. A vault that cannot delete refuses (fail closed).</summary>
+    Task DeleteAsync(string path, CancellationToken cancellationToken) => throw new NotSupportedException("This secret store cannot delete.");
 }

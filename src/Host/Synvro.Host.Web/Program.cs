@@ -22,6 +22,8 @@ using Synvro.Modules.Notifications.Infrastructure;
 using Synvro.Modules.Consent.Infrastructure;
 using Synvro.Modules.Sessions.Api;
 using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.OidcFederation.Api;
+using Synvro.Modules.OidcFederation.Infrastructure;
 using Synvro.Modules.UnitsGroups.Api;
 using Synvro.Modules.UnitsGroups.Infrastructure;
 using Synvro.Modules.AuthFlows.Api;
@@ -109,6 +111,15 @@ else if (!builder.Configuration.GetValue("Keys:AllowInMemorySigningKeys", false)
 {
     throw new InvalidOperationException("Setting 'OpenBao:Address' is required. In Development only, 'Keys:AllowInMemorySigningKeys=true' uses signing keys that are generated in memory and lost on restart.");
 }
+
+// External identity providers (module 014). Their secrets need OpenBao; without it none can be registered.
+var allowPrivateProviders = builder.Configuration.GetValue("Federation:AllowPrivateNetworks", false);
+if (allowPrivateProviders && !builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("Setting 'Federation:AllowPrivateNetworks' is for Development only: it would let a registered provider address reach the private network.");
+}
+
+builder.Services.AddOidcFederationModule(allowPrivateProviders, openBao.KvMount);
 
 // The rate limit counters are shared between instances in Valkey (ADR-009).
 builder.Services.AddValkeyRateCounters();
@@ -207,6 +218,7 @@ if (!string.IsNullOrWhiteSpace(openBao.Address))
 app.MapUsersApi();
 app.MapSessionsApi();
 app.MapUnitsApi();
+app.MapFederationApi();
 app.MapAuthorizationApi();
 app.MapMfaAdminApi();
 app.MapAuditApi();

@@ -3,31 +3,41 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.OidcFederation.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
-- [ ] T002 Add schema `federation` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [~] T001 Create module projects `Synvro.Modules.OidcFederation.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 Add schema `federation` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
 - [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
-- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
-- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+- [x] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
+- [x] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [ ] T006 [P] Test: AS-FED-01 `[FR-FED-001]`. *Done-check:* tests exist, tagged `FR=FR-FED-001`, and fail for the right reason
-- [ ] T007 Implement `FR-FED-001`: Register external OIDC IdP (discovery or manual), client auth `client_secret_basic|post` or `private_key_jw... *Done-check:* `dotnet test --filter "FR=FR-FED-001"` green
+- [x] T006 [P] Test: AS-FED-01 `[FR-FED-001]`. *Done-check:* tests exist, tagged `FR=FR-FED-001`, and fail for the right reason
+- [~] T007 Implement `FR-FED-001`: Register external OIDC IdP (discovery or manual), client auth `client_secret_basic|post` or `private_key_jw... *Done-check:* `dotnet test --filter "FR=FR-FED-001"` green
 - [ ] T008 [P] Test: AS-FED-02, AS-FED-03, AS-FED-09 `[FR-FED-002]`. *Done-check:* tests exist, tagged `FR=FR-FED-002`, and fail for the right reason
 - [ ] T009 Implement `FR-FED-002`: Login via IdP (authorization code + PKCE, `state`/`nonce`, issuer and `aud` validation, signature via cache... *Done-check:* `dotnet test --filter "FR=FR-FED-002"` green
 - [ ] T010 [P] Test: AS-FED-04, AS-FED-05 `[FR-FED-003]`. *Done-check:* tests exist, tagged `FR=FR-FED-003`, and fail for the right reason
 - [ ] T011 Implement `FR-FED-003`: First-login handling per organization policy: `link-existing-after-verified-email` (requires local verification or... *Done-check:* `dotnet test --filter "FR=FR-FED-003"` green
 - [ ] T012 [P] Test: AS-FED-06 `[FR-FED-004]`. *Done-check:* tests exist, tagged `FR=FR-FED-004`, and fail for the right reason
 - [ ] T013 Implement `FR-FED-004`: Link/unlink external accounts (user and admin), refuse unlink of the last credential. *Done-check:* `dotnet test --filter "FR=FR-FED-004"` green
-- [ ] T014 [P] Test: AS-FED-07 `[FR-FED-005]`. *Done-check:* tests exist, tagged `FR=FR-FED-005`, and fail for the right reason
-- [ ] T015 Implement `FR-FED-005`: Federation outbound HTTP through the SSRF-safe fetcher with timeouts and size caps. *Done-check:* `dotnet test --filter "FR=FR-FED-005"` green
+- [~] T014 [P] Test: AS-FED-07 `[FR-FED-005]`. *Done-check:* tests exist, tagged `FR=FR-FED-005`, and fail for the right reason
+- [~] T015 Implement `FR-FED-005`: Federation outbound HTTP through the SSRF-safe fetcher with timeouts and size caps. *Done-check:* `dotnet test --filter "FR=FR-FED-005"` green
 - [ ] T016 [P] Test: AS-FED-08 `[FR-FED-006]`. *Done-check:* tests exist, tagged `FR=FR-FED-006`, and fail for the right reason
 - [ ] T017 Implement `FR-FED-006`: Identity-provider-initiated claims never override protected local attributes unless mapped explicitly. *Done-check:* `dotnet test --filter "FR=FR-FED-006"` green
 
 ## Final phase — Hardening and checkpoint
-- [ ] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
-- [ ] T019 Add every new organization-scoped endpoint to `Isolation.Tests`
+- [~] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
+- [~] T019 Add every new organization-scoped endpoint to `Isolation.Tests`
 - [ ] T020 Extend redaction canary corpus; verify audit and metrics for every privileged command
 - [ ] T021 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T022 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
+
+## Slices
+
+**Slice 1 (2026-12-23): providers can be registered; nobody can sign in with one yet.** Domain rules, schema `federation.identity_providers` with RLS and erasure, admin API (create, read, list, update, delete, `:discover`) with audit and step-up, discovery through the guarded fetcher, client secrets in OpenBao under the organization's folder. Decisions: `spec.md` section 9.
+
+Open in the tasks marked `[~]`:
+- T001: no `Contracts` project yet (nothing outside the module needs one until sign-in).
+- T007: `private_key_jwt`, manual configuration, claim mappers and default role or group mapping.
+- T014, T015: discovery only; the token and key requests of sign-in come with it.
+- T018, T019: mappers and sign-in endpoints are declared and not served.

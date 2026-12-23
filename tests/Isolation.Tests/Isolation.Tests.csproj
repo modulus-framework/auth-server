@@ -37,6 +37,8 @@
     <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Infrastructure\Synvro.Modules.OrganizationTenancy.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Application\Synvro.Modules.OrganizationTenancy.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\OrganizationTenancy\Synvro.Modules.OrganizationTenancy.Contracts\Synvro.Modules.OrganizationTenancy.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\OidcFederation\Synvro.Modules.OidcFederation.Api\Synvro.Modules.OidcFederation.Api.csproj" />
+    <ProjectReference Include="..\..\src\Modules\OidcFederation\Synvro.Modules.OidcFederation.Infrastructure\Synvro.Modules.OidcFederation.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\UnitsGroups\Synvro.Modules.UnitsGroups.Api\Synvro.Modules.UnitsGroups.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\UnitsGroups\Synvro.Modules.UnitsGroups.Infrastructure\Synvro.Modules.UnitsGroups.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\UnitsGroups\Synvro.Modules.UnitsGroups.Application\Synvro.Modules.UnitsGroups.Application.csproj" />
