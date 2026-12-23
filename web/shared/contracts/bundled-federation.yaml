@@ -1,0 +1,849 @@
+openapi: 3.1.0
+info:
+  title: Synvro OIDC federation API
+  version: 1.0.0-draft
+  description: |-
+    External OIDC identity providers (Google, Entra ID, generic OIDC, another Synvro): registration, discovery, login (code + PKCE, state, nonce), mappers, account linking. All outbound calls use the SSRF-safe fetcher.
+
+    Source of truth for behaviour: spec.md. Conventions (RFC 9457 errors, cursor pagination, Idempotency-Key, ETag/If-Match, camelCase JSON for admin and account APIs, snake_case for OAuth/OIDC wire formats) are in docs/architecture/api/openapi-common.yaml.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://{organizationHost}
+    variables:
+      organizationHost:
+        default: acme.auth.localhost
+tags:
+  - name: Identity providers
+  - name: Login
+  - name: Account
+paths:
+  /admin/v1/organizations/{organizationId}/identity-providers:
+    post:
+      tags:
+        - Identity providers
+      operationId: createIdentityProvider
+      summary: Register an IdP
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.manage
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityProviderWrite'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityProvider'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the created resource
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags:
+        - Identity providers
+      operationId: listIdentityProviders
+      summary: List IdPs
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageIdentityProvider'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/identity-providers/{alias}:
+    get:
+      tags:
+        - Identity providers
+      operationId: getIdentityProvider
+      summary: Get
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityProvider'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags:
+        - Identity providers
+      operationId: updateIdentityProvider
+      summary: Update
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.manage
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityProviderWrite'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityProvider'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - Identity providers
+      operationId: deleteIdentityProvider
+      summary: Delete
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.manage
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/identity-providers/{alias}:discover:
+    post:
+      tags:
+        - Identity providers
+      operationId: discoverIdentityProvider
+      summary: Fetch and validate discovery metadata
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoverResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/identity-providers/{alias}/mappers:
+    put:
+      tags:
+        - Identity providers
+      operationId: putIdpMappers
+      summary: Replace claim mappers (protected local attributes cannot be overridden)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: idp.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Mappers'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mappers'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/users/{userId}/linked-accounts:
+    get:
+      tags:
+        - Identity providers
+      operationId: listUserLinkedAccounts
+      summary: A user's linked accounts
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: user.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageLinkedAccount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /admin/v1/organizations/{organizationId}/users/{userId}/linked-accounts/{linkId}:
+    delete:
+      tags:
+        - Identity providers
+      operationId: unlinkUserAccount
+      summary: Remove a user's link (refused if it is the last credential)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: linkId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: user.update
+      x-step-up:
+        max_age_seconds: 300
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/federation/{alias}/start:
+    get:
+      tags:
+        - Login
+      operationId: federationStart
+      summary: Start login with the provider (state, nonce, PKCE)
+      parameters:
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /auth/federation/{alias}/callback:
+    get:
+      tags:
+        - Login
+      operationId: federationCallback
+      summary: Provider callback (validates state, nonce, iss, aud, signature)
+      parameters:
+        - name: alias
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security: []
+      responses:
+        '302':
+          description: HTML page (server-rendered, nonce CSP, antiforgery on POST)
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /account/v1/linked-accounts:
+    get:
+      tags:
+        - Account
+      operationId: listLinkedAccounts
+      summary: My linked accounts
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageLinkedAccount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /account/v1/linked-accounts/{linkId}:
+    delete:
+      tags:
+        - Account
+      operationId: unlinkAccount
+      summary: Unlink (refused if it is the last credential)
+      parameters:
+        - name: linkId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+components:
+  schemas:
+    IdentityProvider:
+      type: object
+      properties:
+        alias:
+          type: string
+        displayName:
+          type: string
+        type:
+          type: string
+          enum:
+            - oidc
+            - google
+            - entra
+            - synvro
+        issuer:
+          type: string
+          format: uri
+        clientId:
+          type: string
+        secretRef:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        firstLoginPolicy:
+          type: string
+          enum:
+            - link-existing-after-verified-email
+            - create
+            - deny
+      required:
+        - alias
+        - displayName
+        - type
+        - clientId
+        - scopes
+        - enabled
+        - firstLoginPolicy
+    IdentityProviderWrite:
+      type: object
+      properties:
+        alias:
+          type: string
+        displayName:
+          type: string
+        type:
+          type: string
+          enum:
+            - oidc
+            - google
+            - entra
+            - synvro
+        issuer:
+          type: string
+          format: uri
+        discoveryUrl:
+          type: string
+          format: uri
+        clientId:
+          type: string
+        clientSecret:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        firstLoginPolicy:
+          type: string
+      required:
+        - alias
+        - displayName
+        - type
+        - clientId
+    DiscoverResult:
+      type: object
+      properties:
+        issuer:
+          type: string
+          format: uri
+        endpoints:
+          type: object
+          additionalProperties: true
+        warnings:
+          type: array
+          items:
+            type: string
+      required:
+        - issuer
+        - endpoints
+        - warnings
+    Mappers:
+      type: object
+      properties:
+        mappers:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      required:
+        - mappers
+    LinkedAccount:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        alias:
+          type: string
+        displayName:
+          type: string
+        subjectHash:
+          type: string
+        linkedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - alias
+        - subjectHash
+        - linkedAt
+    PageIdentityProvider:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityProvider'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Opaque cursor; null on the last page.
+    PageLinkedAccount:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LinkedAccount'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Opaque cursor; null on the last page.
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+        - traceId
+        - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable code, e.g. organization.slug_taken, user.last_owner, rate_limit.exceeded.
+        traceId:
+          type: string
+        correlationId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+              - field
+              - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by the Platform Organization (admin API) or the organization host (account API, authz.evaluate with client credentials).
+  parameters:
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Organization identifier (UUIDv7).
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Opaque cursor from a previous response.
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9._-]{8,64}$
+      description: Accepted if well-formed, otherwise generated; echoed in the response.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+      description: Makes a creating POST safe to retry (24 h).
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+      description: ETag of the version being modified.
+  responses:
+    BadRequest:
+      description: Malformed request (code `request.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Missing or invalid credentials (code `auth.unauthenticated`), or step-up required (`auth.step_up_required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Authenticated but not permitted (`authz.denied`; denial is audited) or antiforgery failure on a BFF call (`csrf.invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Resource not found, or belongs to another organization (never revealed).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: State conflict (for example `user.last_owner`, `organization.slug_taken`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: Semantically invalid (`validation.failed`, `idempotency.key_reuse`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Rate limited (`rate_limit.exceeded`).
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Dependency unavailable or maintenance mode (`service.unavailable`, `platform.maintenance`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionFailed:
+      description: If-Match does not match the current version (`concurrency.stale`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  headers:
+    RetryAfter:
+      schema:
+        type: integer
+      description: Seconds to wait.
+    ETag:
+      schema:
+        type: string
+      description: Version of the resource (derived from row_version).

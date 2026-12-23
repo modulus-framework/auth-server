@@ -5,6 +5,7 @@
 
 import createClient from "openapi-fetch";
 import type { components as adminUnitsComponents, paths as adminUnitsPaths } from "./schema-admin-units.js";
+import type { components as federationComponents, paths as federationPaths } from "./schema-federation.js";
 import type { paths as consolePaths } from "./schema-console.js";
 import type { paths as accountPaths } from "./schema-account.js";
 import type { paths as adminOrganizationsPaths } from "./schema-admin-organizations.js";
@@ -155,4 +156,11 @@ export function createConsoleClient(options: BffClientOptions) {
 }
 export function createAccountClient(options: BffClientOptions) {
   return createBffClient<accountPaths>(options);
+}
+
+export type IdentityProvider = federationComponents["schemas"]["IdentityProvider"];
+export type LinkedAccount = federationComponents["schemas"]["LinkedAccount"];
+/** Identity providers and linked accounts (spec 014), for the Console and the Account Portal. */
+export function createFederationClient(options: BffClientOptions) {
+  return createBffClient<federationPaths>(options);
 }

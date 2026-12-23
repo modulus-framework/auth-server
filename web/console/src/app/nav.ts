@@ -31,7 +31,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
 ];
 
 /** The screens that exist. A route without a screen is not offered, so the menu never promises what is not built. */
-const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users", "settings", "applications", "resources", "audit", "roles", "admins", "keys", "notifications", "units", "groups"]);
+const builtScreens: ReadonlySet<string> = new Set(["dashboard", "organizations", "users", "settings", "applications", "resources", "audit", "roles", "admins", "keys", "notifications", "units", "groups", "idps"]);
 
 /** `capabilities`: everything the caller may do here. `platformCapabilities`: what they may do as a platform caller (empty on a tenant's host). */
 export function visibleRoutes(capabilities: readonly string[], platformCapabilities: readonly string[]): ConsoleRoute[] {

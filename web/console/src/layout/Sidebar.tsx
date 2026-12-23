@@ -6,7 +6,7 @@ import { NavIcon } from "./icons.js";
 const GROUPS: [string, string[]][] = [
   ["Platform", ["dashboard", "organizations", "admins"]],
   ["Identity", ["users", "units", "groups", "roles"]],
-  ["Access", ["applications", "resources", "keys"]],
+  ["Access", ["applications", "resources", "idps", "keys"]],
   ["Organization", ["settings", "notifications", "audit"]],
 ];
 

@@ -6,6 +6,7 @@ import { visibleRoutes } from "./nav.js";
 import { Sidebar } from "../layout/Sidebar.js";
 import { TopBar } from "../layout/TopBar.js";
 import { redirectToLogin, useSession, type BffUser, type Session } from "./session.js";
+import { IdentityProvidersScreen } from "../features/identity-providers/IdentityProvidersScreen.js";
 import { RolesScreen } from "../features/roles/RolesScreen.js";
 import { ResourcesScreen } from "../features/resources/ResourcesScreen.js";
 import { PlatformAdminsScreen } from "../features/platform-admins/PlatformAdminsScreen.js";
@@ -168,6 +169,8 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           canDelete={user.capabilities.includes("resource.delete")}
         />
       );
+    case "idps":
+      return <IdentityProvidersScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} canManage={user.capabilities.includes("idp.manage")} />;
     case "users":
       return <UsersScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} capabilities={user.capabilities} />;
     default:

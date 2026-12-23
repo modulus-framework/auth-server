@@ -9,6 +9,7 @@ import { DeletionScreen } from "./DeletionScreen.js";
 import { LoginHistoryScreen } from "./LoginHistoryScreen.js";
 import { MfaScreen } from "./MfaScreen.js";
 import { ProfileScreen } from "./ProfileScreen.js";
+import { LinkedAccountsScreen } from "./LinkedAccountsScreen.js";
 import { SessionsScreen } from "./SessionsScreen.js";
 import { PasswordScreen } from "./PasswordScreen.js";
 import { accountSections } from "./sections.js";
@@ -92,6 +93,8 @@ export function App(): ReactNode {
           <MfaScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "sessions" ? (
           <SessionsScreen getCsrfToken={session.getCsrfToken} />
+        ) : active === "linked-accounts" ? (
+          <LinkedAccountsScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "data-export" ? (
           <DataExportScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "account-deletion" ? (

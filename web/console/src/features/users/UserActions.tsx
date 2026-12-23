@@ -8,6 +8,7 @@ import { rewriteToBff } from "../../lib/adminClient.js";
 import { StatusBadge } from "../../ui/StatusBadge.js";
 import { Tabs, type Tab } from "../../ui/Tabs.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
+import { UserLinkedAccounts } from "./UserLinkedAccounts.js";
 import { UserSessions } from "./UserSessions.js";
 
 export interface ManagedUser {
@@ -353,6 +354,9 @@ export function ManageUser({ user, ...context }: UserActionContext & { user: Man
   }
   if (capabilities.includes("role.read") && capabilities.includes("role.assign")) {
     tabs.push({ id: "roles", label: "Roles", content: <div className="card"><UserRoles {...context} userId={user.id} /></div> });
+  }
+  if (capabilities.includes("user.read")) {
+    tabs.push({ id: "links", label: "Linked accounts", content: <div className="card"><UserLinkedAccounts {...context} userId={user.id} username={user.username} /></div> });
   }
   if (capabilities.includes("session.read")) {
     tabs.push({ id: "sessions", label: "Sessions", content: <div className="card"><UserSessions {...context} userId={user.id} username={user.username} /></div> });
