@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AuditScreen } from "../src/screens/AuditScreen.js";
+import { AuditScreen } from "../src/features/audit/AuditScreen.js";
 
 const base = "*/bff/api/organizations/t-1/audit-events";
 const record = { id: "e1", occurredAt: "2026-12-03T10:00:00Z", actorType: "user", actorId: "u1", action: "user.suspend", targetType: "user", targetId: "u2", outcome: "success", correlationId: "corr-1", data: { reason: "left" }, hash: "ab", prevHash: "cd" };

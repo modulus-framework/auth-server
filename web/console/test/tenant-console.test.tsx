@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { App } from "../src/App.js";
+import { App } from "../src/app/App.js";
 
 function signedIn(permissions: string[]) {
   return [

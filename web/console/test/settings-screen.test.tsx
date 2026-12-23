@@ -5,8 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "../src/App.js";
-import { SettingsScreen, type SettingsScreenProps } from "../src/screens/SettingsScreen.js";
+import { App } from "../src/app/App.js";
+import { SettingsScreen, type SettingsScreenProps } from "../src/features/settings/SettingsScreen.js";
 
 /** Holds values the screen does not offer: they must survive a save untouched. */
 function document() {

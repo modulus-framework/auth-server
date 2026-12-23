@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { OrganizationSafeguards, OwnerRecoveryNotice } from "../src/screens/OrganizationSafeguards.js";
+import { OrganizationSafeguards, OwnerRecoveryNotice } from "../src/features/organizations/OrganizationSafeguards.js";
 
 const root = "*/bff/api/organizations/o1";
 const calls: { path: string; body: unknown }[] = [];

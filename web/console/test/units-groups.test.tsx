@@ -5,8 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { GroupsScreen } from "../src/screens/GroupsScreen.js";
-import { UnitsScreen } from "../src/screens/UnitsScreen.js";
+import { GroupsScreen } from "../src/features/groups/GroupsScreen.js";
+import { UnitsScreen } from "../src/features/units/UnitsScreen.js";
 
 const org = "*/bff/api/organizations/t-1";
 const sales = { id: "u1", name: "Sales", status: "Active", depth: 1, createdAt: "2026-12-01T00:00:00Z" };

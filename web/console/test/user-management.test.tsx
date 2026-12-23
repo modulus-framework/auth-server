@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { UsersScreen } from "../src/screens/UsersScreen.js";
+import { UsersScreen } from "../src/features/users/UsersScreen.js";
 
 const base = "*/bff/api/organizations/t-1/users";
 const jane = { id: "u1", username: "jane", status: "Active", email: "jane@acme.example", emailVerified: true, displayName: "Jane" };

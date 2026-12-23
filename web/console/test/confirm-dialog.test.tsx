@@ -4,7 +4,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ConfirmDialog } from "../src/components/ConfirmDialog.js";
+import { ConfirmDialog } from "../src/ui/ConfirmDialog.js";
 
 describe("ConfirmDialog [FR=FR-CON-005]", () => {
   it("disables the confirm button until the required text is typed exactly", async () => {

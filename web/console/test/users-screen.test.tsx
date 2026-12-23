@@ -5,7 +5,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { UsersScreen } from "../src/screens/UsersScreen.js";
+import { UsersScreen } from "../src/features/users/UsersScreen.js";
 
 const organizationId = "01922a3f-0000-7000-8000-000000000001";
 const userPage = {

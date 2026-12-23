@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ApplicationEditor } from "../src/screens/ApplicationEditor.js";
+import { ApplicationEditor } from "../src/features/applications/ApplicationEditor.js";
 
 const root = "*/bff/api/organizations/t/applications/a1";
 const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false };

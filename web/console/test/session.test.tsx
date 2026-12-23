@@ -2,7 +2,7 @@
 // Tag: FR=FR-CON-001
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useSession } from "../src/session.js";
+import { useSession } from "../src/app/session.js";
 
 const ORG = "r-1";
 

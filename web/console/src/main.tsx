@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.js";
+import { App } from "./app/App.js";
 import "./index.css";
 
 // Radix locks scrolling with a <style> element. Its helper (get-nonce) reads this well-known global.

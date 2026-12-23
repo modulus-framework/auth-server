@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApplicationsScreen, type ApplicationsScreenProps } from "../src/screens/ApplicationsScreen.js";
+import { ApplicationsScreen, type ApplicationsScreenProps } from "../src/features/applications/ApplicationsScreen.js";
 
 const base = "*/bff/api/organizations/t-1/applications";
 const orders = { id: "a1", clientId: "orders-client", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: ["authorization_code"], allowedScopes: ["openid"], redirectUris: ["https://orders.example/cb"], mfaRequired: false };

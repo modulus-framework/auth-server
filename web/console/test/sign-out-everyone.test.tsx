@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { SignOutEveryone } from "../src/screens/SignOutEveryone.js";
+import { SignOutEveryone } from "../src/features/settings/SignOutEveryone.js";
 
 const bodies: unknown[] = [];
 let refuse = false;

@@ -5,8 +5,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { App } from "../src/App.js";
-import { ConfirmDialog } from "../src/components/ConfirmDialog.js";
+import { App } from "../src/app/App.js";
+import { ConfirmDialog } from "../src/ui/ConfirmDialog.js";
 
 const server = setupServer(
   http.get("*/bff/user", () =>

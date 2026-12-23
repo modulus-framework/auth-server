@@ -2,7 +2,7 @@
 // (GET /admin/v1/me/capabilities). A route the caller cannot use does not exist in the UI.
 // Tag: FR=FR-CON-002
 import { describe, expect, it } from "vitest";
-import { consoleRoutes, visibleRoutes } from "../src/nav.js";
+import { consoleRoutes, visibleRoutes } from "../src/app/nav.js";
 
 describe("visibleRoutes [FR=FR-CON-002]", () => {
   it("shows only routes backed by a capability the caller has", () => {

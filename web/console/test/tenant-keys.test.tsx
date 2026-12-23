@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { OrganizationsScreen } from "../src/screens/OrganizationsScreen.js";
+import { OrganizationsScreen } from "../src/features/organizations/OrganizationsScreen.js";
 
 const org = (id: string, slug: string, name: string) => ({
   id, slug, name, status: "Active", primaryHostname: `${slug}.auth.localhost`, issuer: `https://${slug}.auth.localhost`, settingsVersion: 1, createdAt: "2026-11-21T00:00:00Z", updatedAt: "2026-11-21T00:00:00Z",

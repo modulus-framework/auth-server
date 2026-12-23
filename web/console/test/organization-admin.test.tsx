@@ -4,8 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { OwnOrganization } from "../src/screens/OrganizationAdmin.js";
-import { OrganizationsScreen } from "../src/screens/OrganizationsScreen.js";
+import { OwnOrganization } from "../src/features/organizations/OrganizationAdmin.js";
+import { OrganizationsScreen } from "../src/features/organizations/OrganizationsScreen.js";
 
 const root = "*/bff/api/organizations";
 const calls: { path: string; body: unknown; ifMatch: string | null; key: string | null }[] = [];

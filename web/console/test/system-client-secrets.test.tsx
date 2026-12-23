@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { SystemClientSecrets } from "../src/screens/SystemClientSecrets.js";
+import { SystemClientSecrets } from "../src/features/organizations/SystemClientSecrets.js";
 
 const calls: unknown[] = [];
 const server = setupServer(
