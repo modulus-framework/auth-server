@@ -64,7 +64,18 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 
 ## 9. Open questions
-- None at drafting time.
+- None open. The points the text above left open are decided below (2026-12-23). The owner delegated them ("implement all"); each can be reversed.
+
+### Decisions
+1. **ID tokens** are validated with `Microsoft.IdentityModel.JsonWebTokens` (already in the dependency inventory). `alg=none` and HMAC algorithms are refused.
+2. **Client authentication:** `client_secret_basic` and `client_secret_post` first. `private_key_jwt` (FR-FED-001) is refused with 422 until it is built, and FR-FED-001 stays partial until then.
+3. **No linking on an email match**, whether the provider says the address is verified or not. A link is made only after the person signs in here (password and second step). This reads FR-FED-003 strictly (re-authentication, not an emailed proof alone).
+4. **Policy `create`:** a user is created only when the provider says the address is verified and no user of the organization holds it. A held address is treated as linking (decision 3). Never a second account for one address.
+5. **Second step:** this organization's two-step rules apply after a federated sign-in as after a password; what the provider says about its own is not trusted.
+6. **The Platform Organization has no identity providers.**
+7. **Templates:** `google` (issuer `https://accounts.google.com`), `entra` (a tenant's own issuer; `common` and `organizations` are refused), `synvro`, `oidc`.
+8. **Client secrets** are written to the secret store and only referenced in the database; removing a provider, or erasing the organization, removes them.
+9. **Outbound:** HTTPS only, private and link-local addresses refused (FR-FED-005). A development setting may allow private addresses; production refuses to start with it.
 
 ## 10. BRS coverage
 | FR | BRS reference |
