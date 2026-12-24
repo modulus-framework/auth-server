@@ -328,3 +328,7 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 - **Decided by:** the implementation, under the owner's delegation of 014's open points; reversible.
 - **Added:** `GET /admin/v1/organizations/{organizationId}/users/{userId}/linked-accounts` (`user.read`) and `DELETE .../linked-accounts/{linkId}` (`user.update`, step-up). FR-FED-004 says "user and admin"; the contract had only the account operations.
 - **Also added:** `LinkedAccount.displayName`, the provider's name for the screen.
+
+## 2026-12-24: module 014, claim mappers can be read, and replacing them requires step-up
+- **Decided by:** the implementation, under the owner's delegation of 014's open points; reversible.
+- **Added:** `GET .../identity-providers/{alias}/mappers` (`idp.read`): the contract could replace mappers and not read them. `putIdpMappers` carries `x-step-up` (300 s); it was never served before. A mapper is `{sourceClaim, targetAttribute, mode}`, `mode` being `import` or `sync-on-login`.

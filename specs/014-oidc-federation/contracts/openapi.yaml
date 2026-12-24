@@ -292,6 +292,38 @@ paths:
         '503':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
   /admin/v1/organizations/{organizationId}/identity-providers/{alias}/mappers:
+    get:
+      tags:
+      - Identity providers
+      operationId: getIdpMappers
+      summary: Claim mappers of a provider
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: alias
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: idp.read
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mappers'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
     put:
       tags:
       - Identity providers
@@ -308,6 +340,8 @@ paths:
       security:
       - bearerAuth: []
       x-required-permission: idp.manage
+      x-step-up:
+        max_age_seconds: 300
       x-organization-scoped: true
       x-audit: written in the same transaction (Constitution V)
       requestBody:
