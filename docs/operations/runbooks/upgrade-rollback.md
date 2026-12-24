@@ -7,7 +7,7 @@
 ## Procedure
 1. Read the release's upgrade notes (`../deployment.md` sections 4 to 6b): new mandatory settings, migrations and anything to review.
 2. Take a base backup and an OpenBao snapshot, and check that WAL is being archived (`../backup-recovery-dr.md`).
-3. Build or pull the new images. Run the migrator (`docker compose up -d migrate`) and check that it ended without error.
+3. Build or pull the new images. Run the migrator (`docker compose run --rm --no-deps migrate`) and check that it ended without error. Do not use `up -d migrate`: with `podman-compose` it can start the previous release's migrator again, which applies nothing and reports success (seen on 2026-12-24, podman-compose 1.6.0, development stack).
 4. Restart the web instances one at a time, waiting for each to be ready, then the worker. Readiness reports `migrations` down while migrations are pending.
 5. Watch the alerts and error logs; sign in, and issue a token for one application.
 6. After a stable period, remove what the release notes say.

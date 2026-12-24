@@ -4,6 +4,10 @@
 
 ## Start here
 
+**2026-12-24, night (Linux, rootless Podman, `8b79f88`; no product code changed).** **Verified:** build 0 warnings; all 17 .NET test projects pass in Release (2,740 tests, Isolation 1104); web shared 29, console 173, account 43 and type checks; both licence gates; `check-all`. Rehearsals A4, A5, A7, B (asynchronous) and the quota load check, previous release `b041828` (`docs/operations/rehearsals/2026-12-24-linux-after-module-014.md`). **Found:** with `podman-compose`, `up -d migrate` on upgrade can rerun the old migrator and apply nothing; runbook and production README now use `run`. Two rehearsal scripts fixed for `podman-compose`. **Not run:** the Compose functional checks (they passed on Windows earlier the same day), the production install, A4b, the synchronous and partition failovers, CI (not readable from this machine). `origin/main` matches `8b79f88`, so the note below that nothing is pushed is out of date.
+
+**For the owner, module 014:** default role and group mapping needs a rule for who may configure it (spec 014 decision 15); `private_key_jwt` and setup without discovery need additive contract fields.
+
 ### Where module 014 (external sign-in) stands (2026-12-24)
 
 Built: provider registration, sign-in (code flow with PKCE), account linking, linked accounts for the person and an administrator, claim mappers into custom attributes, Console and Account Portal screens. **Not verified:** a real provider over HTTPS. **Not built:** default role and group mapping (needs a rule for who may configure it), `private_key_jwt`, setup without discovery, localised sign-in pages.

@@ -93,7 +93,7 @@ Not part of this definition. Each web instance and the worker serve `/metrics` o
 alerts to people (`docs/operations/deployment.md`; start with `operations-alerts.yml`). Without it you learn of failures from users.
 
 ## Upgrades
-Back up, fetch the release, `docker compose build`, then `docker compose up -d migrate` and restart `web1`, `web2` and `worker` one at a time. Read the upgrade notes in `docs/operations/deployment.md` first. Not tried.
+Back up, fetch the release, `docker compose build`, then `docker compose run --rm --no-deps migrate` (not `up -d migrate`, which under `podman-compose` can run the previous release's migrator again and apply nothing) and restart `web1`, `web2` and `worker` one at a time. Read the upgrade notes in `docs/operations/deployment.md` first. Not tried.
 
 ## Not covered
 - Traffic inside the machine to PostgreSQL, Valkey and OpenBao is not encrypted. The `data` network has no route out and publishes no port.
