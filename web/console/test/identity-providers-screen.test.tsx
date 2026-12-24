@@ -24,6 +24,11 @@ const server = setupServer(
     await record(request);
     return HttpResponse.json(corp, { status: 201 });
   }),
+  http.get(`${base}/corp/mappers`, () => HttpResponse.json({ mappers: [] })),
+  http.put(`${base}/corp/mappers`, async ({ request }) => {
+    await record(request);
+    return HttpResponse.json({ mappers: [] });
+  }),
   http.patch(`${base}/corp`, async ({ request }) => {
     await record(request);
     return HttpResponse.json(corp, { headers: { ETag: '"4"' } });
@@ -81,6 +86,20 @@ describe("identity providers [FR=FR-FED-001] [AS=AS-FED-01]", () => {
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.ifMatch).toBe('"3"');
     expect(calls[0]?.body).not.toHaveProperty("clientSecret");
+  });
+});
+
+describe("claim mappers [FR=FR-FED-006] [AS=AS-FED-08]", () => {
+  it("saves the set of mappers", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Manage Corp login" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add mapper" }));
+    await userEvent.type(screen.getByLabelText("Claim"), "department");
+    await userEvent.type(screen.getByLabelText("Attribute"), "department");
+    await userEvent.click(screen.getByRole("button", { name: "Save mappers" }));
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PUT", body: { mappers: [{ sourceClaim: "department", targetAttribute: "department", mode: "import" }] } });
   });
 });
 

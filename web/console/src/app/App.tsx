@@ -169,7 +169,7 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           canDelete={user.capabilities.includes("resource.delete")}
         />
       );
-    case "idps":
+    case "identity-providers":
       return <IdentityProvidersScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} canManage={user.capabilities.includes("idp.manage")} />;
     case "users":
       return <UsersScreen getCsrfToken={getCsrfToken} refreshSession={refreshSession} organizationId={user.organization.id} capabilities={user.capabilities} />;

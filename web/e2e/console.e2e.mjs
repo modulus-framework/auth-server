@@ -276,11 +276,22 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Units", "Groups", "Roles & permissions", "Applications", "Resources", "Settings", "Email", "Security events & audit"], "no screen of the platform");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Units", "Groups", "Roles & permissions", "Applications", "Resources", "Identity providers", "Settings", "Email", "Security events & audit"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");
   await snapshot("9-tenant-users");
+
+  // FR-FED-001: the identity providers page on the real stack. The stack is plain HTTP, so no provider can be registered here; the form and the empty list are what is checked.
+  step = "the tenant's identity providers";
+  await page.getByRole("link", { name: "Identity providers" }).click();
+  await page.getByText("No identity providers yet.").waitFor();
+  await snapshot("9b-identity-providers");
+  await page.getByRole("button", { name: "New provider" }).click();
+  await page.getByLabel("Alias (in the callback address; cannot be changed)").fill("google");
+  await page.getByText("/auth/federation/google/callback").waitFor();
+  await snapshot("9c-identity-provider-new");
+  await page.getByRole("button", { name: "Cancel" }).click();
 
   // AS-CON-11: the screen's own save, through the BFF, changes what visitors can do.
   step = "the tenant owner turns self-registration on";
@@ -355,7 +366,7 @@ try {
   await page.getByRole("button", { name: "Save roles" }).click();
   await page.getByText("Roles saved.").waitFor();
   await snapshot("11b-user");
-  await page.getByRole("tab", { name: "Account" }).click();
+  await page.getByRole("tab", { name: "Account", exact: true }).click();
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("textbox", { name: /to confirm/ }).fill("clerk");
   await page.getByRole("alertdialog").getByLabel("Reason").fill("browser check");

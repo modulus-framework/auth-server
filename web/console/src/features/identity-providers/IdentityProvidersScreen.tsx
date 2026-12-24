@@ -8,6 +8,7 @@ import { rewriteToBff } from "../../lib/adminClient.js";
 import { ConfirmDialog } from "../../ui/ConfirmDialog.js";
 import { PageHeader } from "../../ui/PageHeader.js";
 import { StatusBadge } from "../../ui/StatusBadge.js";
+import { ProviderMappers } from "./ProviderMappers.js";
 
 export interface IdentityProvidersScreenProps {
   organizationId: string;
@@ -386,6 +387,7 @@ export function IdentityProvidersScreen({ organizationId, getCsrfToken, canManag
               Remove provider
             </button>
           </form>
+          <ProviderMappers key={editing.alias} client={client} organizationId={organizationId} alias={editing.alias} canManage={canManage} busy={busy} change={change} saved={() => setNotice("Mappers saved.")} />
         </>
       )}
       {removing !== null && (
