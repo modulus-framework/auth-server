@@ -87,6 +87,7 @@
 | msw (Mock Service Worker) | API mocks for development and tests | MIT | Declared | 3.0.7 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
 | Vitest, @testing-library/react | Web unit and component tests | MIT | Declared | 5.1.1 / 16.3.3 (latest seen) | owner-approved 2026-11-21; licence declared in npm registry metadata; lock the exact version in `web/package-lock.json` and re-check its licence text |
 | OIDF conformance suite | OIDC conformance | to verify | Claimed | tool only |
+| Keycloak (`quay.io/keycloak/keycloak:26.4`) | The external OpenID provider of `scripts/compose-federation-check.py` (module 014) | Apache-2.0 | Claimed | added 2026-12-24; separate service, unmodified, not shipped, test only; licence text not read |
 
 ## Review log
 | Date | Reviewer | Scope | Result |

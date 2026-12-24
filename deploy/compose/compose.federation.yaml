@@ -1,0 +1,41 @@
+# A real external OpenID provider (Keycloak, over TLS) beside the Console stack, for scripts/compose-federation-check.py (module 014). Development and test only; use it with
+# compose.yaml and compose.console.yaml. The check writes the certificates to ./certs and sets KEYCLOAK_ADMIN_PASSWORD.
+#
+# The provider sits on a network of its own with a subnet that is not a private one, so that the web host's outbound guard (FR-FED-005) stays on, as in production: it would
+# refuse any address Docker or Podman gives out by itself. The network is local to this machine; nothing is routed to the real owner of the addresses.
+services:
+  web:
+    environment:
+      SSL_CERT_FILE: /certs/federation-bundle.crt # the development certificate (the Console's back channel) and the provider's
+      # One address makes all the check's sign-ins. The limits themselves are tested elsewhere.
+      SYNVRO_AuthFlows__PageRateLimit__PermitLimit: "200"
+      SYNVRO_AuthFlows__PageRateLimit__BurstPermitLimit: "600"
+    networks:
+      - default
+      - idp
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command:
+      - start-dev
+      - --https-certificate-file=/certs/idp.crt
+      - --https-certificate-key-file=/certs/idp.key
+      - --https-port=8443
+      - --hostname=https://idp.example.test:8443
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set by scripts/compose-federation-check.py}
+    volumes:
+      - ./certs:/certs:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-18444}:8443"
+    networks:
+      idp:
+        aliases:
+          - idp.example.test
+
+networks:
+  idp:
+    ipam:
+      config:
+        - subnet: 11.213.0.0/24

@@ -29,7 +29,7 @@
 - [x] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [x] T019 Add every new organization-scoped endpoint to `Isolation.Tests`
 - [~] T020 Extend redaction canary corpus; verify audit and metrics for every privileged command
-- [ ] T021 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
+- [~] T021 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T022 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
 
 ## Slices
@@ -50,5 +50,7 @@ Open:
 - T011: a created account gets its address, name and mapped attributes, and no default roles (AS-FED-05 partial).
 - T020: audit is covered; the redaction canary corpus has no federation case yet.
 - T021: not run. The Compose stack is plain HTTP on a private address, and a provider must be HTTPS; the quickstart needs the TLS setup of `deploy/production`. The sign-in is tested in `Isolation.Tests` against an in-memory provider that signs real tokens.
+
+**Slice 4 (2026-12-24): a real provider.** `scripts/compose-federation-check.py` runs the sign-in against Keycloak over TLS with the outbound guard on, and fixed the reachability probe, which read the key cache and so missed a provider that had just stopped. T021 stays partial: the provider was Keycloak, not a second Synvro organization as `quickstart.md` step 1 says.
 
 **Slice 3 (2026-12-24): claim mappers.** `GET` and `PUT .../mappers`, schema `federation.idp_mappers`, applied at account creation and at sign-in, Console editor. The Console's Identity providers menu link opened nothing (route id and path differed); fixed, with a test over every route, and the browser check now visits the page.

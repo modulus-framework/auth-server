@@ -72,6 +72,7 @@ python3 scripts/compose-introspection-check.py # introspection after a key revoc
 python3 scripts/compose-erasure-check.py # a deleted organization erased end to end, one under legal hold untouched (the 30 day grace period is skipped with SQL)
 python3 scripts/compose-rotation-check.py # Console and Account Portal client secrets replaced; sign-in goes on or recovers
 python3 scripts/compose-units-check.py # units, groups, and a role given to a group reaching a member at their next request and leaving with them
+python3 scripts/compose-federation-check.py # sign-in with a real Keycloak over TLS, the outbound guard on (module 014; needs openssl)
 python3 scripts/compose-restore-check.py # backup, destroy, point-in-time restore of PostgreSQL and OpenBao (removes the stack's volumes)
 python3 scripts/compose-proxy-check.py haproxy # also nginx; PROXY=haproxy|nginx runs compose-console-check.py through it
 python3 scripts/compose-production-check.py # installs deploy/production with production settings (own Compose project; needs openssl)
