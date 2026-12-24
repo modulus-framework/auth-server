@@ -32,6 +32,9 @@ public static class SsrfGuard
         || (b[0] == 100 && b[1] is >= 64 and <= 127)
         || (b[0] == 192 && b[1] == 0 && b[2] == 0)
         || (b[0] == 198 && b[1] is 18 or 19)
+        || (b[0] == 192 && b[1] == 0 && b[2] == 2) // the documentation ranges (RFC 5737), as 2001:db8::/32
+        || (b[0] == 198 && b[1] == 51 && b[2] == 100)
+        || (b[0] == 203 && b[1] == 0 && b[2] == 113)
         || b[0] >= 224);
 
     /// <summary>Only global unicast, without the ranges that carry another address inside them; NAT64 is judged by the IPv4 address it stands for.</summary>

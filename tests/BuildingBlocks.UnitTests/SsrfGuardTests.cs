@@ -24,6 +24,9 @@ public sealed class SsrfGuardTests
     [InlineData("100.64.0.1")]
     [InlineData("0.0.0.0")]
     [InlineData("224.0.0.1")]
+    [InlineData("192.0.2.1")] // the three documentation ranges, as 2001:db8::/32 below
+    [InlineData("198.51.100.1")]
+    [InlineData("203.0.113.1")]
     [InlineData("::1")]
     [InlineData("::")]
     [InlineData("::ffff:10.0.0.1")]
