@@ -46,6 +46,7 @@ public sealed partial class ProviderClient(IHttpClientFactory clients, ProviderK
 {
     public const int MaxBytes = 256 * 1024;
 
+    // Asked afresh every time: keys still held from an earlier sign-in say nothing about whether the provider answers now (AS-FED-09).
     public async Task<bool> IsReachableAsync(StoredProvider provider, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(provider);
@@ -54,7 +55,7 @@ public sealed partial class ProviderClient(IHttpClientFactory clients, ProviderK
         timeout.CancelAfter(ProviderDiscovery.Timeout);
         try
         {
-            return await cache.GetAsync(uri, refresh: false, () => KeysAsync(uri, timeout.Token)) is not null;
+            return await KeysAsync(uri, timeout.Token) is not null;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

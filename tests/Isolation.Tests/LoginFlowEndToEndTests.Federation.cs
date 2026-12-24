@@ -387,6 +387,26 @@ public sealed partial class LoginFlowEndToEndTests
     }
 
     [Fact]
+    [Trait("FR", "FR-FED-002")]
+    [Trait("AS", "AS-FED-09")]
+    public async Task A_provider_that_stops_answering_after_it_was_used_is_said_so_at_once()
+    {
+        var alias = await AddProviderAsync(OrgA, "create");
+        _idp.Subject = NewName();
+        _idp.Email = _idp.Subject + "@idp.example";
+        Assert.Equal(HttpStatusCode.Redirect, (await ViaProviderAsync(alias)).Response.StatusCode);
+
+        // Its keys are still held from the sign-in just made; holding them says nothing about whether it answers now.
+        _idp.Down.Add($"{alias}.idp.example");
+        var browser = new Browser(_host);
+        var start = await browser.GetAsync($"/auth/federation/{alias}/start?return_url=%2Fconnect%2Fauthorize");
+
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        Assert.Contains("Example ID is not available right now", await start.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Null(browser.Cookie("__Host-synvro_fed"));
+    }
+
+    [Fact]
     [Trait("FR", "FR-FED-001")]
     public async Task A_provider_that_is_switched_off_or_belongs_to_another_organization_cannot_be_used()
     {
