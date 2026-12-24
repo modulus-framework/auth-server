@@ -100,4 +100,41 @@ public sealed class PostgresProviderStore(IDbSession session) : IProviderStore
     }
 
     private NpgsqlCommand Command(string sql) => new(sql, session.Connection, session.Transaction);
+
+    public async Task<IReadOnlyList<ClaimMapper>> MappersAsync(Guid providerId, CancellationToken cancellationToken)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT source_claim, target_attribute, mode FROM federation.idp_mappers WHERE idp_id = @p ORDER BY target_attribute", session.Connection, session.Transaction);
+        cmd.Parameters.AddWithValue("p", providerId);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        var mappers = new List<ClaimMapper>();
+        while (await r.ReadAsync(cancellationToken))
+        {
+            mappers.Add(new ClaimMapper(r.GetString(0), r.GetString(1), r.GetString(2)));
+        }
+
+        return mappers;
+    }
+
+    public async Task ReplaceMappersAsync(Guid organizationId, Guid providerId, IReadOnlyList<ClaimMapper> mappers, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(mappers);
+        await using (var clear = new NpgsqlCommand("DELETE FROM federation.idp_mappers WHERE idp_id = @p", session.Connection, session.Transaction))
+        {
+            clear.Parameters.AddWithValue("p", providerId);
+            await clear.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var mapper in mappers)
+        {
+            await using var add = new NpgsqlCommand(
+                "INSERT INTO federation.idp_mappers (id, organization_id, idp_id, source_claim, target_attribute, mode) VALUES (@id, @o, @p, @claim, @target, @mode)", session.Connection, session.Transaction);
+            add.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            add.Parameters.AddWithValue("o", organizationId);
+            add.Parameters.AddWithValue("p", providerId);
+            add.Parameters.AddWithValue("claim", mapper.SourceClaim);
+            add.Parameters.AddWithValue("target", mapper.TargetAttribute);
+            add.Parameters.AddWithValue("mode", mapper.Mode);
+            await add.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
 }

@@ -27,6 +27,10 @@ public sealed record StoredProvider(IdentityProvider Provider, ProviderMetadata 
 /// <summary>Persistence port. Every call runs inside the command's unit of work, with the organization set for row-level security.</summary>
 public interface IProviderStore
 {
+    Task<IReadOnlyList<ClaimMapper>> MappersAsync(Guid providerId, CancellationToken cancellationToken);
+
+    Task ReplaceMappersAsync(Guid organizationId, Guid providerId, IReadOnlyList<ClaimMapper> mappers, CancellationToken cancellationToken);
+
     /// <summary>False when the organization already has a provider with this alias.</summary>
     Task<bool> AddAsync(Guid organizationId, StoredProvider provider, CancellationToken cancellationToken);
 
@@ -366,6 +370,19 @@ public sealed class ProviderQueries(IProviderStore providers, IPermissionAuthori
 
         var found = await InTransactionAsync(() => providers.FindAsync(alias, forUpdate: false, cancellationToken), cancellationToken);
         return found is null ? Result.Failure<IdentityProviderDto>(ProviderErrors.NotFound) : Result.Success(IdentityProviderDto.Of(found));
+    }
+
+    public async Task<Result<MappersDto>> MappersAsync(string alias, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("idp.read", cancellationToken))
+        {
+            return Result.Failure<MappersDto>(Denied);
+        }
+
+        var mappers = await InTransactionAsync(
+            async () => await providers.FindAsync(alias, forUpdate: false, cancellationToken) is { } found ? await providers.MappersAsync(found.Provider.Id, cancellationToken) : null,
+            cancellationToken);
+        return mappers is null ? Result.Failure<MappersDto>(ProviderErrors.NotFound) : Result.Success(new MappersDto(mappers));
     }
 
     private static Error Denied => Error.Forbidden("authz.denied", "You are not allowed to perform this action.");

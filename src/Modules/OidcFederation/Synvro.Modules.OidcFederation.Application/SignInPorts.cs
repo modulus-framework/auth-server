@@ -41,7 +41,8 @@ public interface ISignInStore
 public sealed record ExternalAccount(Guid Id, string Alias, string DisplayName, string Subject, DateTimeOffset LinkedAt);
 
 /// <summary>What a validated ID token says.</summary>
-public sealed record ExternalIdentity(string Subject, string? Email, bool EmailVerified, string? Name);
+/// <param name="Claims">The claims with a single value (text, number or yes/no), for the mappers.</param>
+public sealed record ExternalIdentity(string Subject, string? Email, bool EmailVerified, string? Name, IReadOnlyDictionary<string, System.Text.Json.JsonElement> Claims);
 
 /// <summary>The server side of the provider: the code is exchanged and the ID token checked (FR-FED-002). Null for every failure; the reason is logged, never shown.</summary>
 public interface IProviderClient

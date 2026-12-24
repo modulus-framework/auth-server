@@ -75,6 +75,28 @@ public static class FederationEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
+        g.MapGet("/{alias}/mappers", async (Guid organizationId, string alias, IOrganizationContextAccessor ctx, ProviderQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.MappersAsync(alias, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
+        g.MapPut("/{alias}/mappers", async (Guid organizationId, string alias, MappersBody? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new PutMappersCommand(alias, body?.Mappers), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         g.MapPost("/{alias}:discover", async (Guid organizationId, string alias, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
@@ -131,3 +153,6 @@ public static class FederationEndpoints
         return Results.Ok(result.Value);
     }
 }
+
+/// <summary>The body of <c>PUT .../mappers</c>.</summary>
+public sealed record MappersBody(IReadOnlyList<Synvro.Modules.OidcFederation.Domain.ClaimMapperInput>? Mappers);

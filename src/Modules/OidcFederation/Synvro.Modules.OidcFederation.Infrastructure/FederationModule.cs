@@ -22,7 +22,7 @@ public static class FederationMigrations
 /// <summary>Module 014's data step of the erasure of an organization (FR-RLM-010). The secrets go with the organization's OpenBao folder.</summary>
 public static class FederationErasure
 {
-    public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("federation", [new("federation.sign_in_states", ["id"]), new("federation.external_accounts", ["id"]), new("federation.identity_providers", ["id"])]);
+    public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("federation", [new("federation.idp_mappers", ["id"]), new("federation.sign_in_states", ["id"]), new("federation.external_accounts", ["id"]), new("federation.identity_providers", ["id"])]);
 }
 
 public static class FederationExtensions
@@ -46,6 +46,7 @@ public static class FederationExtensions
         services.AddSingleton<IProviderSecrets>(sp => new VaultProviderSecrets(sp.GetRequiredService<ProviderSecretMount>(), sp.GetService<ISecretVault>()));
         services.AddScoped<IProviderStore, PostgresProviderStore>();
         services.AddScoped<ProviderQueries>();
+        services.AddScoped<ICommandHandler<PutMappersCommand, MappersDto>, PutMappersHandler>();
         services.AddScoped<LinkQueries>();
         services.AddScoped<ICommandHandler<UnlinkAccountCommand, LinkedAccount>, UnlinkAccountHandler>();
         services.TryAddSingleton(TimeProvider.System);

@@ -115,6 +115,7 @@ public sealed class FederatedSignInService(IProviderStore providers, ISignInStor
 
             await store.SignedInAsync(provider.Id, identity.Subject, cancellationToken);
             await users.RecordSignInAsync(organizationId, linked, cancellationToken);
+            await MapAsync(organizationId, provider.Id, linked, identity, created: false, cancellationToken);
             return new FederationResult.SignedIn(linked, returnUrl);
         }
 
@@ -132,6 +133,7 @@ public sealed class FederatedSignInService(IProviderStore providers, ISignInStor
                 throw new InvalidOperationException("The external account was linked while an account was being made for it.");
             }
 
+            await MapAsync(organizationId, provider.Id, created, identity, created: true, cancellationToken);
             await AuditAsync("federation.user_created", organizationId, created, cancellationToken);
             return new FederationResult.SignedIn(created, returnUrl);
         }
@@ -139,6 +141,22 @@ public sealed class FederatedSignInService(IProviderStore providers, ISignInStor
         var token = Random();
         await store.AddStateAsync(organizationId, SignInStateKind.Link, Hash(token), new SignInState(provider.Id, null, identity.Subject, null), LinkLifetime, null, cancellationToken);
         return new FederationResult.LinkNeeded(token, returnUrl, provider.DisplayName, identity.Email);
+    }
+
+    /// <summary>FR-FED-006: only what a mapper names is written. A claim the provider did not send leaves the attribute as it is.</summary>
+    private async Task MapAsync(Guid organizationId, Guid providerId, Guid userId, ExternalIdentity identity, bool created, CancellationToken cancellationToken)
+    {
+        var values = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal);
+        foreach (var mapper in await providers.MappersAsync(providerId, cancellationToken))
+        {
+            if ((created || mapper.Mode == ClaimMapper.SyncOnLogin) && identity.Claims.TryGetValue(mapper.SourceClaim, out var value))
+            {
+                values[mapper.TargetAttribute] = value;
+            }
+        }
+
+        // Over the attribute limits nothing is written; the person still signs in.
+        await users.SetAttributesAsync(organizationId, userId, values, cancellationToken);
     }
 
     public Task LinkAsync(Guid organizationId, string linkToken, Guid userId, CancellationToken cancellationToken) =>

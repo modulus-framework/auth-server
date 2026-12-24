@@ -9,6 +9,9 @@ public interface IFederatedUsers
     /// <summary>Whether the account has a password it could sign in with.</summary>
     Task<bool> HasPasswordAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>Sets these custom attributes and leaves the others. False, and nothing written, when the result would break the attribute limits.</summary>
+    Task<bool> SetAttributesAsync(Guid organizationId, Guid userId, IReadOnlyDictionary<string, System.Text.Json.JsonElement> attributes, CancellationToken cancellationToken);
+
     Task RecordSignInAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 
     /// <summary>

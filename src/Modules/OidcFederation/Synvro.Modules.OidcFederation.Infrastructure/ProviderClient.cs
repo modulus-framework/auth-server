@@ -178,7 +178,23 @@ public sealed partial class ProviderClient(IHttpClientFactory clients, ProviderK
         string? email = token.TryGetPayloadValue<string>("email", out var e) && e.Length <= 254 ? e : null;
         // Some providers send the boolean as text.
         var verified = token.TryGetPayloadValue<object>("email_verified", out var v) && (v is true || v is "true");
-        return new ExternalIdentity(subject, email, verified, token.TryGetPayloadValue<string>("name", out var name) ? name : null);
+        return new ExternalIdentity(subject, email, verified, token.TryGetPayloadValue<string>("name", out var name) ? name : null, Scalars(token));
+    }
+
+    private static Dictionary<string, JsonElement> Scalars(JsonWebToken token)
+    {
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.EncodedPayload));
+        var claims = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var claim in payload.RootElement.EnumerateObject())
+        {
+            if (claim.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
+                || (claim.Value.ValueKind == JsonValueKind.String && claim.Value.GetString()!.Length <= 1024))
+            {
+                claims[claim.Name] = claim.Value.Clone();
+            }
+        }
+
+        return claims;
     }
 
     private static async Task<byte[]?> ReadCappedAsync(HttpContent content, CancellationToken cancellationToken)

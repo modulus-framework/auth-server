@@ -461,6 +461,44 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal("0", await LinksAsync(userId));
     }
 
+    [Fact]
+    [Trait("FR", "FR-FED-006")]
+    [Trait("AS", "AS-FED-05")]
+    [Trait("AS", "AS-FED-08")]
+    public async Task Only_mapped_claims_are_written_at_creation_and_only_synced_ones_later()
+    {
+        var alias = await AddProviderAsync(OrgA, "create");
+        await using (var scope = _host.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(OrgA), "x", new Uri("https://x.auth.localhost/")));
+            var put = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new PutMappersCommand(alias, [new("department", "department", "sync-on-login"), new("badge", "badge", "import")]));
+            Assert.True(put.IsSuccess, put.IsFailure ? put.Error.Code : null);
+        }
+
+        _idp.Subject = NewName();
+        _idp.Email = _idp.Subject + "@idp.example";
+        _idp.Tamper = claims =>
+        {
+            claims["department"] = "Sales";
+            claims["badge"] = 7;
+            claims["username"] = "admin";
+            claims["roles"] = "organization-owner";
+        };
+        await ViaProviderAsync(alias);
+        var userId = Guid.Parse(await ScalarAsync("SELECT user_id FROM users.user_emails WHERE email_normalized = @e", ("e", _idp.Email)));
+        Task<string> AttributesAsync() => ScalarAsync("SELECT attributes_jsonb::text FROM users.users WHERE id = @u", ("u", userId));
+        Assert.Equal("""{"badge": 7, "department": "Sales"}""", await AttributesAsync());
+        Assert.Equal(_idp.Email, await ScalarAsync("SELECT username FROM users.users WHERE id = @u", ("u", userId)));
+
+        _idp.Tamper = claims =>
+        {
+            claims["department"] = "Legal";
+            claims["badge"] = 8;
+        };
+        await ViaProviderAsync(alias);
+        Assert.Equal("""{"badge": 7, "department": "Legal"}""", await AttributesAsync());
+    }
+
     /// <summary>As the account API does it, in one organization; says how many links are left.</summary>
     private async Task<(UnlinkOutcome Outcome, int Left)> UnlinkAsync(Guid organization, Guid userId, Guid linkId)
     {

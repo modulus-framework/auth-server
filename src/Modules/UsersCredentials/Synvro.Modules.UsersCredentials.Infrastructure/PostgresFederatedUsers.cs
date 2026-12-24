@@ -27,6 +27,57 @@ public sealed class PostgresFederatedUsers(IDbSession session, TimeProvider time
         return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
     }
 
+    public async Task<bool> SetAttributesAsync(Guid organizationId, Guid userId, IReadOnlyDictionary<string, System.Text.Json.JsonElement> attributes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(attributes);
+        if (attributes.Count == 0)
+        {
+            return true;
+        }
+
+        Dictionary<string, System.Text.Json.JsonElement> held;
+        await using (var read = Command("SELECT attributes_jsonb::text FROM users.users WHERE organization_id = @o AND id = @u FOR UPDATE"))
+        {
+            read.Parameters.AddWithValue("o", organizationId);
+            read.Parameters.AddWithValue("u", userId);
+            if (await read.ExecuteScalarAsync(cancellationToken) is not string json)
+            {
+                return false;
+            }
+
+            held = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(json) ?? [];
+        }
+
+        var changed = false;
+        foreach (var (key, value) in attributes)
+        {
+            if (!held.TryGetValue(key, out var old) || !System.Text.Json.JsonElement.DeepEquals(old, value))
+            {
+                held[key] = value;
+                changed = true;
+            }
+        }
+
+        if (!changed)
+        {
+            return true;
+        }
+
+        var valid = UserAttributes.Validate(held);
+        if (valid.IsFailure)
+        {
+            return false;
+        }
+
+        await using var write = Command("UPDATE users.users SET attributes_jsonb = @a::jsonb, updated_at = @now, row_version = row_version + 1 WHERE organization_id = @o AND id = @u");
+        write.Parameters.AddWithValue("a", valid.Value);
+        write.Parameters.AddWithValue("now", time.GetUtcNow());
+        write.Parameters.AddWithValue("o", organizationId);
+        write.Parameters.AddWithValue("u", userId);
+        await write.ExecuteNonQueryAsync(cancellationToken);
+        return true;
+    }
+
     public async Task RecordSignInAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
         await using var cmd = Command("UPDATE users.users SET last_login_at = @now WHERE organization_id = @o AND id = @u");
