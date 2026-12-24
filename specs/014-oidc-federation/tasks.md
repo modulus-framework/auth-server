@@ -53,4 +53,6 @@ Open:
 
 **Slice 4 (2026-12-24): a real provider.** `scripts/compose-federation-check.py` runs the sign-in against Keycloak over TLS with the outbound guard on, and fixed the reachability probe, which read the key cache and so missed a provider that had just stopped. T021 stays partial: the provider was Keycloak, not a second Synvro organization as `quickstart.md` step 1 says.
 
+T020, 2026-12-24: the redaction case is added (`Nothing_secret_of_a_provider_sign_in_reaches_logs_records_or_pages`; it fails when the client is made to log the ID token). Metrics per command were not checked, so T020 stays partial.
+
 **Slice 3 (2026-12-24): claim mappers.** `GET` and `PUT .../mappers`, schema `federation.idp_mappers`, applied at account creation and at sign-in, Console editor. The Console's Identity providers menu link opened nothing (route id and path differed); fixed, with a test over every route, and the browser check now visits the page.

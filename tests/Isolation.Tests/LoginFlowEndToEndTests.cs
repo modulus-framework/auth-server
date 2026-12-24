@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -195,7 +196,7 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                 .UseTestServer()
                 .ConfigureServices(s =>
                 {
-                    s.AddLogging();
+                    s.AddLogging(b => b.AddFilter("Microsoft.AspNetCore", LogLevel.Warning).AddProvider(_logs)); // the web host's own levels (appsettings.json)
                     s.AddRouting();
                     s.AddSynvroCommands();
                     s.AddSynvroPersistence(pg.AppConnectionString);

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Synvro.BuildingBlocks.Application.Commands;
@@ -78,6 +79,9 @@ public sealed partial class LoginFlowEndToEndTests
 
         public HashSet<string> Down { get; } = [];
 
+        /// <summary>Every value of an exchange that must stay out of logs and records: PKCE verifiers, nonces and ID tokens.</summary>
+        public List<string> Sensitive { get; } = [];
+
         public void Rotate() => (_rsa, _kid) = (RSA.Create(2048), _kid + "x");
 
         public Task<Result<ProviderMetadata>> FetchAsync(string discoveryUrl, CancellationToken cancellationToken)
@@ -112,6 +116,7 @@ public sealed partial class LoginFlowEndToEndTests
             var form = System.Web.HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(cancellationToken));
             var basic = Encoding.ASCII.GetString(Convert.FromBase64String(request.Headers.Authorization!.Parameter!)).Split(':');
             var verifier = form["code_verifier"]!;
+            Sensitive.Add(verifier);
             if (Uri.UnescapeDataString(basic[1]) != ProviderSecret || !_codes.Remove(form["code"]!, out var asked)
                 || Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))) != asked.Challenge)
             {
@@ -127,7 +132,8 @@ public sealed partial class LoginFlowEndToEndTests
             Tamper(claims);
             var signing = new RsaSecurityKey(SignWithAnotherKey ? RSA.Create(2048) : _rsa) { KeyId = _kid };
             var token = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(JsonSerializer.Serialize(claims), new SigningCredentials(signing, SecurityAlgorithms.RsaSha256));
-            return Json(new { id_token = token, access_token = "unused", token_type = "Bearer" });
+            Sensitive.AddRange([asked.Nonce, token]);
+            return Json(new { id_token = token, access_token = "provider-access-token-canary", token_type = "Bearer" });
         }
 
         private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
@@ -404,6 +410,72 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(HttpStatusCode.OK, start.StatusCode);
         Assert.Contains("Example ID is not available right now", await start.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Null(browser.Cookie("__Host-synvro_fed"));
+    }
+
+    private readonly CapturedLogs _logs = new();
+
+    private sealed class CapturedLogs : ILoggerProvider, ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Enqueue(formatter(state, exception) + " " + exception);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Constitution IV (security-baseline "Redaction"): what a sign-in with a provider exchanges appears in no log, record or page, whether it succeeds or fails.
+    [Fact]
+    [Trait("FR", "FR-FED-002")]
+    [Trait("AS", "AS-FED-02")]
+    public async Task Nothing_secret_of_a_provider_sign_in_reaches_logs_records_or_pages()
+    {
+        var alias = await AddProviderAsync(OrgA, "create");
+        var clientId = await CreateSpaAsync(OrgA);
+        List<string> sensitive = [ProviderSecret, Uri.EscapeDataString(ProviderSecret), "provider-access-token-canary", "provider-error-canary",
+            Convert.ToBase64String(Encoding.ASCII.GetBytes("synvro:" + Uri.EscapeDataString(ProviderSecret)))];
+        List<string> pages = [];
+
+        // Succeeds, then fails on the signature, on the token endpoint and at the provider itself.
+        foreach (var outcome in new[] { "success", "signature", "token-endpoint", "error" })
+        {
+            _idp.Subject = NewName();
+            _idp.Email = _idp.Subject + "@idp.example";
+            _idp.SignWithAnotherKey = outcome == "signature";
+            var browser = new Browser(_host);
+            var start = await browser.GetAsync($"/auth/federation/{alias}/start?return_url={Uri.EscapeDataString(AuthorizeUrl(clientId, Pkce().Challenge))}");
+            var sent = start.Headers.Location!;
+            var code = outcome == "token-endpoint" ? "unknown-code-canary" : _idp.Authorize(sent);
+            var answer = outcome == "error" ? "error=access_denied&error_description=provider-error-canary" : $"code={code}";
+            sensitive.AddRange([code, Param(sent, "state"), Param(sent, "nonce"), browser.Cookie("__Host-synvro_fed")!]);
+
+            var back = await browser.GetAsync($"/auth/federation/{alias}/callback?{answer}&state={Param(sent, "state")}");
+
+            Assert.Equal(outcome == "success", back.StatusCode == HttpStatusCode.Redirect);
+            pages.Add(await back.Content.ReadAsStringAsync());
+        }
+
+        sensitive.AddRange(_idp.Sensitive);
+        var logs = _logs.Lines.ToArray();
+        Assert.Contains(logs, l => l.Contains($"Sign-in with provider {alias} failed", StringComparison.Ordinal)); // the capture does see this module's lines
+        foreach (var value in sensitive.Distinct())
+        {
+            Assert.DoesNotContain(logs, l => l.Contains(value, StringComparison.Ordinal));
+            Assert.DoesNotContain(pages, p => p.Contains(value, StringComparison.Ordinal));
+            foreach (var table in new[] { "audit.audit_events", "core.outbox_messages", "federation.identity_providers", "federation.external_accounts" })
+            {
+                Assert.Equal("0", await ScalarAsync($"SELECT count(*) FROM {table} x WHERE strpos(x::text, @c) > 0", ("c", value)));
+            }
+        }
     }
 
     [Fact]
