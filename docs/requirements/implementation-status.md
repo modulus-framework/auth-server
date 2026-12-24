@@ -1,16 +1,22 @@
 # Implementation status
 
-> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-23**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
+> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-24**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Start here
+
+### Where module 014 (external sign-in) stands (2026-12-24)
+
+Built: provider registration, sign-in (code flow with PKCE), account linking, linked accounts for the person and an administrator, claim mappers into custom attributes, Console and Account Portal screens. **Not verified:** a real provider over HTTPS. **Not built:** default role and group mapping (needs a rule for who may configure it), `private_key_jwt`, setup without discovery, localised sign-in pages.
+
+**Verified 2026-12-24 (Linux, rootless Podman, code at `0752e1d`):** Isolation 1102, Host.Web 421, Architecture 41, OidcFederation 39, AuthFlows 32, Console web tests 173, OpenAPI diff gate, `compose-console-check.py --browser`. Account and shared web tests (43, 29) and `compose-smoke.sh` were last run before the claim mappers. Not run: the other .NET projects, the other Compose checks, `compose-production-check.py`, the rehearsals, CI.
+
+**For the owner:** nothing after `b041828` (the last commit on `origin/main` as this machine knows it) is pushed, so CI has not seen it. Upgrading a deployment needs the migrator and the OpenBao policies applied again (`docs/operations/deployment.md`).
 
 ### Where module 005 stands (2026-12-23)
 
 Built: unit tree, members, unit administrators, invitations, unit MFA rule, nested groups, roles given to groups, applications limited to groups, Console screens for units and groups.
 
 **Decided by the owner, 2026-12-23:** the unit MFA rule (the strictest of a person's units applies to every sign-in), removing the never-built `POST /auth/accept-invitation` from contract 005, and `Application.assignmentRequired`.
-
-**For the owner:** nothing after `57219d9` is pushed, so CI has not seen it.
 
 **Not built in 005:** allowed sign-in methods and session length per unit (refused, not stored); a list of open invitations (the Console revokes only one it has just sent).
 

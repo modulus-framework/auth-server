@@ -66,7 +66,7 @@ Each service signs in with its own AppRole and gets a one-hour token that carrie
 
 | Service | `OpenBao:RoleId` of role | May | May not |
 |---|---|---|---|
-| web | `synvro-web` | create and read keys, sign, decrypt, make wrapped data keys, write portal client secrets, write and read the Console clients' secrets (one per organization) | read any other secret |
+| web | `synvro-web` | create and read keys, sign, decrypt, make wrapped data keys, write portal client secrets, write and read the Console clients' secrets (one per organization), write, read and remove the identity providers' client secrets | read any other secret |
 | worker | `synvro-worker` | create and read keys, make wrapped data keys, read organizations' SMTP passwords | sign, decrypt, portal secrets |
 | Account Portal BFF (not built) | `synvro-portal-bff` | read portal client secrets | anything else |
 
@@ -75,6 +75,14 @@ No role can export, back up, rotate, delete, list or reconfigure keys, or change
 In production leave `OPENBAO_*_SECRET_ID` unset. For each service read the role id (`bao read auth/approle/role/synvro-<service>/role-id`), issue a secret id (`bao write -f auth/approle/role/synvro-<service>/secret-id`), and give both to that service only, as `OpenBao:RoleId` and `OpenBao:SecretId` from your secret manager. A host signs in again after two thirds of the token lifetime; keep the secret id valid. To rotate it, issue a new one, restart the service with it, then destroy the old one (`.../secret-id-accessor/destroy`). A host refuses to start when it has both `OpenBao:Token` and an AppRole, or only half an AppRole. If OpenBao refuses the sign-in, calls fail (token issuance answers 503) and no other credential is tried.
 
 Limits today: a role is per service, not per organization (ADR-006 asks for both), so the web role can use every organization's keys; and a plain `OpenBao:Token` is accepted in Development.
+
+### External identity providers (spec 014)
+An organization may let people sign in through Google, Microsoft Entra ID, another OpenID Connect provider or another Synvro. It is configured per organization in the Console; there is nothing to set on the host.
+- **Outbound access:** the web host calls the provider (discovery, token and key addresses) over HTTPS. Private and link-local addresses are refused. `Federation:AllowPrivateNetworks` is for development only, and a production host refuses to start with it.
+- **Redirect address to register at the provider:** `https://<organization host>/auth/federation/<alias>/callback`.
+- **Client secrets** are kept in OpenBao under `organizations/<id>/identity-providers/`, never in the database.
+- **Upgrading:** run the migrator (federation migrations 0001 to 0003), and apply the OpenBao policies again (`deploy/openbao/setup.sh`): the `synvro-web` policy gained create, read, update and delete for those secrets. Without it, registering a provider fails.
+- **Not yet verified** against a real provider on a stack.
 
 ### Mandatory keys and their rotation
 A host does not start without the keys it needs (the error names the setting). Provide them from your secret manager; never reuse the development values of `.env.example`.
