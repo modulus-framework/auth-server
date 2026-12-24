@@ -31,7 +31,7 @@ console = recovery.console
 KEYCLOAK_PORT = os.environ.get("KEYCLOAK_PORT", "18444")
 IDP_HOST = "idp.example.test:8443"
 ISSUER = f"https://{IDP_HOST}/realms/synvro-check"
-KC_PASSWORD = "amber-quarry-signal-82"
+KC_PASSWORD = secrets.token_urlsafe(18)  # the people of the throwaway realm; new on every run
 SSO = console.SSO
 
 

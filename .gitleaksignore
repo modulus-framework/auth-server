@@ -9,3 +9,5 @@
 52208cb9b85932e025867072dd9fcce2e5c1549b:tests/Isolation.Tests/ApiIsolationTests.cs:jwt:175
 # StartupSecurityTests: the same published placeholder, used to check that a host refuses it.
 2465c91ebad40bf997b84c4d330db87e5012b2c4:tests/Host.Web.Tests/StartupSecurityTests.cs:generic-api-key:79
+# compose-federation-check.py, reviewed 2026-12-24: a made-up password of test users in a throwaway Keycloak on loopback; the check now generates it.
+660999d048b21fa99b83ab58c63ba98300603f06:scripts/compose-federation-check.py:generic-api-key:34
