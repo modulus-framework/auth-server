@@ -35,7 +35,7 @@ def compose_in(tree, *arguments, **options):
 
 def replicas():
     names = rr.run(CLI, "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}", "--filter", "label=com.docker.compose.service=web", "--format", "{{.Names}}").stdout.split()
-    return sorted(names, key=lambda name: int(name.rsplit("-", 1)[1]))
+    return sorted(names, key=lambda name: int(re.split("[-_]", name)[-1]))  # Docker Compose names them web-1, podman-compose web_1
 
 
 def image_of(name):
@@ -43,7 +43,14 @@ def image_of(name):
 
 
 def built_image(service):
-    return rr.run(CLI, "image", "inspect", "--format", "{{.Id}}", f"{PROJECT}-{service}").stdout.strip()
+    name = f"{PROJECT}-{service}"  # Docker Compose; podman-compose writes an underscore
+    if rr.run(CLI, "image", "inspect", name, fails=True).returncode != 0:
+        name = f"{PROJECT}_{service}"
+    return rr.run(CLI, "image", "inspect", "--format", "{{.Id}}", name).stdout.strip()
+
+
+def container_id(name):
+    return rr.run(CLI, "inspect", "--format", "{{.Id}}", name).stdout.strip()
 
 
 def healthy(name):
@@ -117,14 +124,15 @@ def mixed_checks(base, key, organization, machine, label, problems):
 
 
 def replace_web(tree, old_image, traffic, timings):
-    """Replaces the first instance that still runs old_image. Compose gives the new container the next free number (web-4), so the new one is found by what is new."""
+    """Replaces the first instance that still runs old_image. The new container may get a new number (Docker Compose) or the old one (podman-compose), so it is found by its id."""
     before = replicas()
     name = next(n for n in before if image_of(n) == old_image)
+    known = {container_id(n) for n in before}
     since = time.time()
     rr.run(CLI, "stop", name)
     rr.run(CLI, "rm", name)
     compose_in(tree, "up", "-d", "--no-deps", "--no-recreate", "--scale", f"web={INSTANCES}", "web")
-    created = [n for n in replicas() if n not in before]
+    created = [n for n in replicas() if container_id(n) not in known]
     check(len(created) == 1, f"one new instance was expected after replacing {name}: {created}")
     rr.wait(f"{created[0]} to be healthy", lambda: healthy(created[0]), 180)
     # The proxy's own health check (2 s, rise 2) must have taken it back before the next instance goes.
@@ -194,8 +202,8 @@ def main():
         compose_in(ROOT, "build", "web", "worker", "migrate")
         current_image = built_image("web")
         check(current_image != previous_image, "the build must give a new image, or R2 proves nothing")
-        compose_in(ROOT, "up", "-d", "--no-deps", "migrate")
-        rr.wait("the migrator to finish", lambda: rr.run(CLI, "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", rr.container("migrate")).stdout.strip() == "exited 0", 120)
+        # A one-off container: `up migrate` makes podman-compose recreate the web instances that depend on it, and Podman keeps the old migrator while they do.
+        compose_in(ROOT, "run", "--rm", "--no-deps", "migrate")
         added = sorted(set(rr.sql("select id from core.schema_migrations").split()) - before)
         print(f"  migrations applied before the first instance moved: {', '.join(added) or 'none'}")
         traffic = Traffic(base, machine)
@@ -219,6 +227,7 @@ def main():
         compose_in(previous_tree, "build", "web", "worker")
         rolled_image = built_image("web")
         check(rolled_image != current_image, "the previous build must give an image other than the current one")
+        current_worker = image_of(rr.container("worker"))
         rr.run(CLI, "stop", rr.container("worker"))
         compose_in(previous_tree, "up", "-d", "--no-deps", "--force-recreate", "worker")
         for index in (1, 2, 3):
@@ -228,7 +237,8 @@ def main():
             mixed_checks(base, key, organization, machine, f"R3 step {index}", problems)
         timings.append(("R3 total", time.time() - started))
         time.sleep(20)
-        check(not rr.worker_logged_retention(), "the rolled-back worker logged event 110: it is not running the previous code")
+        # By image, not by log: a previous release that has the retention job logs event 110 too.
+        check(image_of(rr.container("worker")) != current_worker, "the rolled-back worker runs the current image: it is not running the previous code")
         r3 = cluster_checks(base, key, organization, machine, "R3")
         rr.show("R3 previous images on all three instances and the worker, over the migrated database", r3)
         problems += [f"R3 check failed: {n}: {d}" for n, ok, d in r3 if not ok]

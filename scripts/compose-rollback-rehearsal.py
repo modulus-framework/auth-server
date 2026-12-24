@@ -328,7 +328,9 @@ def restore_scenario(previous_tree, current_tree, base, key, organization, machi
     started = time.time()
     # Only web, worker and the database go: the development OpenBao keeps its data in memory, so taking it down would lose every key (it stands for an OpenBao that survived; the full drill is compose-restore-check.py).
     compose_in(current_tree, "stop", "web", "worker", "postgres")
-    compose_in(current_tree, "rm", "-f", "web", "worker", "postgres")
+    # Through the engine, not Compose: podman-compose has no `rm`. The migrator's container goes before the database it depends on, or Podman refuses.
+    for service in ("web", "worker", "migrate", "postgres"):
+        run(CLI, "rm", "-f", container(service))
     run(CLI, "volume", "rm", f"{PROJECT}_pgdata")
     print(f"\nA5 destroyed the database volume; restoring to {until} (audit events {audit_now} before, {audit_at_target} at the recovery time)")
     compose_in(previous_tree, "run", "--rm", "--no-deps", "--user", "root", "--entrypoint", "sh", "postgres", "-c",
