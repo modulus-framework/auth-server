@@ -6,6 +6,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Web;
 using Synvro.Modules.Audit.Application;
+using Synvro.Modules.Audit.Contracts;
 
 namespace Synvro.Modules.Audit.Api;
 
@@ -88,6 +89,32 @@ public static class AuditEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.File(result.Value.Content, result.Value.ContentType, result.Value.Name);
         });
 
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/retention-policy", async (
+            Guid organizationId, IOrganizationContextAccessor context, AuditRetentionQueries queries, HttpContext http, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            var result = await queries.GetAsync(ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
+        });
+
+        app.MapPut("/admin/v1/organizations/{organizationId:guid}/retention-policy", async (
+            Guid organizationId, RetentionRequest request, IOrganizationContextAccessor context, ICommandBus bus, HttpContext http, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            var tag = http.Request.Headers.IfMatch.FirstOrDefault()?.Trim().Trim('"');
+            int? version = int.TryParse(tag, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+            var result = await bus.SendAsync(new ReplaceRetentionPolicyCommand(request.Classes, request.LegalHold, request.LegalHoldReason, version), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
+        });
+
         // The colon is part of the name, not a route parameter.
         app.MapPost("/admin/v1/audit:verify", async (string? chain, string? from, string? to, ICommandBus bus, CancellationToken ct) =>
         {
@@ -110,6 +137,15 @@ public static class AuditEndpoints
 
     /// <summary><c>ExportRequest</c> of the contract.</summary>
     public sealed record ExportRequest(string? From, string? To, string? Format, Dictionary<string, string>? Filters);
+
+    private static IResult Tagged(HttpContext http, RetentionPolicyDto policy)
+    {
+        http.Response.Headers.ETag = $"\"{policy.Version.ToString(CultureInfo.InvariantCulture)}\"";
+        return Results.Ok(policy);
+    }
+
+    /// <summary><c>RetentionPolicy</c> of the contract, as sent.</summary>
+    public sealed record RetentionRequest(List<RetentionClassDto>? Classes, bool? LegalHold, string? LegalHoldReason);
 
     private static IResult Invalid(string code, string message) => ProblemResults.From(Error.Validation(code, message));
 

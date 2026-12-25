@@ -10,7 +10,7 @@
 - GET /admin/v1/organizations/{id}/security-events
 - GET|PUT /admin/v1/organizations/{id}/retention-policy
 
-**Built (2026-12-25):** export (request, job, download) and the security events list. The retention policy is not built.
+**Built (2026-12-25):** export (request, job, download), the security events list and the retention policy. `classes` is a list of `{class, days}` with `class` `audit` or `security_events` and `days` from 365; a class left out is kept forever. `If-Match` is required; `"0"` before anything was set.
 
 **Built (2026-11-28):** the audit-events search and `audit:verify`. Export, security events and the retention policy are not built, and neither event below is published yet.
 

@@ -33,7 +33,9 @@ internal sealed class PostgresAuditChainStore(IDbSession session, PlatformScope?
                 coalesce((SELECT max(seq) FROM audit.audit_events WHERE scope_key = @scope AND occurred_at < @from), 1),
                 (SELECT min(seq) - 1 FROM audit.audit_events WHERE scope_key = @scope AND occurred_at >= @from AND (@to IS NULL OR occurred_at <= @to)))) END,
               CASE WHEN a.after IS NULL THEN NULL ELSE greatest(a.after,
-                (SELECT max(seq) + 1 FROM audit.audit_events WHERE scope_key = @scope AND occurred_at <= @to AND (@from IS NULL OR occurred_at >= @from))) END
+                (SELECT max(seq) + 1 FROM audit.audit_events WHERE scope_key = @scope AND occurred_at <= @to AND (@from IS NULL OR occurred_at >= @from))) END,
+              -- Retention removes from the start of a chain; anchors of what it removed no longer count.
+              coalesce((SELECT pruned_seq + 1 FROM audit.chain_starts WHERE scope_key = @scope), 1)
             FROM (SELECT (SELECT min(seq) FROM audit.audit_events WHERE scope_key = @scope AND occurred_at > @to) AS after) a
             """,
             scope);
@@ -41,7 +43,7 @@ internal sealed class PostgresAuditChainStore(IDbSession session, PlatformScope?
         command.Parameters.Add(new NpgsqlParameter("to", NpgsqlDbType.TimestampTz) { Value = (object?)to ?? DBNull.Value });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         await reader.ReadAsync(cancellationToken);
-        return new ChainSpan(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetInt64(1));
+        return new ChainSpan(Math.Max(reader.GetInt64(0), reader.GetInt64(2)), reader.IsDBNull(1) ? null : reader.GetInt64(1));
     }
 
     public async Task<ChainCheck> CheckAsync(string scope, ChainSpan span, CancellationToken cancellationToken)

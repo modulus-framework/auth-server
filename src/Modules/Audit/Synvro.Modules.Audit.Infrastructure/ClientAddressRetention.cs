@@ -27,7 +27,7 @@ public sealed partial class ClientAddressRetention(
 {
     // No FOR UPDATE: it would need the right to change addresses, which the role does not have. Two workers deleting the same rows is harmless.
     private const string DeleteSql =
-        "DELETE FROM audit.event_addresses WHERE event_id IN (SELECT event_id FROM audit.event_addresses WHERE occurred_at < @cutoff ORDER BY occurred_at LIMIT @batch)";
+        "DELETE FROM audit.event_addresses WHERE event_id IN (SELECT event_id FROM audit.event_addresses WHERE occurred_at < @cutoff AND (organization_id IS NULL OR NOT audit.on_hold(organization_id)) ORDER BY occurred_at LIMIT @batch)";
 
     /// <returns>How many addresses were deleted. Throws when the run could not finish; what earlier batches deleted stays deleted.</returns>
     public async Task<long> RunAsync(CancellationToken cancellationToken)

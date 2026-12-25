@@ -168,6 +168,8 @@ public sealed class AuditTargetTests
         yield return Of(new RequestAuditExportCommand(At, At, "csv", null), new ExportJobDto(Id, "Queued", null), "organization", Current);
         yield return Of(new DownloadAuditExportCommand(Id), new ExportFile([], "text/csv", "audit.csv"), "organization", Current);
 
+        yield return Of(new ReplaceRetentionPolicyCommand([], false, null, 0), new RetentionPolicyDto([], false, null, 1), "organization", Current);
+
         // Keys and notifications
         yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");
         yield return Of(new RevokeKeyCommand("old-kid", "r"), Key("old-kid"), "key", "old-kid");

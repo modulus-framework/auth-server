@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-25, audit retention (Linux):** an organization can set how long audit records and security events are kept (at least a year; kept forever otherwise) and put its own legal hold; the platform's hold also stops deletion (spec 015 section 9; migration audit 0012). Verification of a pruned chain still works. No Console screen or job metric yet.
+
 **2026-12-25, redaction sweep (Linux):** `compose-mfa-check.py` now searches the logs and the database for the secrets of its run (AS-AUD-08), and passed after two fixes: a new application's client secret was kept in plain text for replay (removed, also from stored rows), and OpenIddict logged request parameters including the PKCE verifier (log level now Warning).
 
 **2026-12-25, audit export (Linux):** an organization can export its audit trail as CSV or JSON (`audit.export`): requested, built by the Worker, kept 24 hours, both steps audited (spec 015 section 9; migration audit 0011). Not tried on the running stack; no Console button yet.

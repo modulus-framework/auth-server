@@ -39,6 +39,8 @@
 
 **Slice (2026-12-25): redaction (FR-AUD-006, AS-AUD-08; T016, T017 partly).** `compose-mfa-check.py` ends by searching every container log and a data dump of the database for the run's secrets and for canaries it sends. It found two faults, fixed: the client secret was stored in `core.idempotency_keys` to replay a create (now not kept; core migration `0005` removes stored ones), and OpenIddict logged request parameters, the PKCE verifier among them, at Information (now `Warning`). Guards: `IdempotentSecretTests`, `ApplicationsIntegrationTests`. **Open:** the sweep covers the flows of that check only (not federation, Valkey contents or traces, which are not exported).
 
+**Slice (2026-12-25): retention and legal hold (FR-AUD-004, AS-AUD-06; T012, T013).** Migration `0012`, `GET/PUT .../retention-policy`, hourly Worker job, both holds. Tests: `AuditRetentionTests`, erasure tests, `AuditTargetTests`. **Open:** a Console screen, a metric and alert for the job, partition drop (not built, see spec), retention classes of other modules.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T019 Add every new organization-scoped endpoint to `Isolation.Tests`
