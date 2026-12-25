@@ -11,3 +11,6 @@
 2465c91ebad40bf997b84c4d330db87e5012b2c4:tests/Host.Web.Tests/StartupSecurityTests.cs:generic-api-key:79
 # compose-federation-check.py, reviewed 2026-12-24: a made-up password of test users in a throwaway Keycloak on loopback; the check now generates it.
 660999d048b21fa99b83ab58c63ba98300603f06:scripts/compose-federation-check.py:generic-api-key:34
+
+# AuthorizationCodeTests: an unsigned request object (alg none, no signature, scope openid) sent to prove it is refused. Reviewed 2026-12-25.
+901c834bcbe0a4dcd9d9a6ff31d44a7899a87574:tests/Isolation.Tests/Protocol/AuthorizationCodeTests.cs:jwt:451
