@@ -2,30 +2,30 @@
   <!-- Central package management. Every package here needs an entry in docs/compliance/dependency-inventory.md
        and an allow-listed licence (docs/compliance/license-policy.md) before it is added. -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Npgsql" Version="10.0.4" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="Dapper" Version="2.1.100" />
-    <PackageVersion Include="Fluid.Core" Version="3.0.0" />
-    <PackageVersion Include="MailKit" Version="4.18.1" />
+    <PackageVersion Include="Fluid.Core" Version="3.0.1" />
+    <PackageVersion Include="MailKit" Version="4.18.2" />
     <PackageVersion Include="NSec.Cryptography" Version="26.4.0" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.4.35" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
     <!-- MimeKit 4.18.1 asks for 10.0.0, which has advisory GHSA-846f-f764-76mx; pinned to the patched servicing version (same line as EF Core 10.0.15). -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageVersion Include="Scriban" Version="7.6.1" />
-    <PackageVersion Include="OpenIddict.AspNetCore" Version="7.9.0" />
-    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
+    <PackageVersion Include="OpenIddict.AspNetCore" Version="7.10.1" />
+    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
     <!-- Synvro.ResourceServer only (FR-OID-009); the same version OpenIddict 7.9.0 brings in. -->
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
     <!-- Microsoft.IdentityModel 8.23.0 asks for 10.0.2, which has advisory GHSA-jhxf-6qff-p2jg (CVE-2026-128145); pinned to the patched servicing version. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
