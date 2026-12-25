@@ -31,7 +31,7 @@ jobs:
         run: |
           dotnet tool install --global CycloneDX
           dotnet CycloneDX Synvro.slnx -o sbom -F Json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: sbom, path: sbom }
 
   web:
