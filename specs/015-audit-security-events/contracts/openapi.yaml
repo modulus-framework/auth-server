@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Audit and security events API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: 'Append-only hash-chained audit trail (ids only, never secrets), search, export, integrity verification,
     security events and retention. There is no write endpoint: audit rows are written in the same transaction as
     the change.
@@ -171,6 +171,83 @@ paths:
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Conflict
         '422':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/UnprocessableEntity
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/audit-events/exports/{jobId}:
+    get:
+      tags:
+      - Audit
+      operationId: getAuditExport
+      summary: Where an export stands
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: audit.export
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobRef'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/ServiceUnavailable
+  /admin/v1/organizations/{organizationId}/audit-events/exports/{jobId}/content:
+    get:
+      tags:
+      - Audit
+      operationId: downloadAuditExport
+      summary: Fetch a completed export (itself audited); gone after 24 hours
+      parameters:
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
+      security:
+      - bearerAuth: []
+      x-required-permission: audit.export
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+        '401':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/NotFound
         '429':
           $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/responses/TooManyRequests
         '503':
