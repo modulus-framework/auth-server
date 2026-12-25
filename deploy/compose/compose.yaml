@@ -91,7 +91,7 @@ services:
   # Development mail catcher (profile "dev"): SMTP on 1025 inside the stack, web UI on 8025 is not published; use `docker compose exec` or add a port locally.
   mailpit:
     profiles: ["dev"]
-    image: docker.io/axllent/mailpit:v1.21
+    image: docker.io/axllent/mailpit:v1.35
 
   otel-collector:
     image: docker.io/otel/opentelemetry-collector:0.140.0
