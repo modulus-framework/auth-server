@@ -123,6 +123,21 @@ public sealed class ProtocolTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(["authorization_code", "client_credentials", "refresh_token"], grants.Order());
         var algs = doc.GetProperty("id_token_signing_alg_values_supported").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(["ES256"], algs);
+
+        // Client libraries decide from this what to ask for, and the conformance suite skips what is not named: the standard scopes that work are listed, and only the
+        // ways of authenticating a client that a client can be given (private_key_jwt is not built, FR-APP-002).
+        static IEnumerable<string?> Values(System.Text.Json.JsonElement json, string name) => json.GetProperty(name).EnumerateArray().Select(e => e.GetString());
+        Assert.Equal(["email", "offline_access", "openid", "profile"], Values(doc, "scopes_supported").Order(StringComparer.Ordinal));
+        Assert.Equal(["client_secret_basic", "client_secret_post"], Values(doc, "token_endpoint_auth_methods_supported").Order(StringComparer.Ordinal));
+        foreach (var other in new[] { "introspection_endpoint_auth_methods_supported", "revocation_endpoint_auth_methods_supported" })
+        {
+            Assert.DoesNotContain("private_key_jwt", Values(doc, other));
+        }
+
+        foreach (var claim in new[] { "sub", "name", "preferred_username", "locale", "zoneinfo", "email", "email_verified" })
+        {
+            Assert.Contains(claim, Values(doc, "claims_supported"));
+        }
     }
 
     [Fact]

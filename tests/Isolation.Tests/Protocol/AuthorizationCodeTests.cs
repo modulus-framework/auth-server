@@ -289,9 +289,18 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     /// <summary>The OAuth error of a response: from the redirect (error in the query) or from OpenIddict's direct error response (body).</summary>
     private static async Task<string?> ErrorOf(HttpResponseMessage response)
     {
-        if (response.Headers.Location is { } location && Query(location)["error"] is { } fromRedirect)
+        if (response.Headers.Location is { } location)
         {
-            return fromRedirect;
+            if (Query(location)["error"] is { } fromRedirect)
+            {
+                return fromRedirect;
+            }
+
+            // Response types that carry tokens answer in the fragment.
+            if (location.IsAbsoluteUri && System.Web.HttpUtility.ParseQueryString(location.Fragment.TrimStart('#'))["error"] is { } fromFragment)
+            {
+                return fromFragment;
+            }
         }
 
         var body = await response.Content.ReadAsStringAsync();
@@ -414,6 +423,10 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
         var response = await GetAsync(Client(), AuthorizeUrl(challenge: Pkce().Challenge, responseType: responseType), withSession: true);
 
         Assert.Equal("unsupported_response_type", await ErrorOf(response));
+        var answer = response.Headers.Location?.ToString() ?? string.Empty;
+        Assert.DoesNotContain("access_token=", answer, StringComparison.Ordinal);
+        Assert.DoesNotContain("id_token=", answer, StringComparison.Ordinal);
+        Assert.DoesNotContain("code=", answer, StringComparison.Ordinal);
     }
 
     // AS-OID-08: exact redirect URI; an unregistered one never receives anything (no redirect at all).
@@ -429,6 +442,29 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
         Assert.NotEqual(System.Net.HttpStatusCode.Redirect, response.StatusCode);
         Assert.Null(response.Headers.Location);
+    }
+
+    // Request objects are not supported. A registered client is told so at its redirect address (OIDC Core 3.1.2.6, AS-OID-13); anyone else gets no redirect.
+    [Theory]
+    [Trait("FR", "FR-OID-006")]
+    [Trait("AS", "AS-OID-13")]
+    [InlineData("request", "eyJhbGciOiJub25lIn0.eyJzY29wZSI6Im9wZW5pZCJ9.", "request_not_supported")]
+    [InlineData("request_uri", "https://spa.example.com/request.jwt", "request_uri_not_supported")]
+    public async Task A_request_object_is_refused_at_the_registered_redirect_address_only(string parameter, string value, string error)
+    {
+        var extra = $"&{parameter}={Uri.EscapeDataString(value)}";
+
+        var response = await GetAsync(Client(), AuthorizeUrl(challenge: Pkce().Challenge, extra: extra), withSession: true);
+
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, response.StatusCode);
+        Assert.StartsWith(Redirect, response.Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.Equal(error, await ErrorOf(response));
+        Assert.DoesNotContain("code=", response.Headers.Location.Query, StringComparison.Ordinal);
+
+        var elsewhere = await GetAsync(Client(), AuthorizeUrl(redirect: "https://evil.example.com/cb", challenge: Pkce().Challenge, extra: extra), withSession: true);
+        Assert.Null(elsewhere.Headers.Location);
+        var unknown = await GetAsync(Client(), AuthorizeUrl(clientId: "nobody", challenge: Pkce().Challenge, extra: extra), withSession: true);
+        Assert.Null(unknown.Headers.Location);
     }
 
     [Theory]
@@ -449,7 +485,11 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     {
         var response = await GetAsync(Client(), AuthorizeUrl(scope: "openid admin.everything", challenge: Pkce().Challenge), withSession: true);
 
+        // The client is known and the address registered: the error goes back there, with the issuer (RFC 6749 4.1.2.1, RFC 9207).
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, response.StatusCode);
+        Assert.StartsWith(Redirect, response.Headers.Location!.ToString(), StringComparison.Ordinal);
         Assert.Equal("invalid_scope", await ErrorOf(response));
+        Assert.Equal("https://a.auth.localhost/", Query(response.Headers.Location)["iss"]);
     }
 
     // Until the consent module exists, third-party applications cannot silently receive codes (fail closed).
@@ -903,7 +943,9 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
         var id = new JsonWebToken(body.GetProperty("id_token").GetString()!);
         Assert.Equal("ada@example.com", id.GetClaim("email").Value);
-        Assert.True(id.GetClaim("email_verified").Value == "true");
+        // OIDC Core 5.1: a JSON boolean. Strict libraries refuse the token when it is the text "true".
+        using var payload = System.Text.Json.JsonDocument.Parse(Microsoft.IdentityModel.Tokens.Base64UrlEncoder.Decode(id.EncodedPayload));
+        Assert.Equal(System.Text.Json.JsonValueKind.True, payload.RootElement.GetProperty("email_verified").ValueKind);
         Assert.False(id.TryGetClaim("name", out _));
     }
 

@@ -50,6 +50,52 @@ public sealed class ValidateClientAndRedirectUri(IOrganizationContextAccessor co
 }
 
 /// <summary>
+/// Request objects (<c>request</c>, <c>request_uri</c>) are not supported and are never read. The answer goes to the client's redirect address (OIDC Core 3.1.2.6), so this runs only
+/// after <see cref="ValidateClientAndRedirectUri"/> has accepted it: an unregistered address is never redirected to.
+/// </summary>
+public sealed class RefuseRequestObjects : IOpenIddictServerHandler<ValidateAuthorizationRequestContext>
+{
+    public const int Order = ValidateClientAndRedirectUri.Order + 1;
+
+    public ValueTask HandleAsync(ValidateAuthorizationRequestContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!string.IsNullOrEmpty(context.Request.Request))
+        {
+            context.Reject(Errors.RequestNotSupported, "The request parameter is not supported.");
+        }
+        else if (!string.IsNullOrEmpty(context.Request.RequestUri))
+        {
+            context.Reject(Errors.RequestUriNotSupported, "The request_uri parameter is not supported.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// RFC 6749 section 4.1.2.1 and OIDC Core 3.1.2.6: once the client and its redirect address are accepted, an error goes back to the client. OpenIddict shows every validation error on a
+/// page of its own, so the address is put back here. Only an address <see cref="ValidateClientAndRedirectUri"/> accepted (an exact registered one) is ever used; errors raised before it
+/// (request limits, unknown client, unregistered address) stay local.
+/// </summary>
+public sealed class ReturnErrorsToTheClient : IOpenIddictServerHandler<ApplyAuthorizationResponseContext>
+{
+    public static readonly int Order = OpenIddictServerHandlers.Authentication.AttachRedirectUri.Descriptor.Order + 1;
+
+    public ValueTask HandleAsync(ApplyAuthorizationResponseContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrEmpty(context.RedirectUri) && !string.IsNullOrEmpty(context.Error)
+            && context.Transaction.Properties.ContainsKey(ValidateClientAndRedirectUri.ApplicationProperty))
+        {
+            context.RedirectUri = context.Request?.RedirectUri;
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
 /// Authorization request, part 2: the requested scopes must be allowed for the application. A third-party application needs the person's consent (module 012); without that module it fails closed
 /// with <c>access_denied</c>.
 /// </summary>

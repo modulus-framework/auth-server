@@ -89,6 +89,11 @@ public static class ProtocolExtensions
             // PKCE is mandatory for every client and S256 is the only method (AS-OID-02); implicit, hybrid and password stay disabled (AS-OID-03).
             server.RequireProofKeyForCodeExchange();
             server.Configure(o => o.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
+            // Discovery names what works (FR-OID-001): clients and the conformance suite read it. The standard claim scopes of FR-OID-004 and their claims; scopes of resources are per organization and not listed.
+            server.RegisterScopes(Scopes.Profile, Scopes.Email);
+            server.RegisterClaims(Claims.Name, Claims.PreferredUsername, Claims.Locale, Claims.Zoneinfo, Claims.Email, Claims.EmailVerified);
+            // No client can be given a key (FR-APP-002, private_key_jwt not built): not offered and not accepted.
+            server.Configure(o => o.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt));
             server.SetAuthorizationCodeLifetime(TimeSpan.FromSeconds(60));
             server.SetAccessTokenLifetime(options.AccessTokenLifetime ?? TimeSpan.FromMinutes(10));
             server.DisableAccessTokenEncryption();
@@ -131,6 +136,11 @@ public static class ProtocolExtensions
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<MirrorApplication>().SetOrder(MirrorApplication.TokenOrder));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientAndRedirectUri>().SetOrder(ValidateClientAndRedirectUri.Order));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseScopedHandler<ValidateClientPolicy>());
+            // Our refusal of request objects replaces OpenIddict's, which answers before the redirect address is checked and so cannot tell the client (AS-OID-13).
+            server.RemoveEventHandler(OpenIddictServerHandlers.Authentication.ValidateRequestParameter.Descriptor);
+            server.RemoveEventHandler(OpenIddictServerHandlers.Authentication.ValidateRequestUriParameter.Descriptor);
+            server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseSingletonHandler<RefuseRequestObjects>().SetOrder(RefuseRequestObjects.Order));
+            server.AddEventHandler<OpenIddictServerEvents.ApplyAuthorizationResponseContext>(b => b.UseSingletonHandler<ReturnErrorsToTheClient>().SetOrder(ReturnErrorsToTheClient.Order));
             server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
             server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
             // A client's revocation is saved together with its audit record: our step replaces the one that would save the revocation by itself.

@@ -225,7 +225,7 @@ public sealed class HandleTokenRequest(
 
                 foreach (var (type, value) in ScopeClaims.For(profile, source.GetScopes()))
                 {
-                    identity.AddClaim(new Claim(type, value).SetDestinations(Destinations.IdentityToken));
+                    identity.AddClaim(new Claim(type, value, type == Claims.EmailVerified ? ClaimValueTypes.Boolean : ClaimValueTypes.String).SetDestinations(Destinations.IdentityToken));
                 }
             }
 
