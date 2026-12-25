@@ -115,6 +115,8 @@ Retention per data class with legal hold (platform floors apply).
 | `updated_at` | timestamptz | NOT NULL | OPS |
 
 ### `audit.export_jobs`
+**As built (migration 0011, 2026-12-25):** the table is `audit_export.jobs`, in its own schema so that the expiring and erasing roles get no way into `audit`. The result is `content` (bytes) in place of `result_ref`; filters have their own columns; `records`, `completed_at` and `expires_at` were added.
+
 Asynchronous audit exports (themselves audited).
 
 | Column | Type | Constraints | Class |

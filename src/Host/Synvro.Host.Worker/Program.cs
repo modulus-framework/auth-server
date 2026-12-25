@@ -114,7 +114,7 @@ builder.Services.AddOrganizationErasureJob(
     new ErasureSettings(erasureOn, builder.Configuration[ErasureSettings.EraserSetting]),
     [
         UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step, UnitsErasure.Step, Synvro.Modules.OidcFederation.Infrastructure.FederationErasure.Step,
-        ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, CoreErasure.Step, KeyRecordsErasure.Step,
+        ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, AuditErasure.Step, CoreErasure.Step, KeyRecordsErasure.Step,
     ]);
 builder.Services.AddHostedService<WorkerHeartbeat>();
 

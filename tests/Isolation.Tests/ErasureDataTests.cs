@@ -21,7 +21,7 @@ public partial class ErasureDataTests(PostgresFixture pg)
     private static readonly IOrganizationErasureStep[] Steps =
     [
         UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, Synvro.Modules.Consent.Infrastructure.ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step, Synvro.Modules.UnitsGroups.Infrastructure.UnitsErasure.Step, Synvro.Modules.OidcFederation.Infrastructure.FederationErasure.Step,
-        ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, CoreErasure.Step,
+        ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, Synvro.Modules.Audit.Infrastructure.AuditErasure.Step, CoreErasure.Step,
     ];
 
     /// <summary>Tables with an <c>organization_id</c> that stay (data-model.md, erasure inventory).</summary>

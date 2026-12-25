@@ -35,6 +35,8 @@
 
 **Slice (2026-12-25): Console (part of FR-AUD-005, AS-AUD-07).** A "Security events" tab on the Audit log screen, with a severity filter. Test `audit-screen.test.tsx`.
 
+**Slice (2026-12-25): export (part of FR-AUD-003, AS-AUD-05; T011 partly).** `POST .../audit-events:export`, read and download of a job, Worker builder and hourly expiry, migration `0011`, erasure step `audit-exports`. Tests: `AuditExportTests`, `AuditTargetTests`, erasure tests. **Open:** a Console button, the Compose stack check, `audit.exported` event (nothing consumes it), the 10 million record measurement.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T019 Add every new organization-scoped endpoint to `Isolation.Tests`

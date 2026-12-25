@@ -36,6 +36,10 @@ public static class AuditExtensions
         services.AddScoped<AuditEventQueries>();
         services.AddScoped<ISecurityEventReader>(sp => new PostgresSecurityEventReader(sp.GetRequiredService<IDbSession>()));
         services.AddScoped<SecurityEventQueries>();
+        services.AddScoped<AuditExportQueries>();
+        services.AddScoped<IAuditExportStore>(sp => new PostgresAuditExportStore(sp.GetRequiredService<IDbSession>()));
+        services.AddScoped<ICommandHandler<RequestAuditExportCommand, ExportJobDto>, RequestAuditExportHandler>();
+        services.AddScoped<ICommandHandler<DownloadAuditExportCommand, ExportFile>, DownloadAuditExportHandler>();
         services.AddScoped<IOwnSignInHistory, OwnSignInHistory>();
         services.AddScoped<IUserAuditTrail, UserAuditTrail>();
         return services;
@@ -65,6 +69,9 @@ public static class AuditExtensions
             sp.GetRequiredKeyedService<Npgsql.NpgsqlDataSource>(ClientAddressRetentionOptions.Section), sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ClientAddressRetentionOptions>>().Value,
             sp.GetRequiredService<AuditMetrics>(), TimeProvider.System, sp.GetRequiredService<ILogger<ClientAddressRetention>>()));
         services.AddHostedService<ClientAddressRetentionService>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer>(sp => new AuditExportConsumer(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), TimeProvider.System));
+        services.AddSingleton(sp => new AuditExportExpiry(sp.GetRequiredKeyedService<Npgsql.NpgsqlDataSource>(ClientAddressRetentionOptions.Section)));
+        services.AddHostedService<AuditExportExpiryService>();
         return services;
     }
 }

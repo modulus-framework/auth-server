@@ -206,7 +206,8 @@ public sealed class AuditAddressTests(PostgresFixture pg)
         const string Insert = "INSERT INTO core.outbox_messages (id, organization_id, type, payload, correlation_id, created_at) VALUES (gen_random_uuid(), @o, 'audit.recorded', '{\"action\":\"user.update\",\"actor\":{\"Type\":\"system\"}}', 'corr-up', now())";
         await ExecuteAsync(source, Insert, organization);
 
-        await new MigrationRunner(admin, [CoreMigrations.Source, AuditMigrations.Source]).ApplyAsync(default);
+        // Organizations first, as the migrator runs them: later audit migrations use its rule against new data during an erasure.
+        await new MigrationRunner(admin, [CoreMigrations.Source, Synvro.Modules.OrganizationTenancy.Infrastructure.OrganizationTenancyMigrations.Source, AuditMigrations.Source]).ApplyAsync(default);
         await ExecuteAsync(source, Insert, organization);
 
         Assert.Equal("1,2", await ScalarAsync<string>(source, "SELECT string_agg(hash_version::text, ',' ORDER BY seq) FROM audit.audit_events WHERE organization_id = @o", organization));

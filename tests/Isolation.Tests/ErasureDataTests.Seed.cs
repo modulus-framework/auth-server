@@ -37,6 +37,7 @@ public partial class ErasureDataTests
         "INSERT INTO sessions.organization_sign_outs (organization_id, valid_from) VALUES (@o, now())",
         $"INSERT INTO consent.user_consents (id, organization_id, user_id, application_id, granted_scopes, granted_at) VALUES (gen_random_uuid(), @o, {User}, gen_random_uuid(), ARRAY['openid'], now())",
         $"INSERT INTO consent.decisions (id, organization_id, user_id, session_id, application_id, token_hash, request_hash, scopes, expires_at) VALUES (gen_random_uuid(), @o, {User}, gen_random_uuid(), gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), sha256('r'::bytea), ARRAY['openid'], now())",
+        $"INSERT INTO audit_export.jobs (id, organization_id, requested_by, format, range_from, range_to, status, content, created_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'csv', now(), now(), 'Completed', '\\x01', now(), now())",
         $"INSERT INTO bff.sessions (id_hash, organization_id, payload, created_at, expires_at) VALUES ({Hash}, @o, '\\x01', now(), now())",
 
         "INSERT INTO apps.applications (id, organization_id, client_id, name, type, status, grant_types) VALUES (gen_random_uuid(), @o, 'c', 'C', 'web', 'Active', ARRAY['authorization_code'])",

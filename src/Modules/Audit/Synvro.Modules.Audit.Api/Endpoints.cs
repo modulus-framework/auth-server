@@ -47,6 +47,47 @@ public static class AuditEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
         });
 
+        app.MapPost("/admin/v1/organizations/{organizationId:guid}/audit-events:export", async (
+            Guid organizationId, ExportRequest request, IOrganizationContextAccessor context, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            if (!TryTime(request.From, out var start) || !TryTime(request.To, out var end))
+            {
+                return Invalid("audit.range_invalid", "'from' and 'to' are date-times with an offset, such as 2026-01-31T00:00:00Z.");
+            }
+
+            var result = await bus.SendAsync(new RequestAuditExportCommand(start, end, request.Format, request.Filters), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{organizationId}/audit-events/exports/{result.Value.JobId}", result.Value);
+        });
+
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/audit-events/exports/{jobId:guid}", async (
+            Guid organizationId, Guid jobId, IOrganizationContextAccessor context, AuditExportQueries queries, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            var result = await queries.FindAsync(jobId, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/audit-events/exports/{jobId:guid}/content", async (
+            Guid organizationId, Guid jobId, IOrganizationContextAccessor context, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            var result = await bus.SendAsync(new DownloadAuditExportCommand(jobId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.File(result.Value.Content, result.Value.ContentType, result.Value.Name);
+        });
+
         // The colon is part of the name, not a route parameter.
         app.MapPost("/admin/v1/audit:verify", async (string? chain, string? from, string? to, ICommandBus bus, CancellationToken ct) =>
         {
@@ -66,6 +107,9 @@ public static class AuditEndpoints
 
         return app;
     }
+
+    /// <summary><c>ExportRequest</c> of the contract.</summary>
+    public sealed record ExportRequest(string? From, string? To, string? Format, Dictionary<string, string>? Filters);
 
     private static IResult Invalid(string code, string message) => ProblemResults.From(Error.Validation(code, message));
 
