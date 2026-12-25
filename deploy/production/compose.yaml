@@ -174,7 +174,7 @@ services:
 
   proxy:
     <<: *hardened
-    image: docker.io/library/haproxy:3.2-alpine
+    image: docker.io/library/haproxy:3.5-alpine
     command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/usr/local/etc/haproxy/backend.cfg"]
     ports:
       - "${HTTPS_PORT:?set HTTPS_PORT in .env}:8443"
