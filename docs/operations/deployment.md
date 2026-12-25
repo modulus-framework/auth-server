@@ -48,6 +48,8 @@ What they set: TLS 1.2 or later, redirect of plain HTTP, HSTS for the host and i
 
 7. **Post-quantum key exchange:** the examples offer `X25519MLKEM768` first and need OpenSSL 3.5 in the proxy. Keep it in another proxy or CDN in front (`docs/requirements/proposal-post-quantum.md`).
 
+8. **An instance that stops answering:** the examples give up connecting after 3 s and use another instance (`option redispatch`; `proxy_connect_timeout`). Keep this in your own proxy configuration, or a rolling upgrade fails requests. Check: `scripts/compose-proxy-failover-check.py haproxy` (or `nginx`).
+
 ## 3a. Compose services (reference)
 `proxy`, `web` (replicas), `worker`, `postgres`, `valkey`, `openbao`, `otel-collector`, `prometheus`, optional `grafana` (separate, unmodified image, AGPL — see licence policy), `mailpit` (dev only). Images are pinned by digest; containers run as non-root with read-only root filesystems where possible.
 
