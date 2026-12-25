@@ -94,7 +94,7 @@ services:
     image: docker.io/axllent/mailpit:v1.21
 
   otel-collector:
-    image: docker.io/otel/opentelemetry-collector:0.140.0
+    image: docker.io/otel/opentelemetry-collector:0.167.0
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ../otel/collector.yaml:/etc/otelcol/config.yaml:ro
