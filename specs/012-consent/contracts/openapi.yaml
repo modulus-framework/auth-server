@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Synvro Consent API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: 'Consent capture (server-rendered), user and admin listing and revocation; revoking consent revokes
     dependent refresh tokens.
 
@@ -215,6 +215,15 @@ paths:
       operationId: getConsentReport
       summary: Consent report
       parameters:
+      - name: groupBy
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - application
+          - user
+          default: application
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/OrganizationId
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/CorrelationId
       security:
@@ -268,6 +277,10 @@ components:
         id:
           type: string
           format: uuid
+        userId:
+          type: string
+          format: uuid
+          description: Whose consent it is. Given to administrators only.
         applicationId:
           type: string
           format: uuid
@@ -300,6 +313,14 @@ components:
         generatedAt:
           type: string
           format: date-time
+        groupBy:
+          type: string
+          enum:
+          - application
+          - user
+        truncated:
+          type: boolean
+          description: More than 1000 lines; the largest are given.
       required:
       - items
       - generatedAt

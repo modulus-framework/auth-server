@@ -333,6 +333,10 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 - **Decided by:** the implementation, under the owner's delegation of 014's open points; reversible.
 - **Added:** `GET .../identity-providers/{alias}/mappers` (`idp.read`): the contract could replace mappers and not read them. `putIdpMappers` carries `x-step-up` (300 s); it was never served before. A mapper is `{sourceClaim, targetAttribute, mode}`, `mode` being `import` or `sync-on-login`.
 
+## 2026-12-25: module 012, admin consents and report (additive)
+- **Decided by:** the implementation, under the owner's delegation; reversible.
+- **Added:** `userId` on `Consent` (administrators only; the list could not say whose a consent was), `groupBy` on the consent report, `groupBy` and `truncated` in its response. Report lines are `{id, applicationName?, consents}`.
+
 ## 2026-12-25: a repeated create does not return the client secret again
 - **Decided by:** the implementation, to fix a defect: the client secret was stored in plain text to replay the create for 24 hours (FR-AUD-006, found by the redaction sweep).
 - **Changed:** a replay of `POST .../applications` with the same `Idempotency-Key` returns the application with `clientSecret` null. A caller that lost the first response rotates the secret.

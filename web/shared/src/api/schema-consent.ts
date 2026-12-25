@@ -132,6 +132,11 @@ export interface components {
         Consent: {
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description Whose consent it is. Given to administrators only.
+             */
+            userId?: string;
             /** Format: uuid */
             applicationId: string;
             applicationName: string;
@@ -147,6 +152,10 @@ export interface components {
             }[];
             /** Format: date-time */
             generatedAt: string;
+            /** @enum {string} */
+            groupBy?: "application" | "user";
+            /** @description More than 1000 lines; the largest are given. */
+            truncated?: boolean;
         };
         ConsentForm: {
             /** @enum {string} */
@@ -459,7 +468,9 @@ export interface operations {
     };
     getConsentReport: {
         parameters: {
-            query?: never;
+            query?: {
+                groupBy?: "application" | "user";
+            };
             header?: {
                 /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
                 "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
