@@ -517,6 +517,7 @@ components:
           - encryption
         algorithm:
           type: string
+          description: For signing, ES256 (the default) or RS256; for encryption, A256KW.
         reason:
           type: string
       required:

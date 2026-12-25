@@ -393,6 +393,13 @@ export interface components {
             firstParty: boolean;
             /** @enum {string} */
             consentMode: "implicit" | "required" | "explicit-every-time";
+            /** @description Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise). */
+            requirePkce: boolean;
+            /**
+             * @description Signs this application's ID and logout tokens; ES256 unless set. Another value is 422 `application.signing_alg_invalid`.
+             * @enum {string}
+             */
+            idTokenSigningAlg: "ES256" | "RS256";
             grantTypes: string[];
             allowedScopes: string[];
             redirectUris: string[];
@@ -421,6 +428,13 @@ export interface components {
              * @enum {string}
              */
             consentMode?: "implicit" | "required" | "explicit-every-time";
+            /** @description Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise). */
+            requirePkce?: boolean;
+            /**
+             * @description Signs this application's ID and logout tokens; ES256 unless set. Another value is 422 `application.signing_alg_invalid`.
+             * @enum {string}
+             */
+            idTokenSigningAlg?: "ES256" | "RS256";
             grantTypes?: string[];
             scopes?: string[];
             redirectUris?: string[];
@@ -431,6 +445,13 @@ export interface components {
             name?: string;
             firstParty?: boolean;
             consentMode?: string;
+            /** @description Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise). */
+            requirePkce?: boolean;
+            /**
+             * @description Signs this application's ID and logout tokens; ES256 unless set. Another value is 422 `application.signing_alg_invalid`.
+             * @enum {string}
+             */
+            idTokenSigningAlg?: "ES256" | "RS256";
             grantTypes?: string[];
             scopes?: string[];
         };

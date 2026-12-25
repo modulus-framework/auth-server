@@ -200,6 +200,7 @@ export interface components {
         RotateRequest: {
             /** @enum {string} */
             purpose: "signing" | "encryption";
+            /** @description For signing, ES256 (the default) or RS256; for encryption, A256KW. */
             algorithm?: string;
             reason?: string;
         };

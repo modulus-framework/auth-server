@@ -1430,6 +1430,15 @@ components:
           - implicit
           - required
           - explicit-every-time
+        requirePkce:
+          type: boolean
+          description: Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise).
+        idTokenSigningAlg:
+          type: string
+          description: Signs this application's ID and logout tokens; ES256 unless set. Another value is 422 `application.signing_alg_invalid`.
+          enum:
+          - ES256
+          - RS256
         grantTypes:
           type: array
           items:
@@ -1470,6 +1479,8 @@ components:
       - status
       - firstParty
       - consentMode
+      - requirePkce
+      - idTokenSigningAlg
       - grantTypes
       - allowedScopes
       - redirectUris
@@ -1516,6 +1527,15 @@ components:
           - implicit
           - required
           - explicit-every-time
+        requirePkce:
+          type: boolean
+          description: Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise).
+        idTokenSigningAlg:
+          type: string
+          description: Signs this application's ID and logout tokens; ES256 unless set. Another value is 422 `application.signing_alg_invalid`.
+          enum:
+          - ES256
+          - RS256
         grantTypes:
           type: array
           items:
@@ -1548,6 +1568,15 @@ components:
           type: boolean
         consentMode:
           type: string
+        requirePkce:
+          type: boolean
+          description: Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise).
+        idTokenSigningAlg:
+          type: string
+          description: Signs this application's ID and logout tokens; ES256 unless set. Another value is 422 `application.signing_alg_invalid`.
+          enum:
+          - ES256
+          - RS256
         grantTypes:
           type: array
           items:
