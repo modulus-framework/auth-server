@@ -4,7 +4,7 @@
 # The proxy takes over port 18443; the web host publishes it no longer. The plain port 18080 stays for the first-run setup commands: publish neither it nor the metrics port on a server.
 services:
   proxy:
-    image: docker.io/library/haproxy:3.2-alpine
+    image: docker.io/library/haproxy:3.5-alpine
     command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/usr/local/etc/haproxy/backend.cfg"]
     ports:
       - "127.0.0.1:${SYNVRO_TLS_PORT:-18443}:8443"
