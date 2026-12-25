@@ -3,7 +3,8 @@
 
 The first owner, who must enrol an authenticator to sign in at all, signs in through the admin sign-in client, creates a second user and a machine client. The user accepts, enrols and signs in with a
 recovery code. The owner then assigns a role, resets that user's MFA and rotates the machine client's secret, all through the real API: this script never writes to the database. It also checks that no
-administrator can give another application the admin scope (FR-APP-008). Both mails are read from Mailpit, and PostgreSQL is read for roles, audit records and correlation ids.
+administrator can give another application the admin scope (FR-APP-008). Both mails are read from Mailpit, and PostgreSQL is read for roles, audit records and correlation ids. At the end every container log and the whole
+database are searched for the run's secrets (FR-AUD-006, AS-AUD-08).
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
@@ -62,7 +63,7 @@ def enrol_at_sign_in(browser, return_url, status, page):
     check(status == 200 and block and "__Host-synvro_session" in browser.cookies, f"enrolment at sign-in gave no session or no recovery codes ({status}): {page[-600:]}")
     codes = block.group(1).split()
     check(len(codes) == 10, f"expected 10 recovery codes, got {len(codes)}")
-    return codes
+    return codes, match.group(1).replace(" ", "")
 
 
 def mails():
@@ -150,7 +151,7 @@ def scenario(base):
 
     # She signs in through the admin sign-in client, where the password alone is not enough: she sets up an authenticator first.
     first, _, return_url, status, page = start_sign_in(base, "grace", USER_PASSWORD)
-    codes = enrol_at_sign_in(first, return_url, status, page)
+    codes, authenticator_key = enrol_at_sign_in(first, return_url, status, page)
 
     # A recovery code signs her in once; that sends the first notice.
     recovery_correlation = "mfa-check-recovery-" + secrets.token_hex(8)
@@ -212,10 +213,38 @@ def scenario(base):
     for action, correlation in (("user.mfa.recovery_code.use", recovery_correlation), ("user.mfa.reset", reset_correlation)):
         found = sql(f"select count(*) from core.outbox_messages where organization_id='{organization}' and payload->>'action'='{action}' and correlation_id='{correlation}'")
         check(found == "1", f"expected one audit record {action} with the request's correlation id, found {found}")
-    for name in ("web", "worker"):
-        text = logs(name)
-        check(setup not in text, f"the setup token is in the {name} log")
-        check(not any(code in text for code in codes), f"a recovery code is in the {name} log")
+    new_key = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", page).group(1).replace(" ", "")
+    secrets_of_this_run = {"the setup token": setup, "the owner's password": OWNER_PASSWORD, "the user's password": USER_PASSWORD, "a client secret": bot_secret,
+                           "the replacement client secret": replacement, "the invitation token": token_value, "an authenticator key": authenticator_key,
+                           "the second authenticator key": new_key, "the owner's access token": elevated["Authorization"].split()[1], "the client's access token": machine["Authorization"].split()[1]}
+    secrets_of_this_run.update({f"recovery code {number}": code for number, code in enumerate(codes, 1)})
+    redaction_sweep(base, secrets_of_this_run)
+
+
+def redaction_sweep(base, known):
+    """FR-AUD-006, AS-AUD-08: secrets this run made or sent are in no container's log and nowhere in the database (audit trail, outbox and every other table)."""
+    sent = {"a wrong password": "canary-password-" + secrets.token_hex(8), "a bearer token": "canary-bearer-" + secrets.token_hex(16),
+            "a PEM block": "-----BEGIN PRIVATE KEY-----canary" + secrets.token_hex(8), "a client secret that is not one": "canary-client-secret-" + secrets.token_hex(8)}
+    start_sign_in(base, "grace", sent["a wrong password"])
+    Browser(base).request("/admin/v1/organizations", headers={"Authorization": "Bearer " + sent["a bearer token"]}, method="GET")
+    Browser(base).request("/connect/token", {"grant_type": "client_credentials", "client_id": sent["a PEM block"], "client_secret": sent["a client secret that is not one"]})
+    time.sleep(5)  # for the Worker and the telemetry collector to write what they were going to
+
+    names = run(CLI, "ps", "-a", "--filter", "label=com.docker.compose.project=synvro", "--format", "{{.Names}}").stdout.split()
+    surfaces = {}
+    for name in names:
+        result = run(CLI, "logs", name)
+        surfaces["the log of " + name] = result.stdout + result.stderr
+    surfaces["the database"] = run(CLI, "exec", container("postgres"), "pg_dump", "-U", "synvro_migrator", "--data-only", "synvro").stdout
+    check("COPY audit.audit_events" in surfaces["the database"] and len(surfaces) >= 4, "the sweep did not get the database and the logs")
+
+    found = []
+    for what, value in {**known, **sent}.items():
+        # A binary column is dumped as hex.
+        for where, text in surfaces.items():
+            if value in text or value.encode().hex() in text:
+                found.append(f"{what} is in {where}")
+    check(not found, "; ".join(found))
 
 
 def main():
@@ -230,7 +259,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}")
-        print("OK: first owner administers through the real API (no database changes), no other application gets the admin scope, secret rotated, both MFA notices delivered")
+        print("OK: first owner administers through the real API (no database changes), no other application gets the admin scope, secret rotated, both MFA notices delivered, no secret of the run in a log or the database")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
