@@ -169,7 +169,8 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
 
                 if (store is not null)
                 {
-                    await store.SaveAsync(key!, new IdempotencyRecord(hash!, result.Value!), cancellationToken);
+                    var kept = typed is IReplaysWithoutSecrets<TResponse> once ? once.ForReplay(result.Value!) : result.Value!;
+                    await store.SaveAsync(key!, new IdempotencyRecord(hash!, kept!), cancellationToken);
                 }
 
                 await uow.CommitAsync(cancellationToken);

@@ -167,6 +167,41 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         Assert.Equal(0, await CountAsync("SELECT count(*) FROM core.outbox_messages WHERE payload::text LIKE '%' || @s || '%'", ("s", created.ClientSecret!)));
     }
 
+    // The record kept to replay a create must not keep the secret that is shown once.
+    [Fact]
+    [Trait("FR", "FR-AUD-006")]
+    [Trait("AS", "AS-AUD-08")]
+    public async Task A_repeated_create_returns_the_same_application_and_the_secret_is_not_kept()
+    {
+        var command = new CreateApplicationCommand("Replayed", "m2m", [], ["orders.read"], null, true, "replay-" + Guid.NewGuid().ToString("N"));
+
+        var first = await SendAsync(OrgA, command);
+        var second = await SendAsync(OrgA, command);
+
+        Assert.NotNull(first.Value.ClientSecret);
+        Assert.Equal(first.Value.Application.Id, second.Value.Application.Id);
+        Assert.Null(second.Value.ClientSecret);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-006")]
+    public async Task The_migration_removes_secrets_that_were_already_kept()
+    {
+        var key = "stored-" + Guid.NewGuid().ToString("N");
+        await CountAsync("WITH i AS (INSERT INTO core.idempotency_keys (organization_id, key, request_hash, response_type, response) VALUES (@o, @k, 'h', 't', '{\"clientSecret\":\"left-over\",\"application\":{}}') RETURNING 1) SELECT count(*) FROM i", ("o", OrgA), ("k", key));
+
+        var assembly = typeof(NpgsqlUnitOfWork).Assembly;
+        var name = assembly.GetManifestResourceNames().Single(n => n.EndsWith("0005_no_secrets_in_idempotency.sql", StringComparison.Ordinal));
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+        await using (var migration = pg.Migrator.CreateCommand(await reader.ReadToEndAsync()))
+        {
+            await migration.ExecuteNonQueryAsync();
+        }
+
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM core.idempotency_keys WHERE key = @k AND response -> 'clientSecret' = 'null'::jsonb", ("k", key)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'core' AND relname = 'idempotency_keys' AND relforcerowsecurity"));
+    }
+
     // BR / BRS-v1.1 A-03: the client of organization A does not exist in B.
     [Fact]
     [Trait("FR", "FR-APP-001")]

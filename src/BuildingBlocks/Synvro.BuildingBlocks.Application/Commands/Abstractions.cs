@@ -165,6 +165,14 @@ public interface IIdempotentCommand
     string? IdempotencyKey { get; }
 }
 
+/// <summary>
+/// An idempotent command whose response carries a secret that is shown once (FR-AUD-006). What is kept to replay the command is <see cref="ForReplay"/> of the response: without the secret.
+/// </summary>
+public interface IReplaysWithoutSecrets<TResponse>
+{
+    TResponse ForReplay(TResponse response);
+}
+
 public interface IValidator<in TCommand>
 {
     IEnumerable<ErrorDetail> Validate(TCommand command);

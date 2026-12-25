@@ -103,8 +103,10 @@ internal static class AppMapper
 
 /// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
 public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null, bool? RequirePkce = null, string? IdTokenSigningAlg = null)
-    : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand
+    : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand, IReplaysWithoutSecrets<CreatedApplicationDto>
 {
+    CreatedApplicationDto IReplaysWithoutSecrets<CreatedApplicationDto>.ForReplay(CreatedApplicationDto response) => response with { ClientSecret = null };
+
     string IPermissionGuarded.Permission => "app.create";
 
     string IAuditedCommand.AuditAction => "application.create";
