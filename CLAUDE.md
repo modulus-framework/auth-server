@@ -76,6 +76,7 @@ python3 scripts/compose-federation-check.py # sign-in with a real Keycloak over 
 python3 scripts/compose-restore-check.py # backup, destroy, point-in-time restore of PostgreSQL and OpenBao (removes the stack's volumes)
 python3 scripts/compose-proxy-check.py haproxy # also nginx; PROXY=haproxy|nginx runs compose-console-check.py through it
 python3 scripts/compose-proxy-failover-check.py haproxy # also nginx: a gone or silent web instance costs a request 3 s, not an error (two containers, no stack)
+python3 scripts/compose-logout-check.py # a platform sign-out of a tenant reaches a relying party over TLS: ES256 and RS256 logout tokens verified, refresh refused
 python3 scripts/compose-production-check.py # installs deploy/production with production settings (own Compose project; needs openssl)
 python3 scripts/compose-multi-instance-check.py # three web instances behind HAProxy: sign-in, key revocation and rotation, suspension; SCALE=3 PROXY=haproxy runs compose-console-check.py on them
 python3 scripts/compose-runbook-check.py # performs the runbooks' steps with each fault made for real (removes the stack's volumes)

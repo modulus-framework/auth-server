@@ -35,6 +35,7 @@ services:
           - idp.example.test
 
 networks:
+  default: {} # podman-compose wants it declared once a service names it
   idp:
     ipam:
       config:
