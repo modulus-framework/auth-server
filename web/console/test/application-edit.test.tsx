@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ApplicationEditor } from "../src/features/applications/ApplicationEditor.js";
 
 const root = "*/bff/api/organizations/t/applications/a1";
-const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false };
+const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false, requirePkce: true, idTokenSigningAlg: "ES256" };
 const tab = async (name: string) => userEvent.click(await screen.findByRole("tab", { name }));
 const calls: { path: string; body: unknown; ifMatch: string | null }[] = [];
 const record = async ({ request }: { request: Request }) => {
@@ -56,7 +56,7 @@ describe("editing an application [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByLabelText("Require multi-factor authentication"));
     await screen.findByText("MFA requirement saved.");
     expect(calls).toEqual([
-      { path: "", ifMatch: '"7"', body: { name: "Orders", scopes: ["openid"], firstParty: false, consentMode: "required" } },
+      { path: "", ifMatch: '"7"', body: { name: "Orders", scopes: ["openid"], firstParty: false, consentMode: "required", idTokenSigningAlg: "ES256", requirePkce: true } },
       { path: "/redirect-uris", ifMatch: null, body: { values: ["https://o.test/cb"] } },
       { path: "/backchannel-logout", ifMatch: null, body: { uri: "https://o.test/bc", sessionRequired: true } },
       { path: "/mfa-policy", ifMatch: null, body: { required: true } },
@@ -101,6 +101,16 @@ describe("editing an application [FR=FR-CON-004]", () => {
     await userEvent.type(within(dialog).getByRole("textbox"), "Orders");
     await userEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
     expect(await screen.findByText("Credential revoked.")).toBeTruthy();
+  });
+
+  it("saves the PKCE requirement and the ID token signature of a web application [FR=FR-APP-010]", async () => {
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} />);
+    await screen.findByDisplayValue("Orders");
+    await userEvent.click(screen.getByLabelText(/^Require PKCE/));
+    await userEvent.selectOptions(screen.getByLabelText("ID token signature"), "RS256");
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await screen.findByText("Details saved.");
+    expect(calls).toEqual([{ path: "", ifMatch: '"7"', body: { name: "Orders", scopes: ["openid"], firstParty: false, consentMode: "required", idTokenSigningAlg: "RS256", requirePkce: false } }]);
   });
 
   it("sets whether only assigned groups may sign in, for those who may assign [FR=FR-APP-004]", async () => {

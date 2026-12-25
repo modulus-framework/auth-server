@@ -39,6 +39,12 @@ public sealed record ApplicationDto(Guid Id, string ClientId, string Name, strin
 
     public IReadOnlyList<string> PostLogoutUris { get; init; } = [];
 
+    /// <summary>FR-APP-010: authorization requests must carry a PKCE challenge.</summary>
+    public bool RequirePkce { get; init; } = true;
+
+    /// <summary>FR-APP-010: <c>ES256</c> or <c>RS256</c>, for ID and logout tokens.</summary>
+    public string IdTokenSigningAlg { get; init; } = "ES256";
+
     /// <summary>The CORS origins of the application (FR-APP-003).</summary>
     public IReadOnlyList<string> AllowedOrigins { get; init; } = [];
 

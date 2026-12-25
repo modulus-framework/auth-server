@@ -38,7 +38,7 @@ public static class ApplicationEndpoints
             }
 
             var result = await bus.SendAsync(
-                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris, body?.ConsentMode, body?.ClientId, body?.AllowedOrigins),
+                new CreateApplicationCommand(body?.Name, body?.Type, body?.RedirectUris, body?.Scopes, body?.GrantTypes, GenerateSecret: null, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.FirstParty ?? false, body?.PostLogoutUris, body?.ConsentMode, body?.ClientId, body?.AllowedOrigins, body?.RequirePkce, body?.IdTokenSigningAlg),
                 ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
@@ -59,7 +59,7 @@ public static class ApplicationEndpoints
 
         // Optimistic concurrency: If-Match carries the ETag (row version) of the GET; missing is 422, stale is 409.
         g.MapPatch("/{appId:guid}", async (Guid organizationId, Guid appId, ApplicationPatchRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await bus.SendAsync(new PatchApplicationCommand(appId, body?.Name, body?.GrantTypes, body?.Scopes, body?.FirstParty, IfMatch(http), body?.ConsentMode), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await bus.SendAsync(new PatchApplicationCommand(appId, body?.Name, body?.GrantTypes, body?.Scopes, body?.FirstParty, IfMatch(http), body?.ConsentMode, body?.RequirePkce, body?.IdTokenSigningAlg), ct)));
 
         g.MapPut("/{appId:guid}/redirect-uris", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: false, body?.Values), ct)));
@@ -221,9 +221,9 @@ public sealed record AssignmentPolicyRequest(bool? Required);
 
 public sealed record BackchannelLogoutRequest(string? Uri, bool? SessionRequired);
 
-public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null);
+public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? FirstParty, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutUris, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null, bool? RequirePkce = null, string? IdTokenSigningAlg = null);
 
-public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, string? ConsentMode = null);
+public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, string? ConsentMode = null, bool? RequirePkce = null, string? IdTokenSigningAlg = null);
 
 public sealed record CredentialCreateRequest(int? OverlapHours);
 

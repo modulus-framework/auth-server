@@ -53,9 +53,10 @@ public sealed class LogoutTokenFactory(IOrganizationKeyProvider keys, TimeProvid
 
     public const string EventName = "http://schemas.openid.net/event/backchannel-logout";
 
-    public string Create(Guid organizationId, Uri issuer, string clientId, string subject, string sessionId)
+    /// <summary>Signed like the application's ID tokens (Back-Channel Logout 1.0 section 2.4, FR-APP-010).</summary>
+    public string Create(Guid organizationId, Uri issuer, string clientId, string subject, string sessionId, string algorithm = SecurityAlgorithms.EcdsaSha256)
     {
-        var credentials = keys.SigningCredentials(organizationId) is { Count: > 0 } list ? list[0] : throw new InvalidOperationException("The organization has no signing key.");
+        var credentials = keys.SigningCredentials(organizationId).FirstOrDefault(c => c.Algorithm == algorithm) ?? throw new InvalidOperationException("The organization has no signing key of the algorithm.");
         var now = time.GetUtcNow();
         var descriptor = new SecurityTokenDescriptor
         {

@@ -7,7 +7,12 @@ namespace Synvro.Modules.KeyLifecycle.Infrastructure;
 /// <summary>Key rows as <c>synvro_app</c> with <c>app.organization_id</c> set per transaction, so row-level security limits every statement to one organization.</summary>
 public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
 {
-    private const string Columns = "id, organization_id, kid, algorithm, state, public_jwk::text, vault_ref, created_at, retire_at, purpose, wrapped_key";
+    // The RS256 key is stored under a purpose of its own (migration 0009, so that the previous release never reads it); to everything above the store it is a signing key.
+    private const string Purpose = "CASE purpose WHEN 'signing_rsa' THEN 'signing' ELSE purpose END AS purpose";
+
+    private const string Columns = "id, organization_id, kid, algorithm, state, public_jwk::text, vault_ref, created_at, retire_at, " + Purpose + ", wrapped_key";
+
+    private static string StoredPurpose(StoredKey key) => key.Purpose == KeyPurposes.Signing && key.Algorithm == SigningAlgorithms.Rs256 ? "signing_rsa" : key.Purpose;
 
     public async Task<bool> IsUnderErasureAsync(Guid organizationId, CancellationToken cancellationToken)
     {
@@ -41,7 +46,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         using var connection = dataSource.OpenConnection();
         using var transaction = connection.BeginTransaction();
         Scope(connection, transaction, organizationId);
-        using var command = new NpgsqlCommand($"SELECT {Columns} FROM keys.key_versions WHERE purpose = @purpose AND state IN ('Active', 'Retiring') ORDER BY (state = 'Active') DESC, created_at DESC", connection, transaction);
+        using var command = new NpgsqlCommand($"SELECT {Columns} FROM keys.key_versions WHERE (purpose = @purpose OR (@purpose = 'signing' AND purpose = 'signing_rsa')) AND state IN ('Active', 'Retiring') ORDER BY (state = 'Active') DESC, (algorithm = 'ES256') DESC, created_at DESC", connection, transaction);
         command.Parameters.AddWithValue("purpose", purpose);
         using var reader = command.ExecuteReader();
         var keys = new List<StoredKey>();
@@ -68,7 +73,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         Scope(connection, transaction, organizationId);
-        await using var command = new NpgsqlCommand("SELECT kid, purpose, algorithm, state, activate_at, retire_at, retired_at, created_at, revoked_at, revoked_reason FROM keys.key_versions ORDER BY created_at DESC, id DESC", connection, transaction);
+        await using var command = new NpgsqlCommand("SELECT kid, " + Purpose + ", algorithm, state, activate_at, retire_at, retired_at, created_at, revoked_at, revoked_reason FROM keys.key_versions ORDER BY created_at DESC, id DESC", connection, transaction);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var list = new List<KeyVersionDto>();
         while (await reader.ReadAsync(cancellationToken))
@@ -138,7 +143,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
             insert.Parameters.AddWithValue("kid", replacement.Kid);
             insert.Parameters.AddWithValue("alg", replacement.Algorithm);
             insert.Parameters.AddWithValue("jwk", replacement.PublicJwk);
-            insert.Parameters.AddWithValue("purpose", replacement.Purpose);
+            insert.Parameters.AddWithValue("purpose", StoredPurpose(replacement));
             insert.Parameters.Add(new NpgsqlParameter("wrapped", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)replacement.WrappedKey ?? DBNull.Value });
             insert.Parameters.AddWithValue("ref", replacement.VaultRef);
             insert.Parameters.AddWithValue("now", now);
@@ -168,7 +173,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
         string? activeKid = null;
         await using (var current = new NpgsqlCommand("SELECT kid, created_at FROM keys.key_versions WHERE purpose = @purpose AND algorithm = @alg AND state = 'Active'", connection, transaction))
         {
-            current.Parameters.AddWithValue("purpose", next.Purpose);
+            current.Parameters.AddWithValue("purpose", StoredPurpose(next));
             current.Parameters.AddWithValue("alg", next.Algorithm);
             await using var reader = await current.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
@@ -215,7 +220,7 @@ public sealed class PostgresKeyStore(NpgsqlDataSource dataSource) : IKeyStore
             insert.Parameters.AddWithValue("alg", next.Algorithm);
             insert.Parameters.AddWithValue("jwk", next.PublicJwk);
             insert.Parameters.AddWithValue("ref", next.VaultRef);
-            insert.Parameters.AddWithValue("purpose", next.Purpose);
+            insert.Parameters.AddWithValue("purpose", StoredPurpose(next));
             insert.Parameters.Add(new NpgsqlParameter("wrapped", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)next.WrappedKey ?? DBNull.Value });
             insert.Parameters.AddWithValue("now", now);
             await insert.ExecuteNonQueryAsync(cancellationToken);

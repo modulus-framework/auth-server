@@ -366,8 +366,44 @@ public sealed class OAuthApplication
     private static Error SystemManaged() =>
         Error.Conflict("application.system_managed", "The platform manages this application; its secret, addresses and permissions cannot be changed here. It can be deactivated.");
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired };
+    /// <summary>Whether authorization requests must carry a PKCE challenge (FR-APP-010, AB-05). Only a confidential web application of the organization can switch it off.</summary>
+    public bool RequirePkce { get; private set; } = true;
+
+    /// <summary>The algorithm that signs this application's ID and logout tokens: <c>ES256</c> or <c>RS256</c>.</summary>
+    public string IdTokenSigningAlg { get; private set; } = DefaultSigningAlg;
+
+    public const string DefaultSigningAlg = "ES256";
+
+    /// <summary>Sets the two choices of FR-APP-010; a null argument leaves that one as it is, and nothing changes on failure.</summary>
+    public Result Choose(bool? requirePkce, string? idTokenSigningAlg)
+    {
+        if (requirePkce is null && idTokenSigningAlg is null)
+        {
+            return Result.Success();
+        }
+
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
+        if (idTokenSigningAlg is not (null or DefaultSigningAlg or "RS256"))
+        {
+            return Result.Failure(Error.Validation("application.signing_alg_invalid", "The ID token signing algorithm is ES256 or RS256."));
+        }
+
+        if (requirePkce == false && Type != ApplicationType.Web)
+        {
+            return Result.Failure(Error.Validation("application.pkce_required", "Only a confidential web application may switch PKCE off."));
+        }
+
+        RequirePkce = requirePkce ?? RequirePkce;
+        IdTokenSigningAlg = idTokenSigningAlg ?? IdTokenSigningAlg;
+        return Result.Success();
+    }
+
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg };
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
     public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty, string? consentMode = null)

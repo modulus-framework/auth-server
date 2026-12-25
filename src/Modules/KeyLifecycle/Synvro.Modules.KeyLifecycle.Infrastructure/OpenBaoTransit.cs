@@ -67,10 +67,12 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options, Open
 
     public async Task<string> CreateSigningKeyAsync(string vaultRef, string kid, string algorithm, CancellationToken cancellationToken)
     {
-        if (algorithm != "ES256")
+        var type = algorithm switch
         {
-            throw new NotSupportedException("Only ES256 is built; RS256 is a later slice.");
-        }
+            SigningAlgorithms.Es256 => "ecdsa-p256",
+            SigningAlgorithms.Rs256 => "rsa-2048",
+            _ => throw new NotSupportedException("Only ES256 and RS256 are built."),
+        };
 
         try
         {
@@ -81,13 +83,29 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options, Open
                 // 400 "path is already in use" is the normal answer on every run after the first.
             }
 
-            using var create = Request(HttpMethod.Post, $"{options.TransitMount}/keys/{vaultRef}", new JsonObject { ["type"] = "ecdsa-p256", ["exportable"] = false, ["allow_plaintext_backup"] = false });
+            using var create = Request(HttpMethod.Post, $"{options.TransitMount}/keys/{vaultRef}", new JsonObject { ["type"] = type, ["exportable"] = false, ["allow_plaintext_backup"] = false });
             Ensure(create, await http.SendAsync(create, cancellationToken));
             using var read = Request(HttpMethod.Get, $"{options.TransitMount}/keys/{vaultRef}", null);
             using var response = await http.SendAsync(read, cancellationToken);
             Ensure(read, response);
             var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!;
             var pem = body["data"]!["keys"]!["1"]!["public_key"]!.GetValue<string>();
+            if (algorithm == SigningAlgorithms.Rs256)
+            {
+                using var rsa = RSA.Create();
+                rsa.ImportFromPem(pem);
+                var parameters = rsa.ExportParameters(false);
+                return new JsonObject
+                {
+                    ["kty"] = "RSA",
+                    ["n"] = B64(parameters.Modulus!),
+                    ["e"] = B64(parameters.Exponent!),
+                    ["kid"] = kid,
+                    ["use"] = "sig",
+                    ["alg"] = SigningAlgorithms.Rs256,
+                }.ToJsonString();
+            }
+
             using var ecdsa = ECDsa.Create();
             ecdsa.ImportFromPem(pem);
             var p = ecdsa.ExportParameters(false);
@@ -154,12 +172,15 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options, Open
     {
         try
         {
-            using var request = Request(HttpMethod.Post, $"{options.TransitMount}/sign/{vaultRef}", new JsonObject
+            var rs256 = algorithm == SigningAlgorithms.Rs256;
+            var body = new JsonObject
             {
                 ["input"] = Convert.ToBase64String(input),
                 ["hash_algorithm"] = "sha2-256",
-                ["marshaling_algorithm"] = "jws",
-            });
+            };
+            // ECDSA: raw R||S as JWS wants it. RSA: PKCS#1 v1.5 is RS256; OpenBao would use PSS by default.
+            body[rs256 ? "signature_algorithm" : "marshaling_algorithm"] = rs256 ? "pkcs1v15" : "jws";
+            using var request = Request(HttpMethod.Post, $"{options.TransitMount}/sign/{vaultRef}", body);
             using var response = http.Send(request);
             Ensure(request, response);
             using var stream = response.Content.ReadAsStream();
@@ -167,7 +188,7 @@ public sealed class OpenBaoTransit(HttpClient http, OpenBaoOptions options, Open
             var encoded = signature[(signature.LastIndexOf(':') + 1)..].Replace('-', '+').Replace('_', '/');
             encoded = encoded.PadRight((encoded.Length + 3) / 4 * 4, '=');
             var raw = Convert.FromBase64String(encoded);
-            return raw.Length == 64 ? raw : throw new KeysUnavailableException("OpenBao returned an unexpected signature.");
+            return raw.Length == (rs256 ? 256 : 64) ? raw : throw new KeysUnavailableException("OpenBao returned an unexpected signature.");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or FormatException or NullReferenceException or InvalidOperationException)
         {

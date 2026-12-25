@@ -105,7 +105,7 @@ public sealed class KeyDirectory(IKeyStore store, KeyService service, IKeyBacken
         }
 
         var keys = store.ListPublished(organizationId);
-        if (!keys.Any(k => k.State == KeyStates.Active))
+        if (!HasActive(keys, SigningAlgorithms.Es256))
         {
             // Sync over async only on this rare path: the organization's first key. A failure is a 503, never a fallback key.
             try
@@ -120,14 +120,29 @@ public sealed class KeyDirectory(IKeyStore store, KeyService service, IKeyBacken
             keys = store.ListPublished(organizationId);
         }
 
-        if (!keys.Any(k => k.State == KeyStates.Active))
+        if (!HasActive(keys, SigningAlgorithms.Es256))
         {
             throw new KeysUnavailableException("The organization has no signing key.");
+        }
+
+        if (!HasActive(keys, SigningAlgorithms.Rs256))
+        {
+            // Without it only the applications that chose RS256 cannot be served; validation, the JWKS and everyone else go on (AS-KEY-10).
+            try
+            {
+                service.EnsureAsync(organizationId, CancellationToken.None, algorithm: SigningAlgorithms.Rs256).GetAwaiter().GetResult();
+                keys = store.ListPublished(organizationId);
+            }
+            catch (Exception ex) when (ex is KeysUnavailableException or Npgsql.NpgsqlException)
+            {
+            }
         }
 
         _cache[organizationId] = new Entry(now, keys);
         return NotRevoked(organizationId, keys);
     }
+
+    private static bool HasActive(IReadOnlyList<StoredKey> keys, string algorithm) => keys.Any(k => k.State == KeyStates.Active && k.Algorithm == algorithm);
 
     private IReadOnlyList<StoredKey> NotRevoked(Guid organizationId, IReadOnlyList<StoredKey> keys) =>
         _revoked.IsEmpty ? keys : [.. keys.Where(k => !_revoked.ContainsKey((organizationId, k.Kid)))];

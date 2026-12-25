@@ -40,7 +40,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-OID-003** Endpoints: authorize, token, userinfo, introspection, revocation, end-session in R1; device authorization in R1.1. PAR, mTLS client authentication and token exchange (RFC 8693) are **not** part of R1 or R1.1 (BRS-v1.1 A-09 resolved as deferred); the S1 feature matrix informs their later release. ⇢ §5.7, A-09
 - **FR-OID-004** Claims: standard claims by scope, custom claim mappers (user attribute, role, group, static, expression-free), audience from resource indicators. ⇢ §5.7, 5.9
 - **FR-OID-005** Per-application and per-organization token configuration within ceilings (F6). ⇢ §5.7 "Token configuration"
-- **FR-OID-006** Validation of requests: exact redirect URI, `response_type`/`grant_type` allowed for client, scope allowed for client, `resource` allowed, PKCE for public clients, `iss` response parameter. ⇢ BR-008/009, SEC-005/006/007 *(also ⇢ BR-016)*
+- **FR-OID-006** Validation of requests: exact redirect URI, `response_type`/`grant_type` allowed for client, scope allowed for client, `resource` allowed, PKCE for every client unless the application's confidential registration switches it off (FR-APP-010), `iss` response parameter. ⇢ BR-008/009, SEC-005/006/007 *(also ⇢ BR-016)*
 - **FR-OID-007** Revocation checks: disabled app (BR-011), suspended user (BR-012), revoked session, consent revoked (BR-022), deny-listed `kid`, and a suspended or revoked device when the session or refresh-token family is device-bound (FR-SES-008). ⇢ BR rules *(also ⇢ BR-011, BR-012, BR-013, BR-017, BR-022, SEC-015)*
 - **FR-OID-008** Token storage via OpenIddict stores with organization column, pruning job per retention policy, audit of issue/revoke (hashes/ids only, never token values). ⇢ §5.7, §9.3
 - **FR-OID-009** Resource-server helper package `Synvro.ResourceServer` (validation of signature, `iss` allow-list, `aud`, lifetime, with cached JWKS and `kid`-miss refresh), published as a NuGet from the repo. ⇢ AC-009
@@ -50,7 +50,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 Every FR is referenced by at least one scenario (enforced by `scripts/check-spec-completeness.ps1`). Each becomes an automated test, tagged with its FR id, before implementation (Constitution VI).
 
 - AS-OID-01 [FR-OID-001] Given organization acme, when GET its discovery document, then issuer equals the organization issuer exactly, endpoints are on the organization host, and only enabled grants and algorithms are advertised.
-- AS-OID-02 [FR-OID-002] Given a public client, when authorize is called without PKCE or with plain, then error invalid_request; with S256 the code flow completes and the code is single-use.
+- AS-OID-02 [FR-OID-002] Given a public client, or a confidential client that has not switched PKCE off (FR-APP-010), when authorize is called without PKCE or with plain, then error invalid_request; with S256 the code flow completes and the code is single-use.
 - AS-OID-03 [FR-OID-002] Given a request using response_type=token or grant_type=password, when sent, then rejected as unsupported for every client.
 - AS-OID-04 [FR-OID-002] Given a refresh token, when used twice, then the second use revokes the whole family and the linked session and emits refresh_token.reuse_detected.
 - AS-OID-05 [FR-OID-003] Given a revoked token, when introspected or used at userinfo, then active=false / 401.
@@ -74,6 +74,8 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-OID-23 [FR-OID-004] Given resource `https://orders.example` owning scope `orders.read`, when a person's code exchange, a refresh or a client-credentials request grants `orders.read`, then the access token's `aud` is `https://orders.example` (an admin token keeps `synvro-admin` only, a token with no resource scope has no `aud`); once the resource is deleted the next refreshed token has no such `aud`; a request that sends `resource` at authorize or token is refused `invalid_target`.
 - AS-OID-24 [FR-OID-003] Given a person's access token issued to one application with `aud` `https://orders.example`, when the confidential client linked to that resource (`introspectionClientId`) introspects it, then `active:true` with the token's `sub`, `aud` and `scope`; an unlinked confidential client and the linked client of another resource get `active:false`; once the link is cleared, `active:false`; the token's own client still gets `active:true`.
 - AS-OID-25 [FR-OID-003] *(owner decision 2026-12-20)* Given a person's access token with no `aud`, when a confidential client of the organization other than the one it was issued to introspects it, then `active:false` and nothing about the person; its own client still gets `active:true`.
+- AS-OID-26 [FR-OID-006] *(owner decision 2026-12-25)* Given a confidential application with PKCE switched off, when it authorizes without `code_challenge` and exchanges the code with its secret, then tokens are issued; if it sends a challenge the verifier is still required, a verifier for a code that had no challenge is refused, and `plain` stays refused.
+- AS-OID-27 [FR-OID-001] *(owner decision 2026-12-25)* Given an organization, when its discovery document and JWKS are read, then `RS256` and `ES256` are both listed with a key each; an application set to `RS256` receives ID tokens and logout tokens signed with it, every other one `ES256`; access tokens stay `ES256`.
 
 **Conformance:** OpenID Foundation conformance suite (Basic OP, Config OP, Dynamic-less), plus a test SPA and a confidential web app in `tests/Conformance.Tests`.
 
@@ -85,7 +87,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 |---|---|---|
 | AB-02 | Cross-organization token replay (token from organization A accepted by B) | `iss` per organization, audience validation, `kid` organization-bound JWKS, resource-server lib checks `iss` allow-list |
 | AB-04 | Open redirect / redirect-URI confusion | Exact match, no wildcards, `iss` parameter in responses (RFC 9207), logout URI validation |
-| AB-05 | Authorization code interception / injection | PKCE `S256` mandatory, single-use short code, bound to client and redirect URI |
+| AB-05 | Authorization code interception / injection | PKCE `S256` mandatory (per-application exception for confidential clients, FR-APP-010), single-use short code, bound to client and redirect URI |
 | AB-06 | Refresh token theft and replay | Rotation, reuse detection revokes family and session, sender constraint optional (R2 DPoP) |
 
 ## 7. Edge cases and design notes

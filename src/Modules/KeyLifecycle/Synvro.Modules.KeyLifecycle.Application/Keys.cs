@@ -74,40 +74,49 @@ public static class KeyPurposes
     public const string Encryption = "encryption";
 }
 
+/// <summary>The algorithms of signing keys (FR-KEY-001): every organization has an Active key of each. <c>ES256</c> signs access tokens and, unless an application chose <c>RS256</c>, ID and logout tokens.</summary>
+public static class SigningAlgorithms
+{
+    public const string Es256 = "ES256";
+
+    public const string Rs256 = "RS256";
+
+    public static readonly IReadOnlyList<string> All = [Es256, Rs256];
+}
+
 public sealed class KeyService(IKeyStore store, IKeyBackend backend, KeyPolicy policy, TimeProvider time)
 {
-    public const string Algorithm = "ES256";
-
     public const string EncryptionAlgorithm = "A256KW";
 
-    public async Task<bool> EnsureAsync(Guid organizationId, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing)
+    /// <summary>Creates the Active key of a purpose (for signing: of an algorithm) when there is none.</summary>
+    public async Task<bool> EnsureAsync(Guid organizationId, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing, string algorithm = SigningAlgorithms.Es256)
     {
-        if (store.ListPublished(organizationId, purpose).Any(k => k.State == KeyStates.Active))
+        if (store.ListPublished(organizationId, purpose).Any(k => k.State == KeyStates.Active && (purpose != KeyPurposes.Signing || k.Algorithm == algorithm)))
         {
             return false;
         }
 
-        return await CreateAndActivateAsync(organizationId, purpose, onlyIfAgeExceeds: null, "provisioned", cancellationToken);
+        return await CreateAndActivateAsync(organizationId, purpose, algorithm, onlyIfAgeExceeds: null, "provisioned", cancellationToken);
     }
 
     /// <summary>Manual or scheduled rotation: the new key signs from now on and the old one stays published for the overlap.</summary>
-    public Task<bool> RotateAsync(Guid organizationId, string reason, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing) =>
-        CreateAndActivateAsync(organizationId, purpose, onlyIfAgeExceeds: TimeSpan.Zero, reason, cancellationToken);
+    public Task<bool> RotateAsync(Guid organizationId, string reason, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing, string algorithm = SigningAlgorithms.Es256) =>
+        CreateAndActivateAsync(organizationId, purpose, algorithm, onlyIfAgeExceeds: TimeSpan.Zero, reason, cancellationToken);
 
     /// <summary>The periodic job for one organization: first key, rotation by age, retirement after the overlap.</summary>
     public async Task MaintainAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        foreach (var purpose in new[] { KeyPurposes.Signing, KeyPurposes.Encryption })
+        foreach (var (purpose, algorithm) in new[] { (KeyPurposes.Signing, SigningAlgorithms.Es256), (KeyPurposes.Signing, SigningAlgorithms.Rs256), (KeyPurposes.Encryption, EncryptionAlgorithm) })
         {
             var keys = store.ListPublished(organizationId, purpose);
-            if (keys.FirstOrDefault(k => k.State == KeyStates.Active) is not { } active)
+            if (keys.FirstOrDefault(k => k.State == KeyStates.Active && k.Algorithm == algorithm) is not { } active)
             {
-                await CreateAndActivateAsync(organizationId, purpose, null, "provisioned", cancellationToken);
+                await CreateAndActivateAsync(organizationId, purpose, algorithm, null, "provisioned", cancellationToken);
             }
             else if (now - active.CreatedAt >= policy.RotationAge)
             {
-                await CreateAndActivateAsync(organizationId, purpose, policy.RotationAge, "scheduled", cancellationToken);
+                await CreateAndActivateAsync(organizationId, purpose, algorithm, policy.RotationAge, "scheduled", cancellationToken);
             }
         }
 
@@ -116,15 +125,15 @@ public sealed class KeyService(IKeyStore store, IKeyBackend backend, KeyPolicy p
 
     public TimeSpan Overlap => policy.Overlap;
 
-    private async Task<bool> CreateAndActivateAsync(Guid organizationId, string purpose, TimeSpan? onlyIfAgeExceeds, string reason, CancellationToken cancellationToken)
+    private async Task<bool> CreateAndActivateAsync(Guid organizationId, string purpose, string algorithm, TimeSpan? onlyIfAgeExceeds, string reason, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var next = await PrepareNextAsync(organizationId, now, cancellationToken, purpose);
+        var next = await PrepareNextAsync(organizationId, now, cancellationToken, purpose, algorithm);
         return await store.ActivateAsync(organizationId, next, now + policy.Overlap, onlyIfAgeExceeds, reason, now, cancellationToken);
     }
 
     /// <summary>Creates the next key in OpenBao (idempotent by its random <c>kid</c>) without making it Active. An unused key left behind by a failed activation is harmless: it is never published.</summary>
-    public async Task<StoredKey> PrepareNextAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing)
+    public async Task<StoredKey> PrepareNextAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken, string purpose = KeyPurposes.Signing, string algorithm = SigningAlgorithms.Es256)
     {
         // Before OpenBao: the database would refuse the row, and the key made for it would stay there with no record.
         if (await store.IsUnderErasureAsync(organizationId, cancellationToken))
@@ -143,8 +152,8 @@ public sealed class KeyService(IKeyStore store, IKeyBackend backend, KeyPolicy p
         var kid = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
         // One Transit key per kid; the name has a fixed-length organization id with no separator inside (ADR-006), so no name is a prefix of another.
         var vaultRef = $"{organizationId:N}-{kid}";
-        var jwk = await backend.CreateSigningKeyAsync(vaultRef, kid, Algorithm, cancellationToken);
-        return new StoredKey(Guid.CreateVersion7(), organizationId, kid, Algorithm, KeyStates.Active, jwk, vaultRef, now, null);
+        var jwk = await backend.CreateSigningKeyAsync(vaultRef, kid, algorithm, cancellationToken);
+        return new StoredKey(Guid.CreateVersion7(), organizationId, kid, algorithm, KeyStates.Active, jwk, vaultRef, now, null);
     }
 }
 
@@ -183,18 +192,25 @@ public sealed class RotateKeysHandler(
         }
 
         var purpose = command.Purpose ?? KeyPurposes.Signing;
-        var expectedAlgorithm = purpose == KeyPurposes.Encryption ? KeyService.EncryptionAlgorithm : KeyService.Algorithm;
-        if (purpose is not (KeyPurposes.Signing or KeyPurposes.Encryption) || command.Algorithm is not (null or null) && command.Algorithm != expectedAlgorithm)
+        // Without an algorithm the ES256 key is rotated: the one that signs unless an application chose otherwise.
+        var algorithm = command.Algorithm ?? (purpose == KeyPurposes.Encryption ? KeyService.EncryptionAlgorithm : SigningAlgorithms.Es256);
+        var known = purpose switch
         {
-            return Result.Failure<KeyVersionDto>(Error.Validation("key.purpose_unsupported", "Only ES256 signing keys and A256KW encryption keys can be rotated; RS256 is not built."));
+            KeyPurposes.Signing => SigningAlgorithms.All.Contains(algorithm),
+            KeyPurposes.Encryption => algorithm == KeyService.EncryptionAlgorithm,
+            _ => false,
+        };
+        if (!known)
+        {
+            return Result.Failure<KeyVersionDto>(Error.Validation("key.purpose_unsupported", "Only ES256 and RS256 signing keys and A256KW encryption keys can be rotated."));
         }
 
         var now = clock.UtcNow;
-        var previous = store.ListPublished(organization.Value, purpose).FirstOrDefault(k => k.State == KeyStates.Active)?.Kid;
+        var previous = store.ListPublished(organization.Value, purpose).FirstOrDefault(k => k.State == KeyStates.Active && k.Algorithm == algorithm)?.Kid;
         StoredKey next;
         try
         {
-            next = await keys.PrepareNextAsync(organization.Value, now, cancellationToken, purpose);
+            next = await keys.PrepareNextAsync(organization.Value, now, cancellationToken, purpose, algorithm);
         }
         catch (KeysUnavailableException)
         {
@@ -285,7 +301,7 @@ public sealed class KeyRevoker(
         {
             try
             {
-                replacement = await keys.PrepareNextAsync(organization.Value, now, cancellationToken, key.Purpose);
+                replacement = await keys.PrepareNextAsync(organization.Value, now, cancellationToken, key.Purpose, key.Algorithm);
             }
             catch (KeysUnavailableException)
             {
@@ -430,7 +446,7 @@ public sealed class RevokeTenantKeyHandler(
         {
             try
             {
-                replacement = await keys.PrepareNextAsync(command.TargetOrganizationId, now, cancellationToken, key.Purpose);
+                replacement = await keys.PrepareNextAsync(command.TargetOrganizationId, now, cancellationToken, key.Purpose, key.Algorithm);
             }
             catch (KeysUnavailableException)
             {

@@ -21,11 +21,11 @@ public interface IOrganizationKeyProvider
 /// </summary>
 public sealed class InMemoryOrganizationKeyProvider : IOrganizationKeyProvider
 {
-    private sealed record Keys(SigningCredentials Signing, EncryptingCredentials Encryption);
+    private sealed record Keys(IReadOnlyList<SigningCredentials> Signing, EncryptingCredentials Encryption);
 
     private readonly ConcurrentDictionary<Guid, Lazy<Keys>> _keys = new();
 
-    public IReadOnlyList<SigningCredentials> SigningCredentials(Guid organizationId) => [For(organizationId).Signing];
+    public IReadOnlyList<SigningCredentials> SigningCredentials(Guid organizationId) => For(organizationId).Signing;
 
     public IReadOnlyList<EncryptingCredentials> EncryptionCredentials(Guid organizationId) => [For(organizationId).Encryption];
 
@@ -34,8 +34,9 @@ public sealed class InMemoryOrganizationKeyProvider : IOrganizationKeyProvider
     private static Keys Create(Guid organizationId)
     {
         var signing = new ECDsaSecurityKey(ECDsa.Create(ECCurve.NamedCurves.nistP256)) { KeyId = $"{organizationId:N}"[..8] + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant() };
+        var rsa = new RsaSecurityKey(RSA.Create(2048)) { KeyId = $"{organizationId:N}"[..8] + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant() };
         return new Keys(
-            new SigningCredentials(signing, SecurityAlgorithms.EcdsaSha256),
+            [new SigningCredentials(signing, SecurityAlgorithms.EcdsaSha256), new SigningCredentials(rsa, SecurityAlgorithms.RsaSha256)],
             new EncryptingCredentials(new RsaSecurityKey(RSA.Create(2048)), SecurityAlgorithms.RsaOAEP, SecurityAlgorithms.Aes256CbcHmacSha512));
     }
 }

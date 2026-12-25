@@ -11,7 +11,7 @@ Abuse cases referenced by module specs. Each has its primary controls; specs mus
 | AB-02 | Cross-organization token replay (token from organization A accepted by B) | `iss` per organization, audience validation, `kid` organization-bound JWKS, resource-server lib checks `iss` allow-list |
 | AB-03 | IDOR across organizations through admin API IDs | Organization in path, L2/L4 isolation, 404 not 403 for foreign ids |
 | AB-04 | Open redirect / redirect-URI confusion | Exact match, no wildcards, `iss` parameter in responses (RFC 9207), logout URI validation |
-| AB-05 | Authorization code interception / injection | PKCE `S256` mandatory, single-use short code, bound to client and redirect URI |
+| AB-05 | Authorization code interception / injection | PKCE `S256` mandatory (a confidential web application may be registered without it, FR-APP-010), single-use short code, bound to client and redirect URI |
 | AB-06 | Refresh token theft and replay | Rotation, reuse detection revokes family and session, sender constraint optional (R2 DPoP) |
 | AB-07 | Federation mix-up and CSRF on callback | `state` and `nonce` bound to browser session, per-IdP callback URL, issuer check |
 | AB-08 | Account takeover via external account linking | Link only after verified ownership (BR-023), no auto-link on unverified email, re-auth to link |

@@ -110,6 +110,15 @@ public sealed class ValidateClientPolicy(IEnumerable<IAuthorizationConsent> cons
             return default;
         }
 
+        // FR-APP-010, AB-05: PKCE is required unless this confidential application of the organization switched it off; a public or platform client needs it whatever is stored.
+        // Only S256 exists (plain is removed), and a challenge that was sent is verified at the token endpoint either way.
+        if (string.IsNullOrEmpty(context.Request.CodeChallenge)
+            && (application.RequirePkce || !application.IsConfidential || application.MayActAsAdministrator || application.IsAccountPortal))
+        {
+            context.Reject(Errors.InvalidRequest, "The code_challenge parameter is required.");
+            return default;
+        }
+
         if (context.Request.GetScopes().Any(scope => !application.AllowedScopes.Contains(scope)))
         {
             context.Reject(Errors.InvalidScope, "A requested scope is not allowed for this client.");

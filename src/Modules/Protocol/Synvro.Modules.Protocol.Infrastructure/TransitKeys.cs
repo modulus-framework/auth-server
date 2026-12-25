@@ -22,10 +22,28 @@ internal sealed class TransitEcdsaSecurityKey(ECDsa publicKey, string kid, Guid 
     public override string KeyId { get; set; } = kid;
 }
 
+/// <summary>The RSA counterpart of <see cref="TransitEcdsaSecurityKey"/>, for the organization's <c>RS256</c> key.</summary>
+internal sealed class TransitRsaSecurityKey(RSA publicKey, string kid, Guid organizationId, IKeyDirectory directory) : RsaSecurityKey(publicKey)
+{
+    public Guid OrganizationId { get; } = organizationId;
+
+    public IKeyDirectory Directory { get; } = directory;
+
+    public override PrivateKeyStatus PrivateKeyStatus => PrivateKeyStatus.Exists;
+
+    public override string KeyId { get; set; } = kid;
+}
+
 internal sealed class TransitCryptoProviderFactory : CryptoProviderFactory
 {
-    public override SignatureProvider CreateForSigning(SecurityKey key, string algorithm) =>
-        key is TransitEcdsaSecurityKey transit && algorithm == SecurityAlgorithms.EcdsaSha256 ? new TransitSignatureProvider(transit, algorithm) : base.CreateForSigning(key, algorithm);
+    public override SignatureProvider CreateForSigning(SecurityKey key, string algorithm) => (key, algorithm) switch
+    {
+        (TransitEcdsaSecurityKey ec, SecurityAlgorithms.EcdsaSha256) => new TransitSignatureProvider(ec, algorithm, ec.OrganizationId, ec.Directory,
+            (input, signature) => ec.ECDsa.VerifyData(input, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+        (TransitRsaSecurityKey rsa, SecurityAlgorithms.RsaSha256) => new TransitSignatureProvider(rsa, algorithm, rsa.OrganizationId, rsa.Directory,
+            (input, signature) => rsa.Rsa.VerifyData(input, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)),
+        _ => base.CreateForSigning(key, algorithm),
+    };
 
     public override SignatureProvider CreateForSigning(SecurityKey key, string algorithm, bool cacheProvider) => CreateForSigning(key, algorithm);
 
@@ -43,13 +61,13 @@ internal sealed class TransitCryptoProviderFactory : CryptoProviderFactory
 }
 
 /// <summary>One remote sign call per token. Verification (rarely needed on a signing key) uses the public key.</summary>
-internal sealed class TransitSignatureProvider(TransitEcdsaSecurityKey key, string algorithm) : SignatureProvider(key, algorithm)
+internal sealed class TransitSignatureProvider(SecurityKey key, string algorithm, Guid organizationId, IKeyDirectory directory, Func<byte[], byte[], bool> verify) : SignatureProvider(key, algorithm)
 {
-    public override byte[] Sign(byte[] input) => key.Directory.Sign(key.OrganizationId, key.KeyId, input);
+    public override byte[] Sign(byte[] input) => directory.Sign(organizationId, Key.KeyId, input);
 
     public override bool Sign(ReadOnlySpan<byte> data, Span<byte> destination, out int bytesWritten)
     {
-        var signature = key.Directory.Sign(key.OrganizationId, key.KeyId, data);
+        var signature = directory.Sign(organizationId, Key.KeyId, data);
         bytesWritten = signature.Length;
         if (destination.Length < signature.Length)
         {
@@ -61,10 +79,10 @@ internal sealed class TransitSignatureProvider(TransitEcdsaSecurityKey key, stri
         return true;
     }
 
-    public override bool Verify(byte[] input, byte[] signature) => key.ECDsa.VerifyData(input, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+    public override bool Verify(byte[] input, byte[] signature) => verify(input, signature);
 
     public override bool Verify(byte[] input, int inputOffset, int inputLength, byte[] signature, int signatureOffset, int signatureLength) =>
-        key.ECDsa.VerifyData(input.AsSpan(inputOffset, inputLength), signature.AsSpan(signatureOffset, signatureLength), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        verify(input.AsSpan(inputOffset, inputLength).ToArray(), signature.AsSpan(signatureOffset, signatureLength).ToArray());
 
     protected override void Dispose(bool disposing)
     {
@@ -155,6 +173,17 @@ public sealed class TransitOrganizationKeyProvider(IKeyDirectory directory) : IO
         foreach (var published in directory.GetPublishedKeys(organizationId))
         {
             using var jwk = JsonDocument.Parse(published.PublicJwk);
+            if (published.Algorithm == SecurityAlgorithms.RsaSha256)
+            {
+                var rsa = RSA.Create(new RSAParameters
+                {
+                    Modulus = Base64UrlEncoder.DecodeBytes(jwk.RootElement.GetProperty("n").GetString()),
+                    Exponent = Base64UrlEncoder.DecodeBytes(jwk.RootElement.GetProperty("e").GetString()),
+                });
+                credentials.Add(new SigningCredentials(new TransitRsaSecurityKey(rsa, published.Kid, organizationId, directory), SecurityAlgorithms.RsaSha256) { CryptoProviderFactory = Factory });
+                continue;
+            }
+
             var ecdsa = ECDsa.Create(new ECParameters
             {
                 Curve = ECCurve.NamedCurves.nistP256,

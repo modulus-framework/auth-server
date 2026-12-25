@@ -87,7 +87,7 @@ public static class ProtocolExtensions
             // Client authentication, grants, scopes and redirect URIs are enforced from module 008's data by our own handlers; OpenIddict's per-application permission and secret checks are off.
             server.IgnoreEndpointPermissions().IgnoreGrantTypePermissions().IgnoreResponseTypePermissions().IgnoreScopePermissions();
             // PKCE is mandatory for every client and S256 is the only method (AS-OID-02); implicit, hybrid and password stay disabled (AS-OID-03).
-            server.RequireProofKeyForCodeExchange();
+            // PKCE is required per application (ValidateClientPolicy, FR-APP-010), not for the server as a whole.
             server.Configure(o => o.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
             // Discovery names what works (FR-OID-001): clients and the conformance suite read it. The standard claim scopes of FR-OID-004 and their claims; scopes of resources are per organization and not listed.
             server.RegisterScopes(Scopes.Profile, Scopes.Email);
@@ -147,6 +147,7 @@ public static class ProtocolExtensions
             server.RemoveEventHandler(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor);
             server.AddEventHandler<HandleRevocationRequestContext>(b => b.UseScopedHandler<RevokeTokenWithAudit>().SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<ValidateTokenRequest>());
+            server.AddEventHandler<OpenIddictServerEvents.GenerateTokenContext>(b => b.UseScopedHandler<SignWithTheApplicationsAlgorithm>().SetOrder(SignWithTheApplicationsAlgorithm.Order));
             // Resources (owner decision 2026-12-08): no resource parameter in R1; a resource's introspection client is answered (replaces OpenIddict's authorized-party step).
             server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(b => b.UseScopedHandler<ResourceAudiences>().SetOrder(ResourceAudiences.Order));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseSingletonHandler<RefuseResourceParameter>().SetOrder(RefuseResourceParameter.AuthorizationOrder));

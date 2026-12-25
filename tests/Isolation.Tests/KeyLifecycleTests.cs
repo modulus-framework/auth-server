@@ -81,6 +81,56 @@ public sealed class KeyLifecycleTests(PostgresFixture pg)
         Assert.Equal($"{org:N}-{key.Kid}", key.VaultRef);
     }
 
+    // AS-KEY-22: an ES256 and an RS256 key; the RSA one is kept under a purpose the previous release never reads, and rotating one leaves the other.
+    [Fact]
+    [Trait("FR", "FR-KEY-001")]
+    [Trait("AS", "AS-KEY-22")]
+    public async Task An_organization_gets_a_signing_key_of_each_algorithm_and_each_rotates_alone()
+    {
+        var org = Guid.CreateVersion7();
+        var (service, _, store, _) = Build();
+        await service.MaintainAsync(org, default);
+        await service.MaintainAsync(org, default);
+        var before = store.ListPublished(org);
+
+        Assert.Equal([("ES256", "Active"), ("RS256", "Active")], before.Select(k => (k.Algorithm, k.State)));
+        Assert.All(before, k => Assert.Equal(KeyPurposes.Signing, k.Purpose));
+        Assert.Equal("signing_rsa", await ScalarAsync("SELECT purpose FROM keys.key_versions WHERE organization_id = @o AND algorithm = 'RS256'", ("o", org)));
+
+        Assert.True(await service.RotateAsync(org, "test", default, algorithm: "RS256"));
+
+        var after = store.ListPublished(org);
+        Assert.Equal(before[0].Kid, after.Single(k => k.Algorithm == "ES256").Kid);
+        Assert.Equal(["Active", "Retiring"], after.Where(k => k.Algorithm == "RS256").Select(k => k.State));
+    }
+
+    // AS-OID-27: the protocol layer signs with the RSA key in OpenBao (PKCS#1 v1.5, not OpenBao's default PSS), and the published public key verifies it.
+    [Theory]
+    [Trait("FR", "FR-OID-001")]
+    [Trait("AS", "AS-OID-27")]
+    [InlineData("ES256")]
+    [InlineData("RS256")]
+    public async Task A_token_signed_in_transit_verifies_with_the_published_key_of_its_algorithm(string algorithm)
+    {
+        var org = Guid.CreateVersion7();
+        var (service, directory, _, _) = Build();
+        await service.MaintainAsync(org, default);
+        var factory = new Synvro.Modules.Protocol.Infrastructure.LogoutTokenFactory(new Synvro.Modules.Protocol.Infrastructure.TransitOrganizationKeyProvider(directory), TimeProvider.System);
+
+        var token = factory.Create(org, new Uri("https://a.auth.localhost/"), "client", "subject", "session", algorithm);
+
+        var published = directory.GetPublishedKeys(org).Single(k => k.Algorithm == algorithm);
+        var result = await new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters
+        {
+            ValidIssuer = "https://a.auth.localhost/",
+            ValidAudience = "client",
+            ValidTypes = ["logout+jwt"],
+            IssuerSigningKey = new JsonWebKey(published.PublicJwk),
+        });
+        Assert.True(result.IsValid, result.Exception?.Message);
+        Assert.Equal(published.Kid, new JsonWebToken(token).Kid);
+    }
+
     // AS-KEY-04: concurrent creators (several instances) never produce a second Active key.
     [Fact]
     [Trait("FR", "FR-KEY-003")]
@@ -105,7 +155,7 @@ public sealed class KeyLifecycleTests(PostgresFixture pg)
         var org = Guid.CreateVersion7();
         var (service, directory, _, _) = Build();
         await service.EnsureAsync(org, default);
-        var key = directory.GetPublishedKeys(org).Single();
+        var key = directory.GetPublishedKeys(org).Single(k => k.Algorithm == "ES256");
         var data = "header.payload"u8.ToArray();
 
         var signature = directory.Sign(org, key.Kid, data);
@@ -189,7 +239,7 @@ public sealed class KeyLifecycleTests(PostgresFixture pg)
 
         Assert.True(await service.RotateAsync(org, "manual", default));
 
-        var published = store.ListPublished(org);
+        var published = store.ListPublished(org).Where(k => k.Algorithm == "ES256").ToList();
         Assert.Equal(["Active", "Retiring"], published.Select(k => k.State));
         Assert.Equal(old.Kid, published[1].Kid);
         Assert.NotEqual(old.Kid, published[0].Kid);
@@ -200,7 +250,7 @@ public sealed class KeyLifecycleTests(PostgresFixture pg)
         // After the overlap the retiring key is retired and no longer published (AS-KEY-02).
         time.Advance(TimeSpan.FromHours(25));
         await service.MaintainAsync(org, default);
-        Assert.Equal(["Active"], store.ListPublished(org).Select(k => k.State));
+        Assert.Equal(["Active"], store.ListPublished(org).Where(k => k.Algorithm == "ES256").Select(k => k.State));
         Assert.Equal("Retired", await ScalarAsync("SELECT state FROM keys.key_versions WHERE kid = @k", ("k", old.Kid)));
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM keys.key_events WHERE organization_id = @o AND event = 'retired'", ("o", org)));
     }
@@ -213,14 +263,14 @@ public sealed class KeyLifecycleTests(PostgresFixture pg)
         var org = Guid.CreateVersion7();
         var (service, _, store, time) = Build(policy: new KeyPolicy(TimeSpan.FromDays(90), TimeSpan.FromHours(24)));
         await service.MaintainAsync(org, default); // creates the first key
-        var first = store.ListPublished(org).Single().Kid;
+        var first = store.ListPublished(org).Single(k => k.Algorithm == "ES256").Kid;
         await service.MaintainAsync(org, default);
-        Assert.Equal(first, store.ListPublished(org).Single().Kid); // too young: nothing happens
+        Assert.Equal(first, store.ListPublished(org).Single(k => k.Algorithm == "ES256").Kid); // too young: nothing happens
 
         time.Advance(TimeSpan.FromDays(91));
         await Task.WhenAll(service.MaintainAsync(org, default), service.MaintainAsync(org, default));
 
-        var published = store.ListPublished(org);
+        var published = store.ListPublished(org).Where(k => k.Algorithm == "ES256").ToList();
         Assert.Equal(2, published.Count);
         Assert.Equal(first, published[1].Kid);
         Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND purpose = 'signing' AND state = 'Active'", ("o", org)));
@@ -361,9 +411,9 @@ public sealed class TransitProtocolTests(PostgresFixture pg) : IAsyncLifetime
 
         Assert.True(await ValidAsync(token, jwks), "The token does not validate against the JWKS.");
         Assert.Equal("ES256", new JsonWebToken(token).Alg);
-        var published = Assert.Single(jwks.Keys);
-        Assert.Equal(published.Kid, new JsonWebToken(token).Kid);
-        Assert.Null(published.D);
+        Assert.Equal(["ES256", "RS256"], jwks.Keys.Select(k => k.Alg).Order(StringComparer.Ordinal));
+        Assert.Equal(jwks.Keys.Single(k => k.Alg == "ES256").Kid, new JsonWebToken(token).Kid);
+        Assert.All(jwks.Keys, k => Assert.Null(k.D));
     }
 
     [Fact]
@@ -1382,7 +1432,7 @@ public sealed class KeysAdminApiTests(PostgresFixture pg) : IAsyncLifetime
     [Trait("FR", "FR-KEY-003")]
     public async Task Rotating_a_kind_of_key_that_is_not_built_is_a_validation_error()
     {
-        var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys:rotate", new { purpose = "signing", algorithm = "RS256" });
+        var response = await Client("a").PostAsJsonAsync($"/admin/v1/organizations/{OrgA}/keys:rotate", new { purpose = "signing", algorithm = "EdDSA" });
 
         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }

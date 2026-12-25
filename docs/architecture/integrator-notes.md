@@ -14,6 +14,10 @@ What an application or API that uses Synvro has to know and cannot read from the
 - Once the `client_id` and the exact registered `redirect_uri` are accepted, an error comes back to that address as `error`, `error_description`, `state` and `iss`. Handle it on your callback. `request` and `request_uri` are not supported (`request_not_supported`, `request_uri_not_supported`).
 - An unknown client, an unregistered `redirect_uri` or a rate limit is shown on the Synvro page and is never redirected.
 
+## PKCE and signing algorithms
+- Send PKCE (`S256`). Only a confidential web application that an administrator registered without it (`requirePkce: false`) may leave it out.
+- ID tokens and logout tokens are `ES256`, or `RS256` if the application chose it. The JWKS holds a key of each: pick by `kid`. Access tokens are always `ES256`.
+
 ## Access tokens and revocation
 - An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
 - A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).

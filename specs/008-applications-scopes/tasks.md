@@ -85,3 +85,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Slice (2026-12-19): caller-chosen `clientId` (FR-APP-001, AS-APP-24).** `ClientIds.Check` (domain), `CreateApplicationCommand.ClientId`, the endpoint passes it on. Tests: `ApplicationTests` (14 new cases), `AdminApiEndToEndTests` (kept, conflict, reserved over HTTP). Not done: the Console has no field for it.
 
 **2026-12-23, assignment required (the `group/role access requirement` of FR-APP-004, AS-APP-08; groups only).** Migration `0013_assignment_required.sql`, `PUT .../assignment-policy` (`app.assign`). Test: `LoginFlowEndToEndTests.Assignment.cs`. T012 and T013 stay open for AS-APP-07 and the rest of the per-application policy.
+
+**Slice (2026-12-25, FR-APP-010, AS-APP-25, AS-APP-26):** `requirePkce` and `idTokenSigningAlg` (migration `0014`, API, Console editor). Tests: `ProtocolChoiceTests`.

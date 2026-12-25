@@ -91,7 +91,7 @@ public interface IApplicationStore
 internal static class AppMapper
 {
     public static ApplicationDto ToDto(OAuthApplication a) =>
-        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired, AssignmentRequired = a.AssignmentRequired };
+        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired, AssignmentRequired = a.AssignmentRequired, RequirePkce = a.RequirePkce, IdTokenSigningAlg = a.IdTokenSigningAlg };
 
     public static Guid Org(IOrganizationContextAccessor context) => (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
 
@@ -102,7 +102,7 @@ internal static class AppMapper
 }
 
 /// <summary>FR-APP-001/002/003: register an application. The client secret, when one is generated, is returned in this response only. <c>GenerateSecret</c> null means: a secret for the types that can keep one, none for public clients.</summary>
-public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null)
+public sealed record CreateApplicationCommand(string? Name, string? Type, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes, IReadOnlyList<string>? GrantTypes, bool? GenerateSecret, string? IdempotencyKey, bool FirstParty = false, IReadOnlyList<string>? PostLogoutUris = null, string? ConsentMode = null, string? ClientId = null, IReadOnlyList<string>? AllowedOrigins = null, bool? RequirePkce = null, string? IdTokenSigningAlg = null)
     : ICommand<CreatedApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<CreatedApplicationDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "app.create";
@@ -150,6 +150,11 @@ public sealed class CreateApplicationHandler(
         }
 
         var application = created.Value;
+        if (application.Choose(command.RequirePkce, command.IdTokenSigningAlg) is { IsFailure: true } refusedChoice)
+        {
+            return Result.Failure<CreatedApplicationDto>(refusedChoice.Error);
+        }
+
         if (command.AllowedOrigins is { Count: > 0 })
         {
             if (command.AllowedOrigins.Count > ReplaceApplicationUrisHandler.MaxUris)
@@ -539,7 +544,7 @@ public sealed class SetApplicationAssignmentPolicyHandler(
 }
 
 /// <summary>FR-APP-001: change an application (merge semantics: an absent field is unchanged). Last write wins; the application type cannot change.</summary>
-public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null, string? ConsentMode = null)
+public sealed record PatchApplicationCommand(Guid ApplicationId, string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, int? IfMatch = null, string? ConsentMode = null, bool? RequirePkce = null, string? IdTokenSigningAlg = null)
     : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ApplicationDto>
 {
     string IPermissionGuarded.Permission => "app.update";
@@ -572,7 +577,7 @@ public sealed class PatchApplicationHandler(
             return Result.Failure<ApplicationDto>(Error.Validation("application.if_match_required", "An If-Match header with the ETag you read is required."));
         }
 
-        if (command.Name is null && command.GrantTypes is null && command.Scopes is null && command.FirstParty is null && command.ConsentMode is null)
+        if (command.Name is null && command.GrantTypes is null && command.Scopes is null && command.FirstParty is null && command.ConsentMode is null && command.RequirePkce is null && command.IdTokenSigningAlg is null)
         {
             return Result.Failure<ApplicationDto>(Error.Validation("application.patch_empty", "At least one field to change is required."));
         }
@@ -588,6 +593,11 @@ public sealed class PatchApplicationHandler(
             return Result.Failure<ApplicationDto>(changed.Error);
         }
 
+        if (application.Choose(command.RequirePkce, command.IdTokenSigningAlg) is { IsFailure: true } refusedChoice)
+        {
+            return Result.Failure<ApplicationDto>(refusedChoice.Error);
+        }
+
         if (!await store.UpdateAsync(application, cancellationToken, expected))
         {
             return Result.Failure<ApplicationDto>(Error.Conflict("application.stale_version", "The application was changed by someone else; reload and retry."));
@@ -599,6 +609,8 @@ public sealed class PatchApplicationHandler(
         if (command.Scopes is not null) { fields.Add("scopes"); }
         if (command.FirstParty is not null) { fields.Add("firstParty"); }
         if (command.ConsentMode is not null) { fields.Add("consentMode"); }
+        if (command.RequirePkce is not null) { fields.Add("requirePkce"); }
+        if (command.IdTokenSigningAlg is not null) { fields.Add("idTokenSigningAlg"); }
         await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), fields), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
         return Result.Success(AppMapper.ToDto(application) with { RowVersion = expected + 1 });
     }

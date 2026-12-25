@@ -2,6 +2,7 @@ using Microsoft.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Synvro.Modules.Sessions.Contracts;
 using System.Security.Claims;
+using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using Synvro.BuildingBlocks.Application.Commands;
@@ -413,5 +414,32 @@ public sealed class SessionLifetimeGateOnRefreshTokens(IOrganizationContextAcces
         {
             handlerContext.Reject(Errors.InvalidToken, "The sign-in this token belongs to has passed its lifetime.");
         }
+    }
+}
+
+/// <summary>FR-APP-010, AS-OID-27: an ID token is signed with the algorithm of the application it is for. Access tokens and everything else keep the organization's first key, ES256.</summary>
+public sealed class SignWithTheApplicationsAlgorithm(IOrganizationContextAccessor context, IProtocolClientDirectory directory) : IOpenIddictServerHandler<OpenIddictServerEvents.GenerateTokenContext>
+{
+    public static readonly int Order = OpenIddictServerHandlers.Protection.AttachSecurityCredentials.Descriptor.Order + 1;
+
+    public async ValueTask HandleAsync(OpenIddictServerEvents.GenerateTokenContext handlerContext)
+    {
+        ArgumentNullException.ThrowIfNull(handlerContext);
+        if (handlerContext.TokenType != OpenIddictConstants.TokenTypeIdentifiers.IdentityToken)
+        {
+            return;
+        }
+
+        var current = context.Current ?? throw new OrganizationContextMissingException();
+        var client = handlerContext.ClientId ?? handlerContext.Principal.GetPresenters().FirstOrDefault();
+        var application = string.IsNullOrEmpty(client) ? null : await directory.FindAsync(current.OrganizationId.Value, client, handlerContext.CancellationToken);
+        if (application is null || application.IdTokenSigningAlg == SecurityAlgorithms.EcdsaSha256)
+        {
+            return;
+        }
+
+        // No fallback: without a key of the chosen algorithm the request fails.
+        handlerContext.SigningCredentials = handlerContext.Options.SigningCredentials.FirstOrDefault(c => c.Algorithm == application.IdTokenSigningAlg)
+            ?? throw new Synvro.Modules.KeyLifecycle.Contracts.KeysUnavailableException("The organization has no key of the application's signing algorithm.");
     }
 }

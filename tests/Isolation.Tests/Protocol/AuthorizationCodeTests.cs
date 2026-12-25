@@ -72,7 +72,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
 
         public Task<ProtocolClient?> AuthenticateAsync(Guid organizationId, string clientId, string? clientSecret, CancellationToken ct) =>
             Broken ? throw new InvalidOperationException("broken by the test") : Task.FromResult<ProtocolClient?>(organizationId != OrgA ? null
-                : clientId == "web-app" && clientSecret == "web-secret" ? new ProtocolClient(clientId, new HashSet<string> { "openid", "profile" })
+                : clientId is "web-app" or "nopkce-app" or "rs-app" && clientSecret == "web-secret" ? new ProtocolClient(clientId, new HashSet<string> { "openid", "profile" })
                 : clientId == "ops-bot" && clientSecret == "bot-secret" ? new ProtocolClient(clientId, new HashSet<string> { "admin", "orders.read" }, BotApplication)
                 : null);
 
@@ -95,6 +95,9 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
             {
                 "spa-app" => new ProtocolApplication("spa-app", false, true, [Redirect], scopes, Code.ToHashSet(), [PostLogout]),
                 "web-app" => new ProtocolApplication("web-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet(), BackchannelLogoutUri: WebAppBackchannelLogoutUri, MayActAsAdministrator: WebAppMayActAsAdministrator),
+                "nopkce-app" => new ProtocolApplication("nopkce-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet(), RequirePkce: false),
+                "public-nopkce" => new ProtocolApplication("public-nopkce", false, true, [Redirect], scopes, Code.ToHashSet(), RequirePkce: false),
+                "rs-app" => new ProtocolApplication("rs-app", true, true, ["https://web.example.com/cb"], scopes, Code.ToHashSet(), BackchannelLogoutUri: "https://web.example.com/bcl", IdTokenSigningAlg: "RS256"),
                 "third-party" => new ProtocolApplication("third-party", false, false, [Redirect], scopes, Code.ToHashSet()),
                 "m2m-app" => new ProtocolApplication("m2m-app", true, true, [], scopes, new HashSet<string> { "client_credentials" }),
                 "ops-bot" => new ProtocolApplication("ops-bot", true, true, [], scopes, new HashSet<string> { "client_credentials" }),

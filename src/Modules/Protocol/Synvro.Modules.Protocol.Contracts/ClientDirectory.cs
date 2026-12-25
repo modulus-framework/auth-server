@@ -22,7 +22,9 @@ public sealed record ProtocolApplication(
     Guid? ApplicationId = null,
     bool IsAccountPortal = false,
     string ConsentMode = "required",
-    bool AssignmentRequired = false);
+    bool AssignmentRequired = false,
+    bool RequirePkce = true,
+    string IdTokenSigningAlg = "ES256");
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,

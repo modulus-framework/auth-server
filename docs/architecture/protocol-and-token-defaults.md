@@ -8,9 +8,9 @@
 | Access token | JWT, 10 min, `ES256` | 60 min |
 | ID token | 10 min | 60 min |
 | Refresh token | 14 d sliding, 90 d absolute, rotation on, reuse detection on | 1 y absolute |
-| Auth code | 60 s, single use, PKCE `S256` mandatory | 5 min |
+| Auth code | 60 s, single use, PKCE `S256` mandatory; a confidential web application may be registered without it | 5 min |
 | Device code | 10 min, polling interval 5 s | 15 min |
-| Signing algs | ES256 (default), RS256 (compat), EdDSA (opt-in) | `none`/HS* never for asymmetric clients |
+| Signing algs | ES256 (default), RS256 (per application, ID and logout tokens), EdDSA (opt-in, not built) | `none`/HS* never for asymmetric clients |
 | Encryption | Optional JWE for ID/access tokens per app (`ECDH-ES`+`A256GCM`) | none |
 | Grants | `authorization_code`, `client_credentials`, `refresh_token`, `device_code`(R1.1) | implicit and ROPC **blocked by policy and by code** |
 | Redirect URI | Exact string match (loopback ports allowed for native per RFC 8252) | no wildcards |

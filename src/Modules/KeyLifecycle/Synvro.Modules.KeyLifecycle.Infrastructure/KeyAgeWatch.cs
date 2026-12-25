@@ -53,7 +53,7 @@ public sealed class KeyAgeWatch(NpgsqlDataSource dataSource, KeyPolicy policy, K
             await setup.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        await using var command = new NpgsqlCommand("SELECT purpose, min(created_at) FROM keys.key_versions WHERE state = 'Active' GROUP BY purpose", connection, transaction);
+        await using var command = new NpgsqlCommand("SELECT CASE purpose WHEN 'signing_rsa' THEN 'signing' ELSE purpose END, min(created_at) FROM keys.key_versions WHERE state = 'Active' GROUP BY 1", connection, transaction);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var ratios = new List<(string, double)>();
         var now = time.GetUtcNow();

@@ -31,7 +31,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
   );
-  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean; assignment: boolean } | null>(null);
+  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; type: string; requirePkce: boolean; signingAlg: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean; assignment: boolean } | null>(null);
   const [etag, setEtag] = useState("");
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,6 +79,9 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
           scopes: data.allowedScopes.join(" "),
           firstParty: data.firstParty,
           consentMode: data.consentMode,
+          type: data.type,
+          requirePkce: data.requirePkce,
+          signingAlg: data.idTokenSigningAlg,
           redirects: data.redirectUris.join("\n"),
           postLogout: data.postLogoutUris.join("\n"),
           origins: data.allowedOrigins.join("\n"),
@@ -156,7 +159,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
                         () =>
                           client.PATCH("/admin/v1/organizations/{organizationId}/applications/{appId}", {
                             params: { ...params, header: { "If-Match": etag } },
-                            body: { name: form.name, scopes: lines(form.scopes), firstParty: form.firstParty, consentMode: form.consentMode as Consent },
+                            body: { name: form.name, scopes: lines(form.scopes), firstParty: form.firstParty, consentMode: form.consentMode as Consent, idTokenSigningAlg: form.signingAlg as "ES256" | "RS256", ...(form.type === "web" ? { requirePkce: form.requirePkce } : {}) },
                           }),
                         "Details saved.",
                       ),
@@ -182,6 +185,19 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
                     <input type="checkbox" checked={form.firstParty} onChange={(e) => set({ firstParty: e.target.checked })} />
                     Our own application
                   </label>
+                  <label>
+                    ID token signature
+                    <select value={form.signingAlg} onChange={(e) => set({ signingAlg: e.target.value })}>
+                      <option value="ES256">ES256</option>
+                      <option value="RS256">RS256, for clients that cannot read ES256</option>
+                    </select>
+                  </label>
+                  {form.type === "web" && (
+                    <label>
+                      <input type="checkbox" checked={form.requirePkce} onChange={(e) => set({ requirePkce: e.target.checked })} />
+                      Require PKCE (switch off only for a server application that cannot send it)
+                    </label>
+                  )}
                   <button type="submit">Save details</button>
                 </form>
               </div>

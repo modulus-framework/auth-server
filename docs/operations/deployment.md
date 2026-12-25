@@ -46,6 +46,8 @@ What they set: TLS 1.2 or later, redirect of plain HTTP, HSTS for the host and i
 
 **Not done:** tried on the development stack only, with a self-signed certificate. No server, DNS, public certificate, certificate renewal, HTTP/3 or load. Dokploy has not been tried.
 
+7. **Post-quantum key exchange:** the examples offer `X25519MLKEM768` first and need OpenSSL 3.5 in the proxy. Keep it in another proxy or CDN in front (`docs/requirements/proposal-post-quantum.md`).
+
 ## 3a. Compose services (reference)
 `proxy`, `web` (replicas), `worker`, `postgres`, `valkey`, `openbao`, `otel-collector`, `prometheus`, optional `grafana` (separate, unmodified image, AGPL — see licence policy), `mailpit` (dev only). Images are pinned by digest; containers run as non-root with read-only root filesystems where possible.
 
@@ -290,6 +292,8 @@ Synvro refuses a **new** password that is on your list: at first-run setup, user
 4. Run smoke tests (`quickstart` suites).
 5. Apply **contract** migrations in a later release once no old instance runs.
 Rollback: redeploy the previous image; expand-only migrations keep it compatible. Destructive migrations require a restore-based rollback plan.
+
+**Upgrading to per-application PKCE and RS256 (keys `0009`, apps `0014`, 2026-12-25):** the Worker and web host give every organization an RSA signing key, stored under a purpose the previous release never reads, so rolling upgrade and rollback keep working. Change an application's `requirePkce` or `idTokenSigningAlg` only once no old instance runs: an old instance requires PKCE from everyone and signs with `ES256`.
 
 ## 6a. Deleted organizations and legal holds
 - **Erasure is off by default. Do not switch it on yet** (G-36). It is built and has run once end to end on the development stack (`scripts/compose-erasure-check.py`), but the privacy confirmation of what is kept (spec 001 section 9) is open, and the runbook's preparation, alert and restore sections are untried. While it is off, organizations stay `PendingDeletion` after the 30 day grace period, with all their data and keys. Do not promise erasure.

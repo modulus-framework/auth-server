@@ -122,7 +122,7 @@ public sealed class ProtocolTests(PostgresFixture pg) : IAsyncLifetime
         var grants = doc.GetProperty("grant_types_supported").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(["authorization_code", "client_credentials", "refresh_token"], grants.Order());
         var algs = doc.GetProperty("id_token_signing_alg_values_supported").EnumerateArray().Select(e => e.GetString()).ToList();
-        Assert.Equal(["ES256"], algs);
+        Assert.Equal(["ES256", "RS256"], algs.Order(StringComparer.Ordinal));
 
         // Client libraries decide from this what to ask for, and the conformance suite skips what is not named: the standard scopes that work are listed, and only the
         // ways of authenticating a client that a client can be given (private_key_jwt is not built, FR-APP-002).

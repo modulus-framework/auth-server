@@ -132,7 +132,7 @@ public sealed class ProvisioningViaOutboxTests(PostgresFixture pg)
         Assert.Equal("Done", steps["notifications-defaults"]);
         Assert.NotEqual("Done", steps.GetValueOrDefault("console-client", "Pending")); // nobody reports it yet
         Assert.Equal("Provisioning", await ScalarAsync("SELECT status FROM organizations.organizations WHERE id = @o", organization)); // not served without every step
-        Assert.Equal("2", await ScalarAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", organization)); // a signing and an encryption key
+        Assert.Equal("3", await ScalarAsync("SELECT count(*) FROM keys.key_versions WHERE organization_id = @o AND state = 'Active'", organization)); // an ES256 and an RS256 signing key, and an encryption key
 
         // The last step, reported the way its owner will report it: the same event, the same saga.
         await using (var scope = sp.CreateAsyncScope())

@@ -51,7 +51,7 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
                 }
 
                 var now = time.GetUtcNow();
-                var token = logoutTokens.Create(current.OrganizationId.Value, current.Issuer, clientId, subject, sessionId.ToString());
+                var token = logoutTokens.Create(current.OrganizationId.Value, current.Issuer, clientId, subject, sessionId.ToString(), application.IdTokenSigningAlg);
                 if (!await db.Set<BackchannelLogoutRow>().AnyAsync(r => r.SessionId == sessionId && r.ClientId == clientId, cancellationToken))
                 {
                     db.Set<BackchannelLogoutRow>().Add(new BackchannelLogoutRow
@@ -96,7 +96,7 @@ public sealed partial class SessionTokenRevoker(ProtocolDbContext db, IOpenIddic
                     SessionId = row.SessionId,
                     ClientId = row.ClientId,
                     Endpoint = endpoint,
-                    LogoutToken = logoutTokens.Create(current.OrganizationId.Value, current.Issuer, row.ClientId, row.Subject, row.SessionId.ToString()),
+                    LogoutToken = logoutTokens.Create(current.OrganizationId.Value, current.Issuer, row.ClientId, row.Subject, row.SessionId.ToString(), application.IdTokenSigningAlg),
                     NextAttemptAt = now,
                     ExpiresAt = now + LogoutTokenFactory.Lifetime,
                     CreatedAt = now,
