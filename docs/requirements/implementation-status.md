@@ -4,7 +4,7 @@
 
 ## Start here
 
-**2026-12-25, last (Linux): the CI Compose job's steps all pass locally.** CI had failed in `compose-password-check.py`, which still expected an error page for a refused scope; since 901c834 the refusal returns to the client's accepted address (RFC 6749 4.1.2.1), with no code. The check was updated; the product was not changed. All 25 steps of the job then passed with `podman compose` on one machine, each from a removed stack. The job does not yet run `compose-logout-check.py` or `compose-proxy-failover-check.py`.
+**2026-12-25, last (Linux): the CI Compose job's steps all pass locally.** CI had failed in `compose-password-check.py`, which still expected an error page for a refused scope; since 901c834 the refusal returns to the client's accepted address (RFC 6749 4.1.2.1), with no code. The check was updated; the product was not changed. All 25 steps of the job then passed with `podman compose` on one machine, each from a removed stack. CI's own run of the job then passed (owner's report). `compose-logout-check.py` and `compose-proxy-failover-check.py` were added to the job afterwards; they have run with Podman only until CI runs them.
 
 **2026-12-25, later still (Linux): the platform's sign-out of a tenant was broken and is fixed (G-52).** It answered 500 and wrote no audit record; sessions still ended. Found by the new `compose-logout-check.py`, reproduced by `SignOutTenantCommandTests` before the fix. Also fixed: the federation check's stack did not start under `podman-compose` (`default` network not declared). **Verified:** build 0 warnings; 2,726 .NET tests (Isolation 1120: 1,119 in the full run, the new one again after correcting its own query).
 
