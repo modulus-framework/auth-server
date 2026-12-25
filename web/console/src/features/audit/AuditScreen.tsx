@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import { rewriteToBff } from "../../lib/adminClient.js";
 import { PageHeader } from "../../ui/PageHeader.js";
 import { StatusBadge } from "../../ui/StatusBadge.js";
+import { Tabs } from "../../ui/Tabs.js";
+import { SecurityEvents } from "./SecurityEvents.js";
 
 type Events = AuditPaths["/admin/v1/organizations/{organizationId}/audit-events"]["get"];
 type AuditEvent = NonNullable<Events["responses"]["200"]["content"]["application/json"]["items"]>[number];
@@ -132,85 +134,99 @@ export function AuditScreen({ organizationId, getCsrfToken, canVerify, refreshSe
           </p>
         </div>
       )}
-      <form className="filters" aria-label="Search" onSubmit={search}>
-        {input("action", "Action")}
-        <label>
-          Outcome
-          <select value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value })}>
-            <option value="">Any</option>
-            <option value="success">success</option>
-            <option value="failure">failure</option>
-            <option value="denied">denied</option>
-          </select>
-        </label>
-        {input("actor", "Actor ID")}
-        {input("target", "Target ID")}
-        {input("correlationId", "Correlation ID")}
-        {input("from", "From", "datetime-local")}
-        {input("to", "To", "datetime-local")}
-        <button type="submit">Search</button>
-      </form>
-      {failure !== null && (
-        <div role="alert">
-          <p>{failure.title}</p>
-          {failure.correlationId !== undefined && (
-            <p>
-              Error reference: <code>{failure.correlationId}</code>
-            </p>
-          )}
-        </div>
-      )}
-      {items === null && failure === null && <p aria-busy="true">Loading…</p>}
-      {items !== null && items.length === 0 && <p>No records match.</p>}
-      {items !== null && items.length > 0 && (
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Records">
-          <table>
-            <caption>Newest first. Times are in UTC.</caption>
-            <thead>
-              <tr>
-                <th scope="col">Time</th>
-                <th scope="col">Action</th>
-                <th scope="col">Outcome</th>
-                <th scope="col">Actor</th>
-                <th scope="col">Target</th>
-                <th scope="col">Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((e) => (
-                <tr key={e.id}>
-                  <td className="nowrap">{e.occurredAt.replace("T", " ").slice(0, 19)}</td>
-                  <td>{e.action}</td>
-                  <td>
-                    <StatusBadge status={e.outcome} />
-                  </td>
-                  <td>
-                    {e.actorType} {e.actorId !== undefined && <code>{e.actorId}</code>}
-                  </td>
-                  <td>
-                    {e.targetType} {e.targetId !== undefined && <code>{e.targetId}</code>}
-                  </td>
-                  <td>
-                    <details>
-                      <summary>Details</summary>
-                      <p>
-                        Correlation ID <code>{e.correlationId}</code>
-                      </p>
-                      {e.ip !== undefined && <p>Client address {e.ip}</p>}
-                      <pre>{JSON.stringify(e.data, null, 2)}</pre>
-                    </details>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {next !== null && (
-        <button type="button" onClick={() => void load(filters, next)}>
-          Show older
-        </button>
-      )}
+      <Tabs
+        label="Audit log"
+        tabs={[
+          {
+            id: "records",
+            label: "Records",
+            content: (
+              <>
+              <form className="filters" aria-label="Search" onSubmit={search}>
+                {input("action", "Action")}
+                <label>
+                  Outcome
+                  <select value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value })}>
+                    <option value="">Any</option>
+                    <option value="success">success</option>
+                    <option value="failure">failure</option>
+                    <option value="denied">denied</option>
+                  </select>
+                </label>
+                {input("actor", "Actor ID")}
+                {input("target", "Target ID")}
+                {input("correlationId", "Correlation ID")}
+                {input("from", "From", "datetime-local")}
+                {input("to", "To", "datetime-local")}
+                <button type="submit">Search</button>
+              </form>
+              {failure !== null && (
+                <div role="alert">
+                  <p>{failure.title}</p>
+                  {failure.correlationId !== undefined && (
+                    <p>
+                      Error reference: <code>{failure.correlationId}</code>
+                    </p>
+                  )}
+                </div>
+              )}
+              {items === null && failure === null && <p aria-busy="true">Loading…</p>}
+              {items !== null && items.length === 0 && <p>No records match.</p>}
+              {items !== null && items.length > 0 && (
+                <div className="table-scroll" tabIndex={0} role="region" aria-label="Records">
+                  <table>
+                    <caption>Newest first. Times are in UTC.</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">Action</th>
+                        <th scope="col">Outcome</th>
+                        <th scope="col">Actor</th>
+                        <th scope="col">Target</th>
+                        <th scope="col">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((e) => (
+                        <tr key={e.id}>
+                          <td className="nowrap">{e.occurredAt.replace("T", " ").slice(0, 19)}</td>
+                          <td>{e.action}</td>
+                          <td>
+                            <StatusBadge status={e.outcome} />
+                          </td>
+                          <td>
+                            {e.actorType} {e.actorId !== undefined && <code>{e.actorId}</code>}
+                          </td>
+                          <td>
+                            {e.targetType} {e.targetId !== undefined && <code>{e.targetId}</code>}
+                          </td>
+                          <td>
+                            <details>
+                              <summary>Details</summary>
+                              <p>
+                                Correlation ID <code>{e.correlationId}</code>
+                              </p>
+                              {e.ip !== undefined && <p>Client address {e.ip}</p>}
+                              <pre>{JSON.stringify(e.data, null, 2)}</pre>
+                            </details>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {next !== null && (
+                <button type="button" onClick={() => void load(filters, next)}>
+                  Show older
+                </button>
+              )}
+              </>
+            ),
+          },
+          { id: "security", label: "Security events", content: <SecurityEvents client={client} organizationId={organizationId} /> },
+        ]}
+      />
     </section>
   );
 }

@@ -33,6 +33,8 @@
 
 **Slice (2026-12-25): security administrators are told (part of FR-AUD-005, AS-AUD-07).** Migration `0010` queues `security.event_raised` with each event; `SecurityEventNoticeConsumer` mails the `SecurityAlert` template. Tests: `SecurityEventNoticeTests`, `SecurityEventTests`. **Open:** the Console screen; a mail has not been seen on the running stack; role holders through a group are not told.
 
+**Slice (2026-12-25): Console (part of FR-AUD-005, AS-AUD-07).** A "Security events" tab on the Audit log screen, with a severity filter. Test `audit-screen.test.tsx`.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T019 Add every new organization-scoped endpoint to `Isolation.Tests`

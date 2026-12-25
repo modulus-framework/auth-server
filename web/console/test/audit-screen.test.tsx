@@ -81,3 +81,56 @@ describe("audit log [FR=FR-CON-004]", () => {
     expect(screen.queryByRole("button", { name: "Check integrity" })).toBeNull();
   });
 });
+
+const eventsBase = "*/bff/api/organizations/t-1/security-events";
+const burst = { id: "s1", occurredAt: "2026-12-03T11:00:00Z", type: "login_failure_burst", severity: "medium", subject: "u7", data: { auditEventId: "e9", count: 20 } };
+
+describe("security events [FR=FR-AUD-005]", () => {
+  const open = async () => {
+    const view = show();
+    await userEvent.click(await screen.findByRole("tab", { name: "Security events" }));
+    return view;
+  };
+
+  it("lists what happened with its severity, shows older ones and passes axe", async () => {
+    server.use(
+      http.get(eventsBase, ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.has("cursor")
+            ? { items: [{ ...burst, id: "s2", type: "key_revoked", severity: "high", subject: "kid-1" }], nextCursor: null }
+            : { items: [burst], nextCursor: "older" },
+        ),
+      ),
+    );
+    const view = await open();
+    expect(await screen.findByText("Many failed sign-ins on one account")).toBeTruthy();
+    expect(screen.getByText("medium", { selector: "span" })).toBeTruthy();
+    expect(screen.getByText("u7")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(await screen.findByText("Signing key revoked")).toBeTruthy();
+    expect(screen.getByText("Many failed sign-ins on one account")).toBeTruthy();
+    expect((await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
+  });
+
+  it("asks for one severity, shows an unknown type as it is and says when there is nothing", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(eventsBase, ({ request }) => {
+        const severity = new URL(request.url).searchParams.get("severity") ?? "";
+        asked.push(severity);
+        return HttpResponse.json({ items: severity === "" ? [{ ...burst, type: "something_new" }] : [], nextCursor: null });
+      }),
+    );
+    await open();
+    expect(await screen.findByText("something_new")).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText("Severity"), "high");
+    expect(await screen.findByText("No security events.")).toBeTruthy();
+    expect(asked).toEqual(["", "high"]);
+  });
+
+  it("shows what the server refused", async () => {
+    server.use(http.get(eventsBase, () => HttpResponse.json({ status: 403, code: "authz.denied", title: "You are not allowed to perform this action." }, { status: 403 })));
+    await open();
+    expect((await screen.findByRole("alert")).textContent).toContain("You are not allowed to perform this action.");
+  });
+});
