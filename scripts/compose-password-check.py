@@ -283,7 +283,9 @@ def scenario(base, bao_token):
     # AS-APP-17: the admin sign-in client asking for the account scope in a user sign-in is refused before any sign-in.
     path, _ = authorize_query(CLIENT, CALLBACK, "openid account")
     status, headers, body = Browser(base).request(path)
-    check(status == 400 and "invalid_scope" in body and "Location" not in headers, f"another client must be refused the account scope, got {status} {headers.get('Location')}: {body[-300:]}")
+    # The client and its address are accepted, so the refusal goes back to that address (RFC 6749 4.1.2.1), with no code.
+    target = headers.get("Location", "")
+    check(status == 302 and target.startswith(CALLBACK + "?") and "error=invalid_scope" in target and "code=" not in target, f"another client must be refused the account scope, got {status} {target}: {body[-300:]}")
 
     platform_scenario(base, admin)
     secrets_used = tenant_scenario(base, admin, bao_token)
