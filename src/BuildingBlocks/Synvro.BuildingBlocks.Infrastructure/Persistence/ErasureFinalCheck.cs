@@ -12,7 +12,7 @@ namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
 public sealed class ErasureFinalCheck(NpgsqlDataSource eraser, IEnumerable<IOrganizationErasureStep> steps) : IErasureVerifier
 {
     /// <summary>Kept for good or under their own rules (data-model.md, erasure inventory).</summary>
-    private static readonly string[] Kept = ["audit.audit_events", "audit.event_addresses", "organizations.organization_tombstones"];
+    private static readonly string[] Kept = ["audit.audit_events", "audit.event_addresses", "audit.security_events", "organizations.organization_tombstones"];
 
     /// <summary>Module 001's own rows, which the completing transaction removes.</summary>
     private static readonly string[] RemovedAtCompletion =

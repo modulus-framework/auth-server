@@ -29,6 +29,8 @@
 
 **Slice (2026-11-26): sign-in events (part of AS-AUD-02).** Written in the transaction of the change they describe: `user.sign_in` success (when the session is created, with the methods) and failure (anonymous actor, the account as target when the identifier matched one, a fixed code: `invalid_input`, `unknown_user`, `no_password`, `not_active`, `locked`, `wrong_password`); `user.mfa.verify` failure; `session.end` (the token was presented: logout, or replacement at a new sign-in) and `session.revoke` (system). What a person typed is never recorded. Migration 0002 keeps the outcome. Tests: `SignInAuditTests`, `compose-console-check.py`. **Open:** token revocation by a client at `/connect/revoke` (OpenIddict saves through its own context, so it needs its own design), token issuance, sessions that end by expiring, account lockout as a record of its own.
 
+**Slice (2026-12-25): security events, detection and list (part of FR-AUD-005, AS-AUD-07; T014, T015 partly).** Migration `0009_security_events.sql`, `GET .../security-events`, and the audit record `token.refresh.reuse`, which did not exist. Tests: `SecurityEventTests`, `AuthorizationCodeTests` (reuse). **Open:** mail to the organization's security administrators, the Console screen, a `lockout` event, admin anomalies (not specified), the Compose stack check.
+
 ## Final phase — Hardening and checkpoint
 - [ ] T018 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
 - [ ] T019 Add every new organization-scoped endpoint to `Isolation.Tests`

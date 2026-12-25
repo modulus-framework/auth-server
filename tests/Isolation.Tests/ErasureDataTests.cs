@@ -25,7 +25,7 @@ public partial class ErasureDataTests(PostgresFixture pg)
     ];
 
     /// <summary>Tables with an <c>organization_id</c> that stay (data-model.md, erasure inventory).</summary>
-    private static readonly string[] Kept = ["audit.audit_events", "audit.event_addresses", "organizations.organization_tombstones"];
+    private static readonly string[] Kept = ["audit.audit_events", "audit.event_addresses", "audit.security_events", "organizations.organization_tombstones"];
 
     /// <summary>Erased after the secrets and keys are destroyed (task E006): the key records, and module 001's own rows at completion.</summary>
     private static readonly string[] ErasedAtCompletion =

@@ -655,6 +655,14 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
         var afterReuse = await RefreshAsync(Client(), rotated);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, afterReuse.StatusCode);
         Assert.Equal("invalid_grant", (await JsonAsync(afterReuse)).GetProperty("error").GetString());
+
+        // AS-AUD-07: the reuse is on record against the person, and the database raised a security event from the record.
+        await using var stored = pg.Migrator.CreateCommand(
+            "SELECT count(*) FROM audit.security_events e JOIN audit.audit_events a ON a.id = (e.data_jsonb ->> 'auditEventId')::uuid " +
+            "WHERE e.organization_id = @o AND e.type = 'refresh_reuse_detected' AND e.subject_ref = @u AND a.action = 'token.refresh.reuse' AND a.actor_type = 'application'");
+        stored.Parameters.AddWithValue("o", OrgA);
+        stored.Parameters.AddWithValue("u", User.ToString());
+        Assert.True((long)(await stored.ExecuteScalarAsync())! >= 1, "FR-AUD-005: a refresh token reuse raises a security event");
     }
 
     [Fact]

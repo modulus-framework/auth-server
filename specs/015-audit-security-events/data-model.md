@@ -101,6 +101,8 @@ Security event catalogue with severity. Monthly partitions.
 
 **Indexes and constraints:** `(organization_id, occurred_at DESC)`; `(organization_id, severity, occurred_at DESC)`.
 
+**As built (migration 0009, 2026-12-25):** `organization_id` is NOT NULL (a record without an organization raises nothing); monthly partitions for 2026 to 2035 and a default. A trigger on `audit.audit_events` raises the events; the application and platform roles read only. `data_jsonb` holds `auditEventId` and, for a burst, `count`. Indexes: `(organization_id, occurred_at DESC, id DESC)` and `(organization_id, type, subject_ref, occurred_at)`; none on severity.
+
 ### `audit.retention_policies`
 Retention per data class with legal hold (platform floors apply).
 

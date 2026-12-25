@@ -35,6 +35,18 @@ public static class AuditEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
         });
 
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/security-events", async (
+            Guid organizationId, string? severity, int? limit, string? cursor, IOrganizationContextAccessor context, SecurityEventQueries queries, CancellationToken ct) =>
+        {
+            if (context.Current?.OrganizationId.Value != organizationId)
+            {
+                return ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+            }
+
+            var result = await queries.ListAsync(severity, limit, cursor, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         // The colon is part of the name, not a route parameter.
         app.MapPost("/admin/v1/audit:verify", async (string? chain, string? from, string? to, ICommandBus bus, CancellationToken ct) =>
         {

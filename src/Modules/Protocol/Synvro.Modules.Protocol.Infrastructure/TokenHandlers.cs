@@ -1,3 +1,7 @@
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Synvro.Modules.Sessions.Contracts;
@@ -321,7 +325,9 @@ public sealed class EndSessionOnRefreshReuse(
     IOpenIddictTokenManager tokens,
     IServiceProvider services,
     Stores.ProtocolDbContext db,
-    Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker revoker) : IOpenIddictServerHandler<ValidateTokenContext>
+    Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker revoker,
+    IProtocolClientDirectory clients,
+    TimeProvider time) : IOpenIddictServerHandler<ValidateTokenContext>
 {
     /// <summary>Between OpenIddict's <c>ValidateIdentityModelToken</c> and <c>ValidateTokenEntry</c>.</summary>
     public const int Order = -2_147_371_649;
@@ -343,17 +349,35 @@ public sealed class EndSessionOnRefreshReuse(
         }
 
         Reuses.Add(1);
-        if (principal.GetAuthorizationId() is not { } authorizationId || !Guid.TryParse(authorizationId, out var id))
+        if (principal.GetAuthorizationId() is { } authorizationId && Guid.TryParse(authorizationId, out var id))
         {
-            return;
+            var sessionId = await db.Set<Stores.OidcAuthorization>().Where(a => a.Id == id).Select(a => a.SessionId).SingleOrDefaultAsync(handlerContext.CancellationToken);
+            if (sessionId is { } session)
+            {
+                await sessions.RevokeByIdAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
+                await revoker.RevokeForSessionAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
+            }
         }
 
-        var sessionId = await db.Set<Stores.OidcAuthorization>().Where(a => a.Id == id).Select(a => a.SessionId).SingleOrDefaultAsync(handlerContext.CancellationToken);
-        if (sessionId is { } session)
-        {
-            await sessions.RevokeByIdAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
-            await revoker.RevokeForSessionAsync(current.OrganizationId.Value, session, handlerContext.CancellationToken);
-        }
+        // After the session is ended, so that a record that cannot be stored never leaves the thief signed in.
+        await RecordAsync(current.OrganizationId.Value, principal, handlerContext.Request?.ClientId, handlerContext.CancellationToken);
+    }
+
+    /// <summary>FR-AUD-005: the reuse is on record against the person, naming the application that presented the token, never the token. The store raises the security event from it.</summary>
+    private async Task RecordAsync(Guid organization, System.Security.Claims.ClaimsPrincipal principal, string? clientId, CancellationToken cancellationToken)
+    {
+        var application = clientId is null ? null : (await clients.FindAsync(organization, clientId, cancellationToken))?.ApplicationId;
+        Guid? user = Guid.TryParse(principal.GetClaim(Claims.Subject), out var subject) ? subject : null;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await OutboxAudit.AppendAsync(
+            (NpgsqlConnection)db.Database.GetDbConnection(),
+            (NpgsqlTransaction)transaction.GetDbTransaction(),
+            organization,
+            new AuditEntry("token.refresh.reuse", application is null ? "anonymous" : "client", application, user is null ? null : "user", user) { Outcome = AuditEntry.Failed },
+            services.GetService(typeof(ICorrelationContext)) is ICorrelationContext correlation ? correlation.Id : Guid.CreateVersion7().ToString("N"),
+            time.GetUtcNow(),
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }
 
