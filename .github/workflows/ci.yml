@@ -12,7 +12,7 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
@@ -39,7 +39,7 @@ jobs:
     defaults:
       run: { working-directory: web }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
       - run: npm ci
@@ -51,7 +51,7 @@ jobs:
   alert-rules:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Backup scripts (ship, prune, status)
         run: sh scripts/ops/test-ops.sh
       - name: promtool tests of every alert rule file
@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 130
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Stack health and first-run setup
         run: bash scripts/compose-smoke.sh
       - name: Tenant provisioning and owner invitation
@@ -129,7 +129,7 @@ jobs:
   secret-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: gitleaks
         run: |
@@ -138,6 +138,6 @@ jobs:
   openapi-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Spectral lint of every module contract
         run: npx --yes @stoplight/spectral-cli lint "specs/*/contracts/openapi.yaml" --ruleset .spectral.yaml
