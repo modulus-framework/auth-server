@@ -17,7 +17,7 @@ info:
     - Lists use **cursor pagination** (`limit`, `cursor`, response `nextCursor`).
 
     - Creating POSTs accept `Idempotency-Key` (24 h window; same key + same body returns the original response,
-    different body returns 422 `idempotency.key_reuse`).
+    different body returns 422 `idempotency.key_reuse`). A secret that is shown once (`clientSecret`) is not kept: the repeated response omits it.
 
     - Updates use optimistic concurrency: responses carry `ETag`, writes send `If-Match`; a stale value returns
     412.
