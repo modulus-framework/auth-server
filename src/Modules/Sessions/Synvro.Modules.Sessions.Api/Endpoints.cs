@@ -78,6 +78,38 @@ public static class SessionEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         });
 
+        g.MapGet("/devices", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, DeviceQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var result = await queries.ListAsync(userId, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
+        });
+
+        // The colon is part of the name, not a route parameter.
+        foreach (var (verb, decision) in new[]
+        {
+            ("approve", DeviceDecision.Approve), ("reject", DeviceDecision.Reject), ("suspend", DeviceDecision.Suspend),
+            ("reinstate", DeviceDecision.Reinstate), ("revoke", DeviceDecision.Revoke),
+        })
+        {
+            g.MapPost("/devices/{deviceId:guid}:" + verb, async (Guid organizationId, Guid userId, Guid deviceId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            {
+                if (NotOwn(ctx, organizationId))
+                {
+                    return NoOrganization();
+                }
+
+                var result = decision == DeviceDecision.Reject
+                    ? await bus.SendAsync(new RejectDeviceCommand(userId, deviceId), ct)
+                    : await bus.SendAsync(new DecideDeviceCommand(userId, deviceId, decision), ct);
+                return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value.Device);
+            });
+        }
+
         app.MapPost("/admin/v1/organizations/{organizationId:guid}/sessions:revoke-all", async (Guid organizationId, SignOutRequest? body, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))

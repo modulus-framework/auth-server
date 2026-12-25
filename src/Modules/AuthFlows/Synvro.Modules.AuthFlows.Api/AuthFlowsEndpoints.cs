@@ -49,6 +49,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapConsentEndpoints();
         endpoints.MapAccountPasswordApi();
         endpoints.MapAccountSessionsApi();
+        endpoints.MapAccountDevicesApi();
         endpoints.MapAccountLinkedAccountsApi();
         endpoints.MapAccountMfaApi();
         endpoints.MapAccountProfileApi();

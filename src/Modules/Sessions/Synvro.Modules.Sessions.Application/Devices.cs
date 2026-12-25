@@ -1,0 +1,328 @@
+using System.Security.Cryptography;
+using System.Text;
+using Synvro.BuildingBlocks.Application;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Sessions.Contracts;
+using Synvro.Modules.UsersCredentials.Contracts;
+
+namespace Synvro.Modules.Sessions.Application;
+
+/// <summary>State names of <c>docs/architecture/state-machines.md</c>.</summary>
+public static class DeviceStates
+{
+    public const string Pending = "Pending";
+    public const string Approved = "Approved";
+    public const string Suspended = "Suspended";
+    public const string Revoked = "Revoked";
+    public const string Rejected = "Rejected";
+    public const string Expired = "Expired";
+}
+
+public static class DeviceProofs
+{
+    /// <summary>What the device signs: the purpose, the organization's issuer, the person, the challenge and its nonce, one per line (ADR-019).</summary>
+    public static string Message(DeviceProofPurpose purpose, string issuer, Guid userId, Guid challengeId, string nonce) =>
+        $"synvro-device-proof-v1\n{(purpose == DeviceProofPurpose.Enroll ? "enroll" : "sign-in")}\n{issuer}\n{userId}\n{challengeId}\n{nonce}";
+
+    /// <summary>False for anything that is not a point on P-256 and a signature of the message by its private key.</summary>
+    public static bool Verify(DevicePublicKey key, string message, string signature)
+    {
+        if (key is not { Kty: "EC", Crv: "P-256" } || Decode(key.X) is not { Length: 32 } x || Decode(key.Y) is not { Length: 32 } y || Decode(signature) is not { Length: 64 } signed)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } });
+            return ecdsa.VerifyData(Encoding.UTF8.GetBytes(message), signed, HashAlgorithmName.SHA256);
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The JWK thumbprint of RFC 7638.</summary>
+    public static string Thumbprint(DevicePublicKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Encode(SHA256.HashData(Encoding.UTF8.GetBytes($$"""{"crv":"{{key.Crv}}","kty":"{{key.Kty}}","x":"{{key.X}}","y":"{{key.Y}}"}""")));
+    }
+
+    public static string Encode(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static byte[]? Decode(string? value)
+    {
+        if (value is null || value.Length > 100 || value.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+        {
+            return null;
+        }
+
+        var text = value.Replace('-', '+').Replace('_', '/');
+        var bytes = new byte[100];
+        return Convert.TryFromBase64String(text.PadRight((text.Length + 3) / 4 * 4, '='), bytes, out var written) ? bytes[..written] : null;
+    }
+}
+
+/// <summary>A registration as stored. <see cref="StateAt"/> is what it counts as: a request past its time is Expired whether or not anything has written that.</summary>
+public sealed record DeviceRecord(
+    Guid Id, Guid UserId, string State, string ProofType, DevicePublicKey PublicKey, string Thumbprint, string Label,
+    DateTimeOffset RequestedAt, DateTimeOffset? ExpiresAt, DateTimeOffset? DecidedAt, DateTimeOffset? LastProofAt)
+{
+    public string StateAt(DateTimeOffset now) => State == DeviceStates.Pending && now >= ExpiresAt ? DeviceStates.Expired : State;
+
+    public DeviceDto ToDto(DateTimeOffset now) => new(Id, Label, StateAt(now), ProofType, Thumbprint, RequestedAt, DecidedAt, LastProofAt);
+}
+
+/// <summary>The device registry of an organization, inside the current unit of work.</summary>
+public interface IDeviceStore
+{
+    Task AddChallengeAsync(Guid organization, Guid user, DeviceProofPurpose purpose, Guid id, byte[] nonceHash, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
+
+    /// <summary>Removes the challenge and answers whether it was this person's, for this purpose, with this nonce and in time. At most one caller gets true.</summary>
+    Task<bool> TakeChallengeAsync(Guid organization, Guid user, DeviceProofPurpose purpose, Guid id, byte[] nonceHash, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Holds the person's registrations until the transaction ends, so that the limit cannot be passed by two requests at once.</summary>
+    Task LockPersonAsync(Guid organization, Guid user, CancellationToken cancellationToken);
+
+    /// <summary>Those still in use or waiting first, then the history, newest first; at most 100.</summary>
+    Task<IReadOnlyList<DeviceRecord>> ListAsync(Guid organization, Guid user, CancellationToken cancellationToken);
+
+    /// <summary>False when the key is already registered in the organization.</summary>
+    Task<bool> AddAsync(Guid organization, DeviceRecord device, CancellationToken cancellationToken);
+
+    Task SetStateAsync(Guid organization, Guid device, string state, Guid by, DateTimeOffset now, CancellationToken cancellationToken);
+}
+
+internal static class DeviceErrors
+{
+    public static Error NoSuchDevice => Error.NotFound("device.not_found", "No such device.");
+
+    public static Error Proof => Error.Validation("device.proof_invalid", "The device did not prove possession of its key.");
+}
+
+/// <summary>Enrolling a device and a person's own devices (FR-SES-005, FR-SES-010). Each call is its own unit of work.</summary>
+public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork, IAuditWriter audit, IEventOutbox outbox, ICorrelationContext correlation, IClock clock)
+    : IDeviceEnrollment, IAccountDevices
+{
+    /// <summary>The proposed defaults of spec 011, until the device policy can change them.</summary>
+    public const int MaxDevicesPerUser = 3;
+
+    public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(72);
+
+    public static readonly TimeSpan ChallengeLifetime = TimeSpan.FromSeconds(60);
+
+    public async Task<DeviceChallenge> ChallengeAsync(Guid organization, Guid user, DeviceProofPurpose purpose, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        var challenge = new DeviceChallenge(Guid.CreateVersion7(), DeviceProofs.Encode(RandomNumberGenerator.GetBytes(32)), now + ChallengeLifetime);
+        await unitOfWork.BeginAsync(cancellationToken);
+        await store.AddChallengeAsync(organization, user, purpose, challenge.Id, Hash(challenge.Nonce), now, challenge.ExpiresAt, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return challenge;
+    }
+
+    /// <summary>The caller has fully authenticated <paramref name="user"/>.</summary>
+    public async Task<Result<Guid>> RequestAsync(Guid organization, Guid user, string issuer, DeviceEnrollmentRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var now = clock.UtcNow;
+        var label = request.Label?.Trim();
+        if (string.IsNullOrEmpty(label) || label.Length > 100 || label.Any(char.IsControl))
+        {
+            return Result.Failure<Guid>(Error.Validation("device.label_invalid", "A name of at most 100 characters is needed for the device."));
+        }
+
+        // The challenge is spent whatever comes of the rest.
+        await unitOfWork.BeginAsync(cancellationToken);
+        var taken = await store.TakeChallengeAsync(organization, user, DeviceProofPurpose.Enroll, request.Proof.ChallengeId, Hash(request.Proof.Nonce ?? string.Empty), now, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        if (!taken || !DeviceProofs.Verify(request.PublicKey, DeviceProofs.Message(DeviceProofPurpose.Enroll, issuer, user, request.Proof.ChallengeId, request.Proof.Nonce!), request.Proof.Signature))
+        {
+            return Result.Failure<Guid>(DeviceErrors.Proof);
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        await store.LockPersonAsync(organization, user, cancellationToken);
+        var held = (await store.ListAsync(organization, user, cancellationToken))
+            .Count(d => d.StateAt(now) is DeviceStates.Pending or DeviceStates.Approved or DeviceStates.Suspended);
+        var device = new DeviceRecord(
+            Guid.CreateVersion7(), user, DeviceStates.Pending, "webcrypto-p256", request.PublicKey, DeviceProofs.Thumbprint(request.PublicKey), label, now, now + PendingLifetime, null, null);
+        var refused = held >= MaxDevicesPerUser
+            ? Error.Conflict("device.limit_reached", $"A person has at most {MaxDevicesPerUser} devices. Remove one first.")
+            : await store.AddAsync(organization, device, cancellationToken) ? null : Error.Conflict("device.key_registered", "This device's key is already registered.");
+        if (refused is not null)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<Guid>(refused);
+        }
+
+        await RecordAsync(organization, user, "device.enrollment_request", "device.enrollment_requested", device.Id, now, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return Result.Success(device.Id);
+    }
+
+    public async Task<IReadOnlyList<DeviceDto>> ListOwnAsync(Guid organization, Guid user, CancellationToken cancellationToken)
+    {
+        await unitOfWork.BeginAsync(cancellationToken);
+        var devices = await store.ListAsync(organization, user, cancellationToken);
+        await unitOfWork.RollbackAsync(cancellationToken);
+        var now = clock.UtcNow;
+        return [.. devices.Select(d => d.ToDto(now))];
+    }
+
+    public async Task<bool> RevokeOwnAsync(Guid organization, Guid user, Guid device, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        await unitOfWork.BeginAsync(cancellationToken);
+        await store.LockPersonAsync(organization, user, cancellationToken);
+        var state = (await store.ListAsync(organization, user, cancellationToken)).FirstOrDefault(d => d.Id == device)?.StateAt(now);
+        if (state is not (DeviceStates.Pending or DeviceStates.Approved or DeviceStates.Suspended))
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var (next, action, type) = state == DeviceStates.Pending
+            ? (DeviceStates.Rejected, "device.reject", "device.rejected")
+            : (DeviceStates.Revoked, "device.revoke", "device.revoked");
+        await store.SetStateAsync(organization, device, next, user, now, cancellationToken);
+        await RecordAsync(organization, user, action, type, device, now, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    // As the person: these calls run outside the command bus, which would otherwise write the record.
+    private async Task RecordAsync(Guid organization, Guid user, string action, string type, Guid device, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var actor = new EventActor("user", user);
+        await audit.WriteAsync(new AuditRecord(action, new OrganizationId(organization), actor, correlation.Id, now, new AuditTarget("device", device.ToString())), cancellationToken);
+        await outbox.EnqueueAsync(EventEnvelope.Create(type, new OrganizationId(organization), correlation.Id, actor, new DeviceChanged(device, user), clock), cancellationToken);
+    }
+
+    private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
+}
+
+/// <summary>A user's devices for an administrator (permission <c>device.read</c>).</summary>
+public sealed class DeviceQueries(IDeviceStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork, IOrganizationContextAccessor context, IUserDirectory users, IClock clock)
+{
+    public async Task<Result<IReadOnlyList<DeviceDto>>> ListAsync(Guid user, CancellationToken cancellationToken)
+    {
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        if (!await authorizer.IsAllowedAsync("device.read", cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<DeviceDto>>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        if (!await users.ExistsAsync(organization, user, cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<DeviceDto>>(SessionErrors.NoSuchUser);
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        var devices = await store.ListAsync(organization, user, cancellationToken);
+        await unitOfWork.RollbackAsync(cancellationToken);
+        var now = clock.UtcNow;
+        return Result.Success<IReadOnlyList<DeviceDto>>([.. devices.Select(d => d.ToDto(now))]);
+    }
+}
+
+public enum DeviceDecision
+{
+    Approve,
+    Reject,
+    Suspend,
+    Reinstate,
+    Revoke,
+}
+
+public sealed record DeviceDecided(DeviceDto Device);
+
+/// <summary>An administrator's decision on a user's device (FR-SES-010).</summary>
+public interface IDeviceDecisionCommand : ICommand<DeviceDecided>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<DeviceDecided>
+{
+    Guid UserId { get; }
+
+    Guid DeviceId { get; }
+
+    DeviceDecision Decision { get; }
+
+    string IPermissionGuarded.Permission => Decision is DeviceDecision.Suspend or DeviceDecision.Revoke ? "device.revoke" : "device.approve";
+
+    string IAuditedCommand.AuditAction => Decision switch
+    {
+        DeviceDecision.Approve => "device.approve",
+        DeviceDecision.Reject => "device.reject",
+        DeviceDecision.Suspend => "device.suspend",
+        DeviceDecision.Reinstate => "device.reinstate",
+        _ => "device.revoke",
+    };
+
+    AuditDetails IAuditedCommand<DeviceDecided>.Audit(DeviceDecided response, OrganizationId? organization) => AuditDetails.On("device", DeviceId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("device", DeviceId);
+}
+
+/// <summary>A decision that lets a device in or shuts one out needs step-up.</summary>
+public sealed record DecideDeviceCommand(Guid UserId, Guid DeviceId, DeviceDecision Decision) : IDeviceDecisionCommand, IRequiresStepUp;
+
+/// <summary>Turning a request down takes nothing away, so it needs no step-up.</summary>
+public sealed record RejectDeviceCommand(Guid UserId, Guid DeviceId) : IDeviceDecisionCommand
+{
+    public DeviceDecision Decision => DeviceDecision.Reject;
+}
+
+public sealed class DecideDeviceHandler(IDeviceStore store, IOrganizationContextAccessor context, ICurrentActor actor, IEventOutbox outbox, ICorrelationContext correlation, IClock clock)
+    : ICommandHandler<DecideDeviceCommand, DeviceDecided>, ICommandHandler<RejectDeviceCommand, DeviceDecided>
+{
+    public Task<Result<DeviceDecided>> HandleAsync(DecideDeviceCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return DecideAsync(command.UserId, command.DeviceId, command.Decision, cancellationToken);
+    }
+
+    public Task<Result<DeviceDecided>> HandleAsync(RejectDeviceCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return DecideAsync(command.UserId, command.DeviceId, DeviceDecision.Reject, cancellationToken);
+    }
+
+    public async Task<Result<DeviceDecided>> DecideAsync(Guid user, Guid device, DeviceDecision decision, CancellationToken cancellationToken)
+    {
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var now = clock.UtcNow;
+        await store.LockPersonAsync(organization, user, cancellationToken);
+        if ((await store.ListAsync(organization, user, cancellationToken)).FirstOrDefault(d => d.Id == device) is not { } found)
+        {
+            return Result.Failure<DeviceDecided>(DeviceErrors.NoSuchDevice);
+        }
+
+        var (from, to, type) = decision switch
+        {
+            DeviceDecision.Approve => (new[] { DeviceStates.Pending }, DeviceStates.Approved, "device.approved"),
+            DeviceDecision.Reject => ([DeviceStates.Pending], DeviceStates.Rejected, "device.rejected"),
+            DeviceDecision.Suspend => ([DeviceStates.Approved], DeviceStates.Suspended, "device.suspended"),
+            DeviceDecision.Reinstate => ([DeviceStates.Suspended], DeviceStates.Approved, "device.reinstated"),
+            _ => ([DeviceStates.Approved, DeviceStates.Suspended], DeviceStates.Revoked, "device.revoked"),
+        };
+        var state = found.StateAt(now);
+        if (state != to)
+        {
+            // Approve and reinstate both end in Approved; each still starts from its own state only.
+            if (!from.Contains(state))
+            {
+                return Result.Failure<DeviceDecided>(Error.Conflict("device.state_invalid", $"The device is {state}."));
+            }
+
+            await store.SetStateAsync(organization, device, to, actor.Actor.Id ?? Guid.Empty, now, cancellationToken);
+            await outbox.EnqueueAsync(
+                EventEnvelope.Create(type, new OrganizationId(organization), correlation.Id, actor.Actor, new DeviceChanged(device, user), clock), cancellationToken);
+        }
+
+        return Result.Success(new DeviceDecided(found.ToDto(now) with { State = to, DecidedAt = state == to ? found.DecidedAt : now }));
+    }
+}

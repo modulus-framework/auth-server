@@ -13,6 +13,7 @@ public static class SessionsExtensions
     public static IServiceCollection AddSessionsModule(this IServiceCollection services, SessionPolicy? policy = null)
     {
         services.AddSingleton(SessionsPersonalData.Step);
+        services.AddSingleton(SessionsPersonalData.Devices);
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(SessionsMigrations.Source);
         services.AddSingleton(SessionsErasure.Step);
@@ -29,6 +30,13 @@ public static class SessionsExtensions
         services.AddScoped<ISecondAuditTrail<SignOutTenantCommand>, SignOutTenantTrail>();
         services.AddScoped<IPlatformTrailAccess, PlatformTrailAccess>();
         services.AddScoped<UserSessionQueries>();
+        services.AddScoped<IDeviceStore, PostgresDeviceStore>();
+        services.AddScoped<DeviceEnrollment>();
+        services.AddScoped<IDeviceEnrollment>(sp => sp.GetRequiredService<DeviceEnrollment>());
+        services.AddScoped<IAccountDevices>(sp => sp.GetRequiredService<DeviceEnrollment>());
+        services.AddScoped<DeviceQueries>();
+        services.AddScoped<ICommandHandler<DecideDeviceCommand, DeviceDecided>, DecideDeviceHandler>();
+        services.AddScoped<ICommandHandler<RejectDeviceCommand, DeviceDecided>, DecideDeviceHandler>();
         services.AddScoped<ICommandHandler<RevokeUserSessionCommand, RevokedUserSession>, RevokeUserSessionHandler>();
         services.AddScoped<ICommandHandler<RevokeAllUserSessionsCommand, RevokedUserSessions>, RevokeAllUserSessionsHandler>();
         return services;

@@ -9,5 +9,7 @@ public static class SessionsErasure
     [
         new("sessions.sessions", ["id"]),
         new("sessions.organization_sign_outs", ["organization_id"]),
+        new("sessions.device_challenges", ["id"]),
+        new("sessions.device_registrations", ["id"]),
     ]);
 }

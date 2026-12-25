@@ -20,8 +20,8 @@
 - [~] T011 Implement `FR-SES-003`: List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when... *Done-check:* `dotnet test --filter "FR=FR-SES-003"` green
 - [ ] T012 [P] Test: AS-SES-06 `[FR-SES-004]`. *Done-check:* tests exist, tagged `FR=FR-SES-004`, and fail for the right reason
 - [ ] T013 Implement `FR-SES-004`: Unusual-session flag (new device fingerprint hash + IP network + UA) and new-login notification. *Done-check:* `dotnet test --filter "FR=FR-SES-004"` green
-- [ ] T014 [P] Test: AS-SES-07 `[FR-SES-005]`. *Done-check:* tests exist, tagged `FR=FR-SES-005`, and fail for the right reason
-- [ ] T015 Implement `FR-SES-005`: Device registration is optional in R1; where present it uses a server-issued enrollment credential with a p... *Done-check:* `dotnet test --filter "FR=FR-SES-005"` green
+- [~] T014 [P] Test: AS-SES-07 `[FR-SES-005]`. *Done-check:* tests exist, tagged `FR=FR-SES-005`, and fail for the right reason
+- [~] T015 Implement `FR-SES-005`: Device registration is optional in R1; where present it uses a server-issued enrollment credential with a p... *Done-check:* `dotnet test --filter "FR=FR-SES-005"` green
 
 - [ ] T016 [P] Test: AS-SES-08 `[FR-SES-006]`. *Done-check:* tests exist, tagged `FR=FR-SES-006`, and fail for the right reason
 - [ ] T017 Implement `FR-SES-006`: Device lock policy (`off|monitor|enforce`, per-scope tightening, approval mode, max devices, self-lockout guard, step-up). *Done-check:* `dotnet test --filter "FR=FR-SES-006"` green
@@ -29,14 +29,14 @@
 - [ ] T019 Implement `FR-SES-007`: Enforcement at authentication: device proof from an `Approved` device or generic `device_not_authorized`; fail closed; `IDeviceGate`. *Done-check:* `dotnet test --filter "FR=FR-SES-007"` green
 - [ ] T020 [P] Test: AS-SES-12 `[FR-SES-008]`. *Done-check:* tests exist, tagged `FR=FR-SES-008`, and fail for the right reason
 - [ ] T021 Implement `FR-SES-008`: Bind sessions and refresh-token families to `device_id`; re-check on issue and refresh; revoke on suspend/revoke. *Done-check:* `dotnet test --filter "FR=FR-SES-008"` green
-- [ ] T022 [P] Test: AS-SES-13, AS-SES-14 `[FR-SES-009]`. *Done-check:* tests exist, tagged `FR=FR-SES-009`, and fail for the right reason
+- [~] T022 [P] Test: AS-SES-13, AS-SES-14 `[FR-SES-009]`. *Done-check:* tests exist, tagged `FR=FR-SES-009`, and fail for the right reason
 - [ ] T023 Implement `FR-SES-009`: Enrollment requests and approval (admin, existing device, enrollment code), pending expiry, notifications. *Done-check:* `dotnet test --filter "FR=FR-SES-009"` green
-- [ ] T024 [P] Test: AS-SES-15 `[FR-SES-010]`. *Done-check:* tests exist, tagged `FR=FR-SES-010`, and fail for the right reason
-- [ ] T025 Implement `FR-SES-010`: Device management for administrators and users, device limit, last-device warning. *Done-check:* `dotnet test --filter "FR=FR-SES-010"` green
+- [~] T024 [P] Test: AS-SES-15 `[FR-SES-010]`. *Done-check:* tests exist, tagged `FR=FR-SES-010`, and fail for the right reason
+- [~] T025 Implement `FR-SES-010`: Device management for administrators and users, device limit, last-device warning. *Done-check:* `dotnet test --filter "FR=FR-SES-010"` green
 - [ ] T026 [P] Test: AS-SES-16 `[FR-SES-011]`. *Done-check:* tests exist, tagged `FR=FR-SES-011`, and fail for the right reason
 - [ ] T027 Implement `FR-SES-011`: `monitor` mode reporting and emergency switch to `monitor`/`off`. *Done-check:* `dotnet test --filter "FR=FR-SES-011"` green
-- [ ] T028 [P] Test: AS-SES-17 `[FR-SES-012]`. *Done-check:* tests exist, tagged `FR=FR-SES-012`, and fail for the right reason
-- [ ] T029 Implement `FR-SES-012`: Audit, redaction and erasure of device data. *Done-check:* `dotnet test --filter "FR=FR-SES-012"` green
+- [~] T028 [P] Test: AS-SES-17 `[FR-SES-012]`. *Done-check:* tests exist, tagged `FR=FR-SES-012`, and fail for the right reason
+- [~] T029 Implement `FR-SES-012`: Audit, redaction and erasure of device data. *Done-check:* `dotnet test --filter "FR=FR-SES-012"` green
 
 ## First slice (2026-11-22)
 Done: `Synvro.Modules.Sessions.{Contracts,Application,Infrastructure}`, schema `sessions.sessions` with RLS (no DELETE for the app role), `ISessionService`: create, validate, revoke, revoke all for a user; idle and absolute lifetimes; hash-only token storage. 14 unit and 5 real-database tests.
@@ -76,3 +76,5 @@ Open: per-organization policies (FR-SES-002), concurrent-session limit with `blo
 **Slice (2026-12-20): ended sessions are deleted after 30 days (FR-SES-014, FR-FND-010, AS-SES-32).** Module migration `0006`; the job is module 000's.
 
 **Slice (2026-12-25, AS-SES-27, G-52):** `SignOutTenantHandler` enters the platform scope (`IPlatformTrailAccess`) before the two audit records; without it the tenant's copy broke row-level security. Test on a real database: `SignOutTenantCommandTests`.
+
+**Slice (2026-12-26): the device registry (FR-SES-005, FR-SES-010; AS-SES-07, part of AS-SES-13, AS-SES-15, AS-SES-17).** Migration `0007`: `device_registrations`, `device_challenges` (RLS, erasure). `IDeviceEnrollment` (single-use 60 s challenge; ECDSA P-256 signature over purpose, issuer, person, challenge and nonce; Pending for 72 h; at most 3 per person; one key one registration) and `IAccountDevices`. Admin routes `.../users/{userId}/devices` and `:approve|:reject|:suspend|:reinstate|:revoke` (step-up except reject), `GET|DELETE /account/v1/devices`. Events `device.*` with ids only; devices are in the personal data export and go with the person. Tests: `DeviceRegistryTests`, `LoginFlowEndToEndTests.Devices.cs`, `AuditTargetTests`, erasure seed. **Not built:** nothing calls the enrolment contract yet (the sign-in pages, T019); the device policy and `IDeviceGate`; binding of sessions and tokens (so suspending or revoking a device ends nothing yet); enrollment codes and approval from a device; notices; the readiness report; `userAgent` and a stored decision `reason`; Console and Account Portal screens.

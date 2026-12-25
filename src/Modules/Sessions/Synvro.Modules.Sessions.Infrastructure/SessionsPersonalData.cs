@@ -12,4 +12,13 @@ public static class SessionsPersonalData
         [
         "UPDATE sessions.sessions SET revoked_at = now() WHERE user_id = @u AND revoked_at IS NULL",
         ]);
+
+    public static PersonalDataStep Devices { get; } = new("devices",
+        """
+        SELECT coalesce(json_agg(json_build_object('name', label, 'state', state, 'requestedAt', requested_at, 'decidedAt', decided_at) ORDER BY requested_at DESC), '[]')::text FROM sessions.device_registrations WHERE user_id = @u
+        """,
+        [
+        "DELETE FROM sessions.device_challenges WHERE user_id = @u",
+        "DELETE FROM sessions.device_registrations WHERE user_id = @u",
+        ]);
 }

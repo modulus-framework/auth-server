@@ -28,6 +28,7 @@ using Synvro.Modules.PlatformBootstrap.Application.Admins;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.Sessions.Application;
+using Synvro.Modules.Sessions.Contracts;
 using Synvro.Modules.OidcFederation.Application;
 using Synvro.Modules.UnitsGroups.Application;
 using Synvro.Modules.UsersCredentials.Application;
@@ -67,6 +68,9 @@ public sealed class AuditTargetTests
         yield return Of(new RevokeAllUserSessionsCommand(Id), new RevokedUserSessions(Id), "user", Id);
         yield return Of(new SignOutOrganizationCommand("r"), new OrganizationSignedOut(1, 1), "organization", Current);
         yield return Of(new SignOutTenantCommand(Id, "r"), new OrganizationSignedOut(1, 1), "organization", Id);
+        var device = new DeviceDto(Id, "Laptop", "Approved", "webcrypto-p256", "thumb", DateTimeOffset.UnixEpoch, null, null);
+        yield return Of(new DecideDeviceCommand(Other, Id, DeviceDecision.Approve), new DeviceDecided(device), "device", Id);
+        yield return Of(new RejectDeviceCommand(Other, Id), new DeviceDecided(device), "device", Id);
 
         // Federation
         var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");
