@@ -123,7 +123,14 @@ def main():
         for name in ("postgres", "openbao", "valkey"):
             reached = run(cli, "exec", container("proxy"), "sh", "-c", f"getent hosts {name}", fails=True)
             check(reached.returncode != 0, f"the proxy can resolve {name}: {reached.stdout}")
-        print(f"OK: behind {kind}: TLS, redirect, HSTS, internal paths hidden, 2 MiB limit, client address from the proxy only ({addresses}), no query string in logs, data services not reachable from the proxy")
+        # Post-quantum key exchange: the hybrid is what a client that offers it gets. Skipped where this machine's openssl cannot offer it (before 3.5).
+        post_quantum = "post-quantum key exchange not checked (this openssl has no ML-KEM)"
+        groups = subprocess.run(["openssl", "list", "-tls-groups"], capture_output=True, text=True)
+        if "X25519MLKEM768" in groups.stdout:
+            handshake = subprocess.run(["openssl", "s_client", "-connect", f"127.0.0.1:{port}", "-servername", "platform.auth.localhost", "-brief"], input="", capture_output=True, text=True, timeout=30)
+            check("X25519MLKEM768" in handshake.stdout + handshake.stderr, f"the proxy did not negotiate X25519MLKEM768: {handshake.stderr}")
+            post_quantum = "X25519MLKEM768 negotiated"
+        print(f"OK: behind {kind}: {post_quantum}, TLS, redirect, HSTS, internal paths hidden, 2 MiB limit, client address from the proxy only ({addresses}), no query string in logs, data services not reachable from the proxy")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
