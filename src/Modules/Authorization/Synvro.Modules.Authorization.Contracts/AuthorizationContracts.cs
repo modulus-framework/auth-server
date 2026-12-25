@@ -54,6 +54,15 @@ public interface IInvitedOwnerRolePort
     Task GrantRecoveredAsync(DbTransaction transaction, Guid organizationId, Guid userId, string correlationId, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// FR-AUD-005: who is told of an organization's security events: the users holding <c>security-admin</c>, or its owners when nobody does. Direct assignments only, not through a group.
+/// Committed data, on its own connection.
+/// </summary>
+public interface ISecurityAdminDirectory
+{
+    Task<IReadOnlyList<Guid>> UsersToAlertAsync(Guid organizationId, CancellationToken cancellationToken);
+}
+
 /// <summary>The users (not machine clients) who hold <c>organization-owner</c> of an organization, whatever their status. Committed data, on its own connection.</summary>
 public interface IOrganizationOwnerDirectory
 {

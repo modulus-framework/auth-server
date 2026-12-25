@@ -155,6 +155,55 @@ public sealed class SecurityEventTests(PostgresFixture pg)
         Assert.Equal("request.invalid_cursor", (await queries.ListAsync(null, null, "not-a-cursor", default)).Error.Code);
     }
 
+    [Fact]
+    [Trait("FR", "FR-AUD-005")]
+    [Trait("AS", "AS-AUD-07")]
+    public async Task Each_raised_event_is_queued_for_the_worker_once_with_ids_only()
+    {
+        var (organization, user) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await FailSignInsAsync(organization, user, 25);
+        var raised = Assert.Single((await ListAsync(organization)).Items);
+
+        await using var command = pg.Migrator.CreateCommand("SELECT (payload -> 'data')::text FROM core.outbox_messages WHERE organization_id = @o AND type = 'security.event_raised'");
+        command.Parameters.AddWithValue("o", organization);
+        var queued = new List<string>();
+        await using (var r = await command.ExecuteReaderAsync())
+        {
+            while (await r.ReadAsync())
+            {
+                queued.Add(r.GetString(0));
+            }
+        }
+
+        var data = System.Text.Json.JsonSerializer.Deserialize<SecurityEventRaised>(Assert.Single(queued), System.Text.Json.JsonSerializerOptions.Web)!;
+        Assert.Equal(new SecurityEventRaised(raised.Id, "login_failure_burst", "medium", user.ToString()), data);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-AUD-005")]
+    [Trait("AS", "AS-AUD-07")]
+    public async Task The_people_to_alert_are_the_security_admins_and_without_any_the_owners()
+    {
+        var (organization, owner, admin, member) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        async Task AssignAsync(Guid user, string role)
+        {
+            await using var insert = pg.Migrator.CreateCommand(
+                "INSERT INTO authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) VALUES (gen_random_uuid(), @o, 'user', @u, @r, @u)");
+            insert.Parameters.AddWithValue("o", organization);
+            insert.Parameters.AddWithValue("u", user);
+            insert.Parameters.AddWithValue("r", role);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var directory = new Synvro.Modules.Authorization.Infrastructure.PostgresSecurityAdminDirectory(pg.App);
+        await AssignAsync(owner, "organization-owner");
+        await AssignAsync(member, "auditor");
+        Assert.Equal([owner], await directory.UsersToAlertAsync(organization, default));
+
+        await AssignAsync(admin, "security-admin");
+        Assert.Equal([admin], await directory.UsersToAlertAsync(organization, default));
+    }
+
     [Theory]
     [Trait("FR", "FR-AUD-005")]
     [InlineData("INSERT INTO audit.security_events (id, organization_id, occurred_at, type, severity, data_jsonb) VALUES (gen_random_uuid(), gen_random_uuid(), now(), 'x', 'low', '{}')")]

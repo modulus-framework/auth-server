@@ -65,6 +65,12 @@
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
         }
       },
+      "synvro.modules.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
       "synvro.modules.authorization.contracts": {
         "type": "Project",
         "dependencies": {
@@ -122,6 +128,7 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
           "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
+          "Synvro.Modules.Audit.Contracts": "[1.0.0, )",
           "Synvro.Modules.Authorization.Contracts": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Contracts": "[1.0.0, )",

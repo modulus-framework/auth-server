@@ -63,6 +63,7 @@ builder.Services.AddSignOutSweepJob();
 // Removes the personal data of people whose 14 days after asking for deletion have passed (FR-USR-009).
 builder.Services.AddSingleton<IOrganizationLegalHold, PostgresOrganizationLister>();
 builder.Services.AddSingleton<Synvro.Modules.Authorization.Contracts.IOrganizationOwnerDirectory, PostgresOrganizationOwnerDirectory>();
+builder.Services.AddSingleton<Synvro.Modules.Authorization.Contracts.ISecurityAdminDirectory, PostgresSecurityAdminDirectory>();
 builder.Services.AddSingleton<PostgresPlatformDirectory>();
 builder.Services.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformAdminRoleSource>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());
 builder.Services.AddSingleton<Synvro.Modules.PlatformBootstrap.Contracts.IPlatformOwnerDirectory>(sp => sp.GetRequiredService<PostgresPlatformDirectory>());

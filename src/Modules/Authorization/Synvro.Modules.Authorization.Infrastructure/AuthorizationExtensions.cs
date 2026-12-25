@@ -39,6 +39,7 @@ public static class AuthorizationExtensions
         services.AddScoped<IPlatformOwnerRolePort, PlatformOwnerRolePort>();
         services.AddScoped<Synvro.Modules.Authorization.Application.Roles.OwnerRemovalRule>();
         services.AddSingleton<IOrganizationOwnerDirectory, PostgresOrganizationOwnerDirectory>();
+        services.AddSingleton<ISecurityAdminDirectory, PostgresSecurityAdminDirectory>();
         services.AddSingleton<IInvitedOwnerRolePort, InvitedOwnerRolePort>();
         services.AddScoped<ActorPermissions>();
         services.RemoveAll<IRoleGrantGate>();
