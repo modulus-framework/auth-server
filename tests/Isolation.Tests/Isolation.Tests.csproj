@@ -11,10 +11,12 @@
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\src\Bff\Synvro.Bff\Synvro.Bff.csproj" />
+    <ProjectReference Include="..\..\src\Host\Synvro.Host.Web\Synvro.Host.Web.csproj" />
     <ProjectReference Include="..\..\src\ResourceServer\Synvro.ResourceServer\Synvro.ResourceServer.csproj" />
     <ProjectReference Include="..\..\src\Modules\KeyLifecycle\Synvro.Modules.KeyLifecycle.Api\Synvro.Modules.KeyLifecycle.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\KeyLifecycle\Synvro.Modules.KeyLifecycle.Infrastructure\Synvro.Modules.KeyLifecycle.Infrastructure.csproj" />

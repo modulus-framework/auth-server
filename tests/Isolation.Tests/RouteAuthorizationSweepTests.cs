@@ -1,0 +1,281 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Domain;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
+using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Applications.Application;
+using Xunit.Abstractions;
+
+namespace Synvro.Isolation.Tests;
+
+/// <summary>
+/// Deny by default over the whole management and account API (Constitution I, FR-RLM-004, AS-PLT-07): the real web host, real modules, real database and real authorizer, and every
+/// route it maps. A route added later is swept without a change here.
+/// </summary>
+[Collection("postgres")]
+public sealed partial class RouteAuthorizationSweepTests(PostgresFixture pg, ITestOutputHelper output) : IAsyncLifetime
+{
+    private sealed record Ctx(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
+
+    private readonly Guid _orgA = Guid.CreateVersion7();
+    private readonly Guid _orgB = Guid.CreateVersion7();
+    private readonly string _slugA = "swa" + Guid.NewGuid().ToString("N")[..12];
+    private readonly string _slugB = "swb" + Guid.NewGuid().ToString("N")[..12];
+
+    private sealed class SteppedUp : IStepUpVerifier
+    {
+        public Task<bool> IsSatisfiedAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    public async Task InitializeAsync()
+    {
+        await SeedOrganizationAsync(_orgA, _slugA);
+        await SeedOrganizationAsync(_orgB, _slugB);
+
+        // Signing keys live in Transit; already mounted by another test class is fine.
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Add("X-Vault-Token", PostgresFixture.OpenBaoToken);
+        using var mount = await http.PostAsync($"{pg.OpenBaoAddress}/v1/sys/mounts/transit", new StringContent("{\"type\":\"transit\"}", Encoding.UTF8, "application/json"));
+        Assert.True(mount.IsSuccessStatusCode || mount.StatusCode == HttpStatusCode.BadRequest, $"transit mount: {(int)mount.StatusCode}");
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private async Task SeedOrganizationAsync(Guid id, string slug)
+    {
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO organizations.organizations (id, slug, name, status, primary_hostname, issuer, settings_jsonb) VALUES (@id, @s, 'Sweep', 'Active', @s || '.auth.localhost', 'https://' || @s || '.auth.localhost/', '{}')",
+            connection);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("s", slug);
+        await command.ExecuteNonQueryAsync();
+        await using var domain = new NpgsqlCommand(
+            "INSERT INTO organizations.organization_domains (id, organization_id, hostname, kind) VALUES (@d, @id, @s || '.auth.localhost', 'primary')", connection);
+        domain.Parameters.AddWithValue("d", Guid.CreateVersion7());
+        domain.Parameters.AddWithValue("id", id);
+        domain.Parameters.AddWithValue("s", slug);
+        await domain.ExecuteNonQueryAsync();
+    }
+
+    private Running Host(Action<IServiceCollection>? services = null) =>
+        new(new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        {
+            web.UseEnvironment("Development");
+            static string Key(int bytes, byte fill) => Convert.ToBase64String(Enumerable.Repeat(fill, bytes).ToArray());
+            web.UseSetting("Database:ConnectionString", pg.AppConnectionString);
+            web.UseSetting("OpenBao:Address", pg.OpenBaoAddress);
+            web.UseSetting("OpenBao:Token", PostgresFixture.OpenBaoToken);
+            web.UseSetting("OpenBao:RoleId", string.Empty);
+            web.UseSetting("OpenBao:SecretId", string.Empty);
+            web.UseSetting("Mfa:SecretKey", Key(32, 11));
+            web.UseSetting("Applications:SecretPepper", Key(32, 12));
+            web.UseSetting("Notifications:PayloadKey", Key(32, 13));
+            web.UseSetting("Notifications:RecipientSalt", Key(16, 14));
+            web.UseSetting("Protocol:RequireHttps", "false");
+            web.UseSetting("Valkey:Host", "127.0.0.1"); // nothing listens: the limits are counted in the process
+            web.UseSetting("Valkey:Port", "1");
+            web.UseSetting("Console:Enabled", "false");
+            web.UseSetting("AccountPortal:Enabled", "false");
+            if (services is not null)
+            {
+                web.ConfigureTestServices(services);
+            }
+        }));
+
+    private sealed class Running(WebApplicationFactory<Program> factory) : IDisposable
+    {
+        public WebApplicationFactory<Program> Factory { get; } = factory;
+
+        public void Dispose()
+        {
+            // The entry point's RunAsync and the factory both stop the host; a hosted service of the host may then be stopped after it was disposed.
+            try
+            {
+                Factory.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private sealed record Route(string Method, string Pattern);
+
+    private sealed record Answer(Route Route, HttpStatusCode Status, string Body)
+    {
+        public override string ToString() => $"{(int)Status} {Route.Method} {Route.Pattern} {Body[..Math.Min(Body.Length, 160)]}";
+    }
+
+    private static List<Route> Routes(WebApplicationFactory<Program> host) =>
+        [.. host.Services.GetServices<EndpointDataSource>().SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => new Route(m, "/" + e.RoutePattern.RawText!.Trim('/'))))
+            .Where(r => r.Pattern.StartsWith("/admin/", StringComparison.Ordinal) || r.Pattern.StartsWith("/account/", StringComparison.Ordinal))
+            .Distinct()];
+
+    [GeneratedRegex(@"\{(\w+)(:[^}]*)?\}")]
+    private static partial Regex Parameter();
+
+    /// <summary>
+    /// Routes that read their body before the caller's permission get a body they accept, or the sweep would not reach the permission check: a new such route fails the sweep until it is added here.
+    /// </summary>
+    private static string Body(Route route)
+    {
+        var id = Guid.CreateVersion7();
+        return route.Pattern switch
+        {
+            "/admin/v1/reserved-slugs" => "[]",
+            _ when route.Pattern.EndsWith("/assignment-policy", StringComparison.Ordinal) => """{"required":true}""",
+            _ when route.Pattern.Contains("/templates/", StringComparison.Ordinal) => """{"subject":"s","bodyHtml":"<p>b</p>"}""",
+            _ when route.Pattern.EndsWith("/members", StringComparison.Ordinal) => $$"""{"userId":"{{id}}","role":"member"}""",
+            _ when route.Pattern.Contains("/groups/{groupId", StringComparison.Ordinal) && route.Pattern.EndsWith("-assignments", StringComparison.Ordinal) => """{"ids":[]}""",
+            _ when route.Pattern.EndsWith("/role-assignments", StringComparison.Ordinal) => $$"""{"assignments":[{"subjectType":"user","subjectId":"{{id}}","roleId":"auditor","scopeType":"organization"}]}""",
+            _ => "{}",
+        };
+    }
+
+    /// <summary>Calls one route on the organization's host, with whatever a handler might insist on before it looks at the caller.</summary>
+    private static async Task<Answer> CallAsync(HttpClient client, Route route, string slug, Guid organizationId, string? token)
+    {
+        var path = Parameter().Replace(route.Pattern, m => m.Groups[1].Value == "organizationId" ? organizationId.ToString() : m.Groups[2].Value.Contains("guid", StringComparison.Ordinal) || m.Groups[1].Value.EndsWith("Id", StringComparison.Ordinal) ? Guid.CreateVersion7().ToString() : "sweep");
+        if (route.Method == "DELETE" && route.Pattern.EndsWith("/members", StringComparison.Ordinal))
+        {
+            path += $"?userId={Guid.CreateVersion7()}";
+        }
+
+        using var request = new HttpRequestMessage(new HttpMethod(route.Method), $"http://{slug}.auth.localhost{path}");
+        if (route.Method is "POST" or "PUT" or "PATCH")
+        {
+            request.Content = new StringContent(Body(route), Encoding.UTF8, route.Method == "PATCH" ? "application/merge-patch+json" : "application/json");
+        }
+
+        if (token is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.NewGuid().ToString());
+        using var response = await client.SendAsync(request);
+        return new Answer(route, response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<List<Answer>> SweepAsync(WebApplicationFactory<Program> host, Guid organizationId, string? token = null)
+    {
+        var client = host.CreateClient();
+        var routes = Routes(host);
+        Assert.True(routes.Count > 100, $"only {routes.Count} routes found");
+        var answers = new List<Answer>();
+        foreach (var route in routes)
+        {
+            answers.Add(await CallAsync(client, route, _slugA, organizationId, token));
+        }
+
+        output.WriteLine($"{answers.Count} routes");
+        foreach (var answer in answers)
+        {
+            output.WriteLine(answer.ToString());
+        }
+
+        return answers;
+    }
+
+    /// <summary>A real machine client of organization A with the <c>admin</c> scope and the given role (or none), and its access token from <c>/connect/token</c>.</summary>
+    private async Task<string> MachineTokenAsync(WebApplicationFactory<Program> host, string? role)
+    {
+        var owner = Guid.CreateVersion7();
+        await AssignAsync("user", owner, "organization-owner");
+
+        await using var scope = host.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(_orgA), _slugA, new Uri($"https://{_slugA}.auth.localhost/")));
+        // The host's request actor is internal to it: set it as its bearer middleware would.
+        var actor = scope.ServiceProvider.GetRequiredService<ICurrentActor>();
+        actor.GetType().GetProperty(nameof(ICurrentActor.Actor))!.SetValue(actor, new EventActor("user", owner));
+        var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateApplicationCommand("Sweep", "m2m", null, ["admin"], null, null, null));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
+        if (role is not null)
+        {
+            await AssignAsync("client", created.Value.Application.Id, role);
+        }
+
+        using var client = host.CreateClient();
+        using var response = await client.PostAsync(
+            $"http://{_slugA}.auth.localhost/connect/token",
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["client_id"] = created.Value.Application.ClientId, ["client_secret"] = created.Value.ClientSecret!, ["scope"] = "admin" }));
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, text);
+        return JsonDocument.Parse(text).RootElement.GetProperty("access_token").GetString()!;
+    }
+
+    private async Task AssignAsync(string subjectType, Guid subject, string role)
+    {
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) VALUES (@id, @o, @t, @s, @r, @s)", connection);
+        command.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("o", _orgA);
+        command.Parameters.AddWithValue("t", subjectType);
+        command.Parameters.AddWithValue("s", subject);
+        command.Parameters.AddWithValue("r", role);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>A machine client can never satisfy step-up, which would hide a missing permission check behind a 403: here it is satisfied.</summary>
+    private static void SteppedUpAlways(IServiceCollection services) => services.AddScoped<IStepUpVerifier, SteppedUp>();
+
+    private static void AssertNone(IEnumerable<Answer> wrong)
+    {
+        var list = wrong.ToList();
+        Assert.True(list.Count == 0, $"{list.Count} routes answered otherwise:\n" + string.Join('\n', list));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-004")]
+    public async Task No_admin_or_account_route_serves_a_caller_without_a_token()
+    {
+        using var host = Host();
+
+        var answers = await SweepAsync(host.Factory, _orgA);
+
+        AssertNone(answers.Where(a => a.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-002")]
+    public async Task No_admin_route_serves_a_caller_that_holds_no_role()
+    {
+        using var host = Host(SteppedUpAlways);
+
+        var answers = await SweepAsync(host.Factory, _orgA, await MachineTokenAsync(host.Factory, role: null));
+
+        // A caller may always ask what it holds: here nothing.
+        var own = Assert.Single(answers, a => a.Route.Pattern == "/admin/v1/me/capabilities");
+        Assert.Equal(HttpStatusCode.OK, own.Status);
+        Assert.Contains("\"roles\":[],\"permissions\":[]", own.Body, StringComparison.Ordinal);
+        AssertNone(answers.Where(a => a != own && a.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-RLM-004")]
+    [Trait("AS", "AS-RLM-14")]
+    public async Task An_organization_owner_reaches_neither_another_organization_nor_the_platform()
+    {
+        using var host = Host(SteppedUpAlways);
+
+        var answers = await SweepAsync(host.Factory, _orgB, await MachineTokenAsync(host.Factory, "organization-owner"));
+
+        var forbidden = answers.Where(a => a.Route.Pattern.Contains("{organizationId", StringComparison.Ordinal) || a.Route.Pattern.StartsWith("/admin/v1/platform/", StringComparison.Ordinal) || a.Route.Pattern.StartsWith("/admin/v1/reserved-slugs", StringComparison.Ordinal) || a.Route.Pattern is "/admin/v1/organizations" or "/admin/v1/organizations:import" or "/admin/v1/organizations:validate-hostname");
+        AssertNone(forbidden.Where(a => a.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)));
+    }
+}

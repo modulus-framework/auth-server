@@ -71,6 +71,7 @@
 | Microsoft.NET.Test.Sdk | Test host | MIT | Declared | 17.14.1 | locked 2026-11-20 |
 | coverlet.collector | Coverage | MIT | Declared | 6.0.4 | locked 2026-11-20 |
 | Microsoft.AspNetCore.TestHost | In-memory HTTP host for tests | MIT | Declared | 10.0.15 | locked 2026-11-21 |
+| Microsoft.AspNetCore.Mvc.Testing | Starts the real web host in memory, for the authorization sweep of its routes (tests only) | MIT | Declared | 10.0.15 | locked 2026-12-25 |
 | Microsoft.Extensions.Hosting | Worker host | MIT | Declared | 10.0.15 | locked 2026-11-20 |
 | Microsoft.Extensions.DependencyInjection(.Abstractions) | DI for building blocks and tests | MIT | Declared | 10.0.15 | locked 2026-11-21 |
 | .NET SDK 10.0.403 | Build | MIT | Per BRS | 10.0.403 | pinned in `global.json` |
