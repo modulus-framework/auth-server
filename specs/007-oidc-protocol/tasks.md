@@ -114,3 +114,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Fix (2026-12-19, FR-OID-007, AS-OID-04; G-27).** Refresh-token reuse ended the session and the reused family only. `EndSessionOnRefreshReuse` now also calls `ISessionTokenRevoker`, so the session's other families are revoked and their applications get a back-channel logout. Test in `AuthorizationCodeTests`.
 
 **Slice (2026-12-20): a token without `aud` is introspected by its own client only (AS-OID-25, owner decision).** `AuthorizeIntrospectingParty`; test through the real OpenIddict pipeline.
+
+**Slice (2026-12-25, AS-OID-13, first conformance run):** discovery names the standard scopes, claims and only the client authentication methods that work; `email_verified` is a boolean in the ID token; `ReturnErrorsToTheClient` sends authorization errors back to an accepted redirect address (RFC 6749 4.1.2.1); `RefuseRequestObjects` answers `request` and `request_uri`. Tests in `ProtocolTests` and `AuthorizationCodeTests`. AS-OID-13 is **not met** (G-49).

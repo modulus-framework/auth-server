@@ -10,6 +10,10 @@ What an application or API that uses Synvro has to know and cannot read from the
 - The export a person downloads in the Account Portal holds the person's own data. Its `activity` section is the person's sign-in and account events, **newest first, at most 1,000** (`AuditPersonalData`); for a very active account older events are not in it. Records hold ids only: no network address and no event data.
 - An export is built when it is downloaded and is available for 24 hours; a person may ask five a day (spec 004, FR-USR-009).
 
+## Errors from the authorization endpoint
+- Once the `client_id` and the exact registered `redirect_uri` are accepted, an error comes back to that address as `error`, `error_description`, `state` and `iss`. Handle it on your callback. `request` and `request_uri` are not supported (`request_not_supported`, `request_uri_not_supported`).
+- An unknown client, an unregistered `redirect_uri` or a rate limit is shown on the Synvro page and is never redirected.
+
 ## Access tokens and revocation
 - An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
 - A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).
