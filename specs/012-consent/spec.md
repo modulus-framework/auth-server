@@ -58,6 +58,12 @@ Clarified by the owner, 2026-12-03:
 - Until the scope catalogue (FR-APP-005) exists, the screen describes the built-in scopes (`openid`, `profile`, `email`, `offline_access`) with fixed English text and shows any other scope by name. **Localization stays open.**
 - `consentMode` is settable on an application (spec 008): `implicit` only for a first-party application; the default is `implicit` for first-party and `required` otherwise.
 
+**Decided 2026-12-25 under the owner's delegation (reversible):**
+- **Every refresh and code exchange asks whether the consent still stands** (live, and holding every scope of the grant), so an expired or revoked consent ends the grant even where no token was revoked. Keycloak also checks consent at refresh, as far as known; not re-checked. System clients are excepted.
+- The administrator's list shows live consents only, with the person's id. Revoking needs `consent.revoke` and no step-up (the contract asks none); it may be repeated while nothing newer replaced the consent.
+- The report is by application or by person, at most 1,000 lines, and taking it is audited (AS-CNS-05).
+- `consent.granted` and `consent.revoked` are queued with the change. **`consent.expired` is not published:** expiry is checked when used, and no job marks it.
+
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.
 

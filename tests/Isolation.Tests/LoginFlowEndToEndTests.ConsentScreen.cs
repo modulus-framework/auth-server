@@ -122,6 +122,33 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(string.Empty, await GrantedAsync(userId, app));
     }
 
+    [Theory]
+    [Trait("FR", "FR-CNS-002")]
+    [Trait("AS", "AS-CNS-04")]
+    [InlineData("UPDATE consent.user_consents SET expires_at = now() WHERE organization_id = @o AND user_id = @u")]
+    [InlineData("UPDATE consent.user_consents SET revoked_at = now() WHERE organization_id = @o AND user_id = @u")]
+    public async Task A_refresh_token_stops_working_with_the_consent_it_was_issued_under(string end)
+    {
+        var (browser, userId) = await NewConsentUserAsync();
+        var (clientId, _) = await CreateConsentAppAsync();
+        var (verifier, challenge) = Pkce();
+        var (html, returnUrl, _) = await ScreenAsync(browser, await browser.GetAsync(Url(clientId, challenge, ["openid", "offline_access"])));
+        var decided = await DecideAsync(browser, html, returnUrl, "allow", "openid", "offline_access");
+        var tokens = await ExchangeAsync(browser, await browser.GetAsync(decided.Headers.Location!.OriginalString), clientId, verifier);
+        Task<HttpResponseMessage> RefreshAsync(string token) =>
+            browser.TokenAsync(new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = token, ["client_id"] = clientId });
+        var first = await RefreshAsync(tokens.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var next = JsonDocument.Parse(await first.Content.ReadAsStringAsync()).RootElement.GetProperty("refresh_token").GetString()!;
+
+        // Ended in the store only: nothing revoked the tokens, as after an expiry.
+        await ScalarAsync($"WITH u AS ({end} RETURNING 1) SELECT count(*)::text FROM u", ("o", OrgA), ("u", userId));
+        var second = await RefreshAsync(next);
+
+        Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+        Assert.Contains("invalid_grant", await second.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("FR", "FR-CNS-002")]
     [Trait("AS", "AS-CNS-02")]

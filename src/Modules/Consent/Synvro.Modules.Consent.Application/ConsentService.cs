@@ -63,6 +63,13 @@ public sealed class AuthorizationConsentService(IConsentStore consents, IConsent
         return ask.Count > 0 ? new(ConsentOutcome.Ask, ask) : new(ConsentOutcome.Granted, request.RequestedScopes);
     }
 
+    public async Task<bool> StillGrantedAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        var live = await consents.FindLiveAsync(organizationId, userId, applicationId, time.GetUtcNow(), cancellationToken);
+        return live.Count > 0 && scopes.All(s => live.Contains(s, StringComparer.Ordinal));
+    }
+
     public async Task<IReadOnlyList<string>> ToAskAsync(ConsentRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Application;
 using Synvro.Modules.Applications.Contracts;
+using Synvro.Modules.Consent.Application;
 using Synvro.Modules.Audit.Application;
 using Synvro.Modules.Audit.Contracts;
 using Synvro.Modules.Authorization.Application.Roles;
@@ -170,6 +171,9 @@ public sealed class AuditTargetTests
 
         yield return Of(new ReplaceRetentionPolicyCommand([], false, null, 0), new RetentionPolicyDto([], false, null, 1), "organization", Current);
 
+        yield return Of(new RevokeConsentCommand(Id), new RevokedConsent(Other, Id), "user", Other);
+        yield return Of(new ConsentReportCommand(null), new ConsentReport(false, [], false, At), "organization", Current);
+
         // Keys and notifications
         yield return Of(new RotateKeysCommand("r"), Key("new-kid"), "key", "new-kid");
         yield return Of(new RevokeKeyCommand("old-kid", "r"), Key("old-kid"), "key", "old-kid");
@@ -205,7 +209,7 @@ public sealed class AuditTargetTests
     /// </summary>
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
-        "CreateOrganizationCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
+        "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
         "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",

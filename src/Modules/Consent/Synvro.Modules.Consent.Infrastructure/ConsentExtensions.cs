@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.Consent.Application;
 using Synvro.Modules.Consent.Contracts;
 
@@ -21,6 +23,10 @@ public static class ConsentExtensions
         services.AddScoped<ConsentService>();
         services.AddScoped<IAccountConsents>(sp => sp.GetRequiredService<ConsentService>());
         services.AddScoped<IConsentGrants>(sp => sp.GetRequiredService<ConsentService>());
+        services.AddScoped<IConsentAdminStore>(sp => new PostgresConsentAdminStore(sp.GetRequiredService<IDbSession>()));
+        services.AddScoped<ConsentAdminQueries>();
+        services.AddScoped<ICommandHandler<RevokeConsentCommand, RevokedConsent>, RevokeConsentHandler>();
+        services.AddScoped<ICommandHandler<ConsentReportCommand, ConsentReport>, ConsentReportHandler>();
         return services;
     }
 }

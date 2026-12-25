@@ -27,6 +27,12 @@ public interface IAuthorizationConsent
     /// <summary>The answer for this request, using up <paramref name="decision"/> when it belongs to it. Records the consent of an implicit application.</summary>
     Task<ConsentAnswer> EvaluateAsync(ConsentRequest request, string? decision, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether the person's consent to the application is still live and holds every one of <paramref name="scopes"/>. Asked at each exchange, so that an expired or revoked consent ends
+    /// the grant even where the tokens were not revoked. Not for system clients.
+    /// </summary>
+    Task<bool> StillGrantedAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, CancellationToken cancellationToken);
+
     /// <summary>The scopes the screen must offer for this request; empty when it has nothing to ask.</summary>
     Task<IReadOnlyList<string>> ToAskAsync(ConsentRequest request, CancellationToken cancellationToken);
 

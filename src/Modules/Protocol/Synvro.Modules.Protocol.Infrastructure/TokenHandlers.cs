@@ -182,6 +182,17 @@ public sealed class HandleTokenRequest(
                 return;
             }
 
+            // FR-CNS-002, FR-CNS-003 again at every exchange: a consent that expired or was revoked ends the grant, whether or not its tokens were revoked. The platform's own sign-in clients
+            // are never asked about.
+            if (context.Current is { } consenting && Guid.TryParse(source.GetClaim(Claims.Subject), out var consenter)
+                && handlerContext.Transaction.Properties.GetValueOrDefault(ValidateTokenRequest.UserClientProperty) is ProtocolApplication { MayActAsAdministrator: false, IsAccountPortal: false, ApplicationId: { } consented }
+                && services.GetService(typeof(Synvro.Modules.Consent.Contracts.IAuthorizationConsent)) is Synvro.Modules.Consent.Contracts.IAuthorizationConsent consent
+                && !await consent.StillGrantedAsync(consenting.OrganizationId.Value, consenter, consented, [.. source.GetScopes()], handlerContext.CancellationToken))
+            {
+                handlerContext.Reject(Errors.InvalidGrant, "The grant is invalid.");
+                return;
+            }
+
             // FR-ORG-005 again at every exchange: a rule or a membership that came after the sign-in ends the grant, and the next sign-in asks for the second factor.
             if (context.Current is { } signedIn && Guid.TryParse(source.GetClaim(Claims.Subject), out var person)
                 && !await UnitMfaGate.AllowsAsync(services, source.GetClaims(Claims.AuthenticationMethodReference), signedIn.OrganizationId.Value, person, handlerContext.CancellationToken))

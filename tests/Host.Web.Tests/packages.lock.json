@@ -520,6 +520,7 @@
           "Synvro.Modules.AuthFlows.Api": "[1.0.0, )",
           "Synvro.Modules.Authorization.Api": "[1.0.0, )",
           "Synvro.Modules.Authorization.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.Consent.Api": "[1.0.0, )",
           "Synvro.Modules.Consent.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Api": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Infrastructure": "[1.0.0, )",
@@ -727,10 +728,24 @@
           "Synvro.Modules.UnitsGroups.Contracts": "[1.0.0, )"
         }
       },
+      "synvro.modules.consent.api": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Web": "[1.0.0, )",
+          "Synvro.Modules.Applications.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Consent.Application": "[1.0.0, )",
+          "Synvro.Modules.Consent.Contracts": "[1.0.0, )",
+          "Synvro.Modules.Protocol.Contracts": "[1.0.0, )"
+        }
+      },
       "synvro.modules.consent.application": {
         "type": "Project",
         "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Consent.Contracts": "[1.0.0, )"
         }
       },

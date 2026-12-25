@@ -54,7 +54,9 @@
       "synvro.modules.consent.application": {
         "type": "Project",
         "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Domain": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Organizations": "[1.0.0, )",
           "Synvro.Modules.Consent.Contracts": "[1.0.0, )"
         }
       },

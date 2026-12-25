@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-25, consent (Linux):** administrators can list and revoke consents and take a report by application or person; every refresh now checks that the consent still stands, so an expired one no longer leaves working refresh tokens (spec 012 section 7). No Console screen; `consent.expired` and localization are open.
+
 **2026-12-25, audit retention (Linux):** an organization can set how long audit records and security events are kept (at least a year; kept forever otherwise) and put its own legal hold; the platform's hold also stops deletion (spec 015 section 9; migration audit 0012). Verification of a pruned chain still works. No Console screen or job metric yet.
 
 **2026-12-25, redaction sweep (Linux):** `compose-mfa-check.py` now searches the logs and the database for the secrets of its run (AS-AUD-08), and passed after two fixes: a new application's client secret was kept in plain text for replay (removed, also from stored rows), and OpenIddict logged request parameters including the PKCE verifier (log level now Warning).

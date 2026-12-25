@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Synvro.Modules.Consent.Application\Synvro.Modules.Consent.Application.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.Consent.Contracts\Synvro.Modules.Consent.Contracts.csproj" />
+    <ProjectReference Include="..\..\Applications\Synvro.Modules.Applications.Contracts\Synvro.Modules.Applications.Contracts.csproj" />
+    <ProjectReference Include="..\..\Protocol\Synvro.Modules.Protocol.Contracts\Synvro.Modules.Protocol.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Web\Synvro.BuildingBlocks.Web.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Application\Synvro.BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Synvro.BuildingBlocks.Domain\Synvro.BuildingBlocks.Domain.csproj" />
+  </ItemGroup>
+</Project>

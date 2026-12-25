@@ -101,6 +101,7 @@ public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelati
         }
 
         await OutboxAudit.AppendAsync(connection, transaction, organizationId, new AuditEntry("consent.grant", "user", userId, "application", applicationId), correlation?.Id, grantedAt, cancellationToken);
+        await ConsentEvents.AddAsync(new Session(connection, transaction), ConsentEventTypes.Granted, organizationId, userId, userId, applicationId, correlation?.Id, grantedAt, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -142,8 +143,14 @@ public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelati
         }
 
         await OutboxAudit.AppendAsync(connection, transaction, organizationId, new AuditEntry("consent.revoke", "user", userId, "application", applicationId), correlation?.Id, now, cancellationToken);
+        await ConsentEvents.AddAsync(new Session(connection, transaction), ConsentEventTypes.Revoked, organizationId, userId, userId, applicationId, correlation?.Id, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private sealed record Session(NpgsqlConnection Connection, NpgsqlTransaction Transaction) : IDbSession
+    {
+        public Guid TransactionId { get; } = Guid.CreateVersion7();
     }
 
     private static async Task SetOrganizationAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid organizationId, bool readOnly, CancellationToken cancellationToken)

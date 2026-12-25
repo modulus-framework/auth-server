@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.Bff;
 using Synvro.Modules.Audit.Api;
+using Synvro.Modules.Consent.Api;
 using Synvro.Modules.Audit.Infrastructure;
 using Synvro.Modules.Applications.Api;
 using Synvro.Modules.Applications.Domain;
@@ -222,6 +223,7 @@ app.MapFederationApi();
 app.MapAuthorizationApi();
 app.MapMfaAdminApi();
 app.MapAuditApi();
+app.MapConsentAdminApi();
 if (consoleEnabled)
 {
     app.MapSynvroBff();
