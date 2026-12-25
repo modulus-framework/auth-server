@@ -12,6 +12,14 @@ namespace Synvro.Modules.Sessions.Application;
 public sealed record OrganizationSignedOut(int Sessions, int TokenFamilies);
 
 /// <summary>
+/// Lets the running command write the second audit record, into another organization's trail: only the platform database role may (row-level security). Entering is itself audited.
+/// </summary>
+public interface IPlatformTrailAccess
+{
+    Task EnterAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// FR-SES-013, AS-SES-24: every person of the organization is signed out at once, for an incident. Step-up and a reason (kept out of the audit trail: it holds ids only). One audit
 /// record, not one for each session. Machine clients are not touched; people can sign in again.
 /// </summary>
@@ -86,7 +94,7 @@ public sealed class SignOutTenantTrail(ICurrentActor actor, IOrganizationExisten
 /// </summary>
 public sealed class SignOutTenantHandler(
     IPlatformCaller platform, IPlatformAdminRoleSource platformRoles, IOrganizationContextAccessor context, ICurrentActor actor, IOrganizationExistence organizations,
-    IOrganizationSessionSignOut sessions, ITenantTokenSignOut tokens)
+    IOrganizationSessionSignOut sessions, ITenantTokenSignOut tokens, IPlatformTrailAccess trail)
     : ICommandHandler<SignOutTenantCommand, OrganizationSignedOut>
 {
     public async Task<Result<OrganizationSignedOut>> HandleAsync(SignOutTenantCommand command, CancellationToken cancellationToken)
@@ -115,6 +123,9 @@ public sealed class SignOutTenantHandler(
 
         var ended = await sessions.SignOutAllAsync(command.TargetOrganizationId, cancellationToken);
         var families = await tokens.QueueSignOutAsync(command.TargetOrganizationId, cancellationToken);
+
+        // Last, so that nothing above runs with the platform role: the two records that follow include one in the tenant's trail.
+        await trail.EnterAsync(cancellationToken);
         return Result.Success(new OrganizationSignedOut(ended, families));
     }
 }

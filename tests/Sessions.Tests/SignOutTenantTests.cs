@@ -19,7 +19,7 @@ public class SignOutTenantTests
 
     private sealed record Context(OrganizationId OrganizationId, string Slug, Uri Issuer) : IOrganizationContext;
 
-    private sealed class World : IPlatformCaller, IPlatformAdminRoleSource, IOrganizationContextAccessor, ICurrentActor, IOrganizationExistence, IOrganizationSessionSignOut, ITenantTokenSignOut
+    private sealed class World : IPlatformCaller, IPlatformAdminRoleSource, IOrganizationContextAccessor, ICurrentActor, IOrganizationExistence, IOrganizationSessionSignOut, ITenantTokenSignOut, IPlatformTrailAccess
     {
         public bool OnPlatform { get; set; } = true;
 
@@ -55,7 +55,15 @@ public class SignOutTenantTests
             return Task.FromResult(2);
         }
 
-        public SignOutTenantHandler Handler() => new(this, this, this, this, this, this, this);
+        public int TrailEntries { get; private set; }
+
+        public Task EnterAsync(CancellationToken ct)
+        {
+            TrailEntries++;
+            return Task.CompletedTask;
+        }
+
+        public SignOutTenantHandler Handler() => new(this, this, this, this, this, this, this, this);
     }
 
     [Fact]
@@ -71,6 +79,7 @@ public class SignOutTenantTests
         Assert.Equal(new OrganizationSignedOut(3, 2), result.Value);
         Assert.Equal([Tenant], world.SignedOut);
         Assert.Equal([Tenant], world.Revoked);
+        Assert.Equal(1, world.TrailEntries);
     }
 
     [Theory]
@@ -89,6 +98,7 @@ public class SignOutTenantTests
         Assert.Equal("authz.denied", result.Error.Code);
         Assert.Empty(world.SignedOut);
         Assert.Empty(world.Revoked);
+        Assert.Equal(0, world.TrailEntries); // a refused caller never gets the platform role
     }
 
     [Theory]

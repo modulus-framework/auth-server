@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.BuildingBlocks.Application.Commands;
+using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.Modules.Sessions.Application;
 using Synvro.Modules.Sessions.Contracts;
 
@@ -26,9 +27,16 @@ public static class SessionsExtensions
         services.AddScoped<ICommandHandler<SignOutOrganizationCommand, OrganizationSignedOut>, SignOutOrganizationHandler>();
         services.AddScoped<ICommandHandler<SignOutTenantCommand, OrganizationSignedOut>, SignOutTenantHandler>();
         services.AddScoped<ISecondAuditTrail<SignOutTenantCommand>, SignOutTenantTrail>();
+        services.AddScoped<IPlatformTrailAccess, PlatformTrailAccess>();
         services.AddScoped<UserSessionQueries>();
         services.AddScoped<ICommandHandler<RevokeUserSessionCommand, RevokedUserSession>, RevokeUserSessionHandler>();
         services.AddScoped<ICommandHandler<RevokeAllUserSessionsCommand, RevokedUserSessions>, RevokeAllUserSessionsHandler>();
         return services;
     }
+}
+
+/// <summary>AS-SES-27: the audited entry into the platform scope for the tenant's copy of the sign-out record.</summary>
+public sealed class PlatformTrailAccess(PlatformScope scope) : IPlatformTrailAccess
+{
+    public Task EnterAsync(CancellationToken cancellationToken) => scope.EnterAsync("sign-out of another organization", cancellationToken);
 }
