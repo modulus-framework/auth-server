@@ -4,7 +4,7 @@
 
 ## Start here
 
-**Next step (2026-12-26, after the readiness report):** break-glass (FR-PLT-007, G-53). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
+**Next step (2026-12-26, after the readiness report):** the owner's choice on a device-lock lockout (G-53; break-glass, FR-PLT-007, is support access to user data and does not solve it). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 
