@@ -360,3 +360,8 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 - **Changed:** `PUT .../device-policy` accepts `approvalMode: existing-device` (the enum already listed it; it was refused with `device.approval_mode_unavailable`).
 - **Added to the document:** `createApprovalChallenge` with `ApprovalChallengeRequest` and `ApprovalChallenge`. This replaces the "Not in the OpenAPI document yet" note above; `approveFromMyDevice` matches what is built.
 - **Accepted by:** the owner, 2026-12-26 ("Fix and enable mode").
+
+## 2026-12-26: device readiness report described (FR-SES-011)
+
+- **Changed:** `DeviceReadiness.users` items are now `{userId, username, pendingRequest}` (they were open objects); `total` added, because `users` names at most 1000.
+- **Removed:** the `ETag` response header of `getDeviceReadiness`: the report is computed on each call and nothing sends `If-Match` to it. Nothing was built that sent it.

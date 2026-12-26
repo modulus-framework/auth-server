@@ -324,7 +324,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Users with no Approved device (monitor mode) */
+        /**
+         * Users with no Approved device (monitor mode)
+         * @description Active users with no Approved device, by username, at most 1000; `total` counts them all.
+         */
         get: operations["getDeviceReadiness"];
         put?: never;
         post?: never;
@@ -481,8 +484,12 @@ export interface components {
         };
         DeviceReadiness: {
             users: {
-                [key: string]: unknown;
+                /** Format: uuid */
+                userId: string;
+                username: string;
+                pendingRequest: boolean;
             }[];
+            total: number;
             /** Format: date-time */
             generatedAt: string;
         };
@@ -1391,7 +1398,6 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
-                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {

@@ -901,6 +901,7 @@ paths:
         - Device lock
       operationId: getDeviceReadiness
       summary: Users with no Approved device (monitor mode)
+      description: Active users with no Approved device, by username, at most 1000; `total` counts them all.
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
         - $ref: '#/components/parameters/CorrelationId'
@@ -915,9 +916,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeviceReadiness'
-          headers:
-            ETag:
-              $ref: '#/components/headers/ETag'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1235,12 +1233,26 @@ components:
           type: array
           items:
             type: object
-            additionalProperties: true
+            properties:
+              userId:
+                type: string
+                format: uuid
+              username:
+                type: string
+              pendingRequest:
+                type: boolean
+            required:
+              - userId
+              - username
+              - pendingRequest
+        total:
+          type: integer
         generatedAt:
           type: string
           format: date-time
       required:
         - users
+        - total
         - generatedAt
     ApprovalChallengeRequest:
       type: object
