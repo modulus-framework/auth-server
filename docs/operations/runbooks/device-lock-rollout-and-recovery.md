@@ -1,6 +1,6 @@
 # Runbook: Device lock rollout and lockout recovery
 
-> **Partly built (2026-12-26).** Organization-wide device lock works: registration, approval by an administrator, an enrollment code or (with `approvalMode: existing-device`) another approved device of the person, `off`/`monitor`/`enforce`. **Not built:** lower-scope policies, the readiness report, break-glass through the API, notices, and Console screens (every step below is an admin API call). Read section C before you enforce.
+> **Partly built (2026-12-26).** Organization-wide device lock works: registration, approval by an administrator, an enrollment code or (with `approvalMode: existing-device`) another approved device of the person, `off`/`monitor`/`enforce`. A waiting request is mailed to the person and to the security administrators, or the owners when nobody holds that role. **Not built:** lower-scope policies, the readiness report, break-glass through the API, and Console screens (every step below is an admin API call). Read section C before you enforce.
 
 - **Trigger:** an administrator plans to switch device lock to `enforce`; or people cannot sign in with `device_not_authorized`; or a device is lost or stolen.
 - **Roles:** organization owner, organization administrator or security administrator (policy); they and unit administrators (approvals). A database operator for section C.
