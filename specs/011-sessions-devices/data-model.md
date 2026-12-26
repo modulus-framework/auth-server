@@ -104,6 +104,22 @@ Device-lock policy by scope (strictest applicable wins; never loosened below the
 
 **Indexes and constraints:** unique `(organization_id, scope_type, scope_id)`.
 
+As built (migration `0008`): no `id` column (the unique key above identifies a row), plus `reason` text NULL, `row_version` integer (the ETag) and `updated_at`. Only the `organization` scope is written.
+
+### `sessions.device_sign_ins`
+A completed authentication waiting for its device step (5 minutes; deleted when the session is made).
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `id` | uuid | PK | ID |
+| `organization_id` | uuid | NOT NULL | ID |
+| `user_id` | uuid | NOT NULL | ID |
+| `secret_hash` | bytea | NOT NULL (of the cookie's secret) | SECRET |
+| `nonce_hash` | bytea | NULL (the pending challenge; cleared when answered) | SECRET |
+| `challenged_at` | timestamptz | NULL (a signature is accepted for 60 s) | OPS |
+| `amr` | text[] | NOT NULL | OPS |
+| `expires_at` | timestamptz | NOT NULL | OPS |
+
 ### `sessions.device_enrollment_codes`
 Single-use enrollment codes (24 h).
 
@@ -129,4 +145,6 @@ Single-use challenges (60 s); PostgreSQL authoritative.
 | `consumed_at` | timestamptz | NULL | OPS |
 
 **Indexes and constraints:** `(expires_at)` for the purge job.
+
+As built (migration `0007`): used for enrollment proofs only, bound to `user_id` with a `purpose`; a challenge is deleted when answered (no `consumed_at`), and a person's expired ones when they ask for a new one (no purge job). `sessions.sessions` has `device_id` (migration `0008`).
 

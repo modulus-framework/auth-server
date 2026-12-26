@@ -1,6 +1,6 @@
 # Notes for integrators
 
-What an application or API that uses Synvro has to know and cannot read from the OpenAPI files alone. Only facts that are built and checked are listed, each with where it comes from. Gap G-46 asked for the first two. Last updated 2026-12-21.
+What an application or API that uses Synvro has to know and cannot read from the OpenAPI files alone. Only facts that are built and checked are listed, each with where it comes from. Gap G-46 asked for the first two. Last updated 2026-12-26.
 
 ## When a person's account is deleted
 - **An application that registered a back-channel logout address** is told when a person's live session ends because the account was deleted: the web host signs a logout token and sends it, once, within a run or two of the Worker (spec 004 AS-USR-54). Deletion does not wait for it.
@@ -28,6 +28,12 @@ What an application or API that uses Synvro has to know and cannot read from the
 - **The person's unit requires two-step verification** (FR-ORG-005): a session without a second step is sent to sign in again (`login_required` with `prompt=none`), and a refresh token from such a session gets `invalid_grant`.
 
 Treat `invalid_grant` on a refresh as "sign in again", not as an error to retry. Access tokens already issued stay valid until they expire.
+
+## Device lock
+
+- An organization may require an approved device (spec 011). Your application sees nothing new at sign-in: the check is on Synvro's own pages, before the authorization code is issued. With `prompt=none`, a person whose session is on no approved device gets `login_required`.
+- A refresh token can stop working at any moment: when the organization starts enforcing, or the person's device is suspended or revoked. You get `invalid_grant`; send the person to sign in again.
+- Access tokens already issued stay valid until they expire (10 minutes). Device lock applies to people, not to `client_credentials`.
 
 ## Browser applications and CORS
 A single-page application on its own origin can call the issuer with script when an **active application of the organization lists that origin** (`PUT .../applications/{appId}/origins`, or `allowedOrigins` at registration). The origin is exactly `scheme://host[:port]` in lower case: https (http only for localhost), no path, no wildcard, no default port. It is allowed for **discovery, keys, `/connect/token`, `/connect/userinfo` and `/connect/revoke`** only; not for introspection, authorization, logout or the admin API. The answer names your origin (never `*`), allows no cookies (`Access-Control-Allow-Credentials` is never sent), takes only `Authorization` and `Content-Type` as request headers, and is cached by the browser for 10 minutes. Because a preflight carries no client id, **every active application of the organization shares the list**: an origin registered for one application may call the endpoints on behalf of any other (the client still has to authenticate or hold a valid code and verifier). Remove an origin and it stops working at the next request.

@@ -22,6 +22,8 @@
 - `IDeviceEnrollment.Request(organization, user, publicKey, label, proofOfPossession)` → `Pending` registration.
 - 009 calls the gate as a pipeline step after primary credentials and MFA (FR-AUT-009); 007 re-checks the bound `device_id` at refresh, introspection and userinfo (FR-OID-007).
 
+As built (2026-12-26, in `Synvro.Modules.Sessions.Contracts`): `IDeviceGate` is `BeginAsync` (after primary credentials and MFA; a token when policy asks for the step), `PageAsync` (fresh challenges) and `AnswerAsync` (the verdict), with organization scope only, so it takes no application. `IDeviceEnrollment` is `ChallengeAsync` and `RequestAsync`. Module 007 does not call a device contract: the session check of module 011 applies policy and device state.
+
 ## Read/registration contracts consumed by 007 (007 depends on 011, never the reverse)
 
 - `ISessionReader` (is session active, idle/absolute expiry)

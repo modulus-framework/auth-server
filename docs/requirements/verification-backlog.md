@@ -4,7 +4,7 @@ What has been built but **not verified**. Check these first at the start of a se
 
 Older "Not run" notes in `implementation-status.md` and `tasks.md` are history. Those covered by the runs of 2026-12-20 on `75fbd6d` (all .NET and web tests, type checks, backup scripts, `promtool`, gitleaks, Spectral, and every Compose step of CI except the production one) are closed; what is still open is listed below.
 
-Last updated **2026-12-20** (code at `8c08e79`).
+Last updated **2026-12-26**.
 
 ## 1. Can be run on the development machine
 
@@ -24,6 +24,9 @@ Last updated **2026-12-20** (code at `8c08e79`).
 | [x] | **Done 2026-12-22 on `47d6d37` (Linux, Podman, `COMPOSE="podman compose"`): `compose-smoke.sh` passes** (all components up, migrations including `0012_allowed_origins` applied, setup token delivered by file and in no log). Its first run failed with 503 `setup.admin_sign_in_unconfigured` only because the local `.env` of 2026-11-25 lacked `ADMIN_SIGN_IN_REDIRECT_URI`; a fresh copy of `.env.example` fixed it. `compose-console-check.py --browser` also passes on `47d6d37` (Podman, Chromium; owner and tenant owner sign-in, MFA, screens), and with steps added after it (commit below) the browser types an origin into the "Allowed origins" box, saves it, and preflights of the listed origin get 204 with that origin and no credentials header while an unlisted origin gets none, on the real token endpoint. The preflights are sent by Playwright's request context, not by a page script of another origin, so the browser's own CORS enforcement is not exercised. `compose-tenant-check.sh`, `compose-introspection-check.py`, `compose-mfa-check.py`, `compose-registration-check.py`, `compose-mail-check.sh`, `compose-invitation-check.sh`, `compose-owner-recovery-check.py`, `compose-platform-key-check.py`, `compose-erasure-check.py` (so the erasure of `apps.allowed_origins` works on a real database) and `compose-rotation-check.py` also pass on `aa44314` (Podman). `compose-rollback-rehearsal.py` (A1 to A3, `PREVIOUS=b2fea05`, so migration `applications/0012_allowed_origins` is the one in between) passes on `0e5a0c1`: the upgrade applies `0012`, and the previous images started again over the migrated database pass every check (sign-in with the authenticator, machine token, session touch, key list and rotation, audit verify), no errors in either log; rollback to healthy took 6 s, upgrade 17 s. The script's A3 proof of previous code was event 110, valid only for a release older than the retention job; it now also accepts the image ids of A1. **Still not run:** the other Compose checks (restore, proxy, production, multi-instance, runbook, the other rehearsals (A4 to A7, failover), quota, alert), CI | `COMPOSE="podman compose" bash scripts/compose-smoke.sh`; then the other scripts listed in CLAUDE.md |
 | [x] | **Done 2026-12-23 on `15ff08e` (Linux, rootless Podman):** smoke, tenant, invitation, mail, mfa, registration, password, account, rotation, console (also behind HAProxy, behind Nginx and on three instances), console `--browser`, units, introspection, platform-key, owner-recovery, erasure, proxy (HAProxy, Nginx), multi-instance, restore, runbook and alert pass; account web tests (41) and type check pass. **Found:** the console check still assigned `unit-admin` across the organization, refused since `ea9f753`; the check was fixed (CI would have failed). **Not run:** `compose-production-check.py` (the session blocks production Podman operations unless the owner asks), the rehearsals, CI | the commands in `CLAUDE.md` |
 | [x] | **Done 2026-12-23 on `15ff08e`:** `compose-units-check.py` now signs in a person with a password only, and after the rule their refresh is `invalid_grant`, `prompt=none` is `login_required` and the password asks for an authenticator | `scripts/compose-units-check.py` |
+| [x] | **Done 2026-12-26 (Linux, rootless Podman, Chromium, commit `ebd23a4`):** device lock end to end: register, approve, `enforce`, silent sign-in of an approved browser, a new one waits, a suspended one is refused (AS-SES-08, 09, 12, 13) | `scripts/compose-device-check.py` |
+| [ ] | The runbook's statement that returns a locked-out organization to `monitor`, run on the stack as the database role an operator would use (device-lock runbook, section C) | by hand or in `compose-runbook-check.py` |
+| [ ] | The device page in Firefox and Safari (only Chromium was run), and with axe | extend `web/e2e/device.e2e.mjs` |
 
 ## 2. Needs GitHub
 
@@ -31,6 +34,7 @@ Last updated **2026-12-20** (code at `8c08e79`).
 |---|---|---|
 | [x] | **Done 2026-12-21: the owner reported the CI run green after the push of `457ebf8`. Reported, not read from the run: the job list, its duration and whether every step ran (the OpenAPI step needs a pull request) are not recorded here.** A **green CI run**. None had been seen; the repository is private and `gh` is not installed | push, then read the run or paste the failing job's log |
 | [ ] | The OpenAPI breaking-change step on a pull request | open a pull request |
+| [ ] | The CI step `Device lock in Chromium`, added 2026-12-26, on GitHub | push, then read the run |
 
 ## 3. Needs a real server, store or operator
 
