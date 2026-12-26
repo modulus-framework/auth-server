@@ -1,11 +1,12 @@
-// FR-ACC-001 shell: the session from /account/bff/user, section navigation. Only the password section has an API so far;
-// the others say they are not available yet and are added with their APIs (spec 018 proposal, section 2).
+// FR-ACC-001 shell: the session from /account/bff/user, section navigation. Each section of accountSections has its screen
+// (spec 018 proposal, section 2).
 import { createTranslator, getCatalog } from "@synvro/shared/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { ConsentsScreen } from "./ConsentsScreen.js";
 import { DataExportScreen } from "./DataExportScreen.js";
 import { DeletionScreen } from "./DeletionScreen.js";
+import { DevicesScreen } from "./DevicesScreen.js";
 import { LoginHistoryScreen } from "./LoginHistoryScreen.js";
 import { MfaScreen } from "./MfaScreen.js";
 import { ProfileScreen } from "./ProfileScreen.js";
@@ -93,14 +94,14 @@ export function App(): ReactNode {
           <MfaScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "sessions" ? (
           <SessionsScreen getCsrfToken={session.getCsrfToken} />
+        ) : active === "devices" ? (
+          <DevicesScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "linked-accounts" ? (
           <LinkedAccountsScreen getCsrfToken={session.getCsrfToken} />
         ) : active === "data-export" ? (
           <DataExportScreen getCsrfToken={session.getCsrfToken} />
-        ) : active === "account-deletion" ? (
-          <DeletionScreen getCsrfToken={session.getCsrfToken} />
         ) : (
-          <p>{t("account.sectionUnavailable")}</p>
+          <DeletionScreen getCsrfToken={session.getCsrfToken} />
         )}
       </main>
     </ErrorBoundary>

@@ -36,12 +36,12 @@ describe("Account shell [FR=FR-ACC-001]", () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe("/account/bff/user");
   });
 
-  it("says that a section without an API is not available yet", async () => {
+  it("shows the devices screen for its section", async () => {
     fakeLocation("#devices");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture()), { status: 200 })));
     render(<App />);
     await screen.findByRole("navigation");
-    expect(screen.getByText(/not available yet/i)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Your devices" })).toBeTruthy();
   });
 
   it("redirects to the BFF's sign-in, returning to where it was, when unauthenticated", async () => {

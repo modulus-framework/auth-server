@@ -106,6 +106,8 @@ jobs:
         run: python3 scripts/compose-console-check.py --browser
       - name: Device lock in Chromium
         run: python3 scripts/compose-device-check.py
+      - name: Approval from another device, in the Account Portal
+        run: python3 scripts/compose-account-device-check.py
       - name: A gone or silent web instance behind the proxy
         run: |
           for proxy in haproxy nginx; do
