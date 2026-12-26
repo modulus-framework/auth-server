@@ -103,7 +103,8 @@ def scenario(base, port):
     psql("postgres", "select pg_reload_conf()")
     psql("postgres", "create table failover_writes(n bigint primary key, at timestamptz not null default clock_timestamp())")
     rr.compose_in(rr.ROOT, "up", "-d", "--no-deps", "postgres-standby")
-    rr.wait("the standby to stream", lambda: psql("postgres", f"select state from pg_stat_replication where application_name='{NAME}'") == "streaming", 120)
+    # The base backup waits for the primary's checkpoint, which took over two minutes on a slow disk (Docker Desktop on Windows): 120 s was not enough there.
+    rr.wait("the standby to stream", lambda: psql("postgres", f"select state from pg_stat_replication where application_name='{NAME}'") == "streaming", 420)
     if SYNC:
         psql("postgres", f"alter system set synchronous_standby_names = '{NAME}'")
         psql("postgres", "alter system set synchronous_commit = 'remote_apply'")
