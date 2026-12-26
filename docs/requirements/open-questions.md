@@ -11,6 +11,25 @@ The owner asked the assistant to decide these. Reverse any you disagree with.
 | 011 approval from an existing device | A new challenge call for the approving browser; the signed message names the device being approved; administrators keep approval in every mode; the person is not mailed about a waiting device. Spec 011 section 9. Not built yet. |
 | Production PostgreSQL replication | **Production should run one synchronous standby** (`synchronous_commit = remote_apply`): an acknowledged change is on the standby, so a failover loses no acknowledged write (rehearsal B). Writes block while the standby is down; the runbook must say how to switch to asynchronous, as an audited operator act. Asynchronous is not the production default, because under partition it lost acknowledged writes and left a second writer (B8). The shipped production compose has no standby yet: that is the work this decision creates (see `implementation-status.md`). Also: the old primary must be stopped before a promotion; nothing fences it. |
 
+## Baseline decision record (2026-12-26, review of the delegated decisions)
+
+Recommended by a reviewer and recorded as the implementation baseline. Items marked **built** are in the code; the rest are decisions for the work that follows.
+
+| Area | Decision |
+|---|---|
+| Existing-device challenge | Keep: `POST /account/v1/devices/challenges`, 60 s, single use, atomically consumed. Bound to the account, the approving device, the target device and the action; verified against the approving device's registered key. Not built. |
+| Same-person approval | Keep: the approver must be an approved device of the same person, and never the target. Not built. |
+| Administrator approval | Keep as the recovery path, with fresh authentication, `device.approve` and an audit record. **Built:** an administrator may not approve a device of their own (`device.self_approval`). |
+| Enrollment codes | Keep in every mode: single use, scoped to the person, 24 h, hashed, audited. **Built.** |
+| Email notices for devices | Not built yet. |
+| Synchronous standby | Keep as the production default (`remote_apply`). Needs your approval before the deployment changes. |
+| Audited asynchronous switch | Keep, with conditions: an authorized operator switches during an outage; the reason, time, identity and incident reference are recorded; the system reports that acknowledged writes may be lost; returning to synchronous requires the standby to have caught up. Not built. |
+| Old-primary fencing | Mandatory before any promotion: positively disable its writes. Until reliable fencing exists, promotion is manual, never automatic. Not built. |
+| Five-minute device approval window | Keep: pending state held server-side, no session until approval, pending sign-in expires after 5 minutes. Built, except that the pending state is cookie-based (the reviewer's "pending response" wording is not literal; the effect is the same). |
+| Monitor mode, unknown browsers | Keep with restrictions: the browser may continue, its session is marked untrusted and the event is recorded; it is not an approved device; sensitive operations should be restricted while monitor mode is active. Marking and restriction not built. |
+| Six local commits | Push after preflight checks, to a feature branch rather than a protected branch. Awaiting the owner's go-ahead. |
+| Next implementation | Existing-device approval. Standby deployment waits for approval. |
+
 ## Owner decisions required
 
 | # | Decision | Recommendation | Needed by |

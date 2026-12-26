@@ -145,6 +145,9 @@ internal static class DeviceErrors
 
     public static Error Proof => Error.Validation("device.proof_invalid", "The device did not prove possession of its key.");
 
+    /// <summary>An administrator may not approve a device of their own: another administrator must (decided 2026-12-26).</summary>
+    public static Error SelfApproval => Error.Forbidden("device.self_approval", "An administrator cannot approve their own device. Another administrator must approve it.");
+
     public static Error EnrollmentCode => Error.Validation("device.enrollment_code_invalid", "The enrollment code is wrong, already used or expired. Ask your administrator for a new one.");
 
     public static Error EnrollmentCodeRequired => Error.Validation("device.enrollment_code_required", "This organization approves devices with an enrollment code. Ask your administrator for one.");
@@ -370,6 +373,11 @@ public sealed class DecideDeviceHandler(
             DeviceDecision.Reinstate => ([DeviceStates.Suspended], DeviceStates.Approved, "device.reinstated"),
             _ => ([DeviceStates.Approved, DeviceStates.Suspended], DeviceStates.Revoked, "device.revoked"),
         };
+        if (decision == DeviceDecision.Approve && actor.Actor.Id == user)
+        {
+            return Result.Failure<DeviceDecided>(DeviceErrors.SelfApproval);
+        }
+
         var state = found.StateAt(now);
         if (state != to)
         {

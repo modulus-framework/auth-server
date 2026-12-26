@@ -325,6 +325,30 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     }
 
     [Fact]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-13")]
+    public async Task An_administrator_cannot_approve_a_device_of_their_own_but_another_administrator_can()
+    {
+        Guid organization = Guid.CreateVersion7(), admin = Guid.CreateVersion7();
+        using var key = new Key();
+        var id = await EnrolledAsync(organization, admin, key);
+
+        await using (var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization)))
+        {
+            await uow.BeginAsync(default);
+            var self = new DecideDeviceHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Acting("user", admin), new PostgresEventOutbox(uow), new Correlation(), _clock, new NoTokens());
+            var refused = await self.DecideAsync(admin, id, DeviceDecision.Approve, default);
+            Assert.Equal("device.self_approval", refused.Error.Code);
+            await uow.RollbackAsync(default);
+        }
+
+        Assert.Equal("Pending", await StateAsync(organization, admin, id));
+        Assert.True((await DecideAsync(organization, admin, id, DeviceDecision.Reject)).IsSuccess, "a person may still turn down their own request");
+        var other = await EnrolledAsync(organization, admin, new Key());
+        Assert.True((await DecideAsync(organization, admin, other, DeviceDecision.Approve)).IsSuccess, "another administrator's decision is not a self-approval");
+    }
+
+    [Fact]
     [Trait("FR", "FR-SES-010")]
     public async Task A_person_revokes_their_own_device_only_and_another_organization_sees_none()
     {
