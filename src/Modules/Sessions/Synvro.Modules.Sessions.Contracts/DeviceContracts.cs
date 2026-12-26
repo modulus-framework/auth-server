@@ -8,6 +8,7 @@ public enum DeviceProofPurpose
 {
     Enroll,
     SignIn,
+    Approve,
 }
 
 /// <summary>Enrolling a device, consumed by module 009 once a person has fully authenticated (FR-SES-005, FR-SES-009).</summary>
@@ -26,6 +27,18 @@ public interface IAccountDevices
 
     /// <summary>A pending request is withdrawn, an approved or suspended device revoked. The value is the sessions that ended with it; null when there is nothing of theirs to remove.</summary>
     Task<IReadOnlyList<Guid>?> RevokeOwnAsync(Guid organization, Guid user, Guid device, CancellationToken cancellationToken);
+}
+
+/// <summary>Approving a Pending device from an Approved device of the same person (FR-SES-009): the approver's id, the challenge and the signature by the approver's key.</summary>
+public sealed record DeviceApproval(Guid ApproverDeviceId, Guid ChallengeId, string Signature);
+
+/// <summary>Approval from an existing device. The person's approved device signs; the target must be Pending and never the approver.</summary>
+public interface IDeviceApprovals
+{
+    /// <summary>A challenge for the approving device to sign, bound to this person, the approver and the target. 60 seconds, single use.</summary>
+    Task<Result<DeviceChallenge>> ApprovalChallengeAsync(Guid organization, Guid user, Guid approver, Guid target, CancellationToken cancellationToken);
+
+    Task<Result<DeviceDto>> ApproveAsync(Guid organization, Guid user, string issuer, Guid target, DeviceApproval approval, CancellationToken cancellationToken);
 }
 
 /// <summary>A device's public key as a JWK: <c>EC</c> on <c>P-256</c>, coordinates base64url.</summary>

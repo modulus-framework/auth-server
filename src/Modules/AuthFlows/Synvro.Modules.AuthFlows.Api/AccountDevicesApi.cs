@@ -17,6 +17,44 @@ internal static class AccountDevicesApi
     {
         endpoints.MapGet("/account/v1/devices", (Delegate)List).ExcludeFromDescription();
         endpoints.MapDelete("/account/v1/devices/{deviceId}", (Delegate)Remove).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/devices/challenges", (Delegate)Challenge).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/devices/{deviceId}:approve", (Delegate)Approve).ExcludeFromDescription();
+    }
+
+    /// <summary>Body of <c>createApprovalChallenge</c>: the device to approve and the approved device that will sign.</summary>
+    internal sealed record ApprovalChallengeRequest(Guid DeviceId, Guid ApproverDeviceId);
+
+    /// <summary>Body of <c>approveFromMyDevice</c> (<c>ApproveWithProof</c>).</summary>
+    internal sealed record ApproveWithProofRequest(Guid ApproverDeviceId, Guid ChallengeId, string Signature);
+
+    private static async Task<IResult> Challenge(HttpContext http, IOrganizationContextAccessor organization, ApprovalChallengeRequest body)
+    {
+        if (Caller(http, organization) is not var (caller, org))
+        {
+            return NoCaller();
+        }
+
+        var result = await http.RequestServices.GetRequiredService<IDeviceApprovals>().ApprovalChallengeAsync(org, caller.UserId, body.ApproverDeviceId, body.DeviceId, http.RequestAborted);
+        return result.IsFailure
+            ? ProblemResults.From(result.Error)
+            : Results.Ok(new { challengeId = result.Value.Id, nonce = result.Value.Nonce, expiresAt = result.Value.ExpiresAt });
+    }
+
+    private static async Task<IResult> Approve(HttpContext http, IOrganizationContextAccessor organization, string deviceId, ApproveWithProofRequest body)
+    {
+        if (Caller(http, organization) is not var (caller, org) || organization.Current is not { } current)
+        {
+            return NoCaller();
+        }
+
+        if (!Guid.TryParse(deviceId, out var target))
+        {
+            return ProblemResults.From(Error.NotFound("device.not_found", "No such device."));
+        }
+
+        var result = await http.RequestServices.GetRequiredService<IDeviceApprovals>().ApproveAsync(
+            org, caller.UserId, current.Issuer.AbsoluteUri, target, new DeviceApproval(body.ApproverDeviceId, body.ChallengeId, body.Signature), http.RequestAborted);
+        return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
     }
 
     private static (AccountCaller Caller, Guid Organization)? Caller(HttpContext http, IOrganizationContextAccessor organization) =>

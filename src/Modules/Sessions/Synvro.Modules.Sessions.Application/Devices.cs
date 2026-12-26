@@ -55,6 +55,10 @@ public static class DeviceProofs
         return Encode(SHA256.HashData(Encoding.UTF8.GetBytes($$"""{"crv":"{{key.Crv}}","kty":"{{key.Kty}}","x":"{{key.X}}","y":"{{key.Y}}"}""")));
     }
 
+    /// <summary>What the approving device signs: the purpose, the issuer, the person, the challenge and its nonce, and the device being approved (ADR-019).</summary>
+    public static string ApprovalMessage(string issuer, Guid userId, Guid challengeId, string nonce, Guid targetDeviceId) =>
+        $"synvro-device-proof-v1\napprove\n{issuer}\n{userId}\n{challengeId}\n{nonce}\n{targetDeviceId}";
+
     public static string Encode(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static byte[]? Decode(string? value)
@@ -83,6 +87,12 @@ public sealed record DeviceRecord(
 /// <summary>The device registry of an organization, inside the current unit of work.</summary>
 public interface IDeviceStore
 {
+    /// <summary>Stores a challenge for approval by <paramref name="approver"/> of <paramref name="target"/>, with its nonce, which the signature covers.</summary>
+    Task AddApprovalChallengeAsync(Guid organization, Guid id, Guid user, Guid approver, Guid target, string nonce, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
+
+    /// <summary>Removes the approval challenge when it names this person, approver and target and is in time, and returns its nonce. At most one caller gets it.</summary>
+    Task<string?> TakeApprovalChallengeAsync(Guid organization, Guid user, Guid id, Guid approver, Guid target, DateTimeOffset now, CancellationToken cancellationToken);
+
     Task AddChallengeAsync(Guid organization, Guid user, DeviceProofPurpose purpose, Guid id, byte[] nonceHash, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
 
     /// <summary>Removes the challenge and answers whether it was this person's, for this purpose, with this nonce and in time. At most one caller gets true.</summary>
@@ -148,6 +158,8 @@ internal static class DeviceErrors
     /// <summary>An administrator may not approve a device of their own: another administrator must (decided 2026-12-26).</summary>
     public static Error SelfApproval => Error.Forbidden("device.self_approval", "An administrator cannot approve their own device. Another administrator must approve it.");
 
+    public static Error ApproverInvalid => Error.Forbidden("device.approver_invalid", "Only an approved device of the same person, other than the one being approved, can approve it.");
+
     public static Error EnrollmentCode => Error.Validation("device.enrollment_code_invalid", "The enrollment code is wrong, already used or expired. Ask your administrator for a new one.");
 
     public static Error EnrollmentCodeRequired => Error.Validation("device.enrollment_code_required", "This organization approves devices with an enrollment code. Ask your administrator for one.");
@@ -155,7 +167,7 @@ internal static class DeviceErrors
 
 /// <summary>Enrolling a device and a person's own devices (FR-SES-005, FR-SES-010). Each call is its own unit of work.</summary>
 public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork, IAuditWriter audit, IEventOutbox outbox, ICorrelationContext correlation, IClock clock)
-    : IDeviceEnrollment, IAccountDevices
+    : IDeviceEnrollment, IAccountDevices, IDeviceApprovals
 {
     public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(72);
 
@@ -226,6 +238,80 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
         await RecordAsync(organization, user, "device.enrollment_request", "device.enrollment_requested", device.Id, now, cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
         return Result.Success(device.Id);
+    }
+
+    public async Task<Result<DeviceChallenge>> ApprovalChallengeAsync(Guid organization, Guid user, Guid approver, Guid target, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        await unitOfWork.BeginAsync(cancellationToken);
+        await store.LockPersonAsync(organization, user, cancellationToken);
+        var devices = await store.ListAsync(organization, user, cancellationToken);
+        if (devices.FirstOrDefault(d => d.Id == target) is not { } targetDevice)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceChallenge>(DeviceErrors.NoSuchDevice);
+        }
+
+        // Only an Approved device of this person, and never the target itself, may ask for or give an approval.
+        if (approver == target || devices.FirstOrDefault(d => d.Id == approver) is not { } approverDevice || approverDevice.StateAt(now) != DeviceStates.Approved)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceChallenge>(DeviceErrors.ApproverInvalid);
+        }
+
+        if (targetDevice.StateAt(now) != DeviceStates.Pending)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceChallenge>(Error.Conflict("device.state_invalid", $"The device is {targetDevice.StateAt(now)}."));
+        }
+
+        var challenge = new DeviceChallenge(Guid.CreateVersion7(), DeviceProofs.Encode(RandomNumberGenerator.GetBytes(32)), now + ChallengeLifetime);
+        await store.AddApprovalChallengeAsync(organization, challenge.Id, user, approver, target, challenge.Nonce, now, challenge.ExpiresAt, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return Result.Success(challenge);
+    }
+
+    public async Task<Result<DeviceDto>> ApproveAsync(Guid organization, Guid user, string issuer, Guid target, DeviceApproval approval, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        var now = clock.UtcNow;
+
+        // The challenge is spent whatever comes of the rest, so that it cannot be tried twice.
+        await unitOfWork.BeginAsync(cancellationToken);
+        var nonce = await store.TakeApprovalChallengeAsync(organization, user, approval.ChallengeId, approval.ApproverDeviceId, target, now, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        if (nonce is null)
+        {
+            return Result.Failure<DeviceDto>(DeviceErrors.Proof);
+        }
+
+        await unitOfWork.BeginAsync(cancellationToken);
+        await store.LockPersonAsync(organization, user, cancellationToken);
+        var devices = await store.ListAsync(organization, user, cancellationToken);
+        var targetDevice = devices.FirstOrDefault(d => d.Id == target);
+        var approverDevice = devices.FirstOrDefault(d => d.Id == approval.ApproverDeviceId);
+        if (targetDevice is null || approverDevice is null || approverDevice.StateAt(now) != DeviceStates.Approved || approval.ApproverDeviceId == target)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceDto>(DeviceErrors.ApproverInvalid);
+        }
+
+        if (!DeviceProofs.Verify(approverDevice.PublicKey, DeviceProofs.ApprovalMessage(issuer, user, approval.ChallengeId, nonce, target), approval.Signature))
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceDto>(DeviceErrors.Proof);
+        }
+
+        if (targetDevice.StateAt(now) != DeviceStates.Pending)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceDto>(Error.Conflict("device.state_invalid", $"The device is {targetDevice.StateAt(now)}."));
+        }
+
+        await store.SetStateAsync(organization, target, DeviceStates.Approved, user, now, cancellationToken);
+        await RecordAsync(organization, user, "device.approve_by_device", "device.approved", target, now, cancellationToken);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return Result.Success(targetDevice.ToDto(now) with { State = DeviceStates.Approved, DecidedAt = now });
     }
 
     public async Task<IReadOnlyList<DeviceDto>> ListOwnAsync(Guid organization, Guid user, CancellationToken cancellationToken)

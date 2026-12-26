@@ -4,7 +4,7 @@
 
 ## Start here
 
-**Next step (2026-12-26, after enrollment codes):** approval from another device (spec 011, FR-SES-009, `existing-device`), notices and the readiness report, then break-glass (FR-PLT-007, G-53). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
+**Next step (2026-12-26, after approval from another device):** an end-to-end approval in a real browser (the device key signs), the `existing-device` policy switch once the owner confirms, notices and the readiness report, then break-glass (FR-PLT-007, G-53). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
 
 **Decided by delegation (2026-12-26), reversible, in `open-questions.md`:** approval from an existing device (challenge call and signed message named for the target device, spec 011 section 9; not built, `existing-device` still refused), and production should run a synchronous standby. **Still for the owner:** confirm these two, and the device-lock choices below.
 

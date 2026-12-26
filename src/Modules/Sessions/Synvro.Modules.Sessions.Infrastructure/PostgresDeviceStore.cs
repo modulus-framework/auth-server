@@ -28,6 +28,42 @@ public sealed class PostgresDeviceStore(IDbSession session) : IDeviceStore
         await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task AddApprovalChallengeAsync(
+        Guid organization, Guid id, Guid user, Guid approver, Guid target, string nonce, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    {
+        await using (var expired = Command("DELETE FROM sessions.device_challenges WHERE organization_id = @o AND user_id = @u AND expires_at <= @now", organization))
+        {
+            expired.Parameters.AddWithValue("u", user);
+            expired.Parameters.AddWithValue("now", now.ToUniversalTime());
+            await expired.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var insert = Command(
+            "INSERT INTO sessions.device_challenges (id, organization_id, user_id, purpose, nonce_hash, expires_at, nonce, approver_device_id, target_device_id) VALUES (@id, @o, @u, 'Approve', @n, @exp, @nonce, @a, @t)",
+            organization);
+        insert.Parameters.AddWithValue("id", id);
+        insert.Parameters.AddWithValue("u", user);
+        insert.Parameters.AddWithValue("n", System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(nonce)));
+        insert.Parameters.AddWithValue("exp", expiresAt.ToUniversalTime());
+        insert.Parameters.AddWithValue("nonce", nonce);
+        insert.Parameters.AddWithValue("a", approver);
+        insert.Parameters.AddWithValue("t", target);
+        await insert.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<string?> TakeApprovalChallengeAsync(Guid organization, Guid user, Guid id, Guid approver, Guid target, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command(
+            "DELETE FROM sessions.device_challenges WHERE organization_id = @o AND id = @id AND user_id = @u AND purpose = 'Approve' AND approver_device_id = @a AND target_device_id = @t AND expires_at > @now RETURNING nonce",
+            organization);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("u", user);
+        command.Parameters.AddWithValue("a", approver);
+        command.Parameters.AddWithValue("t", target);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        return await command.ExecuteScalarAsync(cancellationToken) as string;
+    }
+
     public async Task<bool> TakeChallengeAsync(
         Guid organization, Guid user, DeviceProofPurpose purpose, Guid id, byte[] nonceHash, DateTimeOffset now, CancellationToken cancellationToken)
     {

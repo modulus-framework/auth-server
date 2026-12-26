@@ -337,6 +337,11 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 - **Decided by:** the implementation, under the owner's delegation; reversible.
 - **Added:** `userId` on `Consent` (administrators only; the list could not say whose a consent was), `groupBy` on the consent report, `groupBy` and `truncated` in its response. Report lines are `{id, applicationName?, consents}`.
 
+## 2026-12-26: approval from an existing device (additive, FR-SES-009)
+- **Decided by:** the owner's delegation, reviewed 2026-12-26 (`docs/requirements/open-questions.md`, baseline record); reversible.
+- **Added:** `POST /account/v1/devices/challenges` (`{deviceId, approverDeviceId}` returns `{challengeId, nonce, expiresAt}`; 60 s, single use) and `POST /account/v1/devices/{deviceId}:approve` (`{approverDeviceId, challengeId, signature}`), both for the caller's own devices. Refusals: `device.approver_invalid` (403), `device.not_found`, `device.proof_invalid`. The signature covers `synvro-device-proof-v1`, `approve`, issuer, person, challenge id, nonce and the target device id, one per line.
+- **Not in the OpenAPI document yet:** the routes are `ExcludeFromDescription`, as the other account device routes are. The path `approveFromMyDevice` in `specs/011-sessions-devices/contracts/openapi.yaml` describes a different shape and is to be reconciled before the document is published.
+
 ## 2026-12-25: a repeated create does not return the client secret again
 - **Decided by:** the implementation, to fix a defect: the client secret was stored in plain text to replay the create for 24 hours (FR-AUD-006, found by the redaction sweep).
 - **Changed:** a replay of `POST .../applications` with the same `Idempotency-Key` returns the application with `clientSecret` null. A caller that lost the first response rotates the secret.
