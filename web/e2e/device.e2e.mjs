@@ -1,5 +1,5 @@
 // One sign-in in a real browser up to where the device step leaves it (FR-AUT-009, FR-SES-007). Run by scripts/compose-device-check.py, which reads the one line of JSON printed here.
-// Arguments: <profile directory> <authorize URL> <username> <password> [second-step code]. A profile directory is one browser: its device key stays in it between runs.
+// Arguments: <profile directory> <authorize URL> <username> <password> [second-step code]. A profile directory is one browser: its device key stays in it between runs. DEVICE_ENROLL_CODE types an enrollment code on the device page.
 import { chromium } from "@playwright/test";
 
 const [profile, url, username, password, code] = process.argv.slice(2);
@@ -30,6 +30,8 @@ try {
     const next = await Promise.race([arrived.then(() => "callback"), stops.first().waitFor({ timeout: 30000 }).then(() => "stopped")]);
     if (next === "callback" || !(await page.locator("#register:not([hidden])").count()) || registered) break;
     registered = true;
+    // An administrator's enrollment code (FR-SES-009), when the run has one.
+    if (process.env.DEVICE_ENROLL_CODE) await page.fill("#code", process.env.DEVICE_ENROLL_CODE);
     // Making the key and signing take a moment: the form is sent after the click returns.
     await Promise.all([page.waitForEvent("framenavigated", { timeout: 30000 }), page.click("#enroll")]);
   }

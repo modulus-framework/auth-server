@@ -115,6 +115,20 @@ public static class SessionEndpoints
             });
         }
 
+        // FR-SES-009: shown once. The Location is the person's device list, as no code is a resource of its own.
+        g.MapPost("/device-enrollment-codes", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var result = await bus.SendAsync(new IssueEnrollmentCodeCommand(userId), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                : Results.Created($"/admin/v1/organizations/{organizationId}/users/{userId}/devices", result.Value);
+        });
+
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/device-policy", async (Guid organizationId, IOrganizationContextAccessor ctx, DevicePolicyQueries queries, HttpContext http, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))

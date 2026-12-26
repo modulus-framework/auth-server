@@ -94,7 +94,8 @@ internal static class DeviceStepEndpoints
             Guid.TryParse(Field("enroll_id"), out var challenge) ? challenge : Guid.Empty,
             Field("enroll_nonce"),
             Field("signature"),
-            Field("label"));
+            Field("label"),
+            Field("code"));
         var verdict = await gate.AnswerAsync(current.OrganizationId.Value, http.Request.Cookies[Cookie], current.Issuer.AbsoluteUri, answer, http.RequestAborted);
         switch (verdict.Outcome)
         {
@@ -150,6 +151,8 @@ internal static class DeviceStepEndpoints
             <p class="note">This browser is not registered as your device. Register it to ask for approval.</p>
             <label for="label">Name of this device</label>
             <input id="label" name="label" type="text" maxlength="100" value="My browser">
+            <label for="code">{(page.ApprovalMode == "enrollment-code" ? "Enrollment code (required here)" : "Enrollment code from your administrator (optional)")}</label>
+            <input id="code" name="code" type="text" maxlength="24" autocomplete="one-time-code" spellcheck="false">
             <button type="button" id="enroll">Register this device</button>
             </div>{goOn}
             </form>

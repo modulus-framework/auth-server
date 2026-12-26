@@ -145,7 +145,7 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Contains("device.reason_required", (await DevicePolicyAsync(HttpMethod.Put, Policy("enforce"), read.ETag)).Body, StringComparison.Ordinal);
         // The asker here is a machine client: it has no device, so it cannot be the one who turns enforcement on.
         Assert.Contains("device.self_lockout", (await DevicePolicyAsync(HttpMethod.Put, Policy("enforce", "lock down"), read.ETag)).Body, StringComparison.Ordinal);
-        Assert.Contains("device.approval_mode_unavailable", (await DevicePolicyAsync(HttpMethod.Put, new { mode = "monitor", approvalMode = "enrollment-code", maxDevicesPerUser = 3 }, read.ETag)).Body, StringComparison.Ordinal);
+        Assert.Contains("device.approval_mode_unavailable", (await DevicePolicyAsync(HttpMethod.Put, new { mode = "monitor", approvalMode = "existing-device", maxDevicesPerUser = 3 }, read.ETag)).Body, StringComparison.Ordinal);
 
         var saved = await DevicePolicyAsync(HttpMethod.Put, Policy("monitor"), read.ETag);
         Assert.Equal((HttpStatusCode.OK, "\"1\""), (saved.Status, saved.ETag));
@@ -267,5 +267,48 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Contains("The username or password is incorrect.", await wrong.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Null(browser.Cookie("__Host-synvro-device-step"));
         _ = client;
+    }
+
+    private static Dictionary<string, string> WithCode(Dictionary<string, string> form, string code) => new(form) { ["code"] = code };
+
+    [Fact]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-14")]
+    public async Task Under_enforce_an_administrators_code_registers_a_lost_device_once_and_a_wrong_or_used_code_lets_nothing_in()
+    {
+        var (userId, username) = await AccountUserAsync();
+        var client = await CreateSpaAsync(OrgA, "offline_access");
+        await SetDeviceModeAsync("monitor");
+        await ExecAsync("UPDATE sessions.device_policies SET mode = 'enforce' WHERE organization_id = @o", ("o", OrgA));
+
+        var issued = await AdminCallAsync(HttpMethod.Post, $"/admin/v1/organizations/{OrgA}/users/{userId}/device-enrollment-codes");
+        Assert.True(issued.Status == HttpStatusCode.Created, issued.Status + " " + issued.Body);
+        var code = JsonDocument.Parse(issued.Body).RootElement.GetProperty("code").GetString()!;
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM sessions.device_enrollment_codes WHERE user_id = @u AND used_at IS NULL", ("u", userId)));
+
+        var (browser, answer, returnUrl, _, verifier) = await PasswordStepAsync(username, client);
+        using var key = new DeviceKey();
+        var page = await DevicePageAsync(browser, answer);
+        Assert.Null(browser.Cookie("__Host-synvro-session"));
+
+        var wrong = await browser.PostAsync("/auth/device", WithCode(key.Answer(page, "enroll"), "ZZZZZ-ZZZZZ"));
+        var retry = await wrong.Content.ReadAsStringAsync();
+        Assert.Contains("wrong, already used or expired", retry, StringComparison.Ordinal);
+        Assert.Null(browser.Cookie("__Host-synvro-session"));
+
+        var done = await browser.PostAsync("/auth/device", WithCode(key.Answer(retry, "enroll"), code));
+        Assert.Equal(returnUrl, done.Headers.Location!.OriginalString);
+        var bound = await RefreshTokenAsync(browser, returnUrl, client, verifier);
+        Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(bound, client)).Status);
+        Assert.Equal("Approved", await ScalarAsync("SELECT state FROM sessions.device_registrations WHERE user_id = @u", ("u", userId)));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'device.enrollment_code_use'", ("o", OrgA)));
+
+        // The same code on another browser, with another key: used, so nothing.
+        using var thief = new DeviceKey();
+        var (other, again, _, _, _) = await PasswordStepAsync(username, client);
+        var otherPage = await DevicePageAsync(other, again);
+        var reused = await other.PostAsync("/auth/device", WithCode(thief.Answer(otherPage, "enroll"), code));
+        Assert.Contains("wrong, already used or expired", await reused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Null(other.Cookie("__Host-synvro-session"));
     }
 }

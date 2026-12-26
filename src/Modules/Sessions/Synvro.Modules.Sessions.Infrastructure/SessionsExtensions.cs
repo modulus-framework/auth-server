@@ -40,6 +40,7 @@ public static class SessionsExtensions
         services.AddScoped<ICommandHandler<ReplaceDevicePolicyCommand, DevicePolicyDto>, ReplaceDevicePolicyHandler>();
         services.AddScoped<ICommandHandler<DecideDeviceCommand, DeviceDecided>, DecideDeviceHandler>();
         services.AddScoped<ICommandHandler<RejectDeviceCommand, DeviceDecided>, DecideDeviceHandler>();
+        services.AddScoped<ICommandHandler<IssueEnrollmentCodeCommand, EnrollmentCodeDto>, IssueEnrollmentCodeHandler>();
         services.AddScoped<ICommandHandler<RevokeUserSessionCommand, RevokedUserSession>, RevokeUserSessionHandler>();
         services.AddScoped<ICommandHandler<RevokeAllUserSessionsCommand, RevokedUserSessions>, RevokeAllUserSessionsHandler>();
         return services;

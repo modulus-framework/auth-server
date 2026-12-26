@@ -37,7 +37,11 @@ public sealed record DeviceChallenge(Guid Id, string Nonce, DateTimeOffset Expir
 /// <summary>A signature by the device's private key over the challenge, the issuer and the person. Base64url, the two halves of the ECDSA signature as WebCrypto gives them.</summary>
 public sealed record DeviceProof(Guid ChallengeId, string Nonce, string Signature);
 
-public sealed record DeviceEnrollmentRequest(DevicePublicKey PublicKey, DeviceProof Proof, string Label);
+/// <summary>Enrolls a device. A <paramref name="Code"/> from an administrator (FR-SES-009) approves it at once; without one the request waits for approval, or is refused where the organization approves by code.</summary>
+public sealed record DeviceEnrollmentRequest(DevicePublicKey PublicKey, DeviceProof Proof, string Label, string? Code = null);
+
+/// <summary>An enrollment code as issued: shown once. Its hash is all that is stored.</summary>
+public sealed record EnrollmentCodeDto(string Code, DateTimeOffset ExpiresAt);
 
 /// <summary><c>Device</c> of the contract. The public key itself is not given out.</summary>
 public sealed record DeviceDto(
@@ -56,11 +60,11 @@ public sealed record DevicePolicyDto(
 public sealed record DeviceAccessDenied(Guid UserId, bool Enforced);
 
 /// <summary>What the device page needs: the messages a key is asked to sign. <c>Token</c> names the pending sign-in and belongs in a cookie, not in the page.</summary>
-public sealed record DeviceStepPage(Guid UserId, bool Enforced, string SignInNonce, string SignInMessage, DeviceChallenge Enrollment, string EnrollmentMessage);
+public sealed record DeviceStepPage(Guid UserId, bool Enforced, string SignInNonce, string SignInMessage, DeviceChallenge Enrollment, string EnrollmentMessage, string ApprovalMode);
 
 /// <summary>What the page sent back. <c>Step</c> is <c>prove</c>, <c>enroll</c> or <c>continue</c>.</summary>
 public sealed record DeviceAnswer(
-    string Step, DevicePublicKey? PublicKey, string? SignInNonce, Guid EnrollmentChallengeId, string? EnrollmentNonce, string? Signature, string? Label);
+    string Step, DevicePublicKey? PublicKey, string? SignInNonce, Guid EnrollmentChallengeId, string? EnrollmentNonce, string? Signature, string? Label, string? Code = null);
 
 public enum DeviceOutcome
 {

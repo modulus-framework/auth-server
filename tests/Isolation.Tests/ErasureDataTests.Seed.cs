@@ -39,6 +39,7 @@ public partial class ErasureDataTests
         "INSERT INTO sessions.device_policies (organization_id, scope_type, mode, approval_mode, max_devices_per_user, row_version, updated_at) VALUES (@o, 'organization', 'monitor', 'admin', 3, 1, now())",
         $"INSERT INTO sessions.device_sign_ins (id, organization_id, user_id, secret_hash, amr, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, ARRAY['pwd'], now())",
         $"INSERT INTO sessions.device_challenges (id, organization_id, user_id, purpose, nonce_hash, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'Enroll', {Hash}, now())",
+        $"INSERT INTO sessions.device_enrollment_codes (id, organization_id, user_id, code_hash, issued_by, issued_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, {User}, now(), now())",
         $"INSERT INTO consent.user_consents (id, organization_id, user_id, application_id, granted_scopes, granted_at) VALUES (gen_random_uuid(), @o, {User}, gen_random_uuid(), ARRAY['openid'], now())",
         $"INSERT INTO consent.decisions (id, organization_id, user_id, session_id, application_id, token_hash, request_hash, scopes, expires_at) VALUES (gen_random_uuid(), @o, {User}, gen_random_uuid(), gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), sha256('r'::bytea), ARRAY['openid'], now())",
         "INSERT INTO audit_retention.policies (organization_id, audit_days, updated_at) VALUES (@o, 365, now())",

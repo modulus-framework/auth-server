@@ -56,10 +56,10 @@ public sealed class ReplaceDevicePolicyHandler(
             return Invalid("device.policy_invalid", "'mode' is off, monitor or enforce; 'maxDevicesPerUser' is 1 to 10; 'reason' is at most 500 characters.");
         }
 
-        // The other two ways of approval of FR-SES-009 are not built: saying so is better than accepting a setting that does nothing.
-        if (command.ApprovalMode != "admin")
+        // Approval by an existing device of the person is not built: saying so is better than accepting a setting that does nothing.
+        if (command.ApprovalMode is not ("admin" or "enrollment-code"))
         {
-            return Invalid("device.approval_mode_unavailable", "'approvalMode' can only be admin for now.");
+            return Invalid("device.approval_mode_unavailable", "'approvalMode' is admin or enrollment-code for now.");
         }
 
         if (command.Mode == DeviceModes.Enforce)

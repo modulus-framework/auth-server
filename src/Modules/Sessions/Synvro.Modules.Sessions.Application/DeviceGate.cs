@@ -45,15 +45,15 @@ public sealed class DeviceGate(IDeviceStore store, IDeviceEnrollment enrollment,
             return null;
         }
 
-        var enforced = (await store.GetPolicyAsync(organization, cancellationToken)).Mode == DeviceModes.Enforce;
+        var policy = await store.GetPolicyAsync(organization, cancellationToken);
         var nonce = DeviceProofs.Encode(RandomNumberGenerator.GetBytes(32));
         await store.SetNonceAsync(organization, signIn.Id, Hash(nonce), clock.UtcNow, cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
         var enroll = await enrollment.ChallengeAsync(organization, signIn.UserId, DeviceProofPurpose.Enroll, cancellationToken);
         return new DeviceStepPage(
-            signIn.UserId, enforced, nonce,
+            signIn.UserId, policy.Mode == DeviceModes.Enforce, nonce,
             DeviceProofs.Message(DeviceProofPurpose.SignIn, issuer, signIn.UserId, signIn.Id, nonce),
-            enroll, DeviceProofs.Message(DeviceProofPurpose.Enroll, issuer, signIn.UserId, enroll.Id, enroll.Nonce));
+            enroll, DeviceProofs.Message(DeviceProofPurpose.Enroll, issuer, signIn.UserId, enroll.Id, enroll.Nonce), policy.ApprovalMode);
     }
 
     public async Task<DeviceVerdict> AnswerAsync(Guid organization, string? token, string issuer, DeviceAnswer answer, CancellationToken cancellationToken)
@@ -81,10 +81,16 @@ public sealed class DeviceGate(IDeviceStore store, IDeviceEnrollment enrollment,
                 return await ProveAsync(organization, signIn, issuer, enforced, answer, cancellationToken);
             case "enroll" when answer is { PublicKey: { } key, Signature: { } signature, EnrollmentNonce: { } nonce }:
                 var registered = await enrollment.RequestAsync(
-                    organization, signIn.UserId, issuer, new DeviceEnrollmentRequest(key, new DeviceProof(answer.EnrollmentChallengeId, nonce, signature), answer.Label!), cancellationToken);
+                    organization, signIn.UserId, issuer, new DeviceEnrollmentRequest(key, new DeviceProof(answer.EnrollmentChallengeId, nonce, signature), answer.Label!, answer.Code), cancellationToken);
                 if (registered.IsFailure)
                 {
                     return new(DeviceOutcome.Retry, Error: registered.Error.Message);
+                }
+
+                // An administrator's code approved the device when it was registered (FR-SES-009): the sign-in goes on, in either mode.
+                if (answer.Code is not null)
+                {
+                    return await AllowAsync(organization, signIn, registered.Value, null, cancellationToken);
                 }
 
                 return enforced ? new(DeviceOutcome.Waiting) : await AllowAsync(organization, signIn, null, enforced, cancellationToken);

@@ -10,6 +10,7 @@ using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Sessions.Application;
 using Synvro.Modules.Sessions.Contracts;
 using Synvro.Modules.Sessions.Infrastructure;
+using Synvro.Modules.UsersCredentials.Contracts;
 
 namespace Synvro.Isolation.Tests;
 
@@ -87,8 +88,49 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
 
     private Task<DeviceChallenge> ChallengeAsync(Guid organization, Guid user) => InAsync(organization, (_, s) => s.ChallengeAsync(organization, user, DeviceProofPurpose.Enroll, default));
 
-    private Task<Result<Guid>> EnrollAsync(Guid organization, Guid user, DevicePublicKey key, DeviceProof proof, string label = "Laptop") =>
-        InAsync(organization, (_, s) => s.RequestAsync(organization, user, Issuer, new DeviceEnrollmentRequest(key, proof, label), default));
+    private Task<Result<Guid>> EnrollAsync(Guid organization, Guid user, DevicePublicKey key, DeviceProof proof, string label = "Laptop", string? code = null) =>
+        InAsync(organization, (_, s) => s.RequestAsync(organization, user, Issuer, new DeviceEnrollmentRequest(key, proof, label, code), default));
+
+    private sealed class Users(bool exists = true) : IUserDirectory
+    {
+        public Task<bool> ExistsAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult(exists);
+    }
+
+    private async Task<EnrollmentCodeDto> IssueAsync(Guid organization, Guid user)
+    {
+        await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization));
+        await uow.BeginAsync(default);
+        var handler = new IssueEnrollmentCodeHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Admin(), new Users(), _clock);
+        var result = await handler.HandleAsync(new IssueEnrollmentCodeCommand(user), default);
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        await uow.CommitAsync(default);
+        return result.Value;
+    }
+
+    private async Task<string> ScalarWithCodeAsync(string sql, Guid organization, Guid user, string code)
+    {
+        await using var command = pg.Migrator.CreateCommand(sql);
+        command.Parameters.AddWithValue("o", organization);
+        command.Parameters.AddWithValue("u", user);
+        command.Parameters.AddWithValue("c", code);
+        return (await command.ExecuteScalarAsync())?.ToString() ?? string.Empty;
+    }
+
+    private async Task SetApprovalAsync(Guid organization, string approval)
+    {
+        await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization));
+        await uow.BeginAsync(default);
+        var handler = new ReplaceDevicePolicyHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Admin(), new PostgresEventOutbox(uow), new Correlation(), _clock);
+        var result = await handler.HandleAsync(new ReplaceDevicePolicyCommand(DeviceModes.Monitor, approval, 3, null, 0), default);
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
+        await uow.CommitAsync(default);
+    }
+
+    private async Task<Result<Guid>> EnrollWithCodeAsync(Guid organization, Guid user, Key key, string? code)
+    {
+        var challenge = await ChallengeAsync(organization, user);
+        return await EnrollAsync(organization, user, key.Public, key.Sign(challenge, user), "Laptop", code);
+    }
 
     private async Task<Guid> EnrolledAsync(Guid organization, Guid user, Key key)
     {
@@ -298,5 +340,80 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
         Assert.NotNull(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, user, id, default)));
         Assert.Equal("Rejected", await StateAsync(organization, user, id)); // it had not been approved yet
         Assert.Null(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, user, id, default)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-14")]
+    public async Task A_code_approves_the_device_it_is_used_with_once_and_is_stored_hashed()
+    {
+        Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        using Key first = new(), second = new();
+        var issued = await IssueAsync(organization, user);
+
+        Assert.Matches("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$", issued.Code);
+        Assert.Equal("1", await ScalarWithCodeAsync("SELECT count(*) FROM sessions.device_enrollment_codes WHERE organization_id = @o AND user_id = @u AND code_hash = sha256(convert_to(replace(@c, '-', ''), 'UTF8'))", organization, user, issued.Code));
+        Assert.Equal("0", await ScalarWithCodeAsync("SELECT count(*) FROM sessions.device_enrollment_codes WHERE organization_id = @o AND convert_to(@c, 'UTF8') = code_hash", organization, user, issued.Code));
+
+        var id = await EnrollWithCodeAsync(organization, user, first, issued.Code);
+
+        Assert.True(id.IsSuccess, id.IsFailure ? id.Error.Code : null);
+        Assert.Equal("Approved", await StateAsync(organization, user, id.Value));
+        Assert.Equal("device.enrollment_code_invalid", (await EnrollWithCodeAsync(organization, user, second, issued.Code)).Error.Code);
+        Assert.Single(await ListAsync(organization, user));
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'device.enrollment_code_use'", organization));
+    }
+
+    [Theory]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-14")]
+    [InlineData("another person's code")]
+    [InlineData("an expired code")]
+    [InlineData("a mistyped code")]
+    public async Task A_code_of_another_person_an_expired_one_or_a_wrong_one_approves_nothing(string how)
+    {
+        Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7(), other = Guid.CreateVersion7();
+        using var key = new Key();
+        var issued = await IssueAsync(organization, how == "another person's code" ? other : user);
+        var code = how == "a mistyped code" ? (issued.Code[..^1] + (issued.Code[^1] == 'A' ? 'B' : 'A')) : issued.Code;
+        if (how == "an expired code")
+        {
+            _clock.Ahead = TimeSpan.FromHours(25);
+        }
+
+        var result = await EnrollWithCodeAsync(organization, user, key, code);
+
+        Assert.Equal("device.enrollment_code_invalid", result.Error.Code);
+        Assert.Empty(await ListAsync(organization, user));
+        _clock.Ahead = TimeSpan.Zero;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-14")]
+    public async Task Where_codes_are_the_approval_a_request_without_one_is_refused_and_a_code_still_works()
+    {
+        Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        using Key without = new(), with = new();
+        await SetApprovalAsync(organization, "enrollment-code");
+
+        Assert.Equal("device.enrollment_code_required", (await EnrollWithCodeAsync(organization, user, without, null)).Error.Code);
+        Assert.Empty(await ListAsync(organization, user));
+
+        var issued = await IssueAsync(organization, user);
+        Assert.True((await EnrollWithCodeAsync(organization, user, with, issued.Code)).IsSuccess);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-14")]
+    public async Task A_code_is_issued_only_to_a_person_of_the_organization()
+    {
+        Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization));
+        await uow.BeginAsync(default);
+        var handler = new IssueEnrollmentCodeHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Admin(), new Users(exists: false), _clock);
+
+        Assert.Equal("user.not_found", (await handler.HandleAsync(new IssueEnrollmentCodeCommand(user), default)).Error.Code);
     }
 }

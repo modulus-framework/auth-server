@@ -133,6 +133,23 @@ Single-use enrollment codes (24 h).
 | `used_at` | timestamptz | NULL | OPS |
 | `created_by` | uuid | NOT NULL | ID |
 
+### `sessions.device_enrollment_codes`
+An enrollment code an administrator issues to a person (FR-SES-009). Single use, 24 hours, shown once.
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `id` | uuid | PK | ID |
+| `organization_id` | uuid | NOT NULL | ID |
+| `user_id` | uuid | NOT NULL | ID |
+| `code_hash` | bytea | NOT NULL, 32 bytes | SECRET |
+| `issued_by` | uuid | NOT NULL | ID |
+| `issued_at` | timestamptz | NOT NULL | OPS |
+| `expires_at` | timestamptz | NOT NULL | OPS |
+| `used_at` | timestamptz | NULL | OPS |
+| `device_id` | uuid | NULL | ID |
+
+As built (migration `0009`): the code is ten characters from a 32-letter alphabet, compared without dashes and case; a code is used only by the person it was issued to, and an unused expired one is removed when the next is issued. Erased with the person and with the organization.
+
 ### `sessions.device_challenges`
 Single-use challenges (60 s); PostgreSQL authoritative.
 

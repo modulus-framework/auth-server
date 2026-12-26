@@ -28,10 +28,10 @@ def authorize_url(base, client, verifier_of):
     return f"http://{HOST}:{port}/connect/authorize?{query}"
 
 
-def browse(profile, base, client, username, password, code=None):
+def browse(profile, base, client, username, password, code=None, enroll_code=None):
     verifiers = []
     arguments = ["node", "e2e/device.e2e.mjs", str(profile), authorize_url(base, client, verifiers), username, password, *([code] if code else [])]
-    result = subprocess.run(arguments, cwd=WEB, text=True, capture_output=True, timeout=180)
+    result = subprocess.run(arguments, cwd=WEB, text=True, capture_output=True, timeout=180, env={**os.environ, "DEVICE_ENROLL_CODE": enroll_code or ""})
     check(result.returncode == 0, f"the browser run failed: {result.stderr[-2000:]}")
     answer = json.loads(result.stdout.strip().splitlines()[-1])
     check(not answer["problems"], f"the page raised errors: {answer['problems']}")
@@ -142,6 +142,17 @@ def scenario(base, profiles):
     answer, _ = browse(laptop, base, client, "grace", USER_PASSWORD)
     check(not answer["callback"] and "device_not_authorized" in answer["text"], f"a suspended device is refused: {answer}")
 
+    # A lost device under enforce: an administrator's code approves a new browser at once, and the code is no second time.
+    code = create(admin_api + f"/users/{user}/device-enrollment-codes", {})["code"]
+    answer, verifier = browse(profiles / "grace-phone", base, client, "grace", USER_PASSWORD, enroll_code=code)
+    check(answer["registered"] and answer["callback"], f"the administrator's code approves a new browser under enforce: {answer}")
+    token_of(base, answer["callback"], verifier, client)
+    # The browser left waiting above would count toward the limit of three, which is checked before the code; it is rejected so that the code is what is tested.
+    for waiting in [d for d in devices(user) if d["state"] == "Pending"]:
+        decide(user, waiting["id"], "reject")
+    answer, _ = browse(profiles / "grace-tablet", base, client, "grace", USER_PASSWORD, enroll_code=code)
+    check(not answer["callback"] and "wrong, already used or expired" in answer["text"], f"a used code approves nothing: {answer}")
+
     status, text = policy("off")
     check(status == 200, f"off answered {status}: {text}")
     denied = int(mfa.sql(f"select count(*) from core.outbox_messages where organization_id='{organization}' and payload->>'action'='device.access_denied'"))
@@ -161,7 +172,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=mfa.DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}", profiles)
-        print("OK: browsers register and are approved, enforce needs the owner's own device, an approved browser signs in, a new one waits and a suspended one is refused")
+        print("OK: browsers register and are approved, enforce needs the owner's own device, an approved browser signs in, a new one waits, a suspended one is refused, and an administrator's enrollment code approves a new browser once")
         return 0
     except Failed as failure:
         print("FAIL:", failure)

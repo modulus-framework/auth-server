@@ -117,6 +117,39 @@ public sealed class PostgresDeviceStore(IDbSession session) : IDeviceStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task AddEnrollmentCodeAsync(
+        Guid organization, Guid id, Guid user, byte[] codeHash, Guid issuedBy, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    {
+        await using (var expired = Command("DELETE FROM sessions.device_enrollment_codes WHERE organization_id = @o AND user_id = @u AND used_at IS NULL AND expires_at <= @now", organization))
+        {
+            expired.Parameters.AddWithValue("u", user);
+            expired.Parameters.AddWithValue("now", now.ToUniversalTime());
+            await expired.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var insert = Command(
+            "INSERT INTO sessions.device_enrollment_codes (id, organization_id, user_id, code_hash, issued_by, issued_at, expires_at) VALUES (@id, @o, @u, @h, @by, @at, @exp)", organization);
+        insert.Parameters.AddWithValue("id", id);
+        insert.Parameters.AddWithValue("u", user);
+        insert.Parameters.AddWithValue("h", codeHash);
+        insert.Parameters.AddWithValue("by", issuedBy);
+        insert.Parameters.AddWithValue("at", now.ToUniversalTime());
+        insert.Parameters.AddWithValue("exp", expiresAt.ToUniversalTime());
+        await insert.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<bool> TakeEnrollmentCodeAsync(Guid organization, Guid user, byte[] codeHash, Guid device, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command(
+            "UPDATE sessions.device_enrollment_codes SET used_at = @now, device_id = @device WHERE organization_id = @o AND user_id = @u AND code_hash = @h AND used_at IS NULL AND expires_at > @now",
+            organization);
+        command.Parameters.AddWithValue("u", user);
+        command.Parameters.AddWithValue("h", codeHash);
+        command.Parameters.AddWithValue("device", device);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
     public async Task<IReadOnlyList<Guid>> EndSessionsAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var command = Command("UPDATE sessions.sessions SET revoked_at = @now WHERE organization_id = @o AND device_id = @id AND revoked_at IS NULL RETURNING id", organization);

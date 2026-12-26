@@ -19,6 +19,7 @@ public static class SessionsPersonalData
         """,
         [
         "DELETE FROM sessions.device_challenges WHERE user_id = @u",
+        "DELETE FROM sessions.device_enrollment_codes WHERE user_id = @u",
         "DELETE FROM sessions.device_sign_ins WHERE user_id = @u",
         "DELETE FROM sessions.device_registrations WHERE user_id = @u",
         ]);

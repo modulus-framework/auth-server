@@ -41,8 +41,9 @@ public static class DeviceProofs
             using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } });
             return ecdsa.VerifyData(Encoding.UTF8.GetBytes(message), signed, HashAlgorithmName.SHA256);
         }
-        catch (CryptographicException)
+        catch (Exception exception) when (exception is CryptographicException or PlatformNotSupportedException)
         {
+            // A point that is not on the curve: Linux says CryptographicException, Windows PlatformNotSupportedException. Either is a refusal, not a server error.
             return false;
         }
     }
@@ -100,6 +101,12 @@ public interface IDeviceStore
 
     Task MarkProvenAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken);
 
+    /// <summary>Stores the hash of a code for a person, expiring. Codes of the person that expired unused are removed.</summary>
+    Task AddEnrollmentCodeAsync(Guid organization, Guid id, Guid user, byte[] codeHash, Guid issuedBy, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken);
+
+    /// <summary>Uses up the person's code with this hash, for this device. Only a code that is unused and not expired counts; at most one caller gets true.</summary>
+    Task<bool> TakeEnrollmentCodeAsync(Guid organization, Guid user, byte[] codeHash, Guid device, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>Ends the open sessions created on the device and returns them.</summary>
     Task<IReadOnlyList<Guid>> EndSessionsAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken);
 
@@ -137,6 +144,10 @@ internal static class DeviceErrors
     public static Error NoSuchDevice => Error.NotFound("device.not_found", "No such device.");
 
     public static Error Proof => Error.Validation("device.proof_invalid", "The device did not prove possession of its key.");
+
+    public static Error EnrollmentCode => Error.Validation("device.enrollment_code_invalid", "The enrollment code is wrong, already used or expired. Ask your administrator for a new one.");
+
+    public static Error EnrollmentCodeRequired => Error.Validation("device.enrollment_code_required", "This organization approves devices with an enrollment code. Ask your administrator for one.");
 }
 
 /// <summary>Enrolling a device and a person's own devices (FR-SES-005, FR-SES-010). Each call is its own unit of work.</summary>
@@ -177,20 +188,36 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
             return Result.Failure<Guid>(DeviceErrors.Proof);
         }
 
+        // A code is what a typed value is compared as; one that matches nothing is refused below, with the rest.
+        var code = request.Code is null ? null : EnrollmentCodes.Normalize(request.Code);
         await unitOfWork.BeginAsync(cancellationToken);
         await store.LockPersonAsync(organization, user, cancellationToken);
+        var policy = await store.GetPolicyAsync(organization, cancellationToken);
         var held = (await store.ListAsync(organization, user, cancellationToken))
             .Count(d => d.StateAt(now) is DeviceStates.Pending or DeviceStates.Approved or DeviceStates.Suspended);
         var device = new DeviceRecord(
             Guid.CreateVersion7(), user, DeviceStates.Pending, "webcrypto-p256", request.PublicKey, DeviceProofs.Thumbprint(request.PublicKey), label, now, now + PendingLifetime, null, null);
-        var max = (await store.GetPolicyAsync(organization, cancellationToken)).MaxDevicesPerUser;
-        var refused = held >= max
-            ? Error.Conflict("device.limit_reached", $"A person has at most {max} devices. Remove one first.")
-            : await store.AddAsync(organization, device, cancellationToken) ? null : Error.Conflict("device.key_registered", "This device's key is already registered.");
+        var refused = code is null && policy.ApprovalMode == "enrollment-code"
+            ? DeviceErrors.EnrollmentCodeRequired
+            : held >= policy.MaxDevicesPerUser
+                ? Error.Conflict("device.limit_reached", $"A person has at most {policy.MaxDevicesPerUser} devices. Remove one first.")
+                : await store.AddAsync(organization, device, cancellationToken) ? null : Error.Conflict("device.key_registered", "This device's key is already registered.");
+        if (refused is null && code is not null && !await store.TakeEnrollmentCodeAsync(organization, user, EnrollmentCodes.Hash(code), device.Id, now, cancellationToken))
+        {
+            refused = DeviceErrors.EnrollmentCode;
+        }
+
         if (refused is not null)
         {
             await unitOfWork.RollbackAsync(cancellationToken);
             return Result.Failure<Guid>(refused);
+        }
+
+        if (code is not null)
+        {
+            // The administrator's code is the approval (FR-SES-009): the device is Approved, at once.
+            await store.SetStateAsync(organization, device.Id, DeviceStates.Approved, user, now, cancellationToken);
+            await RecordAsync(organization, user, "device.enrollment_code_use", "device.approved", device.Id, now, cancellationToken);
         }
 
         await RecordAsync(organization, user, "device.enrollment_request", "device.enrollment_requested", device.Id, now, cancellationToken);
