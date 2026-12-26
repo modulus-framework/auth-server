@@ -45,6 +45,11 @@ def token_of(base, callback, verifier, client):
     return json.loads(body)["access_token"]
 
 
+def pause():
+    """The sign-in pages take 10 posts a minute from one address (spec 009 section 9). Each part of the scenario stays under that; together they do not."""
+    time.sleep(61)
+
+
 def scenario(base, profiles):
     browser = Browser(base)
     mfa.wait("the stack", lambda: '"status":"up"' in browser.request("/health/ready")[2], 180)
@@ -119,6 +124,7 @@ def scenario(base, profiles):
     check(answer["registered"] and answer["callback"], f"the owner registers in monitor mode: {answer}")
     owner_id = mfa.sql("select user_ref from platform.platform_admins where role='platform-owner'")
 
+    pause()
     # A second administrator approves the owner's device: an administrator cannot approve their own (FR-SES-009, decided 2026-12-26).
     second_email, second_password = "second@mail.example", "brisk-harbour-quilt-5544"
     second = create(admin_api + "/users", {"username": "second", "email": second_email, "displayName": "Second", "sendInvitation": True})["id"]
@@ -156,6 +162,7 @@ def scenario(base, profiles):
     status, _, text = call("POST", f"{admin_api}/users/{owner_id}/devices/{owner_device['id']}:approve", {}, second_token)
     check(status == 200, f"the second administrator approves the owner's device, answered {status}: {text}")
 
+    pause()
     status, text = policy("enforce")
     check(status == 200, f"enforce answered {status}: {text}")
 
