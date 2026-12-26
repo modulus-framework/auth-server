@@ -353,3 +353,10 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 ## 2026-12-25: modules 008 and 006, per-application PKCE and RS256
 - **Decided by:** the owner ("add both: per-application PKCE switch and RS256, ES256 default").
 - **Added:** `requirePkce` and `idTokenSigningAlg` (`ES256`, `RS256`) on `Application` (both returned, both required in the response), `ApplicationCreate` and `ApplicationPatch`; new codes `application.pkce_required`, `application.signing_alg_invalid`. `keys:rotate` accepts `algorithm: RS256`. Additive.
+
+## 2026-12-26: device approval limited to `existing-device` mode (behaviour), and the challenge route documented (additive)
+
+- **Changed:** `POST /account/v1/devices/challenges` and `.../{deviceId}:approve` answer 403 `device.approval_mode_forbidden` unless the organization's `approvalMode` is `existing-device`. Before, they approved in every mode, against FR-SES-009 ("approval follows `approval_mode`").
+- **Changed:** `PUT .../device-policy` accepts `approvalMode: existing-device` (the enum already listed it; it was refused with `device.approval_mode_unavailable`).
+- **Added to the document:** `createApprovalChallenge` with `ApprovalChallengeRequest` and `ApprovalChallenge`. This replaces the "Not in the OpenAPI document yet" note above; `approveFromMyDevice` matches what is built.
+- **Accepted by:** the owner, 2026-12-26 ("Fix and enable mode").

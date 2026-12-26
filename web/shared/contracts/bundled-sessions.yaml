@@ -957,6 +957,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /account/v1/devices/challenges:
+    post:
+      tags:
+        - Device lock
+      operationId: createApprovalChallenge
+      summary: Ask for the challenge an Approved device signs to approve a Pending one (60 s, single use)
+      description: Only where the organization's `approvalMode` is `existing-device`; otherwise 403 `device.approval_mode_forbidden`.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalChallengeRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /account/v1/devices/{deviceId}:
     delete:
       tags:
@@ -1206,6 +1242,33 @@ components:
       required:
         - users
         - generatedAt
+    ApprovalChallengeRequest:
+      type: object
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        approverDeviceId:
+          type: string
+          format: uuid
+      required:
+        - deviceId
+        - approverDeviceId
+    ApprovalChallenge:
+      type: object
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        nonce:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - challengeId
+        - nonce
+        - expiresAt
     ApproveWithProof:
       type: object
       properties:

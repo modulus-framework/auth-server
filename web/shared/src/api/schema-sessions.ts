@@ -351,6 +351,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/account/v1/devices/challenges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for the challenge an Approved device signs to approve a Pending one (60 s, single use)
+         * @description Only where the organization's `approvalMode` is `existing-device`; otherwise 403 `device.approval_mode_forbidden`.
+         */
+        post: operations["createApprovalChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/account/v1/devices/{deviceId}": {
         parameters: {
             query?: never;
@@ -465,6 +485,19 @@ export interface components {
             }[];
             /** Format: date-time */
             generatedAt: string;
+        };
+        ApprovalChallengeRequest: {
+            /** Format: uuid */
+            deviceId: string;
+            /** Format: uuid */
+            approverDeviceId: string;
+        };
+        ApprovalChallenge: {
+            /** Format: uuid */
+            challengeId: string;
+            nonce: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         ApproveWithProof: {
             /** Format: uuid */
@@ -1401,6 +1434,39 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createApprovalChallenge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalChallenge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
         };
     };
