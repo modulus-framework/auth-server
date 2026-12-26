@@ -27,7 +27,11 @@ try {
   const stops = page.locator("#register:not([hidden]), p.error[role=alert]");
   let registered = false;
   for (;;) {
-    const next = await Promise.race([arrived.then(() => "callback"), stops.first().waitFor({ timeout: 30000 }).then(() => "stopped")]);
+    const next = await Promise.race([arrived.then(() => "callback"), stops.first().waitFor({ timeout: 30000 }).then(() => "stopped", async (error) => {
+      // Report where the browser is, so a stall is diagnosable from the check's output.
+      console.error("STALLED at " + page.url() + " :: " + (await page.locator("body").innerText().catch(() => "")).slice(0, 400).replace(/\s+/g, " "));
+      throw error;
+    })]);
     if (next === "callback" || !(await page.locator("#register:not([hidden])").count()) || registered) break;
     registered = true;
     // An administrator's enrollment code (FR-SES-009), when the run has one.

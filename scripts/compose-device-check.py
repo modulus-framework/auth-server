@@ -118,10 +118,43 @@ def scenario(base, profiles):
     enrolled_step = int(time.time()) // 30
     check(answer["registered"] and answer["callback"], f"the owner registers in monitor mode: {answer}")
     owner_id = mfa.sql("select user_ref from platform.platform_admins where role='platform-owner'")
-    for person in (user, owner_id):
-        [device] = devices(person)
-        check(device["state"] == "Pending", f"expected a pending device, got {device}")
+
+    # A second administrator approves the owner's device: an administrator cannot approve their own (FR-SES-009, decided 2026-12-26).
+    second_email, second_password = "second@mail.example", "brisk-harbour-quilt-5544"
+    second = create(admin_api + "/users", {"username": "second", "email": second_email, "displayName": "Second", "sendInvitation": True})["id"]
+    mail2 = mfa.wait("the second invitation mail", lambda: mfa.mails_to(second_email, "accept-invitation?token="))[0]
+    invitation2 = re.search(r"accept-invitation\?token=([A-Za-z0-9_-]+)", mail2.get("Text") or mail2["HTML"]).group(1)
+    invited2 = Browser(base)
+    _, _, page2 = invited2.request("/auth/accept-invitation?token=" + invitation2)
+    _, _, page2 = invited2.request("/auth/accept-invitation", {"csrf": field(page2, "csrf"), "token": invitation2, "password": second_password, "confirm": second_password})
+    check("Account ready" in page2, f"the second administrator's acceptance did not complete: {page2}")
+    status, headers, text = call("GET", f"{admin_api}/role-assignments?subjectType=user&subjectId={second}")
+    check(status == 200, f"reading role assignments answered {status}: {text}")
+    status, _, text = call("PUT", f"{admin_api}/role-assignments?subjectType=user&subjectId={second}", {"assignments": [{"subjectType": "user", "subjectId": second, "roleId": "organization-admin", "scopeType": "organization"}]}, {"If-Match": headers.get("ETag")})
+    check(status == 200, f"giving the second administrator the organization-admin role answered {status}: {text}")
+    # The admin console always needs a second factor: the second administrator enrols an authenticator, then signs in with a code of the next window.
+    second_session, _, second_return, second_status, second_page = mfa.start_sign_in(base, second_email, second_password)
+    # Enrolment at sign-in leads on to the device step, not to a session: the browser below registers its device and signs in.
+    match = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", second_page)
+    check(second_status == 200 and match, f"the second administrator must be asked to set up an authenticator ({second_status})")
+    second_key = match.group(1).replace(" ", "")
+    status, _, enrolled = second_session.request("/auth/login/enroll", {"code": totp(second_key), "return_url": second_return, "csrf": field(second_page, "csrf")})
+    check(status == 200 and "<pre>" in enrolled, f"the second administrator's authenticator did not enrol ({status}): {enrolled[-400:]}")
+    enrolled_second = int(time.time()) // 30
+    while int(time.time()) // 30 <= enrolled_second:
+        time.sleep(1)
+    answer, verifier = browse(profiles / "second", base, "synvro-admin-console", "second", second_password, totp(second_key))
+    check(answer["registered"] or answer["callback"], f"the second administrator's browser is recognised: {answer}")
+    second_token = {"Authorization": "Bearer " + token_of(base, answer["callback"], verifier, "synvro-admin-console")} if answer["callback"] else None
+    check(second_token is not None, f"the second administrator gets a token in monitor mode: {answer}")
+
+    # Each person's new device is approved by someone else: the owner approves the others, the second administrator approves the owner.
+    for person in (user, second):
+        [device] = [d for d in devices(person) if d["state"] == "Pending"]
         decide(person, device["id"], "approve")
+    [owner_device] = [d for d in devices(owner_id) if d["state"] == "Pending"]
+    status, _, text = call("POST", f"{admin_api}/users/{owner_id}/devices/{owner_device['id']}:approve", {}, second_token)
+    check(status == 200, f"the second administrator approves the owner's device, answered {status}: {text}")
 
     status, text = policy("enforce")
     check(status == 200, f"enforce answered {status}: {text}")
