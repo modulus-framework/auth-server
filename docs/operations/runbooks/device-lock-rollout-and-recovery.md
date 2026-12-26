@@ -1,6 +1,6 @@
 # Runbook: Device lock rollout and lockout recovery
 
-> **Partly built (2026-12-26).** Organization-wide device lock works: registration, administrator approval, `off`/`monitor`/`enforce`. **Not built:** enrollment codes, approval from another device, lower-scope policies, the readiness report, break-glass through the API, notices, and Console screens (every step below is an admin API call). Read section C before you enforce.
+> **Partly built (2026-12-26).** Organization-wide device lock works: registration, approval by an administrator, an enrollment code or (with `approvalMode: existing-device`) another approved device of the person, `off`/`monitor`/`enforce`. **Not built:** lower-scope policies, the readiness report, break-glass through the API, notices, and Console screens (every step below is an admin API call). Read section C before you enforce.
 
 - **Trigger:** an administrator plans to switch device lock to `enforce`; or people cannot sign in with `device_not_authorized`; or a device is lost or stolen.
 - **Roles:** organization owner, organization administrator or security administrator (policy); they and unit administrators (approvals). A database operator for section C.
@@ -12,6 +12,8 @@
 2. **At least two administrators register a browser each** (two each is better) and have them approved: `GET .../users/{userId}/devices`, then `POST .../devices/{deviceId}:approve`.
 3. Let everyone else register and approve their requests. A request nobody decides expires after 72 hours. `device.access_denied` records with outcome success show who was let in without an approved device; there is no report yet, so read the audit trail.
 4. Switch to `enforce`, with a `reason`. It is refused unless the person asking has an approved device. It takes effect at once: every session that is on no approved device stops, and its refresh tokens with it. Access tokens already issued last until they expire (at most 10 minutes).
+
+**Letting people approve their own devices** (`"approvalMode":"existing-device"`): a person signs in on an approved browser, opens the Account Portal, *My devices*, and approves the waiting one. It is off unless chosen (`admin` is the default), because whoever learns a password can register a browser and then ask its owner to approve it. Tell people to approve only a device they are signing in on at that moment. Administrators and enrollment codes keep working in this mode.
 
 ## B. People cannot sign in
 1. Look for `device.access_denied` records for the person, and at their devices.
