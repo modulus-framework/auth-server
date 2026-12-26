@@ -2,6 +2,15 @@
 
 Generated 2026-11-19 from module specs plus owner decisions. All `[NEEDS CLARIFICATION]` items in R1 specs must reach zero before the corresponding `plan.md` is accepted.
 
+## Decisions taken by delegation (2026-12-26): confirm or override
+
+The owner asked the assistant to decide these. Reverse any you disagree with.
+
+| Item | Decision |
+|---|---|
+| 011 approval from an existing device | A new challenge call for the approving browser; the signed message names the device being approved; administrators keep approval in every mode; the person is not mailed about a waiting device. Spec 011 section 9. Not built yet. |
+| Production PostgreSQL replication | **Production should run one synchronous standby** (`synchronous_commit = remote_apply`): an acknowledged change is on the standby, so a failover loses no acknowledged write (rehearsal B). Writes block while the standby is down; the runbook must say how to switch to asynchronous, as an audited operator act. Asynchronous is not the production default, because under partition it lost acknowledged writes and left a second writer (B8). The shipped production compose has no standby yet: that is the work this decision creates (see `implementation-status.md`). Also: the old primary must be stopped before a promotion; nothing fences it. |
+
 ## Owner decisions required
 
 | # | Decision | Recommendation | Needed by |
