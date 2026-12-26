@@ -932,6 +932,131 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/device-policy-resets:
+    get:
+      tags:
+        - Device lock
+      operationId: listDevicePolicyResets
+      summary: Open request to reset an organization's device lock
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: device.policy_reset.approve
+      x-organization-scoped: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePolicyResetList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+        - Device lock
+      operationId: requestDevicePolicyReset
+      summary: Ask to return a locked-out organization to monitor (platform)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: device.policy_reset.request
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's trail and the organization's
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePolicyResetRequest'
+      responses:
+        '201':
+          description: Waiting for two approvals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePolicyReset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/device-policy-resets/{resetId}:approve:
+    post:
+      tags:
+        - Device lock
+      operationId: approveDevicePolicyReset
+      summary: One of two approvals; the second sets the policy to monitor
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: resetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: device.policy_reset.approve
+      x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+      x-audit: written in the same transaction (Constitution V), in the platform's trail and the organization's
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePolicyReset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /account/v1/devices:
     get:
       tags:
@@ -1226,6 +1351,64 @@ components:
       required:
         - code
         - expiresAt
+    DevicePolicyResetRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        ticketReference:
+          type: string
+          minLength: 1
+          maxLength: 100
+      required:
+        - reason
+        - ticketReference
+    DevicePolicyReset:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - AwaitingApproval
+            - Completed
+        approvals:
+          type: integer
+        requestedBy:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        ticketReference:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - status
+        - approvals
+        - requestedBy
+        - reason
+        - ticketReference
+        - requestedAt
+        - expiresAt
+    DevicePolicyResetList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DevicePolicyReset'
+      required:
+        - items
     DeviceReadiness:
       type: object
       properties:

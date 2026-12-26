@@ -25,6 +25,8 @@
 | `consent.revoke` | 012 | organization-owner, organization-admin, security-admin |
 | `decision.read` | 013 | organization-owner, organization-admin, security-admin, auditor |
 | `device.approve` | 011 | organization-owner, organization-admin, security-admin, unit-admin |
+| `device.policy_reset.approve` | 011 | platform-owner, platform-admin |
+| `device.policy_reset.request` | 011 | platform-owner, platform-admin |
 | `device.policy.manage` | 011 | organization-owner, organization-admin, security-admin |
 | `device.read` | 011 | organization-owner, organization-admin, security-admin, unit-admin, auditor |
 | `device.revoke` | 011 | organization-owner, organization-admin, security-admin, unit-admin |
