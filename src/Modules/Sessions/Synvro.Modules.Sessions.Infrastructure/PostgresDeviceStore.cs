@@ -84,6 +84,26 @@ public sealed class PostgresDeviceStore(IDbSession session) : IDeviceStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task<(IReadOnlySet<Guid> Approved, IReadOnlySet<Guid> Pending)> HoldersAsync(Guid organization, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command(
+            """
+            SELECT DISTINCT user_id, state FROM sessions.device_registrations
+            WHERE organization_id = @o AND (state = 'Approved' OR (state = 'Pending' AND expires_at > @now))
+            """,
+            organization);
+        command.Parameters.AddWithValue("now", now);
+        var approved = new HashSet<Guid>();
+        var pending = new HashSet<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            (reader.GetString(1) == DeviceStates.Approved ? approved : pending).Add(reader.GetGuid(0));
+        }
+
+        return (approved, pending);
+    }
+
     public async Task<IReadOnlyList<DeviceRecord>> ListAsync(Guid organization, Guid user, CancellationToken cancellationToken)
     {
         await using var command = Command(

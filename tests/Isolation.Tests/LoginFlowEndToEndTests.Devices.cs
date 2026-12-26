@@ -76,4 +76,34 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(HttpStatusCode.NoContent, (await SessionsCallAsync(mine.AccessToken, HttpMethod.Delete, $"/account/v1/devices/{id}")).Status);
         Assert.Equal("Revoked", await ScalarAsync("SELECT state FROM sessions.device_registrations WHERE id = @u", ("u", id)));
     }
+
+    [Fact]
+    [Trait("FR", "FR-SES-011")]
+    [Trait("AS", "AS-SES-16")]
+    public async Task The_readiness_report_lists_active_people_with_no_approved_device_to_those_who_may_read_devices()
+    {
+        var (ready, _) = await AccountUserAsync();
+        var (waiting, waitingName) = await AccountUserAsync();
+        var (bare, _) = await AccountUserAsync();
+        var readyDevice = await EnrolDeviceAsync(ready);
+        Assert.Equal(HttpStatusCode.OK, (await AdminCallAsync(HttpMethod.Post, DevicesUrl(OrgA, ready, $"/{readyDevice}:approve"))).Status);
+        await EnrolDeviceAsync(waiting);
+        var url = $"/admin/v1/organizations/{OrgA}/reports/device-readiness";
+
+        var answer = await AdminCallAsync(HttpMethod.Get, url);
+
+        Assert.True(answer.Status == HttpStatusCode.OK, answer.Status + " " + answer.Body);
+        var report = JsonDocument.Parse(answer.Body).RootElement;
+        var users = report.GetProperty("users").EnumerateArray().ToDictionary(u => u.GetProperty("userId").GetGuid());
+        Assert.False(users.ContainsKey(ready), "a person with an approved device is ready");
+        Assert.Equal((waitingName, true), (users[waiting].GetProperty("username").GetString(), users[waiting].GetProperty("pendingRequest").GetBoolean()));
+        Assert.False(users[bare].GetProperty("pendingRequest").GetBoolean());
+        Assert.Equal(users.Count, report.GetProperty("total").GetInt32());
+        Assert.True(report.TryGetProperty("generatedAt", out _));
+
+        _access.Denied.Add("device.read");
+        Assert.Equal(HttpStatusCode.Forbidden, (await AdminCallAsync(HttpMethod.Get, url)).Status);
+        _access.Denied.Remove("device.read");
+        Assert.Equal(HttpStatusCode.NotFound, (await AdminCallAsync(HttpMethod.Get, url, "b")).Status);
+    }
 }

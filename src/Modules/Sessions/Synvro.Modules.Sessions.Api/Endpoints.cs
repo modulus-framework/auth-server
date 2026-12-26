@@ -129,6 +129,18 @@ public static class SessionEndpoints
                 : Results.Created($"/admin/v1/organizations/{organizationId}/users/{userId}/devices", result.Value);
         });
 
+        // FR-SES-011: who has no approved device yet.
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/reports/device-readiness", async (Guid organizationId, IOrganizationContextAccessor ctx, DeviceReadinessQuery query, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var result = await query.RunAsync(ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/device-policy", async (Guid organizationId, IOrganizationContextAccessor ctx, DevicePolicyQueries queries, HttpContext http, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))

@@ -105,6 +105,19 @@ public interface IUserDirectory
     Task<bool> ExistsAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 }
 
+/// <summary>A person as a report names them.</summary>
+public sealed record RosterUser(Guid UserId, string Username);
+
+/// <summary><paramref name="Total"/> counts everyone who matches, also beyond those given.</summary>
+public sealed record RosterPage(IReadOnlyList<RosterUser> Users, int Total);
+
+/// <summary>The people who can sign in to an organization, for reports of other modules.</summary>
+public interface IUserRoster
+{
+    /// <summary>Active users other than <paramref name="except"/>, by username, at most <paramref name="limit"/> of them.</summary>
+    Task<RosterPage> ActiveExceptAsync(Guid organizationId, IReadOnlyCollection<Guid> except, int limit, CancellationToken cancellationToken);
+}
+
 /// <summary>The attributes a token or userinfo response may carry, by scope (FR-OID-004). The email is the primary one and only counts as verified when it is.</summary>
 public sealed record UserProfile(Guid UserId, string Username, string? DisplayName, string? Locale, string? TimeZone, string? Email, bool EmailVerified);
 

@@ -104,6 +104,9 @@ public interface IDeviceStore
     /// <summary>Those still in use or waiting first, then the history, newest first; at most 100.</summary>
     Task<IReadOnlyList<DeviceRecord>> ListAsync(Guid organization, Guid user, CancellationToken cancellationToken);
 
+    /// <summary>The people with an Approved device, and those with a request still waiting.</summary>
+    Task<(IReadOnlySet<Guid> Approved, IReadOnlySet<Guid> Pending)> HoldersAsync(Guid organization, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>False when the key is already registered in the organization.</summary>
     Task<bool> AddAsync(Guid organization, DeviceRecord device, CancellationToken cancellationToken);
 
@@ -511,5 +514,33 @@ public sealed class DecideDeviceHandler(
         }
 
         return Result.Success(new DeviceDecided(found.ToDto(now) with { State = to, DecidedAt = state == to ? found.DecidedAt : now }));
+    }
+}
+
+/// <summary>A person with no Approved device; <paramref name="PendingRequest"/> when theirs is waiting for a decision.</summary>
+public sealed record UnreadyUser(Guid UserId, string Username, bool PendingRequest);
+
+/// <summary><c>DeviceReadiness</c> of the contract: <paramref name="Total"/> counts everyone with no Approved device, <paramref name="Users"/> names at most <see cref="DeviceReadinessQuery.Limit"/>.</summary>
+public sealed record DeviceReadinessReport(IReadOnlyList<UnreadyUser> Users, int Total, DateTimeOffset GeneratedAt);
+
+/// <summary>FR-SES-011: who would be shut out by <c>enforce</c> today (permission <c>device.read</c>).</summary>
+public sealed class DeviceReadinessQuery(IDeviceStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork, IOrganizationContextAccessor context, IUserRoster roster, IClock clock)
+{
+    public const int Limit = 1000;
+
+    public async Task<Result<DeviceReadinessReport>> RunAsync(CancellationToken cancellationToken)
+    {
+        var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        if (!await authorizer.IsAllowedAsync("device.read", cancellationToken))
+        {
+            return Result.Failure<DeviceReadinessReport>(Error.Forbidden("authz.denied", "You are not allowed to perform this action."));
+        }
+
+        var now = clock.UtcNow;
+        await unitOfWork.BeginAsync(cancellationToken);
+        var (approved, pending) = await store.HoldersAsync(organization, now, cancellationToken);
+        await unitOfWork.RollbackAsync(cancellationToken);
+        var page = await roster.ActiveExceptAsync(organization, [.. approved], Limit, cancellationToken);
+        return Result.Success(new DeviceReadinessReport([.. page.Users.Select(u => new UnreadyUser(u.UserId, u.Username, pending.Contains(u.UserId)))], page.Total, now));
     }
 }
