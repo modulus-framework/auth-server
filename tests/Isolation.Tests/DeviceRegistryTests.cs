@@ -28,9 +28,9 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
         public IOrganizationContext? Current => new Ctx(new OrganizationId(Organization), "d", new Uri("https://d.auth.localhost/"));
     }
 
-    private sealed class Admin : ICurrentActor
+    private sealed class Admin(Guid? id = null) : ICurrentActor
     {
-        public EventActor Actor { get; } = new("user", Guid.CreateVersion7());
+        public EventActor Actor { get; } = new("user", id ?? Guid.CreateVersion7());
     }
 
     private sealed class Correlation : ICorrelationContext
