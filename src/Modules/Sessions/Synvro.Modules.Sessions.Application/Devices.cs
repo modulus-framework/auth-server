@@ -245,7 +245,7 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
             await RecordAsync(organization, user, "device.enrollment_code_use", "device.approved", device.Id, now, cancellationToken);
         }
 
-        await RecordAsync(organization, user, "device.enrollment_request", "device.enrollment_requested", device.Id, now, cancellationToken);
+        await RecordAsync(organization, user, "device.enrollment_request", "device.enrollment_requested", device.Id, now, cancellationToken, waiting: code is null);
         await unitOfWork.CommitAsync(cancellationToken);
         return Result.Success(device.Id);
     }
@@ -369,11 +369,11 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
     }
 
     // As the person: these calls run outside the command bus, which would otherwise write the record.
-    private async Task RecordAsync(Guid organization, Guid user, string action, string type, Guid device, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task RecordAsync(Guid organization, Guid user, string action, string type, Guid device, DateTimeOffset now, CancellationToken cancellationToken, bool waiting = false)
     {
         var actor = new EventActor("user", user);
         await audit.WriteAsync(new AuditRecord(action, new OrganizationId(organization), actor, correlation.Id, now, new AuditTarget("device", device.ToString())), cancellationToken);
-        await outbox.EnqueueAsync(EventEnvelope.Create(type, new OrganizationId(organization), correlation.Id, actor, new DeviceChanged(device, user), clock), cancellationToken);
+        await outbox.EnqueueAsync(EventEnvelope.Create(type, new OrganizationId(organization), correlation.Id, actor, new DeviceChanged(device, user, waiting), clock), cancellationToken);
     }
 
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));

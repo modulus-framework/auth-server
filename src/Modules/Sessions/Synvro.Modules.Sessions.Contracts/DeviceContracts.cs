@@ -62,8 +62,8 @@ public sealed record DeviceDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? DecidedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastProofAt);
 
-/// <summary>Data of the <c>device.*</c> events: ids only.</summary>
-public sealed record DeviceChanged(Guid DeviceId, Guid UserId);
+/// <summary>Data of the <c>device.*</c> events: ids only, and on <c>device.enrollment_requested</c> whether the registration was left <paramref name="Waiting"/> for approval.</summary>
+public sealed record DeviceChanged(Guid DeviceId, Guid UserId, bool Waiting = false);
 
 /// <summary><c>DevicePolicy</c> of the contract. <c>mode</c> is <c>off</c>, <c>monitor</c> or <c>enforce</c>.</summary>
 public sealed record DevicePolicyDto(

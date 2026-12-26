@@ -57,6 +57,8 @@ def scenario(base, profiles):
     policy("monitor", "admin")
     check(browse("sign-in", "laptop", "Laptop")["registered"], "the first browser must be offered registration")
     check(state("Laptop") == "Pending", f"the first browser waits for approval, is {state('Laptop')!r}")
+    # The Worker tells the person that a registration is waiting (FR-SES-009).
+    cc.wait("the waiting-device mail", lambda: any("waiting for approval" in ((m.get("Text") or "") + (m.get("HTML") or "")) for m in cc.mails_to(email)))
     # Stands in for an administrator's decision.
     cc.sql(f"update sessions.device_registrations set state = 'Approved' where organization_id = '{tenant}' and label = 'Laptop'")
     check(browse("sign-in", "phone", "Phone")["registered"] and state("Phone") == "Pending", "the second browser must register and wait")

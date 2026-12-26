@@ -465,6 +465,21 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     [Fact]
     [Trait("FR", "FR-SES-009")]
     [Trait("AS", "AS-SES-13")]
+    public async Task Only_a_registration_left_waiting_is_published_as_waiting()
+    {
+        const string Waiting = "SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'device.enrollment_requested' AND payload::text ~* '\"waiting\" ?: ?true'";
+        Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+
+        Assert.True((await EnrollWithCodeAsync(organization, user, new Key(), (await IssueAsync(organization, user)).Code)).IsSuccess);
+        Assert.Equal("0", await ScalarAsync(Waiting, organization));
+
+        await EnrolledAsync(organization, user, new Key());
+        Assert.Equal("1", await ScalarAsync(Waiting, organization));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-13")]
     public async Task An_approved_device_of_the_same_person_approves_a_pending_one_with_a_signed_challenge_once()
     {
         Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
