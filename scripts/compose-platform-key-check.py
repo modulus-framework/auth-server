@@ -50,7 +50,9 @@ def scenario(base):
         check(status == 200, f"listing the keys answered {status}: {body}")
         return [k["kid"] for k in json.loads(body)["items"] if k["purpose"] == "signing" and k["state"] == "Active"]
 
-    kid = active()[0]
+    # Two signing keys are Active from the start: the ES256 one and, since module 014's RS256 work, the RS256 one (same purpose).
+    before = sorted(active())
+    kid = before[0]
     check(kid in published(), "the platform's signing key must be published")
 
     # 1. A request revokes nothing; only one is open; the requester cannot approve.
@@ -62,7 +64,7 @@ def scenario(base):
     told = recovery.text_of(recovery.new_mail(email, seen, approval))
     check(kid in told and "://" not in told and "exposed" not in told, f"the notice must name the key, hold no link and not the reason: {told[-500:]}")
     check(not any(approval in recovery.text_of(m) for m in console.mails_to(OWNER)), "the requester must not be mailed about their own request")
-    check(kid in published() and active() == [kid], "asking must not revoke the key")
+    check(kid in published() and sorted(active()) == before, "asking must not revoke the key")
     # AS-KEY-20: the other owner finds the request in the list, with no reason in it.
     status, body = second.call(f"{keys}/revocation-requests")
     check(status == 200 and approval in body and "exposed" not in body, f"the open requests answered {status}: {body}")
@@ -85,7 +87,7 @@ def scenario(base):
     first.sign_in_again()
     second.sign_in_again()
     fresh = active()
-    check(fresh and fresh != [kid], f"a fresh signing key must have taken over: {fresh}")
+    check(fresh and kid not in fresh, f"a fresh signing key must have taken over: {fresh}")
     check(sql(f"select revoked_reason from keys.key_versions where kid='{kid}'") == "the platform key was exposed", "the request's reason must be the one recorded")
     check(sql(f"select (requested_by <> approved_by)::text || ':' || status from keys.platform_key_approvals where id='{approval}'") == "true:Approved", "two different people must be recorded")
     actions = sql(f"select string_agg(action, ',' order by seq) from audit.audit_events where scope_key = '{platform}' and action in ('key.revoke_request', 'key.revoke') and outcome = 'success'")
