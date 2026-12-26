@@ -6,6 +6,8 @@
 
 **Next step (2026-12-26, after enrollment codes):** approval from another device (spec 011, FR-SES-009, `existing-device`), notices and the readiness report, then break-glass (FR-PLT-007, G-53). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
 
+**Awaiting the owner (2026-12-26, approval from an existing device):** the contract has the approval endpoint but no challenge for it and no signed message (spec 011 section 9, marked [NEEDS CLARIFICATION]); `existing-device` stays refused until decided.
+
 **Awaiting the owner (2026-12-26):** confirm or change the device-lock choices of spec 011 section 9 (an administrator may approve their own device; a completed sign-in waits 5 minutes for the device step; `monitor` lets an unknown browser continue without registering); and the enrollment-code choices of spec 011 section 9: a code approves a device in either approval mode, the limit of three devices is checked before a code, and an administrator with `device.approve` issues codes (G-53).
 
 **2026-12-25, consent (Linux):** administrators can list and revoke consents and take a report by application or person; every refresh now checks that the consent still stands, so an expired one no longer leaves working refresh tokens (spec 012 section 7). No Console screen; `consent.expired` and localization are open.
