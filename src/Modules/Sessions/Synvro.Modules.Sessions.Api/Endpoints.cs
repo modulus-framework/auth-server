@@ -141,6 +141,26 @@ public static class SessionEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
         });
 
+        // FR-SES-015: platform commands, so the organization of the route is the target and not the caller's own.
+        const string Resets = "/admin/v1/organizations/{organizationId:guid}/device-policy-resets";
+        app.MapGet(Resets, async (Guid organizationId, DevicePolicyResetQueries queries, CancellationToken ct) =>
+        {
+            var result = await queries.ListAsync(organizationId, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value });
+        });
+
+        app.MapPost(Resets, async (Guid organizationId, DevicePolicyResetBody body, ICommandBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.SendAsync(new RequestDevicePolicyResetCommand(organizationId, body.Reason, body.TicketReference), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/device-policy-resets", result.Value);
+        });
+
+        app.MapPost(Resets + "/{resetId:guid}:approve", async (Guid organizationId, Guid resetId, ICommandBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.SendAsync(new ApproveDevicePolicyResetCommand(organizationId, resetId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/device-policy", async (Guid organizationId, IOrganizationContextAccessor ctx, DevicePolicyQueries queries, HttpContext http, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
@@ -197,3 +217,5 @@ public static class SessionEndpoints
 
     private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
 }
+
+public sealed record DevicePolicyResetBody(string? Reason, string? TicketReference);

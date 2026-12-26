@@ -112,7 +112,9 @@ public partial class ErasureDataTests
 
         foreach (var statement in Seed.Append(KeyRow))
         {
-            var refused = await Assert.ThrowsAsync<PostgresException>(() => AsRoleAsync("synvro_app", id, statement.Replace("'audit.recorded'", "'organization.something_happened'", StringComparison.Ordinal)));
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => AsRoleAsync(
+                // A table the application has no grant on is written by the platform role, so the rule is checked with that one.
+                statement.Contains("sessions.device_policy_resets", StringComparison.Ordinal) ? "synvro_platform" : "synvro_app", id, statement.Replace("'audit.recorded'", "'organization.something_happened'", StringComparison.Ordinal)));
             Assert.True(refused.MessageText.Contains("\"no_new_data\"", StringComparison.Ordinal), $"{refused.MessageText}: {statement}");
         }
     }

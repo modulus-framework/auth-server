@@ -79,6 +79,7 @@ public static class UsersExtensions
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, PlatformAdminInvitationConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, SecurityEventNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, DeviceWaitingNoticeConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, DevicePolicyResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaRecoveryCodeNoticeConsumer>();
         services.AddSingleton<ILockoutNoticeStore, PostgresLockoutNoticeStore>();

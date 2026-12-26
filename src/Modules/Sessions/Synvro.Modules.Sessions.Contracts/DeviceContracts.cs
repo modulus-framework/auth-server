@@ -115,3 +115,6 @@ public interface IDeviceGate
 
     Task<DeviceVerdict> AnswerAsync(Guid organization, string? token, string issuer, DeviceAnswer answer, CancellationToken cancellationToken);
 }
+
+/// <summary>Payload of <c>device.policy_reset</c> (FR-SES-015): asked for, or done. Ids only.</summary>
+public sealed record DevicePolicyResetChanged(Guid RequestId, bool Completed);

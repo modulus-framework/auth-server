@@ -73,6 +73,9 @@ public sealed class AuditTargetTests
         yield return Of(new RejectDeviceCommand(Other, Id), new DeviceDecided(device), "device", Id);
         yield return Of(new IssueEnrollmentCodeCommand(Id), new EnrollmentCodeDto("AAAAA-AAAAA", At), "user", Id);
         yield return Of(new ReplaceDevicePolicyCommand("off", "admin", 3, null, 0), new DevicePolicyDto("off", "admin", 3, null, 1), "organization", Current);
+        var reset = new DevicePolicyResetDto(Other, "AwaitingApproval", 0, Other, "r", "T", At, At);
+        yield return Of(new RequestDevicePolicyResetCommand(Id, "r", "T"), reset, "organization", Id);
+        yield return Of(new ApproveDevicePolicyResetCommand(Id, Other), reset, "organization", Id);
 
         // Federation
         var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");

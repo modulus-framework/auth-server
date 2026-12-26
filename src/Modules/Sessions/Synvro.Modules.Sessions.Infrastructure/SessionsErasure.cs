@@ -13,6 +13,7 @@ public static class SessionsErasure
         new("sessions.device_enrollment_codes", ["id"]),
         new("sessions.device_sign_ins", ["id"]),
         new("sessions.device_policies", ["organization_id"]),
+        new("sessions.device_policy_resets", ["id"]),
         new("sessions.device_registrations", ["id"]),
     ]);
 }

@@ -24,6 +24,8 @@ public static class PermissionCatalogue
         ("consent.revoke", ["organization-owner", "organization-admin", "security-admin"]),
         ("decision.read", ["organization-owner", "organization-admin", "security-admin", "auditor"]),
         ("device.approve", ["organization-owner", "organization-admin", "security-admin", "unit-admin"]),
+        ("device.policy_reset.approve", ["platform-owner", "platform-admin"]),
+        ("device.policy_reset.request", ["platform-owner", "platform-admin"]),
         ("device.policy.manage", ["organization-owner", "organization-admin", "security-admin"]),
         ("device.read", ["organization-owner", "organization-admin", "security-admin", "unit-admin", "auditor"]),
         ("device.revoke", ["organization-owner", "organization-admin", "security-admin", "unit-admin"]),

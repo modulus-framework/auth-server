@@ -37,6 +37,12 @@ public static class SessionsExtensions
         services.AddScoped<IDeviceApprovals>(sp => sp.GetRequiredService<DeviceEnrollment>());
         services.AddScoped<DeviceQueries>();
         services.AddScoped<DeviceReadinessQuery>();
+        services.AddScoped<IDevicePolicyResetStore, PostgresDevicePolicyResetStore>();
+        services.AddScoped<ICommandHandler<RequestDevicePolicyResetCommand, DevicePolicyResetDto>, RequestDevicePolicyResetHandler>();
+        services.AddScoped<ICommandHandler<ApproveDevicePolicyResetCommand, DevicePolicyResetDto>, ApproveDevicePolicyResetHandler>();
+        services.AddScoped<ISecondAuditTrail<RequestDevicePolicyResetCommand>, DevicePolicyResetTrail>();
+        services.AddScoped<ISecondAuditTrail<ApproveDevicePolicyResetCommand>, DevicePolicyResetTrail>();
+        services.AddScoped<DevicePolicyResetQueries>();
         services.AddScoped<IDeviceGate, DeviceGate>();
         services.AddScoped<DevicePolicyQueries>();
         services.AddScoped<ICommandHandler<ReplaceDevicePolicyCommand, DevicePolicyDto>, ReplaceDevicePolicyHandler>();
