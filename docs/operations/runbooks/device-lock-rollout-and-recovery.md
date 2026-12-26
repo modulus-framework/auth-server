@@ -1,42 +1,35 @@
 # Runbook: Device lock rollout and lockout recovery
 
-> **Not applicable yet: device lock is not built.** Nothing in this runbook can be performed. It is kept as the intended procedure for when FR-SES-005..012 are implemented.
+> **Partly built (2026-12-26).** Organization-wide device lock works: registration, administrator approval, `off`/`monitor`/`enforce`. **Not built:** enrollment codes, approval from another device, lower-scope policies, the readiness report, break-glass through the API, notices, and Console screens (every step below is an admin API call). Read section C before you enforce.
 
-- **Trigger:** an administrator plans to switch device lock to `enforce`; or users or administrators cannot sign in with `device_not_authorized`; or a device is lost or stolen.
-- **Roles:** Organization owner or security administrator (policy, approvals, recovery). Platform owner only for the last-resort path in section C.
+- **Trigger:** an administrator plans to switch device lock to `enforce`; or people cannot sign in with `device_not_authorized`; or a device is lost or stolen.
+- **Roles:** organization owner, organization administrator or security administrator (policy); they and unit administrators (approvals). A database operator for section C.
 - **Related:** spec 011 (FR-SES-005..012), ADR-019, `docs/architecture/state-machines.md` (Device registration).
-- **Last reviewed:** 2026-11-20 (draft; validate in a game day before R1)
+- **Last reviewed:** 2026-12-26 (steps A and D run by `scripts/compose-device-check.py`; section C's statement is not exercised on a stack)
 
 ## A. Safe rollout to `enforce`
-1. Enrol the administrators first. Each organization administrator and security administrator enrols at least two devices (a primary and a spare) while the mode is `off`.
-2. Switch the organization to `monitor`. Access is unchanged; every would-be denial is recorded as `device.access_denied` with `enforced=false`.
-3. Watch the device-readiness report (`GET /admin/v1/organizations/{id}/reports/device-readiness`) for at least one full working cycle (suggested: 1–2 weeks). Chase users with no `Approved` device: issue enrollment codes (`approval_mode=enrollment-code`) or approve their pending requests.
-4. Roll out by scope rather than all at once: set `enforce` on a pilot group or unit first (a lower scope may tighten the organization default), then widen.
-5. Switch the organization to `enforce` (step-up and reason required). The self-lockout guard refuses the change if you have no `Approved` device, so fix that first; do not work around it.
-6. Keep the emergency downgrade path (section B) tested and known to at least two administrators.
+1. Switch to `monitor`: `PUT /admin/v1/organizations/{id}/device-policy` with `{"mode":"monitor","approvalMode":"admin","maxDevicesPerUser":3}` and the `If-Match` of a `GET` (step-up). People are let in as before, and are offered to register their browser.
+2. **At least two administrators register a browser each** (two each is better) and have them approved: `GET .../users/{userId}/devices`, then `POST .../devices/{deviceId}:approve`.
+3. Let everyone else register and approve their requests. A request nobody decides expires after 72 hours. `device.access_denied` records with outcome success show who was let in without an approved device; there is no report yet, so read the audit trail.
+4. Switch to `enforce`, with a `reason`. It is refused unless the person asking has an approved device. It takes effect at once: every session that is on no approved device stops, and its refresh tokens with it. Access tokens already issued last until they expire (at most 10 minutes).
 
-## B. Users cannot sign in (`device_not_authorized`)
-1. Confirm the cause in security events: `device.access_denied` for the user, and whether the user has any `Approved` device.
-2. **New or replaced device:** the user signs in with credentials and MFA, then requests enrollment. Approve it per the organization's `approval_mode`, after verifying the person out of band (call-back or in person). Never approve on the strength of the request alone.
-3. **No approved device left (lost, wiped browser data, or last device revoked):** an administrator issues a single-use enrollment code (24 h), delivered out of band. The user enrols with it.
-4. **Wide impact (many users blocked, for example after a browser update that cleared site data):** an organization owner or security administrator switches `enforce` to `monitor` (step-up, audited). It takes effect for new requests immediately. Fix the cause, re-check readiness, then re-enable.
-5. If a user keeps failing with an `Approved` device, check the device's `last_proof_at`, clock skew on the device, and whether the user is using a different browser profile (each browser profile is its own device).
+## B. People cannot sign in
+1. Look for `device.access_denied` records for the person, and at their devices.
+2. **New or replaced browser, or site data cleared:** they sign in, register it, and an administrator approves it after verifying the person out of band. Never approve on the request alone. If they are at the limit, revoke an old device first.
+3. **Many people blocked:** `PUT` the policy back to `monitor` (step-up). It takes effect for new requests immediately.
+4. A suspended device is refused until reinstated; a revoked one needs a new registration.
 
 ## C. Administrators locked out
-1. Another administrator with `device.approve` approves or issues a code (preferred). This is why section A step 1 requires two enrolled devices per administrator.
-2. If no administrator of the organization can sign in, a **platform owner** uses the break-glass procedure (dual approval, time-boxed, audited, user notified; spec 002 FR-PLT-007) to downgrade the organization policy to `monitor`. Platform roles cannot otherwise read or alter an organization's user devices.
-3. After recovery, enrol replacement devices and re-enable `enforce`. Review the audit trail of the incident.
+1. Another administrator with an approved browser approves the new one (preferred).
+2. If **no** administrator can sign in, there is no way back through the API. A database operator (a role that row-level security does not apply to) runs:
+   `UPDATE sessions.device_policies SET mode = 'monitor', row_version = row_version + 1, updated_at = now() WHERE organization_id = '<id>' AND scope_type = 'organization';`
+   This writes **no audit record**: record who did it, when and why, outside the product. Then sign in, register, approve and enforce again.
 
 ## D. Lost or stolen device
-1. Revoke the device immediately (user from the Account Portal, or an administrator). Its sessions and refresh-token families end at once; access tokens already issued expire within their lifetime (default 10 min, shorter for sensitive resources).
-2. Revoke the user's other sessions if the credentials may also be exposed, and force a password reset and MFA re-enrolment as appropriate.
-3. Issue an enrollment code for the replacement device.
+1. Revoke it (the person with `DELETE /account/v1/devices/{id}`, or an administrator with `:revoke`). Its sessions and refresh-token families end at once; access tokens already issued expire within their lifetime.
+2. If the password may be exposed too, end the person's other sessions and force a password reset and MFA re-enrollment.
 
 ## Verification
-- `monitor` report shows no unexpected users without an `Approved` device before enforcing.
-- After `enforce`: an unenrolled browser gets `device_not_authorized` and no session; an enrolled one signs in.
-- After revoking a test device: its next refresh fails and `session.revoked` is published.
-- Every action above appears in the audit log with the actor and reason; no key material or enrollment code appears in logs.
-
-## Escalation
-If administrators cannot be re-enrolled and break-glass is unavailable, escalate to the platform owner and follow `../backup-recovery-dr.md` only as a last resort (do not restore a database to undo a policy change).
+- After `enforce`: a browser that is not approved gets no session; an approved one signs in without being asked anything.
+- After revoking a test device: its next refresh fails.
+- Policy changes and device decisions are in the audit log with the actor; no key appears in logs.

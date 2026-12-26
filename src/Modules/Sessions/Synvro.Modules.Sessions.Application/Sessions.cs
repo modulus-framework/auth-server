@@ -26,7 +26,14 @@ public sealed record SessionRecord(
     DateTimeOffset AbsoluteExpiresAt,
     IReadOnlyList<string> Amr,
     DateTimeOffset? RevokedAt,
-    DateTimeOffset? SignedOutBefore = null);
+    DateTimeOffset? SignedOutBefore = null)
+{
+    /// <summary>The device the session was created on (FR-SES-008).</summary>
+    public Guid? DeviceId { get; init; }
+
+    /// <summary>Read with the session, from the device policy and the device's state: it may not be used (FR-SES-007, FR-SES-008).</summary>
+    public bool DeviceBlocked { get; init; }
+}
 
 /// <summary>Who ends a session: whoever presented its token (logout, replacement at a new sign-in), or the system on another's behalf.</summary>
 public enum SessionEnd
@@ -122,13 +129,16 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         return new SessionAdmission(true, ended);
     }
 
-    public async Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken)
+    public Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken) =>
+        CreateOnDeviceAsync(organizationId, userId, amr, null, cancellationToken);
+
+    public async Task<CreatedSession> CreateOnDeviceAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, Guid? deviceId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(amr);
         var token = NewToken();
         var now = time.GetUtcNow();
         var lifetime = await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
-        var record = new SessionRecord(Guid.CreateVersion7(), userId, Hash(token), now, now, now, now + lifetime, [.. amr], null);
+        var record = new SessionRecord(Guid.CreateVersion7(), userId, Hash(token), now, now, now, now + lifetime, [.. amr], null) { DeviceId = deviceId };
         await store.AddAsync(organizationId, record, cancellationToken);
         return new CreatedSession(token, ToInfo(record));
     }
@@ -261,7 +271,8 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
     /// AS-SES-18: the earlier of the end fixed at sign-in (so a lengthened setting extends nothing) and sign-in plus the organization's lifetime of now (so a shortened one applies at once).
     /// </summary>
     private async Task<bool> WithinLifetimeAsync(Guid organizationId, SessionRecord record, DateTimeOffset now, CancellationToken cancellationToken) =>
-        (record.SignedOutBefore is not { } signedOut || record.CreatedAt > signedOut) // FR-SES-013
+        !record.DeviceBlocked // FR-SES-007, FR-SES-008
+        && (record.SignedOutBefore is not { } signedOut || record.CreatedAt > signedOut) // FR-SES-013
         && now < record.AbsoluteExpiresAt && now < record.CreatedAt + await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
 
     private static byte[] Hash(string token) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));

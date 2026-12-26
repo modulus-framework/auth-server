@@ -10,6 +10,8 @@
 
 **2026-12-25, redaction sweep (Linux):** `compose-mfa-check.py` now searches the logs and the database for the secrets of its run (AS-AUD-08), and passed after two fixes: a new application's client secret was kept in plain text for replay (removed, also from stored rows), and OpenIddict logged request parameters including the PKCE verifier (log level now Warning).
 
+**2026-12-26, device lock enforced, organization scope (spec 011):** `off`, `monitor` and `enforce` with a device step after sign-in, sessions bound to the device and checked at every use. Checked in a real Chromium on the Compose stack (`compose-device-check.py`), which found that a platform administrator could not turn enforcement on (fixed). **Missing:** enrollment codes, approval from another device, lower-scope policies, notices, report, screens. **For the owner:** with no enrollment codes or break-glass yet, a lockout of all administrators needs a database change (runbook).
+
 **2026-12-26, device registry (spec 011, first slice of device lock):** devices can be registered by proof of possession of a P-256 key, listed, approved, rejected, suspended, reinstated and revoked (admin), and listed and removed by the person (account API); migration sessions 0007. **Nothing is enforced yet:** no sign-in step calls it, there is no device policy, and suspending a device ends no session. Next: policy and `IDeviceGate`, then the sign-in step (tasks.md of 011).
 
 **2026-12-25, audit export (Linux):** an organization can export its audit trail as CSV or JSON (`audit.export`): requested, built by the Worker, kept 24 hours, both steps audited (spec 015 section 9; migration audit 0011). Not tried on the running stack; no Console button yet.

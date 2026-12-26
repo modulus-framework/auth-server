@@ -36,6 +36,8 @@ public partial class ErasureDataTests
         $"INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, now(), now(), now(), now())",
         "INSERT INTO sessions.organization_sign_outs (organization_id, valid_from) VALUES (@o, now())",
         $"INSERT INTO sessions.device_registrations (id, organization_id, user_id, state, proof_type, public_key_jwk, key_thumbprint, label, requested_at) VALUES (gen_random_uuid(), @o, {User}, 'Approved', 'webcrypto-p256', jsonb_build_object(), gen_random_uuid()::text, 'Laptop', now())",
+        "INSERT INTO sessions.device_policies (organization_id, scope_type, mode, approval_mode, max_devices_per_user, row_version, updated_at) VALUES (@o, 'organization', 'monitor', 'admin', 3, 1, now())",
+        $"INSERT INTO sessions.device_sign_ins (id, organization_id, user_id, secret_hash, amr, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, ARRAY['pwd'], now())",
         $"INSERT INTO sessions.device_challenges (id, organization_id, user_id, purpose, nonce_hash, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'Enroll', {Hash}, now())",
         $"INSERT INTO consent.user_consents (id, organization_id, user_id, application_id, granted_scopes, granted_at) VALUES (gen_random_uuid(), @o, {User}, gen_random_uuid(), ARRAY['openid'], now())",
         $"INSERT INTO consent.decisions (id, organization_id, user_id, session_id, application_id, token_hash, request_hash, scopes, expires_at) VALUES (gen_random_uuid(), @o, {User}, gen_random_uuid(), gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), sha256('r'::bytea), ARRAY['openid'], now())",

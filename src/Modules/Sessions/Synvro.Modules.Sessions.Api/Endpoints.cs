@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -6,6 +7,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.BuildingBlocks.Web;
 using Synvro.Modules.Sessions.Application;
+using Synvro.Modules.Sessions.Contracts;
 
 namespace Synvro.Modules.Sessions.Api;
 
@@ -15,6 +17,9 @@ namespace Synvro.Modules.Sessions.Api;
 /// </summary>
 /// <summary>Body of <c>signOutOrganization</c>: the reason, 1 to 500 characters.</summary>
 public sealed record SignOutRequest(string? Reason);
+
+/// <summary>Body of <c>putDevicePolicy</c>.</summary>
+public sealed record DevicePolicyRequest(string? Mode, string? ApprovalMode, int? MaxDevicesPerUser, string? Reason);
 
 public static class SessionEndpoints
 {
@@ -110,6 +115,31 @@ public static class SessionEndpoints
             });
         }
 
+        app.MapGet("/admin/v1/organizations/{organizationId:guid}/device-policy", async (Guid organizationId, IOrganizationContextAccessor ctx, DevicePolicyQueries queries, HttpContext http, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var result = await queries.GetAsync(ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
+        });
+
+        app.MapPut("/admin/v1/organizations/{organizationId:guid}/device-policy", async (
+            Guid organizationId, DevicePolicyRequest request, IOrganizationContextAccessor ctx, ICommandBus bus, HttpContext http, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NoOrganization();
+            }
+
+            var tag = http.Request.Headers.IfMatch.FirstOrDefault()?.Trim().Trim('"');
+            int? version = int.TryParse(tag, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+            var result = await bus.SendAsync(new ReplaceDevicePolicyCommand(request.Mode, request.ApprovalMode, request.MaxDevicesPerUser, request.Reason, version), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
+        });
+
         app.MapPost("/admin/v1/organizations/{organizationId:guid}/sessions:revoke-all", async (Guid organizationId, SignOutRequest? body, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
@@ -132,6 +162,12 @@ public static class SessionEndpoints
     }
 
     private static IResult NoOrganization() => ProblemResults.From(Error.NotFound("organization.not_found", "No such organization."));
+
+    private static IResult Tagged(HttpContext http, DevicePolicyDto policy)
+    {
+        http.Response.Headers.ETag = $"\"{policy.Version.ToString(CultureInfo.InvariantCulture)}\"";
+        return Results.Ok(policy);
+    }
 
     private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
 }

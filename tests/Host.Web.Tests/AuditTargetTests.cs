@@ -71,6 +71,7 @@ public sealed class AuditTargetTests
         var device = new DeviceDto(Id, "Laptop", "Approved", "webcrypto-p256", "thumb", DateTimeOffset.UnixEpoch, null, null);
         yield return Of(new DecideDeviceCommand(Other, Id, DeviceDecision.Approve), new DeviceDecided(device), "device", Id);
         yield return Of(new RejectDeviceCommand(Other, Id), new DeviceDecided(device), "device", Id);
+        yield return Of(new ReplaceDevicePolicyCommand("off", "admin", 3, null, 0), new DevicePolicyDto("off", "admin", 3, null, 1), "organization", Current);
 
         // Federation
         var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");

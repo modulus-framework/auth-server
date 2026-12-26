@@ -27,6 +27,10 @@ public interface ISessionService
     Task<CreatedSession> CreateAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, CancellationToken cancellationToken);
 
     /// <summary>The session when the token is known, not revoked, within its idle timeout and its absolute lifetime; null otherwise. Records activity.</summary>
+    /// <summary>A session on a device that has just proven itself (FR-SES-008).</summary>
+    Task<CreatedSession> CreateOnDeviceAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, Guid? deviceId, CancellationToken cancellationToken) =>
+        deviceId is null ? CreateAsync(organizationId, userId, amr, cancellationToken) : throw new NotSupportedException("This session service cannot bind a device.");
+
     Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
 
     /// <summary>

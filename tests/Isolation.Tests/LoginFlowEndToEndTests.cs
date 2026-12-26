@@ -271,10 +271,11 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
             .StartAsync();
     }
 
-    public Task DisposeAsync()
+    public async Task DisposeAsync()
     {
+        // The organizations are shared by every test of this class: a device lock left on would follow the next one.
+        await ExecAsync("DELETE FROM sessions.device_policies WHERE organization_id IN (@a, @b)", ("a", OrgA), ("b", OrgB));
         _host.Dispose();
-        return Task.CompletedTask;
     }
 
     /// <summary>A minimal browser: one cookie jar, no automatic redirects.</summary>

@@ -16,7 +16,7 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: false, cancellationToken);
-        await using (var c = new NpgsqlCommand("INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr) VALUES (@id, @org, @user, @hash, @created, @auth, @seen, @abs, @amr)", connection, transaction))
+        await using (var c = new NpgsqlCommand("INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, device_id) VALUES (@id, @org, @user, @hash, @created, @auth, @seen, @abs, @amr, @device)", connection, transaction))
         {
             c.Parameters.AddWithValue("id", record.Id);
             c.Parameters.AddWithValue("org", organizationId);
@@ -27,6 +27,7 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
             c.Parameters.AddWithValue("seen", record.LastSeenAt);
             c.Parameters.AddWithValue("abs", record.AbsoluteExpiresAt);
             c.Parameters.Add(new NpgsqlParameter("amr", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = record.Amr.ToArray() });
+            c.Parameters.Add(new NpgsqlParameter("device", NpgsqlDbType.Uuid) { Value = (object?)record.DeviceId ?? DBNull.Value });
             await c.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -40,6 +41,11 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
     public Task<SessionRecord?> FindByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) =>
         FindAsync(organizationId, "id = @key", new NpgsqlParameter("key", NpgsqlDbType.Uuid) { Value = sessionId }, cancellationToken);
 
+    // A device that is not Approved blocks the sessions bound to it; under `enforce` so does having no device. Read with the session, so it cannot be skipped or answered from a cache.
+    private const string DeviceBlocked =
+        "CASE WHEN s.device_id IS NULL THEN EXISTS (SELECT 1 FROM sessions.device_policies p WHERE p.organization_id = s.organization_id AND p.scope_type = 'organization' AND p.mode = 'enforce') " +
+        "ELSE NOT EXISTS (SELECT 1 FROM sessions.device_registrations d WHERE d.organization_id = s.organization_id AND d.id = s.device_id AND d.user_id = s.user_id AND d.state = 'Approved') END";
+
     /// <summary><paramref name="condition"/> is one of the two constants above, never input.</summary>
     private async Task<SessionRecord?> FindAsync(Guid organizationId, string condition, NpgsqlParameter key, CancellationToken cancellationToken)
     {
@@ -47,7 +53,7 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at, (SELECT valid_from FROM sessions.organization_sign_outs o WHERE o.organization_id = s.organization_id) FROM sessions.sessions s WHERE " + condition,
+            "SELECT id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr, revoked_at, (SELECT valid_from FROM sessions.organization_sign_outs o WHERE o.organization_id = s.organization_id), " + DeviceBlocked + " FROM sessions.sessions s WHERE " + condition,
             connection,
             transaction);
         cmd.Parameters.Add(key);
@@ -67,7 +73,7 @@ public sealed class PostgresSessionStore(NpgsqlDataSource dataSource, ICorrelati
             r.GetFieldValue<DateTimeOffset>(6),
             r.GetFieldValue<string[]>(7),
             r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8),
-            r.IsDBNull(9) ? null : r.GetFieldValue<DateTimeOffset>(9));
+            r.IsDBNull(9) ? null : r.GetFieldValue<DateTimeOffset>(9)) { DeviceBlocked = r.GetBoolean(10) };
     }
 
     public async Task<int> SignOutAllAsync(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken)

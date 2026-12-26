@@ -37,6 +37,16 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
         public string Id => "corr-device";
     }
 
+    private sealed class NoTokens : Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker
+    {
+        public Task<int> RevokeForSessionAsync(Guid organization, Guid session, CancellationToken cancellationToken) => Task.FromResult(0);
+    }
+
+    private sealed record Acting(string Type, Guid Id) : ICurrentActor
+    {
+        public EventActor Actor => new(Type, Id);
+    }
+
     private sealed class Clock : IClock
     {
         public TimeSpan Ahead { get; set; }
@@ -92,7 +102,7 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     {
         await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization));
         await uow.BeginAsync(default);
-        var handler = new DecideDeviceHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Admin(), new PostgresEventOutbox(uow), new Correlation(), _clock);
+        var handler = new DecideDeviceHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Admin(), new PostgresEventOutbox(uow), new Correlation(), _clock, new NoTokens());
         var result = await handler.DecideAsync(user, device, decision, default);
         if (result.IsSuccess)
         {
@@ -251,6 +261,27 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
         Assert.Equal("device.state_invalid", (await DecideAsync(organization, user, id, DeviceDecision.Approve)).Error.Code);
     }
 
+    [Theory]
+    [Trait("FR", "FR-SES-006")]
+    [Trait("AS", "AS-SES-08")]
+    [InlineData("user", true)]
+    [InlineData("platform_admin", true)]
+    [InlineData("client", false)]
+    public async Task Only_a_person_with_an_approved_device_of_their_own_can_enforce(string type, bool accepted)
+    {
+        Guid organization = Guid.CreateVersion7(), person = Guid.CreateVersion7();
+        using var key = new Key();
+        var id = await EnrolledAsync(organization, person, key);
+        Assert.True((await DecideAsync(organization, person, id, DeviceDecision.Approve)).IsSuccess);
+        await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization));
+        await uow.BeginAsync(default);
+        var handler = new ReplaceDevicePolicyHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Acting(type, person), new PostgresEventOutbox(uow), new Correlation(), _clock);
+
+        var result = await handler.HandleAsync(new ReplaceDevicePolicyCommand("enforce", "admin", 3, "lock down", 0), default);
+
+        Assert.Equal(accepted ? null : "device.self_lockout", result.IsFailure ? result.Error.Code : null);
+    }
+
     [Fact]
     [Trait("FR", "FR-SES-010")]
     public async Task A_person_revokes_their_own_device_only_and_another_organization_sees_none()
@@ -259,13 +290,13 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
         using var key = new Key();
         var id = await EnrolledAsync(organization, user, key);
 
-        Assert.False(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, other, id, default)));
+        Assert.Null(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, other, id, default)));
         Assert.Empty(await ListAsync(Guid.CreateVersion7(), user));
         Assert.Equal("device.not_found", (await DecideAsync(Guid.CreateVersion7(), user, id, DeviceDecision.Approve)).Error.Code);
         Assert.Equal("device.not_found", (await DecideAsync(organization, other, id, DeviceDecision.Approve)).Error.Code);
 
-        Assert.True(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, user, id, default)));
+        Assert.NotNull(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, user, id, default)));
         Assert.Equal("Rejected", await StateAsync(organization, user, id)); // it had not been approved yet
-        Assert.False(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, user, id, default)));
+        Assert.Null(await InAsync(organization, (_, s) => s.RevokeOwnAsync(organization, user, id, default)));
     }
 }

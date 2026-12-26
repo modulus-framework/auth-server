@@ -42,8 +42,17 @@ internal static class AccountDevicesApi
             return NoCaller();
         }
 
-        return Guid.TryParse(deviceId, out var id) && await http.RequestServices.GetRequiredService<IAccountDevices>().RevokeOwnAsync(org, caller.UserId, id, http.RequestAborted)
-            ? Results.NoContent()
-            : ProblemResults.From(Error.NotFound("device.not_found", "No such device."));
+        if (!Guid.TryParse(deviceId, out var id) || await http.RequestServices.GetRequiredService<IAccountDevices>().RevokeOwnAsync(org, caller.UserId, id, http.RequestAborted) is not { } ended)
+        {
+            return ProblemResults.From(Error.NotFound("device.not_found", "No such device."));
+        }
+
+        var tokens = http.RequestServices.GetRequiredService<ISessionTokenRevoker>();
+        foreach (var session in ended)
+        {
+            await tokens.RevokeForSessionAsync(org, session, http.RequestAborted);
+        }
+
+        return Results.NoContent();
     }
 }

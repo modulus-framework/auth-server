@@ -5,6 +5,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Protocol.Contracts;
 using Synvro.Modules.Sessions.Contracts;
 using Synvro.Modules.UsersCredentials.Contracts;
 
@@ -96,6 +97,39 @@ public interface IDeviceStore
     Task<bool> AddAsync(Guid organization, DeviceRecord device, CancellationToken cancellationToken);
 
     Task SetStateAsync(Guid organization, Guid device, string state, Guid by, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task MarkProvenAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Ends the open sessions created on the device and returns them.</summary>
+    Task<IReadOnlyList<Guid>> EndSessionsAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>The organization's policy; off, admin approval and three devices when it was never set.</summary>
+    Task<DevicePolicyDto> GetPolicyAsync(Guid organization, CancellationToken cancellationToken);
+
+    /// <returns>False when <paramref name="version"/> is no longer the stored one.</returns>
+    Task<bool> SavePolicyAsync(Guid organization, DevicePolicyDto policy, int version, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task AddSignInAsync(Guid organization, PendingSignIn signIn, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<PendingSignIn?> FindSignInAsync(Guid organization, Guid id, byte[] secretHash, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task SetNonceAsync(Guid organization, Guid id, byte[] nonceHash, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Uses up the nonce. Null when it is not the pending one; otherwise when it was handed out. At most one caller gets it.</summary>
+    Task<DateTimeOffset?> TakeNonceAsync(Guid organization, Guid id, byte[] nonceHash, CancellationToken cancellationToken);
+
+    /// <summary>Ends the pending sign-in. At most one caller gets true.</summary>
+    Task<bool> RemoveSignInAsync(Guid organization, Guid id, CancellationToken cancellationToken);
+}
+
+/// <summary>A completed authentication waiting for its device (FR-SES-007).</summary>
+public sealed record PendingSignIn(Guid Id, Guid UserId, byte[] SecretHash, IReadOnlyList<string> Amr, DateTimeOffset ExpiresAt);
+
+public static class DeviceModes
+{
+    public const string Off = "off";
+    public const string Monitor = "monitor";
+    public const string Enforce = "enforce";
 }
 
 internal static class DeviceErrors
@@ -109,9 +143,6 @@ internal static class DeviceErrors
 public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork, IAuditWriter audit, IEventOutbox outbox, ICorrelationContext correlation, IClock clock)
     : IDeviceEnrollment, IAccountDevices
 {
-    /// <summary>The proposed defaults of spec 011, until the device policy can change them.</summary>
-    public const int MaxDevicesPerUser = 3;
-
     public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(72);
 
     public static readonly TimeSpan ChallengeLifetime = TimeSpan.FromSeconds(60);
@@ -152,8 +183,9 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
             .Count(d => d.StateAt(now) is DeviceStates.Pending or DeviceStates.Approved or DeviceStates.Suspended);
         var device = new DeviceRecord(
             Guid.CreateVersion7(), user, DeviceStates.Pending, "webcrypto-p256", request.PublicKey, DeviceProofs.Thumbprint(request.PublicKey), label, now, now + PendingLifetime, null, null);
-        var refused = held >= MaxDevicesPerUser
-            ? Error.Conflict("device.limit_reached", $"A person has at most {MaxDevicesPerUser} devices. Remove one first.")
+        var max = (await store.GetPolicyAsync(organization, cancellationToken)).MaxDevicesPerUser;
+        var refused = held >= max
+            ? Error.Conflict("device.limit_reached", $"A person has at most {max} devices. Remove one first.")
             : await store.AddAsync(organization, device, cancellationToken) ? null : Error.Conflict("device.key_registered", "This device's key is already registered.");
         if (refused is not null)
         {
@@ -175,7 +207,7 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
         return [.. devices.Select(d => d.ToDto(now))];
     }
 
-    public async Task<bool> RevokeOwnAsync(Guid organization, Guid user, Guid device, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Guid>?> RevokeOwnAsync(Guid organization, Guid user, Guid device, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         await unitOfWork.BeginAsync(cancellationToken);
@@ -184,16 +216,17 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
         if (state is not (DeviceStates.Pending or DeviceStates.Approved or DeviceStates.Suspended))
         {
             await unitOfWork.RollbackAsync(cancellationToken);
-            return false;
+            return null;
         }
 
         var (next, action, type) = state == DeviceStates.Pending
             ? (DeviceStates.Rejected, "device.reject", "device.rejected")
             : (DeviceStates.Revoked, "device.revoke", "device.revoked");
         await store.SetStateAsync(organization, device, next, user, now, cancellationToken);
+        var ended = await store.EndSessionsAsync(organization, device, now, cancellationToken);
         await RecordAsync(organization, user, action, type, device, now, cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
-        return true;
+        return ended;
     }
 
     // As the person: these calls run outside the command bus, which would otherwise write the record.
@@ -276,7 +309,8 @@ public sealed record RejectDeviceCommand(Guid UserId, Guid DeviceId) : IDeviceDe
     public DeviceDecision Decision => DeviceDecision.Reject;
 }
 
-public sealed class DecideDeviceHandler(IDeviceStore store, IOrganizationContextAccessor context, ICurrentActor actor, IEventOutbox outbox, ICorrelationContext correlation, IClock clock)
+public sealed class DecideDeviceHandler(
+    IDeviceStore store, IOrganizationContextAccessor context, ICurrentActor actor, IEventOutbox outbox, ICorrelationContext correlation, IClock clock, ISessionTokenRevoker tokens)
     : ICommandHandler<DecideDeviceCommand, DeviceDecided>, ICommandHandler<RejectDeviceCommand, DeviceDecided>
 {
     public Task<Result<DeviceDecided>> HandleAsync(DecideDeviceCommand command, CancellationToken cancellationToken)
@@ -319,6 +353,15 @@ public sealed class DecideDeviceHandler(IDeviceStore store, IOrganizationContext
             }
 
             await store.SetStateAsync(organization, device, to, actor.Actor.Id ?? Guid.Empty, now, cancellationToken);
+            if (to is DeviceStates.Suspended or DeviceStates.Revoked)
+            {
+                // FR-SES-008: its sessions and their token families end now; the logouts are queued by the revoker.
+                foreach (var session in await store.EndSessionsAsync(organization, device, now, cancellationToken))
+                {
+                    await tokens.RevokeForSessionAsync(organization, session, cancellationToken);
+                }
+            }
+
             await outbox.EnqueueAsync(
                 EventEnvelope.Create(type, new OrganizationId(organization), correlation.Id, actor.Actor, new DeviceChanged(device, user), clock), cancellationToken);
         }

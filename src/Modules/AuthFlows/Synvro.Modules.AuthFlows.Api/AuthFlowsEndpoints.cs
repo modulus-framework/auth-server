@@ -47,6 +47,7 @@ public static class AuthFlowsEndpoints
         endpoints.MapForcedPasswordEndpoints();
         endpoints.MapUnitInvitationEndpoints();
         endpoints.MapConsentEndpoints();
+        endpoints.MapDeviceStepEndpoints();
         endpoints.MapAccountPasswordApi();
         endpoints.MapAccountSessionsApi();
         endpoints.MapAccountDevicesApi();
@@ -310,10 +311,15 @@ public static class AuthFlowsEndpoints
         {
             next = ForcedPasswordPages.Path + "?return_url=" + Uri.EscapeDataString(returnUrl);
         }
-        else if (!await StartSessionAsync(http, sessions, organizationId, userId, amr))
+        else
         {
-            // The authenticator is set up; only the session is refused. The codes are shown, and the link leads to the sign-in page.
-            next = "/auth/login?return_url=" + Uri.EscapeDataString(returnUrl);
+            // The authenticator is set up either way. The codes are shown, and the link leads on: to the device step, or to the sign-in page when the session was refused.
+            next = await StartSessionAsync(http, sessions, organizationId, userId, amr) switch
+            {
+                SessionStart.Started => returnUrl,
+                SessionStart.DeviceStep => DeviceStepEndpoints.Url(returnUrl),
+                _ => "/auth/login?return_url=" + Uri.EscapeDataString(returnUrl),
+            };
         }
 
         return Page(http, "Recovery codes", $"""
@@ -424,27 +430,42 @@ public static class AuthFlowsEndpoints
             return await ForcedPasswordPages.FormAsync(http, organizationId, returnUrl, error: null);
         }
 
-        return await StartSessionAsync(http, sessions, organizationId, userId, amr) ? Results.Redirect(returnUrl) : SessionLimitPage(http, returnUrl);
+        return Started(http, await StartSessionAsync(http, sessions, organizationId, userId, amr), returnUrl);
     }
+
+    internal static IResult Started(HttpContext http, SessionStart start, string returnUrl) => start switch
+    {
+        SessionStart.Started => Results.Redirect(returnUrl),
+        SessionStart.DeviceStep => Results.Redirect(DeviceStepEndpoints.Url(returnUrl)),
+        _ => SessionLimitPage(http, returnUrl),
+    };
 
     /// <summary>The sign-in page again, with the reason the limit gave (the person has proven who they are, so saying so does not help anyone else).</summary>
     internal static IResult SessionLimitPage(HttpContext http, string returnUrl) => Render(http, returnUrl, string.Empty, SessionLimitReached);
 
     /// <summary>
     /// Ends any session the browser has, asks the organization's concurrent-session limit (FR-SES-002: oldest sessions are ended and their tokens revoked, or the sign-in is refused), creates the new
-    /// session and sets its cookie (no fixation, AS-AUT-11). False when the limit refused it: nothing was created and the browser has no session.
+    /// session and sets its cookie (no fixation, AS-AUT-11). When the limit refuses, nothing is created and the browser has no session. Where device lock applies and no device has proven itself
+    /// yet, nothing is created either: the sign-in waits for the device step (FR-AUT-009).
     /// </summary>
-    internal static async Task<bool> StartSessionAsync(HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr)
+    internal static async Task<SessionStart> StartSessionAsync(
+        HttpContext http, ISessionService sessions, Guid organizationId, Guid userId, IReadOnlyList<string> amr, DeviceVerdict? proven = null)
     {
         if (http.Request.Cookies[SessionCookies.Name] is { Length: > 0 } existing)
         {
             await sessions.RevokeAsync(organizationId, existing, http.RequestAborted);
         }
 
+        if (proven is null && http.RequestServices.GetService<IDeviceGate>() is { } gate && await gate.BeginAsync(organizationId, userId, amr, http.RequestAborted) is { } step)
+        {
+            DeviceStepEndpoints.SetCookie(http, step);
+            return SessionStart.DeviceStep;
+        }
+
         var admission = await sessions.AdmitAsync(organizationId, userId, http.RequestAborted);
         if (!admission.Allowed)
         {
-            return false;
+            return SessionStart.Limit;
         }
 
         if (admission.Ended.Count > 0 && http.RequestServices.GetService(typeof(Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker)) is Synvro.Modules.Protocol.Contracts.ISessionTokenRevoker revoker)
@@ -455,7 +476,7 @@ public static class AuthFlowsEndpoints
             }
         }
 
-        var created = await sessions.CreateAsync(organizationId, userId, amr, http.RequestAborted);
+        var created = await sessions.CreateOnDeviceAsync(organizationId, userId, amr, proven?.DeviceId, http.RequestAborted);
         SetSessionCookie(http, created.Token);
         // Every step has succeeded, so from now on this browser has its own count of wrong passwords for this account (AS-USR-24). Never on the password alone.
         if (http.RequestServices.GetService(typeof(IKnownBrowsers)) is IKnownBrowsers browsers)
@@ -472,7 +493,7 @@ public static class AuthFlowsEndpoints
         }
 
         http.Response.Cookies.Delete(CsrfCookie, new CookieOptions { Secure = true, Path = "/" });
-        return true;
+        return SessionStart.Started;
     }
 
     internal static void SetSessionCookie(HttpContext http, string token) =>
@@ -622,14 +643,17 @@ public static class AuthFlowsEndpoints
 
     internal static bool HasValidCsrf(HttpContext http, string field) => CsrfValid(http, field);
 
-    /// <summary>The shared page shell: per-request nonce CSP, no caching, no script. <paramref name="content"/> must already be HTML-encoded by the caller.</summary>
-    internal static IResult Page(HttpContext http, string title, string content)
+    /// <summary>
+    /// The shared page shell: per-request nonce CSP, no caching. <paramref name="content"/> must already be HTML-encoded by the caller. No script runs unless <paramref name="script"/> is given;
+    /// it is first-party text of this assembly, never built from input (FR-AUT-009).
+    /// </summary>
+    internal static IResult Page(HttpContext http, string title, string content, string? script = null)
     {
         var nonce = Token(16);
         var headers = http.Response.Headers;
 
         // No form-action: Chrome applies it to the whole redirect chain after the POST, which ends at the client's redirect URI. All output is encoded and there is no script, so there is no injection path to abuse.
-        headers.ContentSecurityPolicy = $"default-src 'none'; style-src 'nonce-{nonce}'; base-uri 'none'; frame-ancestors 'none'";
+        headers.ContentSecurityPolicy = $"default-src 'none'; style-src 'nonce-{nonce}'; {(script is null ? string.Empty : $"script-src 'nonce-{nonce}'; ")}base-uri 'none'; frame-ancestors 'none'";
         headers.CacheControl = "no-store";
         headers.Pragma = "no-cache";
         headers.XContentTypeOptions = "nosniff";
@@ -667,6 +691,7 @@ public static class AuthFlowsEndpoints
             <h1>{{WebUtility.HtmlEncode(title)}}</h1>
             {{content}}
             </main>
+            {{(script is null ? string.Empty : $"<script nonce=\"{nonce}\">{script}</script>")}}
             </body>
             </html>
             """;

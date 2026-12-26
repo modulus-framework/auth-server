@@ -35,6 +35,9 @@ public static class SessionsExtensions
         services.AddScoped<IDeviceEnrollment>(sp => sp.GetRequiredService<DeviceEnrollment>());
         services.AddScoped<IAccountDevices>(sp => sp.GetRequiredService<DeviceEnrollment>());
         services.AddScoped<DeviceQueries>();
+        services.AddScoped<IDeviceGate, DeviceGate>();
+        services.AddScoped<DevicePolicyQueries>();
+        services.AddScoped<ICommandHandler<ReplaceDevicePolicyCommand, DevicePolicyDto>, ReplaceDevicePolicyHandler>();
         services.AddScoped<ICommandHandler<DecideDeviceCommand, DeviceDecided>, DecideDeviceHandler>();
         services.AddScoped<ICommandHandler<RejectDeviceCommand, DeviceDecided>, DecideDeviceHandler>();
         services.AddScoped<ICommandHandler<RevokeUserSessionCommand, RevokedUserSession>, RevokeUserSessionHandler>();

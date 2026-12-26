@@ -109,6 +109,121 @@ public sealed class PostgresDeviceStore(IDbSession session) : IDeviceStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task MarkProvenAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command("UPDATE sessions.device_registrations SET last_proof_at = @now WHERE organization_id = @o AND id = @id", organization);
+        command.Parameters.AddWithValue("id", device);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> EndSessionsAsync(Guid organization, Guid device, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command("UPDATE sessions.sessions SET revoked_at = @now WHERE organization_id = @o AND device_id = @id AND revoked_at IS NULL RETURNING id", organization);
+        command.Parameters.AddWithValue("id", device);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var ended = new List<Guid>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            ended.Add(reader.GetGuid(0));
+        }
+
+        return ended;
+    }
+
+    public async Task<DevicePolicyDto> GetPolicyAsync(Guid organization, CancellationToken cancellationToken)
+    {
+        await using var command = Command(
+            "SELECT mode, approval_mode, max_devices_per_user, reason, row_version FROM sessions.device_policies WHERE organization_id = @o AND scope_type = 'organization'", organization);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(reader.GetString(0), reader.GetString(1), reader.GetInt16(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetInt32(4))
+            : new("off", "admin", 3, null, 0);
+    }
+
+    public async Task<bool> SavePolicyAsync(Guid organization, DevicePolicyDto policy, int version, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        await using var command = Command(
+            version == 0
+                ? """
+                  INSERT INTO sessions.device_policies (organization_id, scope_type, mode, approval_mode, max_devices_per_user, reason, row_version, updated_at)
+                  VALUES (@o, 'organization', @mode, @approval, @max, @reason, 1, @now) ON CONFLICT (organization_id, scope_type, scope_id) DO NOTHING
+                  """
+                : """
+                  UPDATE sessions.device_policies SET mode = @mode, approval_mode = @approval, max_devices_per_user = @max, reason = @reason, row_version = row_version + 1, updated_at = @now
+                  WHERE organization_id = @o AND scope_type = 'organization' AND row_version = @version
+                  """,
+            organization);
+        command.Parameters.AddWithValue("mode", policy.Mode);
+        command.Parameters.AddWithValue("approval", policy.ApprovalMode);
+        command.Parameters.AddWithValue("max", (short)policy.MaxDevicesPerUser);
+        command.Parameters.AddWithValue("reason", (object?)policy.Reason ?? DBNull.Value);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        command.Parameters.AddWithValue("version", version);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    public async Task AddSignInAsync(Guid organization, PendingSignIn signIn, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(signIn);
+        await using (var expired = Command("DELETE FROM sessions.device_sign_ins WHERE organization_id = @o AND user_id = @u AND expires_at <= @now", organization))
+        {
+            expired.Parameters.AddWithValue("u", signIn.UserId);
+            expired.Parameters.AddWithValue("now", now.ToUniversalTime());
+            await expired.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var insert = Command(
+            "INSERT INTO sessions.device_sign_ins (id, organization_id, user_id, secret_hash, amr, expires_at) VALUES (@id, @o, @u, @secret, @amr, @exp)", organization);
+        insert.Parameters.AddWithValue("id", signIn.Id);
+        insert.Parameters.AddWithValue("u", signIn.UserId);
+        insert.Parameters.AddWithValue("secret", signIn.SecretHash);
+        insert.Parameters.AddWithValue("amr", signIn.Amr.ToArray());
+        insert.Parameters.AddWithValue("exp", signIn.ExpiresAt.ToUniversalTime());
+        await insert.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<PendingSignIn?> FindSignInAsync(Guid organization, Guid id, byte[] secretHash, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command(
+            "SELECT user_id, amr, expires_at FROM sessions.device_sign_ins WHERE organization_id = @o AND id = @id AND secret_hash = @secret AND expires_at > @now", organization);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("secret", secretHash);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(id, reader.GetGuid(0), secretHash, reader.GetFieldValue<string[]>(1), reader.GetFieldValue<DateTimeOffset>(2))
+            : null;
+    }
+
+    public async Task SetNonceAsync(Guid organization, Guid id, byte[] nonceHash, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var command = Command("UPDATE sessions.device_sign_ins SET nonce_hash = @n, challenged_at = @now WHERE organization_id = @o AND id = @id", organization);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("n", nonceHash);
+        command.Parameters.AddWithValue("now", now.ToUniversalTime());
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<DateTimeOffset?> TakeNonceAsync(Guid organization, Guid id, byte[] nonceHash, CancellationToken cancellationToken)
+    {
+        await using var command = Command(
+            "UPDATE sessions.device_sign_ins SET nonce_hash = NULL WHERE organization_id = @o AND id = @id AND nonce_hash = @n RETURNING challenged_at", organization);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("n", nonceHash);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? reader.GetFieldValue<DateTimeOffset>(0) : null;
+    }
+
+    public async Task<bool> RemoveSignInAsync(Guid organization, Guid id, CancellationToken cancellationToken)
+    {
+        await using var command = Command("DELETE FROM sessions.device_sign_ins WHERE organization_id = @o AND id = @id", organization);
+        command.Parameters.AddWithValue("id", id);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
     private NpgsqlCommand Command(string sql, Guid organization)
     {
         var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
