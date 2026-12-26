@@ -71,6 +71,11 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 
 ## 9. Open questions
 - None at drafting time.
+- **Rules settled while building the engine (2026-12-26), to be confirmed or changed:**
+  1. A missing attribute, or one of another type, makes a condition unknown. An `allow` policy applies only when its condition is true; a `deny` policy applies unless it is false, so leaving an attribute out never helps the caller (also through `not` and `ne`).
+  2. ABAC narrows RBAC and never widens it. When no policy targets the permission and resource type, the RBAC answer stands; when `allow` policies target them and none applies, the answer is deny.
+  3. Limits: depth 8, 100 condition parts, 100 values in a list, 16 KiB, 50 ms. `within` includes its start and not its end, and may cross midnight.
+- **[NEEDS CLARIFICATION]:** the baseline example orders assurance levels (`context.acr >= "mfa"`), and the product defines no levels (it records `amr`). Until they are defined, ordering a name is rejected; `contains` on `context.amr` tests a method.
 
 ## 10. BRS coverage
 | FR | BRS reference |

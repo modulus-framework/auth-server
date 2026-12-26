@@ -38,6 +38,8 @@
 - [ ] T019 Run `quickstart.md` end to end on a clean Compose stack (checkpoint)
 - [ ] T020 Update `docs/requirements/traceability.csv` status to verified and the dependency inventory
 
+**Slice (2026-12-26): the policy engine (part of FR-AZ-003 and FR-AZ-005; AS-AZ-05, 06, 08, 10 at engine level).** `Domain/Policies.cs`: `PolicyDefinition.Parse` (the closed JSON form of `authorization-model.md`) and `PolicyEngine.Evaluate` (pure, limits, deny wins, organization guard). Tests: `PolicyEngineTests`. **Nothing calls it yet:** no storage, lifecycle (T011), admin or `evaluate` API (T013), decision log or cache.
+
 **Slice (2026-11-22): admin API, first part.** `Synvro.Modules.Authorization.Api`: `POST/GET /admin/v1/organizations/{id}/roles`, `GET .../roles/{roleId}` (built-in roles from the catalogue with `builtIn: true`, custom roles from the organization, unpaged, at most 5000), and `PUT .../role-assignments` (replaces one user's organization roles as a set, built from the assign and unassign commands, so grant ceiling, step-up, audit and last-owner rule apply; the changes are separate transactions, additions first). `RoleQueries` (`role.read`) and `PostgresRoleQueryReader`. Tests `RolesApiTests` (FR-AZ-001, AS-AZ-01, AS-AZ-02) on PostgreSQL with the real RBAC authorizer. Open: role update and delete, scope and unit/application roles, group subjects, permissions, policies, `me/capabilities`.
 
 **Slice (2026-11-22): client subjects.** `authz.role_assignments.subject_type` accepts `client` (migration 0002); `AssignRoleCommand`, `UnassignRoleCommand` and `PUT role-assignments` take a subject type (`user` or `client`); the role directory resolves roles by the actor type. Test in `RolesApiTests`.
