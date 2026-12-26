@@ -137,12 +137,12 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
         return (await command.ExecuteScalarAsync())?.ToString() ?? string.Empty;
     }
 
-    private async Task SetApprovalAsync(Guid organization, string approval)
+    private async Task SetApprovalAsync(Guid organization, string approval, int version = 0)
     {
         await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(organization));
         await uow.BeginAsync(default);
         var handler = new ReplaceDevicePolicyHandler(new PostgresDeviceStore(uow), new Accessor(organization), new Admin(), new PostgresEventOutbox(uow), new Correlation(), _clock);
-        var result = await handler.HandleAsync(new ReplaceDevicePolicyCommand(DeviceModes.Monitor, approval, 3, null, 0), default);
+        var result = await handler.HandleAsync(new ReplaceDevicePolicyCommand(DeviceModes.Monitor, approval, 3, null, version), default);
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : null);
         await uow.CommitAsync(default);
     }
@@ -468,6 +468,7 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     public async Task An_approved_device_of_the_same_person_approves_a_pending_one_with_a_signed_challenge_once()
     {
         Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        await SetApprovalAsync(organization, "existing-device");
         var (approver, approverKey, target, _) = await ApproverAndPendingAsync(organization, user);
 
         var challenge = await ApprovalChallengeAsync(organization, user, approver, target);
@@ -489,6 +490,7 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     public async Task A_challenge_approves_only_the_device_and_approver_it_was_made_for_and_only_once(string how)
     {
         Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        await SetApprovalAsync(organization, "existing-device");
         var (approver, approverKey, target, targetKey) = await ApproverAndPendingAsync(organization, user);
         var other = await EnrolledAsync(organization, user, new Key());
         var (otherApprover, otherApproverKey, _, _) = await ApproverAndPendingAsync(organization, Guid.CreateVersion7());
@@ -523,6 +525,7 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     public async Task Only_an_approved_device_of_the_same_person_that_is_not_the_target_can_ask_for_or_give_an_approval()
     {
         Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        await SetApprovalAsync(organization, "existing-device");
         var (approver, _, target, _) = await ApproverAndPendingAsync(organization, user);
         var pending = await EnrolledAsync(organization, user, new Key());
         var (strangerApprover, _, _, _) = await ApproverAndPendingAsync(organization, Guid.CreateVersion7());
@@ -539,12 +542,33 @@ public sealed class DeviceRegistryTests(PostgresFixture pg)
     public async Task An_approval_challenge_expires_after_a_minute()
     {
         Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        await SetApprovalAsync(organization, "existing-device");
         var (approver, approverKey, target, _) = await ApproverAndPendingAsync(organization, user);
         var challenge = await ApprovalChallengeAsync(organization, user, approver, target);
 
         _clock.Ahead = TimeSpan.FromSeconds(61);
 
         Assert.Equal("device.proof_invalid", (await ApproveFromAsync(organization, user, target, approver, challenge.Value.Id, approverKey.SignApproval(challenge.Value, user, target))).Error.Code);
+        Assert.Equal("Pending", await StateAsync(organization, user, target));
+    }
+
+    [Theory]
+    [Trait("FR", "FR-SES-009")]
+    [Trait("AS", "AS-SES-13")]
+    [InlineData("admin")]
+    [InlineData("enrollment-code")]
+    public async Task Where_the_organization_approves_otherwise_no_device_approves_another_even_with_a_challenge_from_before(string approval)
+    {
+        Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7();
+        await SetApprovalAsync(organization, "existing-device");
+        var (approver, approverKey, target, _) = await ApproverAndPendingAsync(organization, user);
+        var challenge = await ApprovalChallengeAsync(organization, user, approver, target);
+
+        await SetApprovalAsync(organization, approval, version: 1);
+
+        Assert.Equal("device.approval_mode_forbidden", (await ApprovalChallengeAsync(organization, user, approver, target)).Error.Code);
+        var approved = await ApproveFromAsync(organization, user, target, approver, challenge.Value.Id, approverKey.SignApproval(challenge.Value, user, target));
+        Assert.Equal("device.approval_mode_forbidden", approved.Error.Code);
         Assert.Equal("Pending", await StateAsync(organization, user, target));
     }
 }

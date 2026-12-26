@@ -30,7 +30,7 @@ internal static class DeviceStepEndpoints
     /// <summary>The generic refusal (AS-SES-09).</summary>
     public const string NotAuthorized = "This device is not authorized to sign in (device_not_authorized). Ask your administrator.";
 
-    public const string Waiting = "This device is registered and waiting for approval. Sign in again once your administrator has approved it.";
+    public const string Waiting = "This device is registered and waiting for approval. Sign in again once it has been approved.";
 
     public static void MapDeviceStepEndpoints(this IEndpointRouteBuilder endpoints)
     {

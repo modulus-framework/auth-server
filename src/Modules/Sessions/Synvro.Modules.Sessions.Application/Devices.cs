@@ -149,6 +149,14 @@ public static class DeviceModes
     public const string Enforce = "enforce";
 }
 
+/// <summary><c>approval_mode</c> of FR-SES-006. An administrator and an enrollment code approve in every mode; another device of the person only in <see cref="ExistingDevice"/>.</summary>
+public static class DeviceApprovalModes
+{
+    public const string Admin = "admin";
+    public const string ExistingDevice = "existing-device";
+    public const string EnrollmentCode = "enrollment-code";
+}
+
 internal static class DeviceErrors
 {
     public static Error NoSuchDevice => Error.NotFound("device.not_found", "No such device.");
@@ -159,6 +167,8 @@ internal static class DeviceErrors
     public static Error SelfApproval => Error.Forbidden("device.self_approval", "An administrator cannot approve their own device. Another administrator must approve it.");
 
     public static Error ApproverInvalid => Error.Forbidden("device.approver_invalid", "Only an approved device of the same person, other than the one being approved, can approve it.");
+
+    public static Error ApprovalModeForbidden => Error.Forbidden("device.approval_mode_forbidden", "This organization does not let one device approve another. Ask your administrator.");
 
     public static Error EnrollmentCode => Error.Validation("device.enrollment_code_invalid", "The enrollment code is wrong, already used or expired. Ask your administrator for a new one.");
 
@@ -212,7 +222,7 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
             .Count(d => d.StateAt(now) is DeviceStates.Pending or DeviceStates.Approved or DeviceStates.Suspended);
         var device = new DeviceRecord(
             Guid.CreateVersion7(), user, DeviceStates.Pending, "webcrypto-p256", request.PublicKey, DeviceProofs.Thumbprint(request.PublicKey), label, now, now + PendingLifetime, null, null);
-        var refused = code is null && policy.ApprovalMode == "enrollment-code"
+        var refused = code is null && policy.ApprovalMode == DeviceApprovalModes.EnrollmentCode
             ? DeviceErrors.EnrollmentCodeRequired
             : held >= policy.MaxDevicesPerUser
                 ? Error.Conflict("device.limit_reached", $"A person has at most {policy.MaxDevicesPerUser} devices. Remove one first.")
@@ -245,6 +255,12 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
         var now = clock.UtcNow;
         await unitOfWork.BeginAsync(cancellationToken);
         await store.LockPersonAsync(organization, user, cancellationToken);
+        if ((await store.GetPolicyAsync(organization, cancellationToken)).ApprovalMode != DeviceApprovalModes.ExistingDevice)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceChallenge>(DeviceErrors.ApprovalModeForbidden);
+        }
+
         var devices = await store.ListAsync(organization, user, cancellationToken);
         if (devices.FirstOrDefault(d => d.Id == target) is not { } targetDevice)
         {
@@ -278,6 +294,13 @@ public sealed class DeviceEnrollment(IDeviceStore store, IUnitOfWork unitOfWork,
 
         // The challenge is spent whatever comes of the rest, so that it cannot be tried twice.
         await unitOfWork.BeginAsync(cancellationToken);
+        // Read again here: the policy may have changed since the challenge was handed out.
+        if ((await store.GetPolicyAsync(organization, cancellationToken)).ApprovalMode != DeviceApprovalModes.ExistingDevice)
+        {
+            await unitOfWork.RollbackAsync(cancellationToken);
+            return Result.Failure<DeviceDto>(DeviceErrors.ApprovalModeForbidden);
+        }
+
         var nonce = await store.TakeApprovalChallengeAsync(organization, user, approval.ChallengeId, approval.ApproverDeviceId, target, now, cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
         if (nonce is null)

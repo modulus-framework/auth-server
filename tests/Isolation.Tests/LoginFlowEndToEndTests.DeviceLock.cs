@@ -145,7 +145,7 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Contains("device.reason_required", (await DevicePolicyAsync(HttpMethod.Put, Policy("enforce"), read.ETag)).Body, StringComparison.Ordinal);
         // The asker here is a machine client: it has no device, so it cannot be the one who turns enforcement on.
         Assert.Contains("device.self_lockout", (await DevicePolicyAsync(HttpMethod.Put, Policy("enforce", "lock down"), read.ETag)).Body, StringComparison.Ordinal);
-        Assert.Contains("device.approval_mode_unavailable", (await DevicePolicyAsync(HttpMethod.Put, new { mode = "monitor", approvalMode = "existing-device", maxDevicesPerUser = 3 }, read.ETag)).Body, StringComparison.Ordinal);
+        Assert.Contains("device.approval_mode_unavailable", (await DevicePolicyAsync(HttpMethod.Put, new { mode = "monitor", approvalMode = "anybody", maxDevicesPerUser = 3 }, read.ETag)).Body, StringComparison.Ordinal);
 
         var saved = await DevicePolicyAsync(HttpMethod.Put, Policy("monitor"), read.ETag);
         Assert.Equal((HttpStatusCode.OK, "\"1\""), (saved.Status, saved.ETag));

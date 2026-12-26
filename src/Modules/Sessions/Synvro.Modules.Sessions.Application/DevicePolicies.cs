@@ -56,10 +56,9 @@ public sealed class ReplaceDevicePolicyHandler(
             return Invalid("device.policy_invalid", "'mode' is off, monitor or enforce; 'maxDevicesPerUser' is 1 to 10; 'reason' is at most 500 characters.");
         }
 
-        // Approval by an existing device of the person is not built: saying so is better than accepting a setting that does nothing.
-        if (command.ApprovalMode is not ("admin" or "enrollment-code"))
+        if (command.ApprovalMode is not (DeviceApprovalModes.Admin or DeviceApprovalModes.ExistingDevice or DeviceApprovalModes.EnrollmentCode))
         {
-            return Invalid("device.approval_mode_unavailable", "'approvalMode' is admin or enrollment-code for now.");
+            return Invalid("device.approval_mode_unavailable", "'approvalMode' is admin, existing-device or enrollment-code.");
         }
 
         if (command.Mode == DeviceModes.Enforce)

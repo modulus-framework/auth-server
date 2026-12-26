@@ -40,7 +40,9 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await DeviceApprovalCallAsync(null, HttpMethod.Post, "/account/v1/devices/challenges", body)).Status);
         Assert.Equal(HttpStatusCode.Unauthorized, (await DeviceApprovalCallAsync(null, HttpMethod.Post, $"/account/v1/devices/{Guid.NewGuid()}:approve", approverBody)).Status);
 
-        var (status, _) = await DeviceApprovalCallAsync(mine.AccessToken, HttpMethod.Post, "/account/v1/devices/challenges", body);
-        Assert.Equal(HttpStatusCode.NotFound, status);
+        // The organization approves by administrator unless it chose otherwise.
+        var (status, refusal) = await DeviceApprovalCallAsync(mine.AccessToken, HttpMethod.Post, "/account/v1/devices/challenges", body);
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Contains("device.approval_mode_forbidden", refusal, StringComparison.Ordinal);
     }
 }
