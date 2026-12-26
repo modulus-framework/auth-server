@@ -4,11 +4,13 @@
 
 ## Start here
 
-**Next step (2026-12-26, after the waiting-device notices):** the device-lock readiness report, then break-glass (FR-PLT-007, G-53). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
+**Next step (2026-12-26, after the readiness report):** break-glass (FR-PLT-007, G-53). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 
 **Awaiting the owner (2026-12-26):** confirm or change the device-lock choices of spec 011 section 9 (decided 2026-12-26 and built: an administrator may not approve their own device, `device.self_approval`; a completed sign-in waits 5 minutes for the device step; `monitor` lets an unknown browser continue without registering); and the enrollment-code choices of spec 011 section 9: a code approves a device in either approval mode, the limit of three devices is checked before a code, and an administrator with `device.approve` issues codes (G-53).
+
+**2026-12-26, device-lock readiness report (Linux).** `GET .../reports/device-readiness` (`device.read`) lists active users with no approved device, at most 1000 with the full count (FR-SES-011). **Verified:** build 0 warnings; all 17 .NET test projects (2,824; Isolation 1,191), web type checks, OpenAPI diff gate. No Console screen; not run on the Compose stack.
 
 **2026-12-26, waiting-device notices (Linux).** The person and the security administrators (or owners) are mailed when a registration is left waiting (spec 011 section 9, **to be confirmed:** unit administrators are not mailed). **Verified:** build 0 warnings; UsersCredentials 195, Architecture 41, Host.Web 440, the device, outbox, notification and erasure isolation tests; `compose-account-device-check.py`, which now waits for the person's mail. The whole isolation project was not rerun for this change.
 

@@ -1,6 +1,6 @@
 # Runbook: Device lock rollout and lockout recovery
 
-> **Partly built (2026-12-26).** Organization-wide device lock works: registration, approval by an administrator, an enrollment code or (with `approvalMode: existing-device`) another approved device of the person, `off`/`monitor`/`enforce`. A waiting request is mailed to the person and to the security administrators, or the owners when nobody holds that role. **Not built:** lower-scope policies, the readiness report, break-glass through the API, and Console screens (every step below is an admin API call). Read section C before you enforce.
+> **Partly built (2026-12-26).** Organization-wide device lock works: registration, approval by an administrator, an enrollment code or (with `approvalMode: existing-device`) another approved device of the person, `off`/`monitor`/`enforce`. A waiting request is mailed to the person and to the security administrators, or the owners when nobody holds that role. **Not built:** lower-scope policies, break-glass through the API, and Console screens (every step below is an admin API call). Read section C before you enforce.
 
 - **Trigger:** an administrator plans to switch device lock to `enforce`; or people cannot sign in with `device_not_authorized`; or a device is lost or stolen.
 - **Roles:** organization owner, organization administrator or security administrator (policy); they and unit administrators (approvals). A database operator for section C.
@@ -10,7 +10,7 @@
 ## A. Safe rollout to `enforce`
 1. Switch to `monitor`: `PUT /admin/v1/organizations/{id}/device-policy` with `{"mode":"monitor","approvalMode":"admin","maxDevicesPerUser":3}` and the `If-Match` of a `GET` (step-up). People are let in as before, and are offered to register their browser.
 2. **At least two administrators register a browser each** (two each is better) and have them approved: `GET .../users/{userId}/devices`, then `POST .../devices/{deviceId}:approve`.
-3. Let everyone else register and approve their requests. A request nobody decides expires after 72 hours. `device.access_denied` records with outcome success show who was let in without an approved device; there is no report yet, so read the audit trail.
+3. Let everyone else register and approve their requests. A request nobody decides expires after 72 hours. `GET /admin/v1/organizations/{id}/reports/device-readiness` lists the active people who have no approved device yet (and whether a request of theirs is waiting): they are the ones `enforce` would shut out. It names at most 1000; `total` counts all.
 4. Switch to `enforce`, with a `reason`. It is refused unless the person asking has an approved device. It takes effect at once: every session that is on no approved device stops, and its refresh tokens with it. Access tokens already issued last until they expire (at most 10 minutes).
 
 **Letting people approve their own devices** (`"approvalMode":"existing-device"`): a person signs in on an approved browser, opens the Account Portal, *My devices*, and approves the waiting one. It is off unless chosen (`admin` is the default), because whoever learns a password can register a browser and then ask its owner to approve it. Tell people to approve only a device they are signing in on at that moment. Administrators and enrollment codes keep working in this mode.
