@@ -4,11 +4,13 @@
 
 ## Start here
 
-**Next step (2026-12-26, after the readiness report):** the owner's choice on a device-lock lockout (G-53; break-glass, FR-PLT-007, is support access to user data and does not solve it). After device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
+**Next step (2026-12-26, after the device-lock reset):** after device lock, the accepted order goes on with ABAC and the evaluate API (013), the management API (016, 002) and reporting (020).
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 
 **Awaiting the owner (2026-12-26):** confirm or change the device-lock choices of spec 011 section 9 (decided 2026-12-26 and built: an administrator may not approve their own device, `device.self_approval`; a completed sign-in waits 5 minutes for the device step; `monitor` lets an unknown browser continue without registering); and the enrollment-code choices of spec 011 section 9: a code approves a device in either approval mode, the limit of three devices is checked before a code, and an administrator with `device.approve` issues codes (G-53).
+
+**2026-12-26, platform reset of a locked-out organization's device lock (Linux).** The owner answered "choose for me"; FR-SES-015 is the choice, **to be confirmed** (G-53). A platform administrator's request and two others' approvals (one a platform owner) within 24 hours set the organization to `monitor`; owners are mailed; both trails. Migration `0011` (Sessions). Break-glass (FR-PLT-007) remains not built. **Verified:** build 0 warnings; all 17 .NET test projects (2,832; Isolation 1,194, rerun after the erasure-test fix), web tests and type checks, OpenAPI diff gate, `compose-device-reset-check.py` on Podman. CI not run.
 
 **2026-12-26, device-lock readiness report (Linux).** `GET .../reports/device-readiness` (`device.read`) lists active users with no approved device, at most 1000 with the full count (FR-SES-011). **Verified:** build 0 warnings; all 17 .NET test projects (2,824; Isolation 1,191), web type checks, OpenAPI diff gate. No Console screen; not run on the Compose stack.
 
