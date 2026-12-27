@@ -32,6 +32,7 @@ using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.Sessions.Application;
 using Synvro.Modules.Sessions.Contracts;
 using Synvro.Modules.OidcFederation.Application;
+using Synvro.Modules.ManagementApi.Application;
 using Synvro.Modules.UnitsGroups.Application;
 using Synvro.Modules.UsersCredentials.Application;
 using Synvro.Modules.UsersCredentials.Contracts;
@@ -90,6 +91,12 @@ public sealed class AuditTargetTests
         yield return Of(new PublishPolicyVersionCommand(Id, 1), policyVersion, "policy", Id);
         yield return Of(new RollbackPolicyVersionCommand(Id, 1), policyVersion, "policy", Id);
 
+        // Webhooks
+        var webhook = new WebhookDto(Id, "https://hooks.example.com/in", ["user.created"], true, At);
+        yield return Of(new CreateWebhookCommand("https://hooks.example.com/in", ["user.created"], null, null), webhook, "webhook", Id);
+        yield return Of(new UpdateWebhookCommand(Id, 1, "https://hooks.example.com/in", ["user.created"], null), webhook, "webhook", Id);
+        yield return Of(new DeleteWebhookCommand(Id), webhook, "webhook", Id);
+        yield return Of(new RotateWebhookSecretCommand(Id), webhook, "webhook", Id);
         // Federation
         var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");
         var input = new ProviderInput("corp", "Corp", "oidc", "https://idp.example", null, "c", "s", null, null, null);
@@ -233,7 +240,7 @@ public sealed class AuditTargetTests
     [
         "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "CreateApplicationPermissionCommand", "VerifyAuditChainCommand platform",
-        "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand",
+        "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand", "CreateWebhookCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 

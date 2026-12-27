@@ -44,3 +44,12 @@ path "secret/data/organizations/+/identity-providers/+" {
 path "secret/metadata/organizations/+/identity-providers/+" {
   capabilities = ["delete"]
 }
+
+# Signing secrets of an organization's webhooks (module 016): the web host writes one at creation and rotation and removes it with the webhook. It does not read them.
+path "secret/data/organizations/+/webhooks/+" {
+  capabilities = ["create", "update"]
+}
+
+path "secret/metadata/organizations/+/webhooks/+" {
+  capabilities = ["delete"]
+}

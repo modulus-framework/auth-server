@@ -985,6 +985,7 @@
       "synvro.modules.managementapi.infrastructure": {
         "type": "Project",
         "dependencies": {
+          "Npgsql": "[10.0.4, )",
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.ManagementApi.Application": "[1.0.0, )",

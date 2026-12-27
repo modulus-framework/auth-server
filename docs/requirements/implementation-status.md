@@ -4,9 +4,11 @@
 
 ## Start here
 
+**2026-12-27, webhook management (FR-API-005, part; Windows, Docker Desktop).** Organizations can register, list, change and remove webhooks and rotate their signing secret. **Nothing is delivered yet.** Upgrading needs the OpenBao web policy applied again (`synvro-web.hcl`), besides the migrator. **To confirm:** the event list and the limits of spec 016 section 9. **Verified:** build 0 warnings; ManagementApi 26, Architecture 41, Host.Web 470; isolation: webhook API and tables, the route authorization sweep, OpenBao policies (29); licence gate. **Not run:** the rest of the isolation project (memory), Compose checks, a registration against the stack's OpenBao, CI.
+
 **2026-12-27, spec 016 foundations (Windows, Docker Desktop).** The module exists: schema `api` for webhooks and deliveries (migration `api/0001`, RLS, erasure step `webhooks`) and the delivery signature (AS-API-06). Nothing delivers a webhook and there is no endpoint. **For the owner:** which events a webhook may subscribe to (spec 016 section 9); the management API waits for it. Upgrading needs the migrator, and the web and worker images together (new erasure step). **Verified:** build 0 warnings; ManagementApi 6, Architecture 41, BuildingBlocks 60, Host.Web 462; 126 isolation tests (the new tables, erasure, database login limits, migration line ends); licence gate and `check-all`. The whole isolation project was started and stopped before any result because the machine ran out of memory: **run it in batches.** **Not run:** the other test projects except those named, the Compose checks (`compose-erasure-check.py` now expects 17 steps and has not been run), an image build, CI.
 
-**Next step:** in spec 016, the webhook management API (FR-API-005), once the owner has answered the event catalogue question; T005 comes with it. After 016 comes 002 (platform bootstrap) and reporting (020). Owner confirmations outstanding: spec 013 section 9 (evaluate, application permissions, policy lifecycle).
+**Next step:** in spec 016, webhook delivery (T015): the consumer of the subscribed events, signing, the guarded outbound call, retries, dead letter, `:test`, delivery history and replay.
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 

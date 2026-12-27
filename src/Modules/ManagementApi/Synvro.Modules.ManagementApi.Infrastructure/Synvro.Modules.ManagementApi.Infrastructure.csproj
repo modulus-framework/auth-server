@@ -3,6 +3,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="Migrations\Sql\*.sql" />
   </ItemGroup>
   <ItemGroup>

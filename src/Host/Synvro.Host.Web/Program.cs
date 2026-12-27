@@ -89,7 +89,6 @@ builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
 builder.Services.AddSessionsModule();
 builder.Services.AddUnitsGroupsModule();
 builder.Services.AddConsentModule();
-Synvro.Modules.ManagementApi.Infrastructure.ManagementApiExtensions.AddManagementApiModule(builder.Services);
 // The audit store and its integrity check. The Worker writes the daily anchors into Audit:Anchors:Directory; this host reads them to compare.
 builder.Services.AddAuditModule(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
 // Queued notifications: payloads are sealed (Notifications:PayloadKey) and recipients fingerprinted (Notifications:RecipientSalt); missing or malformed secrets stop startup (fail closed).
@@ -122,6 +121,7 @@ if (allowPrivateProviders && !builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddOidcFederationModule(allowPrivateProviders, openBao.KvMount);
+Synvro.Modules.ManagementApi.Infrastructure.ManagementApiExtensions.AddManagementApiModule(builder.Services, openBao.KvMount);
 
 // The rate limit counters are shared between instances in Valkey (ADR-009).
 builder.Services.AddValkeyRateCounters();
@@ -225,6 +225,7 @@ app.MapAuthorizationApi();
 app.MapMfaAdminApi();
 app.MapAuditApi();
 app.MapConsentAdminApi();
+Synvro.Modules.ManagementApi.Api.ManagementApiEndpoints.MapManagementApi(app);
 if (consoleEnabled)
 {
     app.MapSynvroBff();

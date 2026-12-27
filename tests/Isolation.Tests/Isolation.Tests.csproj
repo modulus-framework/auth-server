@@ -69,6 +69,7 @@
     <ProjectReference Include="..\..\src\Modules\MfaTotp\Synvro.Modules.MfaTotp.Application\Synvro.Modules.MfaTotp.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\MfaTotp\Synvro.Modules.MfaTotp.Contracts\Synvro.Modules.MfaTotp.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\UsersCredentials\Synvro.Modules.UsersCredentials.Contracts\Synvro.Modules.UsersCredentials.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\ManagementApi\Synvro.Modules.ManagementApi.Api\Synvro.Modules.ManagementApi.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\ManagementApi\Synvro.Modules.ManagementApi.Infrastructure\Synvro.Modules.ManagementApi.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\AuthFlows\Synvro.Modules.AuthFlows.Api\Synvro.Modules.AuthFlows.Api.csproj" />
   </ItemGroup>
