@@ -229,6 +229,7 @@ app.MapMfaAdminApi();
 app.MapAuditApi();
 app.MapConsentAdminApi();
 Synvro.Modules.ManagementApi.Api.ManagementApiEndpoints.MapManagementApi(app);
+app.MapApiDescription();
 if (consoleEnabled)
 {
     app.MapSynvroBff();

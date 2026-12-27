@@ -619,6 +619,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConsentReportDto'
+  /admin/v1/openapi.json:
+    get:
+      tags:
+        - Synvro.Host.Web
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonElement'
   /account/v1/password:change:
     post:
       tags:

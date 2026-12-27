@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
@@ -28,5 +31,35 @@ public partial class RouteAuthorizationSweepTests
 
         Assert.True(File.Exists(file), $"{file} is missing.");
         Assert.Equal((await File.ReadAllTextAsync(file)).ReplaceLineEndings("\n"), produced);
+    }
+
+    // The same description, served to who may read it (api.read; contract getOpenApi).
+    [Fact]
+    [Trait("FR", "FR-API-001")]
+    public async Task The_api_description_is_served_to_a_holder_of_api_read_and_to_no_one_else()
+    {
+        using var host = Host();
+        using var client = host.Factory.CreateClient();
+        var url = $"http://{_slugA}.auth.localhost/admin/v1/openapi.json";
+
+        using var anonymous = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await MachineTokenAsync(host.Factory, "security-admin"));
+        using var refused = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await MachineTokenAsync(host.Factory, "auditor"));
+        using var served = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+        Assert.Equal("application/json", served.Content.Headers.ContentType?.MediaType);
+        var document = JsonDocument.Parse(await served.Content.ReadAsStringAsync()).RootElement;
+        Assert.StartsWith("3.1", document.GetProperty("openapi").GetString(), StringComparison.Ordinal);
+        Assert.True(document.GetProperty("paths").TryGetProperty("/admin/v1/openapi.json", out _));
+        Assert.False(document.TryGetProperty("servers", out var servers) && servers.GetArrayLength() > 0);
+
+        client.DefaultRequestHeaders.IfNoneMatch.Add(served.Headers.ETag!);
+        using var unchanged = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
     }
 }

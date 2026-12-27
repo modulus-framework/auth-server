@@ -1,6 +1,6 @@
 # Proposal: OpenAPI generated from the code (FR-API-001, AS-API-01)
 
-**Status:** Proposed 2026-12-27. Steps 1 to 3 built (the owner said to continue; to be confirmed). Step 4 is not.
+**Status:** Proposed 2026-12-27. Steps 1 to 4 built (the owner said to continue; to be confirmed), except `/docs` and the deprecation headers.
 
 ## 1. What is asked
 - FR-API-001: OpenAPI 3.1 documents **generated from code** and diffed in CI; versioned by URL (`/v1`); deprecation headers and a documented policy.
@@ -71,3 +71,6 @@ Fields the contract has and the code lacks are either unbuilt behaviour or a con
 `Microsoft.AspNetCore.OpenApi` 10.0.16 (with `Microsoft.OpenApi` 2.13.0, both MIT) in the web host; nothing serves the document yet. It is committed at `docs/architecture/api/generated/openapi.yaml` (203 operations).
 
 What the document does **not** say, so the gate cannot see a change to it: request headers read by hand (`Idempotency-Key`, `If-Match`) and response headers (`ETag`); error responses; permissions and authentication; query values read by hand. The `invitation` part of a created user is missing. Enum-like strings are plain strings.
+
+## Step 4 done (2026-12-27)
+`GET /admin/v1/openapi.json` (web host), `api.read`, `ETag`; it describes what this installation serves. Policy: `docs/architecture/api/deprecation-policy.md`, with two open questions (notice period; whether it applies before 1.0). Not built: `GET /docs` (the contract declares it without sign-in; a page needs a renderer, so another package or hand-written HTML) and the deprecation headers (nothing is deprecated).
