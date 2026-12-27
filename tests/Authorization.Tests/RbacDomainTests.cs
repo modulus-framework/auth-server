@@ -203,6 +203,15 @@ public class RbacDomainTests
         Assert.Equal(["organization-owner"], holders);
     }
 
+    // Whoever may ask for a report may also fetch it.
+    [Fact]
+    [Trait("FR", "FR-API-007")]
+    [Trait("AS", "AS-API-09")]
+    public void Every_built_in_role_that_may_request_a_report_may_read_it()
+    {
+        Assert.All(PermissionCatalogue.BuiltInRolePermissions.Where(r => r.Value.Contains("report.request")), r => Assert.Contains("report.read", r.Value));
+    }
+
     [Fact]
     [Trait("FR", "FR-AZ-002")]
     public void The_catalogue_matches_the_spec_table()

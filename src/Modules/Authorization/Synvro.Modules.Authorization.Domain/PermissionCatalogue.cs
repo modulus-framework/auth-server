@@ -88,7 +88,7 @@ public static class PermissionCatalogue
         ("organization.settings.update", ["organization-owner", "organization-admin", "security-admin"]),
         ("organization.suspend", ["platform-owner", "platform-admin"]),
         ("organization.update", ["organization-owner", "organization-admin"]),
-        ("report.read", ["organization-owner", "organization-admin", "auditor"]),
+        ("report.read", ["organization-owner", "organization-admin", "security-admin", "auditor"]),
         ("report.request", ["organization-owner", "organization-admin", "security-admin"]),
         ("resource.create", ["organization-owner", "organization-admin", "app-admin"]),
         ("resource.delete", ["organization-owner", "organization-admin", "app-admin"]),

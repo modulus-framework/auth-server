@@ -89,7 +89,7 @@
 | `organization.settings.update` | 001 | organization-owner, organization-admin, security-admin |
 | `organization.suspend` | 001 | platform-owner, platform-admin |
 | `organization.update` | 001 | organization-owner, organization-admin |
-| `report.read` | 016 | organization-owner, organization-admin, auditor |
+| `report.read` | 016 | organization-owner, organization-admin, security-admin, auditor |
 | `report.request` | 016 | organization-owner, organization-admin, security-admin |
 | `resource.create` | 008 | organization-owner, organization-admin, app-admin |
 | `resource.delete` | 008 | organization-owner, organization-admin, app-admin |
