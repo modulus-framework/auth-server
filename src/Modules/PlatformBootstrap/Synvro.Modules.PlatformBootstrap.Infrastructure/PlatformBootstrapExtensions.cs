@@ -7,6 +7,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Infrastructure.Http;
 using Synvro.Modules.PlatformBootstrap.Application;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
+using Synvro.Modules.PlatformBootstrap.Application.FeatureFlags;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 
@@ -36,6 +37,9 @@ public static class PlatformBootstrapExtensions
         services.AddScoped<ICommandHandler<ResendPlatformAdminInvitationCommand, PlatformAdminDto>, ResendPlatformAdminInvitationHandler>();
         services.AddScoped<SetupTokenIssuer>();
         services.AddScoped<PlatformAdminQueries>();
+        services.AddScoped<IFeatureFlagStore, PostgresFeatureFlagStore>();
+        services.AddScoped<FeatureFlagQueries>();
+        services.AddScoped<ICommandHandler<PutFeatureFlagsCommand, FeatureFlagPage>, PutFeatureFlagsHandler>();
         services.AddSingleton<IOrganizationResolutionExemption, SetupPathExemption>();
         services.AddSingleton<ISetupTokenDelivery>(sp => new SetupTokenFile(options.SetupTokenDirectory, sp.GetService<IHostEnvironment>()?.IsDevelopment() == true));
         services.AddHostedService<SetupTokenService>();

@@ -16,6 +16,7 @@ using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Api;
 using Synvro.Modules.PlatformBootstrap.Application;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
+using Synvro.Modules.PlatformBootstrap.Application.FeatureFlags;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 
@@ -53,6 +54,8 @@ public class ApiTests
                 s.AddScoped<ICommandHandler<ResendPlatformAdminInvitationCommand, PlatformAdminDto>, ResendPlatformAdminInvitationHandler>();
                 s.AddScoped<ICommandHandler<UpdatePlatformAdminCommand, PlatformAdminDto>, UpdatePlatformAdminHandler>();
                 s.AddScoped<PlatformAdminQueries>();
+                s.AddSingleton<IFeatureFlagStore>(new FeatureFlagTests.InMemoryFlags());
+                s.AddScoped<FeatureFlagQueries>();
             })
             .Configure(app =>
             {
@@ -138,7 +141,7 @@ public class ApiTests
             }
         }
 
-        Assert.Equal(5, implemented.Count); // setup + list, invite, send again, update
+        Assert.Equal(7, implemented.Count); // setup + list, invite, send again, update + feature flags read and replace
         Assert.All(implemented, r => Assert.Contains(r, contract));
     }
 

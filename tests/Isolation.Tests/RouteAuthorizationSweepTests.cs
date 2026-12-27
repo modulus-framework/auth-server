@@ -135,7 +135,7 @@ public sealed partial class RouteAuthorizationSweepTests(PostgresFixture pg, ITe
         var id = Guid.CreateVersion7();
         return route.Pattern switch
         {
-            "/admin/v1/reserved-slugs" => "[]",
+            "/admin/v1/reserved-slugs" or "/admin/v1/platform/feature-flags" => "[]",
             _ when route.Pattern.EndsWith("/assignment-policy", StringComparison.Ordinal) => """{"required":true}""",
             _ when route.Pattern.Contains("/templates/", StringComparison.Ordinal) => """{"subject":"s","bodyHtml":"<p>b</p>"}""",
             _ when route.Pattern.EndsWith("/members", StringComparison.Ordinal) => $$"""{"userId":"{{id}}","role":"member"}""",

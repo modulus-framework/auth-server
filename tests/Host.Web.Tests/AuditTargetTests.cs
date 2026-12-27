@@ -27,6 +27,7 @@ using Synvro.Modules.OrganizationTenancy.Application.ReservedSlugs;
 using Synvro.Modules.OrganizationTenancy.Application.Settings;
 using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.PlatformBootstrap.Application.Admins;
+using Synvro.Modules.PlatformBootstrap.Application.FeatureFlags;
 using Synvro.Modules.PlatformBootstrap.Application.Setup;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.Sessions.Application;
@@ -151,6 +152,8 @@ public sealed class AuditTargetTests
         yield return Of(new ImportOrganizationConfigCommand(null, true, null), new ImportResult(true, [], null), null, null, variant: "dry run"); // nothing exists yet
         yield return Of(new ReplaceReservedSlugsCommand([]), (IReadOnlyList<ReservedSlugDto>)[], null, null); // the platform's one list has no id
 
+        yield return Of(new PutFeatureFlagsCommand([]), new FeatureFlagPage([], null), null, null); // one set for the whole installation
+
         // Platform administrators: the target is the person whose access changes, as platform.setup.owner_roles records it.
         yield return Of(new InvitePlatformAdminCommand("a@example.com", "platform-admin", null), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
         yield return Of(new ResendPlatformAdminInvitationCommand(Other), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
@@ -241,7 +244,7 @@ public sealed class AuditTargetTests
     /// </summary>
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
-        "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
+        "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "PutFeatureFlagsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "CreateApplicationPermissionCommand", "VerifyAuditChainCommand platform",
         "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand", "CreateWebhookCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",

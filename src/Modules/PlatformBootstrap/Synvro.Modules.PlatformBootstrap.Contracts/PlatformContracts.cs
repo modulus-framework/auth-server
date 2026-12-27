@@ -91,3 +91,13 @@ public interface IPlatformOwnerDirectory
 {
     Task<IReadOnlyList<Guid>> OwnersAsync(Guid organizationId, CancellationToken cancellationToken);
 }
+
+/// <summary>A platform feature flag as given to <c>PUT /admin/v1/platform/feature-flags</c>; <c>Key</c> and <c>Enabled</c> are required and checked.</summary>
+public sealed record FeatureFlagInput(string? Key, bool? Enabled, string? Description = null);
+
+public sealed record FeatureFlagDto(
+    string Key,
+    bool Enabled,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+
+public sealed record FeatureFlagPage(IReadOnlyList<FeatureFlagDto> Items, string? NextCursor);
