@@ -15,10 +15,10 @@ internal static class AccountDevicesApi
 {
     public static void MapAccountDevicesApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/devices", (Delegate)List).ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/devices/{deviceId}", (Delegate)Remove).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/devices/challenges", (Delegate)Challenge).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/devices/{deviceId}:approve", (Delegate)Approve).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/devices", (Delegate)List).Produces<ListPage<DeviceDto>>().ExcludeFromDescription();
+        endpoints.MapDelete("/account/v1/devices/{deviceId}", (Delegate)Remove).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/devices/challenges", (Delegate)Challenge).Produces<DeviceChallengeResponse>().ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/devices/{deviceId}:approve", (Delegate)Approve).Produces<DeviceDto>().ExcludeFromDescription();
     }
 
     /// <summary>Body of <c>createApprovalChallenge</c>: the device to approve and the approved device that will sign.</summary>
@@ -37,7 +37,7 @@ internal static class AccountDevicesApi
         var result = await http.RequestServices.GetRequiredService<IDeviceApprovals>().ApprovalChallengeAsync(org, caller.UserId, body.ApproverDeviceId, body.DeviceId, http.RequestAborted);
         return result.IsFailure
             ? ProblemResults.From(result.Error)
-            : Results.Ok(new { challengeId = result.Value.Id, nonce = result.Value.Nonce, expiresAt = result.Value.ExpiresAt });
+            : Results.Ok(new DeviceChallengeResponse(result.Value.Id, result.Value.Nonce, result.Value.ExpiresAt));
     }
 
     private static async Task<IResult> Approve(HttpContext http, IOrganizationContextAccessor organization, string deviceId, ApproveWithProofRequest body)
@@ -70,7 +70,7 @@ internal static class AccountDevicesApi
         }
 
         var devices = await http.RequestServices.GetRequiredService<IAccountDevices>().ListOwnAsync(org, caller.UserId, http.RequestAborted);
-        return Results.Ok(new { items = devices, nextCursor = (string?)null });
+        return Results.Ok(new ListPage<DeviceDto>(devices, null));
     }
 
     private static async Task<IResult> Remove(HttpContext http, IOrganizationContextAccessor organization, string deviceId)

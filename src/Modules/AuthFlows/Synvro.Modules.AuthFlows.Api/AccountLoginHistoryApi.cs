@@ -16,7 +16,7 @@ internal static class AccountLoginHistoryApi
     private const int Shown = 50;
 
     public static void MapAccountLoginHistoryApi(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet("/account/v1/login-history", (Delegate)List).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/login-history", (Delegate)List).Produces<ListPage<LoginHistoryItem>>().ExcludeFromDescription();
 
     private static async Task<IResult> List(HttpContext http, IOrganizationContextAccessor organization)
     {
@@ -26,6 +26,6 @@ internal static class AccountLoginHistoryApi
         }
 
         var items = await http.RequestServices.GetRequiredService<IOwnSignInHistory>().ListAsync(caller.UserId, Shown, http.RequestAborted);
-        return Results.Ok(new { items = items.Select(i => new { at = i.At, outcome = i.Outcome, methods = i.Methods, failure = i.Failure }), nextCursor = (string?)null });
+        return Results.Ok(new ListPage<LoginHistoryItem>([.. items.Select(i => new LoginHistoryItem(i.At, i.Outcome, i.Methods, i.Failure))], null));
     }
 }

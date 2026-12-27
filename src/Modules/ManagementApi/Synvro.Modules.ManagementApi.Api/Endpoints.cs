@@ -43,7 +43,7 @@ public static class ManagementApiEndpoints
             var key = http.Headers["Idempotency-Key"].ToString();
             var result = await bus.SendAsync(new CreateWebhookCommand(body.Url, body.Events, body.Enabled, key.Length == 0 ? null : key), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/webhooks/{result.Value.Id}", result.Value);
-        });
+        }).Produces<WebhookDto>(StatusCodes.Status201Created);
 
         g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, WebhookQueries queries, CancellationToken ct) =>
         {
@@ -54,10 +54,10 @@ public static class ManagementApiEndpoints
 
             var result = await queries.ListAsync(limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<WebhookPage>();
 
         g.MapGet("/{webhookId:guid}", async (Guid organizationId, Guid webhookId, HttpResponse response, IOrganizationContextAccessor ctx, WebhookQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await queries.GetAsync(webhookId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await queries.GetAsync(webhookId, ct))).Produces<WebhookDto>();
 
         g.MapPatch("/{webhookId:guid}", async (Guid organizationId, Guid webhookId, WebhookBody? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -69,7 +69,7 @@ public static class ManagementApiEndpoints
             return body is null
                 ? BodyRequired()
                 : WithEtag(http.HttpContext.Response, await bus.SendAsync(new UpdateWebhookCommand(webhookId, IfMatch(http), body.Url, body.Events, body.Enabled), ct));
-        });
+        }).Produces<WebhookDto>();
 
         g.MapDelete("/{webhookId:guid}", async (Guid organizationId, Guid webhookId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -80,13 +80,13 @@ public static class ManagementApiEndpoints
 
             var result = await bus.SendAsync(new DeleteWebhookCommand(webhookId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapPost("/{webhookId:guid}:rotate-secret", async (Guid organizationId, Guid webhookId, HttpResponse response, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await bus.SendAsync(new RotateWebhookSecretCommand(webhookId), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await bus.SendAsync(new RotateWebhookSecretCommand(webhookId), ct))).Produces<WebhookDto>();
 
         g.MapPost("/{webhookId:guid}:test", async (Guid organizationId, Guid webhookId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new TestWebhookCommand(webhookId), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new TestWebhookCommand(webhookId), ct))).Produces<WebhookDeliveryDto>();
 
         g.MapGet("/{webhookId:guid}/deliveries", async (Guid organizationId, Guid webhookId, int? limit, string? cursor, IOrganizationContextAccessor ctx, WebhookQueries queries, CancellationToken ct) =>
         {
@@ -97,10 +97,10 @@ public static class ManagementApiEndpoints
 
             var result = await queries.DeliveriesAsync(webhookId, limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<WebhookDeliveryPage>();
 
         g.MapPost("/{webhookId:guid}/deliveries/{deliveryId:guid}:replay", async (Guid organizationId, Guid webhookId, Guid deliveryId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new ReplayWebhookDeliveryCommand(webhookId, deliveryId), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new ReplayWebhookDeliveryCommand(webhookId, deliveryId), ct))).Produces<WebhookDeliveryDto>();
 
         return app;
     }
@@ -125,7 +125,7 @@ public static class ManagementApiEndpoints
             var key = http.Headers["Idempotency-Key"].ToString();
             var result = await bus.SendAsync(new RequestReportCommand(body.Type, body.Format, body.Filters, key.Length == 0 ? null : key), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{organizationId}/reports/{result.Value.Id}", result.Value);
-        });
+        }).Produces<ReportDto>(StatusCodes.Status202Accepted);
 
         g.MapGet("/{reportId:guid}", async (Guid organizationId, Guid reportId, HttpResponse response, IOrganizationContextAccessor ctx, ReportQueries queries, CancellationToken ct) =>
         {
@@ -142,7 +142,7 @@ public static class ManagementApiEndpoints
 
             response.Headers.ETag = $"\"{result.Value.Status}\"";
             return Results.Ok(result.Value);
-        });
+        }).Produces<ReportDto>();
 
         g.MapGet("/{reportId:guid}/content", async (Guid organizationId, Guid reportId, HttpResponse response, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -159,7 +159,7 @@ public static class ManagementApiEndpoints
 
             response.Headers.CacheControl = "no-store";
             return Results.File(result.Value.Content, result.Value.ContentType, result.Value.Name);
-        });
+        }).Produces<byte[]>(StatusCodes.Status200OK, "text/csv", "application/json");
     }
 
     private static IResult Answer(Result<WebhookDeliveryDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);

@@ -22,33 +22,33 @@ public static class PlatformEndpoints
         {
             var result = await bus.SendAsync(new CompleteSetupCommand(body?.SetupToken, body?.Email, body?.DisplayName, body?.Password), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created("/admin/v1/platform/admins", result.Value);
-        });
+        }).Produces<SetupResult>(StatusCodes.Status201Created);
 
         var g = app.MapGroup("/admin/v1/platform");
 
         g.MapGet("/admins", async (int? limit, PlatformAdminQueries q, CancellationToken ct) =>
         {
             var result = await q.ListAsync(limit, ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new ListPage<PlatformAdminDto>(result.Value, null));
+        }).Produces<ListPage<PlatformAdminDto>>();
 
         g.MapPost("/admins", async (PlatformAdminCreate body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new InvitePlatformAdminCommand(body?.Email, body?.Role, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/platform/admins/{result.Value.Id}", result.Value);
-        });
+        }).Produces<PlatformAdminDto>(StatusCodes.Status201Created);
 
         g.MapPost("/admins/{adminId:guid}/invitation:resend", async (Guid adminId, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new ResendPlatformAdminInvitationCommand(adminId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<PlatformAdminDto>();
 
         g.MapPatch("/admins/{adminId:guid}", async (Guid adminId, PlatformAdminPatch body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new UpdatePlatformAdminCommand(adminId, body?.Role, body?.Status, IfMatch(http)), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<PlatformAdminDto>();
 
         app.MapPlatformFeatureFlags();
         return app;
@@ -63,13 +63,13 @@ public static class PlatformEndpoints
         {
             var result = await q.ListAsync(limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<FeatureFlagPage>();
 
         app.MapPut("/admin/v1/platform/feature-flags", async (FeatureFlagInput?[]? body, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new PutFeatureFlagsCommand(body), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<FeatureFlagPage>();
 
         return app;
     }

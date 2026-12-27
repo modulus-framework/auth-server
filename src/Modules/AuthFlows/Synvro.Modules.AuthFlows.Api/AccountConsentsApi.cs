@@ -19,8 +19,8 @@ internal static class AccountConsentsApi
 {
     public static void MapAccountConsentsApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/consents", (Delegate)List).ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/consents/{applicationId}", (Delegate)Revoke).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/consents", (Delegate)List).Produces<ListPage<OwnConsentItem>>().ExcludeFromDescription();
+        endpoints.MapDelete("/account/v1/consents/{applicationId}", (Delegate)Revoke).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
     }
 
     private static IResult Unauthenticated() => ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required."));
@@ -34,11 +34,9 @@ internal static class AccountConsentsApi
 
         var items = await consents.ListAsync(current.OrganizationId.Value, caller.UserId, http.RequestAborted);
         var names = await http.RequestServices.GetRequiredService<IApplicationNames>().NamesAsync([.. items.Select(i => i.ApplicationId)], http.RequestAborted);
-        return Results.Ok(new
-        {
-            items = items.Select(i => new { id = i.Id, applicationId = i.ApplicationId, applicationName = names.GetValueOrDefault(i.ApplicationId) ?? "Unknown application", grantedScopes = i.Scopes, grantedAt = i.GrantedAt, expiresAt = i.ExpiresAt }),
-            nextCursor = (string?)null,
-        });
+        return Results.Ok(new ListPage<OwnConsentItem>(
+            [.. items.Select(i => new OwnConsentItem(i.Id, i.ApplicationId, names.GetValueOrDefault(i.ApplicationId) ?? "Unknown application", i.Scopes, i.GrantedAt, i.ExpiresAt))],
+            null));
     }
 
     private static async Task<IResult> Revoke(HttpContext http, IOrganizationContextAccessor organization, string applicationId)

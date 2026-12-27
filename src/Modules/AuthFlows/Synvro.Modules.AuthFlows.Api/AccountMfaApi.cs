@@ -25,12 +25,12 @@ internal static class AccountMfaApi
 
     public static void MapAccountMfaApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/mfa", (Delegate)Status).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/totp:begin", (Delegate)Begin).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/totp:confirm", (Delegate)Confirm).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/totp:activate", (Delegate)Activate).ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/mfa/totp", (Delegate)Remove).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/recovery-codes:regenerate", (Delegate)Regenerate).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/mfa", (Delegate)Status).Produces<MfaStatusResponse>().ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/mfa/totp:begin", (Delegate)Begin).Produces<TotpEnrollmentResponse>().ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/mfa/totp:confirm", (Delegate)Confirm).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/mfa/totp:activate", (Delegate)Activate).Produces<RecoveryCodesResponse>().ExcludeFromDescription();
+        endpoints.MapDelete("/account/v1/mfa/totp", (Delegate)Remove).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/mfa/recovery-codes:regenerate", (Delegate)Regenerate).Produces<RecoveryCodesResponse>().ExcludeFromDescription();
     }
 
     private sealed record Who(AccountCaller Caller, Guid Organization, string Slug, IMfaService Mfa);
@@ -74,9 +74,9 @@ internal static class AccountMfaApi
         var enabled = await who.Mfa.HasActiveTotpAsync(who.Organization, who.Caller.UserId, http.RequestAborted);
         var remaining = enabled ? await who.Mfa.RemainingRecoveryCodesAsync(who.Organization, who.Caller.UserId, http.RequestAborted) : 0;
         var methods = (await SecondStepMethods.EnrolledAsync(http.RequestServices, who.Organization, who.Caller.UserId, http.RequestAborted))
-            .Select(m => new { methodId = m.Descriptor.MethodId, role = m.Descriptor.Roles.Contains(Synvro.Modules.MfaTotp.Contracts.AuthenticatorRole.Secondary) ? "secondary" : "recovery" })
+            .Select(m => new SecondStepMethodItem(m.Descriptor.MethodId, m.Descriptor.Roles.Contains(Synvro.Modules.MfaTotp.Contracts.AuthenticatorRole.Secondary) ? "secondary" : "recovery"))
             .ToList();
-        return Results.Ok(new { totpEnabled = enabled, recoveryCodesRemaining = remaining, secondStepPassed = who.Caller.Amr.Contains("mfa"), methods });
+        return Results.Ok(new MfaStatusResponse(enabled, remaining, who.Caller.Amr.Contains("mfa"), methods));
     }
 
     private static async Task<IResult> Begin(HttpContext http, IOrganizationContextAccessor organization)
@@ -96,7 +96,7 @@ internal static class AccountMfaApi
         var enrollment = await who.Mfa.BeginTotpEnrollmentAsync(who.Organization, who.Caller.UserId, who.Slug, profile.Username, http.RequestAborted);
         return enrollment is null
             ? ProblemResults.From(Error.Conflict("mfa.already_enrolled", "An authenticator is already set up. Remove it first."))
-            : Results.Ok(new { secret = enrollment.Secret, secretUri = enrollment.OtpAuthUri });
+            : Results.Ok(new TotpEnrollmentResponse(enrollment.Secret, enrollment.OtpAuthUri));
     }
 
     private static IResult CodeInvalid() => ProblemResults.From(Error.Validation("mfa.code_invalid", "The code is incorrect or has expired."));
@@ -136,7 +136,7 @@ internal static class AccountMfaApi
         }
 
         var codes = await who.Mfa.RegenerateRecoveryCodesAsync(who.Organization, who.Caller.UserId, http.RequestAborted);
-        return Results.Ok(new { codes = codes ?? [], generatedAt = DateTimeOffset.UtcNow });
+        return Results.Ok(new RecoveryCodesResponse(codes ?? [], DateTimeOffset.UtcNow));
     }
 
     private static async Task<IResult> Regenerate(HttpContext http, IOrganizationContextAccessor organization)
@@ -155,7 +155,7 @@ internal static class AccountMfaApi
         var codes = await who.Mfa.RegenerateRecoveryCodesAsync(who.Organization, who.Caller.UserId, http.RequestAborted);
         return codes is null
             ? ProblemResults.From(Error.Conflict("mfa.not_enrolled", "Set up an authenticator first."))
-            : Results.Ok(new { codes, generatedAt = DateTimeOffset.UtcNow });
+            : Results.Ok(new RecoveryCodesResponse(codes, DateTimeOffset.UtcNow));
     }
 
     private static async Task<IResult> Remove(HttpContext http, [Microsoft.AspNetCore.Mvc.FromBody] AccountCodeRequest? body, IOrganizationContextAccessor organization)

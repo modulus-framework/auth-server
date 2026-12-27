@@ -20,7 +20,7 @@ internal static class DecisionEndpoints
         {
             var result = await bus.SendAsync(new EvaluateDecisionCommand(body), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<EvaluationDto>();
 
     /// <summary>A route organization other than the request's is 404, as on every admin route (AS-RLM-14).</summary>
     public static void MapLog(RouteGroupBuilder g) =>
@@ -28,7 +28,7 @@ internal static class DecisionEndpoints
         {
             var result = await queries.ListAsync(limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        }).AddEndpointFilter(async (call, next) =>
+        }).Produces<DecisionPage>().AddEndpointFilter(async (call, next) =>
         {
             var context = call.HttpContext.RequestServices.GetService(typeof(IOrganizationContextAccessor)) as IOrganizationContextAccessor;
             return Guid.TryParse(call.HttpContext.Request.RouteValues["organizationId"] as string, out var id) && context?.Current?.OrganizationId.Value == id

@@ -31,13 +31,13 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new CreateUnitCommand(body?.ParentId, body?.Name, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/units/{result.Value.Id}", result.Value);
-        });
+        }).Produces<UnitDto>(StatusCodes.Status201Created);
 
         g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<UnitPage>();
 
         g.MapGet("/{unitId:guid}", async (Guid organizationId, Guid unitId, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(unitId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(unitId, ct))).Produces<UnitDto>();
 
         // Optimistic concurrency: If-Match carries the ETag of the GET; missing is 422, stale is 409. A field that is absent stays; "parentId": null moves the unit to the top.
         g.MapPatch("/{unitId:guid}", async (Guid organizationId, Guid unitId, JsonElement? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -53,7 +53,7 @@ public static class UnitsEndpoints
             }
 
             return WithEtag(await bus.SendAsync(new PatchUnitCommand(unitId, IfMatch(http), name, move, parent, disabled), ct));
-        });
+        }).Produces<UnitDto>();
 
         // The strategy for the members is decided by the caller: "block" (the default) or "reassign" to another unit. Units below the unit are never deleted with it.
         g.MapDelete("/{unitId:guid}", async (Guid organizationId, Guid unitId, string? strategy, Guid? reassignTo, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -65,10 +65,10 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new DeleteUnitCommand(unitId, strategy, reassignTo), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapGet("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(unitId, limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(unitId, limit, cursor, ct))).Produces<UnitMemberPage>();
 
         // A new membership is 201 with its address; a role set on an existing one is 200.
         g.MapPost("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, MemberWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -87,7 +87,7 @@ public static class UnitsEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
-        });
+        }).Produces<UnitMemberDto>(StatusCodes.Status201Created).Produces<UnitMemberDto>();
 
         g.MapGet("/{unitId:guid}/policy", async (Guid organizationId, Guid unitId, IOrganizationContextAccessor ctx, UnitQueries queries, CancellationToken ct) =>
         {
@@ -98,7 +98,7 @@ public static class UnitsEndpoints
 
             var result = await queries.GetPolicyAsync(unitId, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<UnitPolicyDto>();
 
         g.MapPut("/{unitId:guid}/policy", async (Guid organizationId, Guid unitId, UnitPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -114,7 +114,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new SetUnitPolicyCommand(unitId, body.MfaRequired, body.SessionMaxMinutes, body.AllowedAuthMethods), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<UnitPolicyDto>();
 
         g.MapPost("/{unitId:guid}/invitations", async (Guid organizationId, Guid unitId, UnitInvitationRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -125,7 +125,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new InviteToUnitCommand(unitId, body?.Email, body?.Role, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/invitations/{result.Value.Id}", result.Value);
-        });
+        }).Produces<UnitInvitationDto>(StatusCodes.Status201Created);
 
         g.MapDelete("/{unitId:guid}/invitations/{invitationId:guid}", async (Guid organizationId, Guid unitId, Guid invitationId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -136,7 +136,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new RevokeUnitInvitationCommand(unitId, invitationId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapDelete("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, Guid? userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -152,7 +152,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new RemoveUnitMemberCommand(unitId, user), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         MapGroups(app);
         return app;
@@ -171,13 +171,13 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new CreateGroupCommand(body?.UnitId, body?.ParentId, body?.Name, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/groups/{result.Value.Id}", result.Value);
-        });
+        }).Produces<GroupDto>(StatusCodes.Status201Created);
 
         g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<GroupPage>();
 
         g.MapGet("/{groupId:guid}", async (Guid organizationId, Guid groupId, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(groupId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(groupId, ct))).Produces<GroupDto>();
 
         // Optimistic concurrency as for units: If-Match carries the ETag of the GET; missing is 422, stale 409. "parentId": null moves the group to the top.
         g.MapPatch("/{groupId:guid}", async (Guid organizationId, Guid groupId, JsonElement? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -194,7 +194,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new PatchGroupCommand(groupId, IfMatch(http), name, move, parent), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : new GroupEtagResult(result.Value);
-        });
+        }).Produces<GroupDto>();
 
         g.MapDelete("/{groupId:guid}", async (Guid organizationId, Guid groupId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -205,7 +205,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new DeleteGroupCommand(groupId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapGet("/{groupId:guid}/role-assignments", async (Guid organizationId, Guid groupId, HttpResponse response, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
         {
@@ -222,7 +222,7 @@ public static class UnitsEndpoints
 
             response.Headers.ETag = ContentVersion.Of(result.Value.Ids);
             return Results.Ok(result.Value);
-        });
+        }).Produces<GroupRolesDto>();
 
         // Replaces the roles of the group; If-Match carries the ETag of the GET.
         g.MapPut("/{groupId:guid}/role-assignments", async (Guid organizationId, Guid groupId, GroupRolesRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -246,7 +246,7 @@ public static class UnitsEndpoints
 
             http.HttpContext.Response.Headers.ETag = ContentVersion.Of(result.Value.Ids);
             return Results.Ok(result.Value);
-        });
+        }).Produces<GroupRolesDto>();
 
         g.MapGet("/{groupId:guid}/application-assignments", async (Guid organizationId, Guid groupId, HttpResponse response, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
         {
@@ -263,7 +263,7 @@ public static class UnitsEndpoints
 
             response.Headers.ETag = result.Value.ETag;
             return Results.Ok(result.Value);
-        });
+        }).Produces<GroupApplicationsDto>();
 
         // Replaces the applications of the group; If-Match, when sent, carries the ETag of the GET.
         g.MapPut("/{groupId:guid}/application-assignments", async (Guid organizationId, Guid groupId, GroupApplicationsRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -287,10 +287,10 @@ public static class UnitsEndpoints
 
             http.HttpContext.Response.Headers.ETag = result.Value.ETag;
             return Results.Ok(result.Value);
-        });
+        }).Produces<GroupApplicationsDto>();
 
         g.MapGet("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(groupId, limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(groupId, limit, cursor, ct))).Produces<GroupMemberPage>();
 
         g.MapPost("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, GroupMemberRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -308,7 +308,7 @@ public static class UnitsEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/groups/{groupId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
-        });
+        }).Produces<GroupMemberDto>(StatusCodes.Status201Created).Produces<GroupMemberDto>();
 
         g.MapDelete("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, Guid? userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -324,7 +324,7 @@ public static class UnitsEndpoints
 
             var result = await bus.SendAsync(new RemoveGroupMemberCommand(groupId, user), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
     }
 
     private static bool TryReadGroup(JsonElement? body, out string? name, out bool move, out Guid? parent, out Error? error)

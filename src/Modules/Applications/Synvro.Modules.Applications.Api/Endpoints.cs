@@ -26,7 +26,7 @@ public static class ApplicationEndpoints
         {
             var result = await bus.SendAsync(new RotateSystemClientSecretCommand(organizationId, client, body?.OverlapHours ?? DefaultOverlapHours), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<SystemClientSecretRotatedDto>();
 
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/applications");
 
@@ -43,41 +43,41 @@ public static class ApplicationEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{result.Value.Application.Id}", result.Value);
-        });
+        }).Produces<CreatedApplicationDto>(StatusCodes.Status201Created);
 
         g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ApplicationQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<ApplicationPage>();
 
         g.MapGet("/{appId:guid}", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ApplicationQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(appId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(appId, ct))).Produces<ApplicationDto>();
 
         g.MapPost("/{appId:guid}:activate", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: true), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: true), ct))).Produces<ApplicationDto>();
 
         g.MapPost("/{appId:guid}:deactivate", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: false), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: false), ct))).Produces<ApplicationDto>();
 
         // Optimistic concurrency: If-Match carries the ETag (row version) of the GET; missing is 422, stale is 409.
         g.MapPatch("/{appId:guid}", async (Guid organizationId, Guid appId, ApplicationPatchRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await bus.SendAsync(new PatchApplicationCommand(appId, body?.Name, body?.GrantTypes, body?.Scopes, body?.FirstParty, IfMatch(http), body?.ConsentMode, body?.RequirePkce, body?.IdTokenSigningAlg), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await bus.SendAsync(new PatchApplicationCommand(appId, body?.Name, body?.GrantTypes, body?.Scopes, body?.FirstParty, IfMatch(http), body?.ConsentMode, body?.RequirePkce, body?.IdTokenSigningAlg), ct))).Produces<ApplicationDto>();
 
         g.MapPut("/{appId:guid}/redirect-uris", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: false, body?.Values), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: false, body?.Values), ct))).Produces<UriListDto>();
 
         g.MapPut("/{appId:guid}/post-logout-uris", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: true, body?.Values), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationUrisCommand(appId, PostLogout: true, body?.Values), ct))).Produces<UriListDto>();
 
         g.MapPut("/{appId:guid}/origins", async (Guid organizationId, Guid appId, UriListRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationOriginsCommand(appId, body?.Values), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new ReplaceApplicationOriginsCommand(appId, body?.Values), ct))).Produces<UriListDto>();
 
         g.MapPut("/{appId:guid}/backchannel-logout", async (Guid organizationId, Guid appId, BackchannelLogoutRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetBackchannelLogoutCommand(appId, body?.Uri, body?.SessionRequired ?? false), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetBackchannelLogoutCommand(appId, body?.Uri, body?.SessionRequired ?? false), ct))).Produces<BackchannelLogoutDto>();
 
         g.MapPut("/{appId:guid}/assignment-policy", async (Guid organizationId, Guid appId, AssignmentPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : body?.Required is not { } required ? Map(Result.Failure<AssignmentPolicyDto>(Error.Validation("application.assignment_policy_invalid", "A JSON object with required is required."))) : Map(await bus.SendAsync(new SetApplicationAssignmentPolicyCommand(appId, required), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : body?.Required is not { } required ? Map(Result.Failure<AssignmentPolicyDto>(Error.Validation("application.assignment_policy_invalid", "A JSON object with required is required."))) : Map(await bus.SendAsync(new SetApplicationAssignmentPolicyCommand(appId, required), ct))).Produces<AssignmentPolicyDto>();
 
         g.MapPut("/{appId:guid}/mfa-policy", async (Guid organizationId, Guid appId, MfaPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct))).Produces<MfaPolicyDto>();
 
         // A new secret; the previous one keeps working for the overlap (0 = it stops at once). The secret is in this response only (AS-APP-02).
         g.MapPost("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, CredentialCreateRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -91,7 +91,7 @@ public static class ApplicationEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{appId}", new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret is { Length: > 0 } secret ? secret : null));
-        });
+        }).Produces<CredentialDto>(StatusCodes.Status201Created);
 
         // Rotates one named credential: a new secret is issued and only the named one ends (after the overlap, 0 = at once). The secret is in this response only.
         g.MapPost("/{appId:guid}/credentials/{credentialId:guid}:rotate", async (Guid organizationId, Guid appId, Guid credentialId, CredentialCreateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -105,10 +105,10 @@ public static class ApplicationEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : Results.Ok(new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret));
-        });
+        }).Produces<CredentialDto>();
 
         g.MapGet("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ApplicationQueries queries, IClock clock, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListCredentialsAsync(appId, clock.UtcNow, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListCredentialsAsync(appId, clock.UtcNow, ct))).Produces<IReadOnlyList<CredentialInfoDto>>();
 
         // Ends one secret at once. Tokens already issued are not touched.
         g.MapPost("/{appId:guid}/credentials/{credentialId:guid}:revoke", async (Guid organizationId, Guid appId, Guid credentialId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -120,7 +120,7 @@ public static class ApplicationEndpoints
 
             var result = await bus.SendAsync(new RevokeCredentialCommand(appId, credentialId), ct);
             return Map(result);
-        });
+        }).Produces<CredentialInfoDto>();
 
         MapResources(app);
         return app;
@@ -143,18 +143,18 @@ public static class ApplicationEndpoints
                 ? ProblemResults.From(result.Error)
                 // A replayed answer does not keep the version; it is that of a new resource, 1.
                 : new EtagResult<ResourceDto>(result.Value, Math.Max(result.Value.RowVersion, 1), $"/admin/v1/organizations/{organizationId}/resources/{result.Value.Id}");
-        });
+        }).Produces<ResourceDto>(StatusCodes.Status201Created);
 
         r.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ResourceQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<ResourcePage>();
 
         r.MapGet("/{resourceId:guid}", async (Guid organizationId, Guid resourceId, IOrganizationContextAccessor ctx, ResourceQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : ResourceWithEtag(await queries.GetAsync(resourceId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : ResourceWithEtag(await queries.GetAsync(resourceId, ct))).Produces<ResourceDto>();
 
         r.MapPatch("/{resourceId:guid}", async (Guid organizationId, Guid resourceId, ResourceWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId)
                 ? NotFound()
-                : ResourceWithEtag(await bus.SendAsync(new UpdateResourceCommand(resourceId, body?.Identifier, body?.Name, body?.Scopes, body?.Sensitive, body?.IntrospectionClientId, IfMatch(http)), ct)));
+                : ResourceWithEtag(await bus.SendAsync(new UpdateResourceCommand(resourceId, body?.Identifier, body?.Name, body?.Scopes, body?.Sensitive, body?.IntrospectionClientId, IfMatch(http)), ct))).Produces<ResourceDto>();
 
         r.MapDelete("/{resourceId:guid}", async (Guid organizationId, Guid resourceId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -165,7 +165,7 @@ public static class ApplicationEndpoints
 
             var result = await bus.SendAsync(new DeleteResourceCommand(resourceId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
     }
 
     private static IResult ResourceWithEtag(Result<ResourceDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult<ResourceDto>(result.Value, result.Value.RowVersion);

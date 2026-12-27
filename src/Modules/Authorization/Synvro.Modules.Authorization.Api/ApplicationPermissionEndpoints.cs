@@ -27,20 +27,20 @@ internal static class ApplicationPermissionEndpoints
         {
             var result = await queries.ListAsync(ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new PermissionPage(result.Value, null));
-        });
+        }).Produces<PermissionPage>();
 
         p.MapPost("", async (Guid organizationId, PermissionWriteRequest? body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
             var key = http.Headers["Idempotency-Key"].ToString() is { Length: > 0 } idem ? idem : null;
             var result = await bus.SendAsync(new CreateApplicationPermissionCommand(body?.Key, body?.Description, body?.ApplicationId, key), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/permissions/{Uri.EscapeDataString(result.Value.Key)}", result.Value);
-        });
+        }).Produces<ApplicationPermissionDto>(StatusCodes.Status201Created);
 
         p.MapDelete("/{key}", async (string key, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new DeleteApplicationPermissionCommand(key), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
     }
 }
 

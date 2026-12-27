@@ -33,7 +33,7 @@ public static class UserEndpoints
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/users");
 
         g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UserQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<UserPage>();
 
         g.MapGet("/{userId:guid}", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, UserQueries queries, CancellationToken ct) =>
         {
@@ -44,7 +44,7 @@ public static class UserEndpoints
 
             var result = await queries.GetAsync(userId, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult(result.Value);
-        });
+        }).Produces<UserDto>();
 
         g.MapPost("/", async (Guid organizationId, UserCreateRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -74,7 +74,7 @@ public static class UserEndpoints
                 ? System.Text.Json.JsonSerializer.SerializeToNode(invitation.Value, System.Text.Json.JsonSerializerOptions.Web)
                 : new System.Text.Json.Nodes.JsonObject { ["error"] = invitation.Error.Code };
             return Results.Created(location, created);
-        });
+        }).Produces<UserDto>(StatusCodes.Status201Created);
 
         g.MapPatch("/{userId:guid}", async (Guid organizationId, Guid userId, UserPatchRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -86,7 +86,7 @@ public static class UserEndpoints
             var result = await bus.SendAsync(
                 new PatchUserCommand(userId, IfMatch(http), body?.DisplayName, body?.Locale, body?.Timezone, body?.Attributes, body?.Email is not null || body?.Phone is not null), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult(result.Value);
-        });
+        }).Produces<UserDto>();
 
         MapTransition(g, "suspend", (id, reason) => new SuspendUserCommand(id, reason));
         MapTransition(g, "activate", (id, reason) => new ReactivateUserCommand(id, reason));
@@ -97,13 +97,13 @@ public static class UserEndpoints
         {
             var key = http.Headers["Idempotency-Key"].ToString();
             return NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SendInvitationCommand(userId, string.IsNullOrEmpty(key) ? null : key), ct));
-        });
+        }).Produces<InvitationDto>();
 
         g.MapDelete("/{userId:guid}/invitation", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RevokeInvitationCommand(userId), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RevokeInvitationCommand(userId), ct))).Produces<InvitationDto>();
 
         g.MapGet("/{userId:guid}/invitation", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, InvitationQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.GetAsync(userId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.GetAsync(userId, ct))).Produces<InvitationDto>();
 
         MapTransition(g, "unlock", (id, reason) => new UnlockUserCommand(id, reason));
 
@@ -118,14 +118,14 @@ public static class UserEndpoints
 
             var result = await bus.SendAsync(new RequirePasswordChangeCommand(userId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         return app;
     }
 
     private static void MapTransition(RouteGroupBuilder g, string verb, Func<Guid, string?, ICommand<UserStatusDto>> command) =>
         g.MapPost($"/{{userId:guid}}:{verb}", async (Guid organizationId, Guid userId, ReasonRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(command(userId, body?.Reason), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(command(userId, body?.Reason), ct))).Produces<UserStatusDto>();
 
     private static int? IfMatch(HttpRequest http)
     {

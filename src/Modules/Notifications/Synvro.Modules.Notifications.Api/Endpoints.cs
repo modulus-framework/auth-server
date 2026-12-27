@@ -21,7 +21,7 @@ public static class NotificationEndpoints
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}");
 
         g.MapGet("/notifications/email", async (Guid organizationId, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Etag(await queries.GetEmailSettingsAsync(ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Etag(await queries.GetEmailSettingsAsync(ct))).Produces<EmailSettingsDto>();
 
         g.MapPut("/notifications/email", async (Guid organizationId, SmtpSettingsRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -37,13 +37,13 @@ public static class NotificationEndpoints
 
             var settings = new EmailSettingsDto(body.Host ?? string.Empty, body.Port ?? 0, body.Security ?? string.Empty, body.Username, body.PasswordRef, body.FromAddress ?? string.Empty, body.FromName, body.Enabled ?? true);
             return Etag(await bus.SendAsync(new PutEmailSettingsCommand(settings, IfMatch(http)), ct));
-        });
+        }).Produces<EmailSettingsDto>();
 
         g.MapGet("/notifications/deliveries", async (Guid organizationId, string? status, int? limit, string? cursor, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListDeliveriesAsync(status, limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListDeliveriesAsync(status, limit, cursor, ct))).Produces<DeliveryPage>();
 
         g.MapGet("/templates/{key}/{locale}", async (Guid organizationId, string key, string locale, HttpResponse response, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Versioned(response, await queries.GetTemplateAsync(key, locale, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Versioned(response, await queries.GetTemplateAsync(key, locale, ct))).Produces<TemplateDto>();
 
         g.MapPut("/templates/{key}/{locale}", async (Guid organizationId, string key, string locale, TemplateWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -55,7 +55,7 @@ public static class NotificationEndpoints
             return body?.Subject is null || body.BodyHtml is null
                 ? ProblemResults.From(Error.Validation("notification.template_invalid", "Subject and bodyHtml are required."))
                 : Versioned(http.HttpContext.Response, await bus.SendAsync(new PutTemplateCommand(key, locale, new TemplateContent(body.Subject, body.BodyHtml, body.BodyText), IfMatch(http)), ct));
-        });
+        }).Produces<TemplateDto>();
 
         g.MapPost("/templates/{key}/{locale}:preview", async (Guid organizationId, string key, string locale, TemplateWriteRequest? body, IOrganizationContextAccessor ctx, NotificationAdminQueries queries, CancellationToken ct) =>
         {
@@ -67,7 +67,7 @@ public static class NotificationEndpoints
             return body?.Subject is null || body.BodyHtml is null
                 ? ProblemResults.From(Error.Validation("notification.template_invalid", "Subject and bodyHtml are required."))
                 : Map(await queries.PreviewAsync(key, new TemplateContent(body.Subject, body.BodyHtml, body.BodyText), ct));
-        });
+        }).Produces<TemplatePreview>();
 
         return app;
     }

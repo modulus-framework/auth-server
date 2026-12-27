@@ -1,3 +1,4 @@
+using Synvro.Modules.KeyLifecycle.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -25,11 +26,11 @@ public static class KeyEndpoints
 
             // The contract's page; an organization has few key versions, so there is only one.
             var result = await queries.ListAsync(ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new ListPage<KeyVersionDto>(result.Value, null));
+        }).Produces<ListPage<KeyVersionDto>>();
 
         g.MapPost("/keys:rotate", async (Guid organizationId, RotateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RotateKeysCommand(body?.Reason, body?.Purpose, body?.Algorithm), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new RotateKeysCommand(body?.Reason, body?.Purpose, body?.Algorithm), ct))).Produces<KeyVersionDto>();
 
         g.MapPost("/keys/{kid}:revoke", async (Guid organizationId, string kid, RevokeRequest? body, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
         {
@@ -54,7 +55,7 @@ public static class KeyEndpoints
             return await platform.IsPlatformCallerAsync(ct)
                 ? Map(await bus.SendAsync(new RevokeTenantKeyCommand(organizationId, kid, body?.Reason, body?.SignOutEveryone ?? false), ct))
                 : NotFound();
-        });
+        }).Produces<KeyVersionDto>().Produces<PlatformKeyApprovalDto>(StatusCodes.Status202Accepted);
 
         // The open requests to revoke a platform key (AS-KEY-20): only for the caller's own (the Platform) organization, otherwise the route does not exist.
         g.MapGet("/keys/revocation-requests", async (Guid organizationId, IOrganizationContextAccessor ctx, IPlatformCaller platform, PlatformKeyRequestQueries queries, CancellationToken ct) =>
@@ -65,8 +66,8 @@ public static class KeyEndpoints
             }
 
             var result = await queries.ListOpenAsync(ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new ListPage<OpenPlatformKeyRequest>(result.Value, null));
+        }).Produces<ListPage<OpenPlatformKeyRequest>>();
 
         // Withdraws an open request to revoke a key of the Platform Organization (AS-KEY-19); only for the caller's own (the Platform) organization, otherwise the route does not exist.
         g.MapDelete("/keys/{kid}/revocation-requests/{approvalId:guid}", async (Guid organizationId, string kid, Guid approvalId, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
@@ -78,7 +79,7 @@ public static class KeyEndpoints
 
             var result = await bus.SendAsync(new CancelPlatformKeyRevocationCommand(kid, approvalId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         // The keys of another organization, for a platform owner (AS-KEY-21; owner decision 2026-12-06): a platform-level route beside the organization-scoped one, which is unchanged. Anyone not acting on the platform
         // is told the route does not exist (counted, not written to the platform's trail: a tenant could fill it); a platform caller without key.read_tenant is refused and audited by the pipeline.
@@ -91,8 +92,8 @@ public static class KeyEndpoints
             }
 
             var result = await bus.SendAsync(new ListTenantKeysCommand(organizationId, purpose, state), ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new ListPage<TenantKeyVersionDto>(result.Value, null));
+        }).Produces<ListPage<TenantKeyVersionDto>>();
 
         return app;
     }

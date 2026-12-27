@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Synvro.Isolation.Tests;
 
@@ -16,6 +19,26 @@ public partial class RouteAuthorizationSweepTests
 
         Assert.True(declared.Count > 200, $"only {declared.Count} operations read from the contracts");
         Assert.Equal([], routes.Select(r => Operation(r.Method, r.Pattern)).Where(o => !declared.Contains(o)).Order(StringComparer.Ordinal));
+    }
+
+    // What a document generated from the code can say about a route is what the route declares (FR-API-001): its success status and, unless there is no body, the type of that body.
+    [Fact]
+    [Trait("FR", "FR-API-001")]
+    [Trait("AS", "AS-API-01")]
+    public void Every_admin_and_account_route_declares_what_it_answers_on_success()
+    {
+        using var host = Host();
+
+        var undeclared = host.Factory.Services.GetServices<EndpointDataSource>().SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText!.TrimStart('/') is var path && (path.StartsWith("admin/", StringComparison.Ordinal) || path.StartsWith("account/", StringComparison.Ordinal)))
+            .Where(e => !e.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Any(Declares))
+            .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m => Operation(m, "/" + e.RoutePattern.RawText!.Trim('/'))))
+            .Order(StringComparer.Ordinal).ToList();
+
+        Assert.Equal([], undeclared);
+
+        static bool Declares(IProducesResponseTypeMetadata response) =>
+            response.StatusCode is 204 or 302 or 303 || (response.StatusCode is >= 200 and < 300 && response.Type is { } type && type != typeof(void));
     }
 
     /// <summary>Method and path with every parameter written the same way, so that a route and a contract path compare.</summary>

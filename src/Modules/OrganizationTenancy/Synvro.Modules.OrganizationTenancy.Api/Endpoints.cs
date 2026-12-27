@@ -44,16 +44,16 @@ public static class OrganizationEndpoints
 
             var result = await bus.SendAsync(new CreateOrganizationCommand(body?.Name, body?.Slug, body?.PrimaryHostname, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.OwnerEmail), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{result.Value.Id}", result.Value);
-        });
+        }).Produces<OrganizationDto>(StatusCodes.Status202Accepted);
 
         g.MapGet("/organizations", async (int? limit, string? cursor, OrganizationQueries q, CancellationToken ct) =>
-            Map(await q.ListAsync(limit, cursor, ct)));
+            Map(await q.ListAsync(limit, cursor, ct))).Produces<Page<OrganizationDto>>();
 
         g.MapGet("/organizations/{organizationId:guid}", async (Guid organizationId, OrganizationQueries q, CancellationToken ct) =>
         {
             var result = await q.GetAsync(organizationId, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : WithEtag(result.Value.RowVersion, result.Value.Organization);
-        });
+        }).Produces<OrganizationDto>();
 
         g.MapPatch("/organizations/{organizationId:guid}", async (Guid organizationId, OrganizationPatch body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -64,14 +64,14 @@ public static class OrganizationEndpoints
 
             var result = await bus.SendAsync(new RenameOrganizationCommand(body?.Name, IfMatch(http)), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : WithEtag(result.Value.RowVersion, result.Value.Organization);
-        });
+        }).Produces<OrganizationDto>();
 
         // Platform actions like the lifecycle ones: the id names the target organization and the answer carries nothing about its users (FR-RLM-001).
         g.MapPost("/organizations/{organizationId:guid}/owner-invitation:resend", async (Guid organizationId, ICommandBus bus, CancellationToken ct) =>
-            Accepted(await bus.SendAsync(new ResendOwnerInvitationCommand(organizationId), ct)));
+            Accepted(await bus.SendAsync(new ResendOwnerInvitationCommand(organizationId), ct))).Produces<OwnerInvitationDto>(StatusCodes.Status202Accepted);
 
         g.MapPut("/organizations/{organizationId:guid}/owner-invitation", async (Guid organizationId, OwnerInvitationReplaceRequest body, ICommandBus bus, CancellationToken ct) =>
-            Accepted(await bus.SendAsync(new ReplaceOwnerInvitationCommand(organizationId, body?.OwnerEmail), ct)));
+            Accepted(await bus.SendAsync(new ReplaceOwnerInvitationCommand(organizationId, body?.OwnerEmail), ct))).Produces<OwnerInvitationDto>(StatusCodes.Status202Accepted);
 
         MapOwnerRecovery(g);
         MapLegalHold(g);
@@ -91,7 +91,7 @@ public static class OrganizationEndpoints
 
             var result = await reader.GetAsync(ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : WithEtag(result.Value.RowVersion, result.Value.Settings);
-        });
+        }).Produces<OrganizationSettingsDto>();
 
         g.MapPut("/organizations/{organizationId:guid}/settings", async (Guid organizationId, OrganizationSettingsDto body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -102,10 +102,10 @@ public static class OrganizationEndpoints
 
             var result = await bus.SendAsync(new UpdateOrganizationSettingsCommand(body, IfMatch(http)), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : WithEtag(result.Value.RowVersion, result.Value.Settings);
-        }).WithMetadata(new RequestSizeLimitAttribute(MaxSettingsBytes));
+        }).Produces<OrganizationSettingsDto>().WithMetadata(new RequestSizeLimitAttribute(MaxSettingsBytes));
 
         g.MapPost("/organizations:validate-hostname", async (HostnameCheck body, OrganizationQueries q, CancellationToken ct) =>
-            Map(await q.ValidateHostnameAsync(body?.Hostname, ct)));
+            Map(await q.ValidateHostnameAsync(body?.Hostname, ct))).Produces<HostnameCheckResult>();
 
         g.MapPost("/organizations/{organizationId:guid}/config:export", async (Guid organizationId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -115,23 +115,23 @@ public static class OrganizationEndpoints
             }
 
             return Map(await bus.SendAsync(new ExportOrganizationConfigCommand(), ct));
-        });
+        }).Produces<ConfigDocumentDto>();
 
         g.MapPost("/organizations:import", async (ImportRequest body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
-            Map(await bus.SendAsync(new ImportOrganizationConfigCommand(body?.Document, body?.DryRun ?? true, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.OwnerEmail), ct)))
+            Map(await bus.SendAsync(new ImportOrganizationConfigCommand(body?.Document, body?.DryRun ?? true, http.Headers["Idempotency-Key"].FirstOrDefault(), body?.OwnerEmail), ct))).Produces<ImportResult>()
             .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes));
 
         g.MapGet("/reserved-slugs", async (HttpResponse response, ReservedSlugReader reader, CancellationToken ct) =>
         {
             var result = await reader.ListAsync(ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : ReservedList(response, result.Value);
-        });
+        }).Produces<Page<ReservedSlugDto>>();
 
         g.MapPut("/reserved-slugs", async (List<ReservedSlugDto> body, HttpRequest http, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new ReplaceReservedSlugsCommand(body, http.Headers.IfMatch.FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : ReservedList(http.HttpContext.Response, result.Value);
-        });
+        }).Produces<Page<ReservedSlugDto>>();
 
         return app;
     }
@@ -140,38 +140,38 @@ public static class OrganizationEndpoints
     private static void MapLegalHold(RouteGroupBuilder g)
     {
         g.MapGet("/organizations/{organizationId:guid}/legal-hold", async (Guid organizationId, LegalHoldQueries q, CancellationToken ct) =>
-            Map(await q.GetAsync(organizationId, ct)));
+            Map(await q.GetAsync(organizationId, ct))).Produces<LegalHoldDto>();
 
         g.MapPut("/organizations/{organizationId:guid}/legal-hold", async (Guid organizationId, LegalHoldBody body, ICommandBus bus, CancellationToken ct) =>
-            Map(await bus.SendAsync(new SetLegalHoldCommand(organizationId, body?.Reason), ct)));
+            Map(await bus.SendAsync(new SetLegalHoldCommand(organizationId, body?.Reason), ct))).Produces<LegalHoldDto>();
 
         g.MapPost("/organizations/{organizationId:guid}/legal-hold:release", async (Guid organizationId, LegalHoldBody body, ICommandBus bus, CancellationToken ct) =>
-            Map(await bus.SendAsync(new ReleaseLegalHoldCommand(organizationId, body?.Reason), ct)));
+            Map(await bus.SendAsync(new ReleaseLegalHoldCommand(organizationId, body?.Reason), ct))).Produces<LegalHoldDto>();
     }
 
     /// <summary>FR-RLM-009. The first three are platform actions on a target organization; the last two belong to the organization of the request.</summary>
     private static void MapOwnerRecovery(RouteGroupBuilder g)
     {
         g.MapGet("/organizations/{organizationId:guid}/owner-recoveries", async (Guid organizationId, OwnerRecoveryQueries q, CancellationToken ct) =>
-            Map(await q.ListAsync(organizationId, ct)));
+            Map(await q.ListAsync(organizationId, ct))).Produces<OwnerRecoveryListDto>();
 
         g.MapPost("/organizations/{organizationId:guid}/owner-recoveries", async (Guid organizationId, OwnerRecoveryRequestBody body, HttpRequest http, ICommandBus bus, OwnerRecoveryQueries q, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new RequestOwnerRecoveryCommand(organizationId, body?.OwnerEmail, body?.Reason, body?.TicketReference, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : await RecoveryAsync(q, organizationId, result.Value.Id, StatusCodes.Status201Created, ct);
-        });
+        }).Produces<OwnerRecoveryDto>(StatusCodes.Status201Created);
 
         g.MapPost("/organizations/{organizationId:guid}/owner-recoveries/{recoveryId:guid}:approve", async (Guid organizationId, Guid recoveryId, ICommandBus bus, OwnerRecoveryQueries q, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new ApproveOwnerRecoveryCommand(organizationId, recoveryId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : await RecoveryAsync(q, organizationId, recoveryId, StatusCodes.Status200OK, ct);
-        });
+        }).Produces<OwnerRecoveryDto>();
 
         g.MapGet("/organizations/{organizationId:guid}/owner-recovery", async (Guid organizationId, IOrganizationContextAccessor ctx, OwnerRecoveryQueries q, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await q.GetOpenAsync(ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await q.GetOpenAsync(ct))).Produces<OwnerRecoveryNoticeDto>();
 
         g.MapPost("/organizations/{organizationId:guid}/owner-recovery/{recoveryId:guid}:cancel", async (Guid organizationId, Guid recoveryId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new CancelOwnerRecoveryCommand(recoveryId), ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new CancelOwnerRecoveryCommand(recoveryId), ct))).Produces<OwnerRecoveryNoticeDto>();
     }
 
     // The commands return only the id (the address stays out of the idempotency store), so the answer is read afterwards, with the read permission checked again.
@@ -183,7 +183,7 @@ public static class OrganizationEndpoints
 
     private static void MapTransition(RouteGroupBuilder g, string verb, OrganizationAction action) =>
         g.MapPost($"/organizations/{{organizationId:guid}}:{verb}", async (Guid organizationId, TransitionRequest body, ICommandBus bus, CancellationToken ct) =>
-            Map(await bus.SendAsync(new TransitionOrganizationCommand(organizationId, action, body?.Reason), ct)));
+            Map(await bus.SendAsync(new TransitionOrganizationCommand(organizationId, action, body?.Reason), ct))).Produces<OrganizationDto>();
 
     private static IResult ReservedList(HttpResponse response, IReadOnlyList<ReservedSlugDto> slugs)
     {

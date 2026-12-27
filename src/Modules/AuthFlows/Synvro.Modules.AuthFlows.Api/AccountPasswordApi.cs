@@ -25,7 +25,7 @@ internal static class AccountPasswordApi
     private static readonly RateRule[] Limit = [new(10, TimeSpan.FromMinutes(1)), new(30, TimeSpan.FromMinutes(10))];
 
     public static void MapAccountPasswordApi(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapPost("/account/v1/password:change", Change).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/password:change", Change).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
 
     private static async Task<IResult> Change(HttpContext http, AccountPasswordRequest? body, IOrganizationContextAccessor organization)
     {

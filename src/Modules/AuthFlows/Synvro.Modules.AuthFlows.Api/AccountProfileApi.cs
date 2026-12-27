@@ -22,13 +22,13 @@ internal static class AccountProfileApi
 
     public static void MapAccountProfileApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/profile", (Delegate)Read).ExcludeFromDescription();
-        endpoints.MapPatch("/account/v1/profile", (Delegate)Edit).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/profile", (Delegate)Read).Produces<OwnProfileResponse>().ExcludeFromDescription();
+        endpoints.MapPatch("/account/v1/profile", (Delegate)Edit).Produces<OwnProfileResponse>().ExcludeFromDescription();
     }
 
     private static IResult Unauthenticated() => ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required."));
 
-    private static object Shape(OwnProfile p) => new { username = p.Username, displayName = p.DisplayName, locale = p.Locale, timezone = p.Timezone, email = p.Email, emailVerified = p.EmailVerified };
+    private static OwnProfileResponse Shape(OwnProfile p) => new(p.Username, p.DisplayName, p.Locale, p.Timezone, p.Email, p.EmailVerified);
 
     private static async Task<IResult> Read(HttpContext http, IOrganizationContextAccessor organization)
     {

@@ -1,3 +1,4 @@
+using Synvro.Modules.MfaTotp.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -23,7 +24,7 @@ public static class MfaEndpoints
 
             var result = await bus.SendAsync(new ResetUserMfaCommand(userId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         // FR-MFA-007: who enrolled, removed, reset, failed or used a recovery code, newest first.
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/users/{userId:guid}/mfa-history", async (
@@ -36,7 +37,7 @@ public static class MfaEndpoints
 
             var result = await queries.ListAsync(userId, limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<MfaHistoryPage>();
         return app;
     }
 }

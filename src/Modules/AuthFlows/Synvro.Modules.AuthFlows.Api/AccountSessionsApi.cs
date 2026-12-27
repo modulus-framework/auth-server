@@ -18,9 +18,9 @@ internal static class AccountSessionsApi
 {
     public static void MapAccountSessionsApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/sessions", (Delegate)List).ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/sessions/{sessionId}", (Delegate)EndOne).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/sessions:revoke-all", (Delegate)EndOthers).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/sessions", (Delegate)List).Produces<ListPage<OwnSessionItem>>().ExcludeFromDescription();
+        endpoints.MapDelete("/account/v1/sessions/{sessionId}", (Delegate)EndOne).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/sessions:revoke-all", (Delegate)EndOthers).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
     }
 
     private static (AccountCaller Caller, Guid Organization)? Caller(HttpContext http, IOrganizationContextAccessor organization) =>
@@ -36,11 +36,9 @@ internal static class AccountSessionsApi
         }
 
         var sessions = await http.RequestServices.GetRequiredService<IAccountSessions>().ListAsync(org, caller.UserId, caller.SessionId, http.RequestAborted);
-        return Results.Ok(new
-        {
-            items = sessions.Select(s => new { id = s.Id, createdAt = s.CreatedAt, lastSeenAt = s.LastSeenAt, idleExpiresAt = s.IdleExpiresAt, absoluteExpiresAt = s.AbsoluteExpiresAt, status = "Active", current = s.Current }),
-            nextCursor = (string?)null,
-        });
+        return Results.Ok(new ListPage<OwnSessionItem>(
+            [.. sessions.Select(s => new OwnSessionItem(s.Id, s.CreatedAt, s.LastSeenAt, s.IdleExpiresAt, s.AbsoluteExpiresAt, "Active", s.Current))],
+            null));
     }
 
     private static async Task<IResult> EndOne(HttpContext http, IOrganizationContextAccessor organization, string sessionId)

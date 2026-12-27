@@ -36,7 +36,7 @@ public static class FederationEndpoints
             var key = http.Headers["Idempotency-Key"].ToString();
             var result = await bus.SendAsync(new CreateProviderCommand(body, key.Length == 0 ? null : key), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/identity-providers/{result.Value.Alias}", result.Value);
-        });
+        }).Produces<IdentityProviderDto>(StatusCodes.Status201Created);
 
         g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ProviderQueries queries, CancellationToken ct) =>
         {
@@ -47,10 +47,10 @@ public static class FederationEndpoints
 
             var result = await queries.ListAsync(limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<IdentityProviderPage>();
 
         g.MapGet("/{alias}", async (Guid organizationId, string alias, HttpResponse response, IOrganizationContextAccessor ctx, ProviderQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await queries.GetAsync(alias, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await queries.GetAsync(alias, ct))).Produces<IdentityProviderDto>();
 
         g.MapPatch("/{alias}", async (Guid organizationId, string alias, ProviderInput? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -62,7 +62,7 @@ public static class FederationEndpoints
             return body is null
                 ? ProblemResults.From(Error.Validation("request.body_required", "A JSON object is required."))
                 : WithEtag(http.HttpContext.Response, await bus.SendAsync(new UpdateProviderCommand(alias, IfMatch(http), body), ct));
-        });
+        }).Produces<IdentityProviderDto>();
 
         g.MapDelete("/{alias}", async (Guid organizationId, string alias, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -73,7 +73,7 @@ public static class FederationEndpoints
 
             var result = await bus.SendAsync(new DeleteProviderCommand(alias), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapGet("/{alias}/mappers", async (Guid organizationId, string alias, IOrganizationContextAccessor ctx, ProviderQueries queries, CancellationToken ct) =>
         {
@@ -84,7 +84,7 @@ public static class FederationEndpoints
 
             var result = await queries.MappersAsync(alias, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<MappersDto>();
 
         g.MapPut("/{alias}/mappers", async (Guid organizationId, string alias, MappersBody? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -95,7 +95,7 @@ public static class FederationEndpoints
 
             var result = await bus.SendAsync(new PutMappersCommand(alias, body?.Mappers), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<MappersDto>();
 
         g.MapPost("/{alias}:discover", async (Guid organizationId, string alias, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -106,7 +106,7 @@ public static class FederationEndpoints
 
             var result = await bus.SendAsync(new DiscoverProviderCommand(alias), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<DiscoverResultDto>();
 
         var links = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/users/{userId:guid}/linked-accounts");
 
@@ -119,7 +119,7 @@ public static class FederationEndpoints
 
             var result = await queries.ListAsync(userId, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<LinkedAccountList>();
 
         links.MapDelete("/{linkId:guid}", async (Guid organizationId, Guid userId, Guid linkId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -130,7 +130,7 @@ public static class FederationEndpoints
 
             var result = await bus.SendAsync(new UnlinkAccountCommand(userId, linkId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         return app;
     }

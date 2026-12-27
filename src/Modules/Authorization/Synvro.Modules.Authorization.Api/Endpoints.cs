@@ -31,7 +31,7 @@ public static class AuthorizationEndpoints
     {
         ArgumentNullException.ThrowIfNull(app);
         // The caller's own access in the organization of the request (host); no organization id in the route.
-        app.MapGet("/admin/v1/me/capabilities", async (CapabilityQueries queries, CancellationToken ct) => WithContentEtag(await queries.GetAsync(ct)));
+        app.MapGet("/admin/v1/me/capabilities", async (CapabilityQueries queries, CancellationToken ct) => WithContentEtag(await queries.GetAsync(ct))).Produces<CapabilitiesDto>();
 
         DecisionEndpoints.MapEvaluate(app);
 
@@ -41,10 +41,10 @@ public static class AuthorizationEndpoints
         DecisionEndpoints.MapLog(g);
 
         g.MapGet("/roles", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<RolePage>();
 
         g.MapGet("/roles/{roleId}", async (Guid organizationId, string roleId, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(roleId, ct)));
+            NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await queries.GetAsync(roleId, ct))).Produces<RoleDto>();
 
         g.MapPost("/roles", async (Guid organizationId, RoleWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -56,7 +56,7 @@ public static class AuthorizationEndpoints
             var key = http.Headers["Idempotency-Key"].ToString();
             var result = await bus.SendAsync(new CreateCustomRoleCommand(body?.Name, body?.ParentRoleId, body?.Permissions, string.IsNullOrEmpty(key) ? null : key), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/roles/{result.Value.Id}", result.Value);
-        });
+        }).Produces<RoleDto>(StatusCodes.Status201Created);
 
         // Merge semantics: absent fields stay; "parentRoleId": null removes the parent. If-Match carries the ETag of the GET: missing is 422, stale is 409. Built-in roles are immutable (409).
         g.MapPatch("/roles/{roleId}", async (Guid organizationId, string roleId, RolePatchRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, RoleQueries queries, CancellationToken ct) =>
@@ -75,7 +75,7 @@ public static class AuthorizationEndpoints
 
             var result = await bus.SendAsync(new UpdateCustomRoleCommand(roleId, body?.Name, body?.Permissions, IfMatch(http), parentGiven, parent), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : WithEtag(await queries.GetAsync(roleId, ct));
-        });
+        }).Produces<RoleDto>();
 
         g.MapDelete("/roles/{roleId}", async (Guid organizationId, string roleId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -86,7 +86,7 @@ public static class AuthorizationEndpoints
 
             var result = await bus.SendAsync(new DeleteCustomRoleCommand(roleId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapGet("/role-assignments", async (Guid organizationId, string? subjectType, string? subjectId, HttpResponse response, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
         {
@@ -97,7 +97,7 @@ public static class AuthorizationEndpoints
 
             var result = await queries.AssignmentsOfAsync(subjectType, subjectId, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Assignments(response, result.Value);
-        });
+        }).Produces<RoleAssignmentList>();
 
         g.MapPut("/role-assignments", async (Guid organizationId, string? subjectType, Guid? subjectId, RoleAssignmentsRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -123,7 +123,7 @@ public static class AuthorizationEndpoints
 
             var result = await bus.SendAsync(new ReplaceRoleAssignmentsCommand(entries[0].SubjectType ?? "user", entries[0].SubjectId, [.. entries.Select(e => e.RoleId!)], http.Headers.IfMatch.FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Assignments(http.HttpContext.Response, result.Value);
-        });
+        }).Produces<RoleAssignmentList>();
 
         return app;
     }
@@ -131,7 +131,7 @@ public static class AuthorizationEndpoints
     private static IResult Assignments(HttpResponse response, IReadOnlyList<RoleAssignmentDto> assignments)
     {
         response.Headers.ETag = ContentVersion.Of(assignments.Select(a => a.RoleRef));
-        return Results.Ok(new { assignments });
+        return Results.Ok(new RoleAssignmentList(assignments));
     }
 
     private static IResult Map<T>(Result<T> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
@@ -186,3 +186,5 @@ public static class AuthorizationEndpoints
 
     private static bool NotOwn(IOrganizationContextAccessor ctx, Guid routeId) => ctx.Current?.OrganizationId.Value != routeId;
 }
+
+public sealed record RoleAssignmentList(IReadOnlyList<RoleAssignmentDto> Assignments);

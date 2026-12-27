@@ -49,12 +49,10 @@ public static class SessionEndpoints
             var result = await queries.ListAsync(userId, before, limit, ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
-                : Results.Ok(new
-                {
-                    items = result.Value.Items.Select(s => new { id = s.Id, createdAt = s.CreatedAt, lastSeenAt = s.LastSeenAt, idleExpiresAt = s.IdleExpiresAt, absoluteExpiresAt = s.AbsoluteExpiresAt, status = "Active", current = false }),
-                    nextCursor = result.Value.Next?.ToString("N"),
-                });
-        });
+                : Results.Ok(new ListPage<UserSessionItem>(
+                    [.. result.Value.Items.Select(s => new UserSessionItem(s.Id, s.CreatedAt, s.LastSeenAt, s.IdleExpiresAt, s.AbsoluteExpiresAt, "Active", Current: false))],
+                    result.Value.Next?.ToString("N")));
+        }).Produces<ListPage<UserSessionItem>>();
 
         g.MapDelete("/sessions/{sessionId}", async (Guid organizationId, Guid userId, string sessionId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -70,7 +68,7 @@ public static class SessionEndpoints
 
             var result = await bus.SendAsync(new RevokeUserSessionCommand(userId, id), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapPost("/sessions:revoke-all", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -81,7 +79,7 @@ public static class SessionEndpoints
 
             var result = await bus.SendAsync(new RevokeAllUserSessionsCommand(userId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         g.MapGet("/devices", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, DeviceQueries queries, CancellationToken ct) =>
         {
@@ -91,8 +89,8 @@ public static class SessionEndpoints
             }
 
             var result = await queries.ListAsync(userId, ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value, nextCursor = (string?)null });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new ListPage<DeviceDto>(result.Value, null));
+        }).Produces<ListPage<DeviceDto>>();
 
         // The colon is part of the name, not a route parameter.
         foreach (var (verb, decision) in new[]
@@ -112,7 +110,7 @@ public static class SessionEndpoints
                     ? await bus.SendAsync(new RejectDeviceCommand(userId, deviceId), ct)
                     : await bus.SendAsync(new DecideDeviceCommand(userId, deviceId, decision), ct);
                 return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value.Device);
-            });
+            }).Produces<DeviceDto>();
         }
 
         // FR-SES-009: shown once. The Location is the person's device list, as no code is a resource of its own.
@@ -127,7 +125,7 @@ public static class SessionEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : Results.Created($"/admin/v1/organizations/{organizationId}/users/{userId}/devices", result.Value);
-        });
+        }).Produces<EnrollmentCodeDto>(StatusCodes.Status201Created);
 
         // FR-SES-011: who has no approved device yet.
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/reports/device-readiness", async (Guid organizationId, IOrganizationContextAccessor ctx, DeviceReadinessQuery query, CancellationToken ct) =>
@@ -139,27 +137,27 @@ public static class SessionEndpoints
 
             var result = await query.RunAsync(ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<DeviceReadinessReport>();
 
         // FR-SES-015: platform commands, so the organization of the route is the target and not the caller's own.
         const string Resets = "/admin/v1/organizations/{organizationId:guid}/device-policy-resets";
         app.MapGet(Resets, async (Guid organizationId, DevicePolicyResetQueries queries, CancellationToken ct) =>
         {
             var result = await queries.ListAsync(organizationId, ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { items = result.Value });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new ItemList<DevicePolicyResetDto>(result.Value));
+        }).Produces<ItemList<DevicePolicyResetDto>>();
 
         app.MapPost(Resets, async (Guid organizationId, DevicePolicyResetBody body, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new RequestDevicePolicyResetCommand(organizationId, body.Reason, body.TicketReference), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/device-policy-resets", result.Value);
-        });
+        }).Produces<DevicePolicyResetDto>(StatusCodes.Status201Created);
 
         app.MapPost(Resets + "/{resetId:guid}:approve", async (Guid organizationId, Guid resetId, ICommandBus bus, CancellationToken ct) =>
         {
             var result = await bus.SendAsync(new ApproveDevicePolicyResetCommand(organizationId, resetId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<DevicePolicyResetDto>();
 
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/device-policy", async (Guid organizationId, IOrganizationContextAccessor ctx, DevicePolicyQueries queries, HttpContext http, CancellationToken ct) =>
         {
@@ -170,7 +168,7 @@ public static class SessionEndpoints
 
             var result = await queries.GetAsync(ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
-        });
+        }).Produces<DevicePolicyDto>();
 
         app.MapPut("/admin/v1/organizations/{organizationId:guid}/device-policy", async (
             Guid organizationId, DevicePolicyRequest request, IOrganizationContextAccessor ctx, ICommandBus bus, HttpContext http, CancellationToken ct) =>
@@ -184,7 +182,7 @@ public static class SessionEndpoints
             int? version = int.TryParse(tag, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
             var result = await bus.SendAsync(new ReplaceDevicePolicyCommand(request.Mode, request.ApprovalMode, request.MaxDevicesPerUser, request.Reason, version), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
-        });
+        }).Produces<DevicePolicyDto>();
 
         app.MapPost("/admin/v1/organizations/{organizationId:guid}/sessions:revoke-all", async (Guid organizationId, SignOutRequest? body, IOrganizationContextAccessor ctx, IPlatformCaller platform, ICommandBus bus, CancellationToken ct) =>
         {
@@ -197,12 +195,12 @@ public static class SessionEndpoints
                 }
 
                 var tenant = await bus.SendAsync(new SignOutTenantCommand(organizationId, body?.Reason), ct);
-                return tenant.IsFailure ? ProblemResults.From(tenant.Error) : Results.Ok(new { sessions = tenant.Value.Sessions, tokenFamilies = tenant.Value.TokenFamilies });
+                return tenant.IsFailure ? ProblemResults.From(tenant.Error) : Results.Ok(new SignOutCounts(tenant.Value.Sessions, tenant.Value.TokenFamilies));
             }
 
             var result = await bus.SendAsync(new SignOutOrganizationCommand(body?.Reason), ct);
-            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new { sessions = result.Value.Sessions, tokenFamilies = result.Value.TokenFamilies });
-        });
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(new SignOutCounts(result.Value.Sessions, result.Value.TokenFamilies));
+        }).Produces<SignOutCounts>();
 
         return app;
     }
@@ -219,3 +217,8 @@ public static class SessionEndpoints
 }
 
 public sealed record DevicePolicyResetBody(string? Reason, string? TicketReference);
+
+/// <summary>A live session of a user as an administrator sees it.</summary>
+public sealed record UserSessionItem(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, string Status, bool Current);
+
+public sealed record SignOutCounts(int Sessions, int TokenFamilies);

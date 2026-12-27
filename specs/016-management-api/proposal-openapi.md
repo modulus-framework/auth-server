@@ -1,6 +1,6 @@
 # Proposal: OpenAPI generated from the code (FR-API-001, AS-API-01)
 
-**Status:** Proposed 2026-12-27, waiting for the owner. Nothing in it is built.
+**Status:** Proposed 2026-12-27. Steps 1 and 2 built (the owner said to continue; to be confirmed). Steps 3 and 4 are not.
 
 ## 1. What is asked
 - FR-API-001: OpenAPI 3.1 documents **generated from code** and diffed in CI; versioned by URL (`/v1`); deprecation headers and a documented policy.
@@ -46,3 +46,23 @@ The hand-written contracts stay as the design surface: a new operation is writte
 
 ## 5. Not covered
 The protocol endpoints (`/connect/*`, discovery) follow their own standards; the sign-in pages are HTML. Neither belongs in this document.
+
+## Steps 1 and 2 done (2026-12-27)
+`RouteContractTests`: every served `/admin` and `/account` route is in a module contract, and declares its success status and body type. The second test is strict: no list of exceptions was needed. The account API routes are no longer marked `ExcludeFromDescription`. `.Produces<T>()` is not checked by the compiler, so the declared property names were compared once with the contract schemas (top level only, not nested types, formats or required fields; request bodies not compared).
+
+### Where code and contract differ (for the owner; step 3 will show these and more)
+| Route or type | Code | Contract |
+|---|---|---|
+| `POST /setup/owner` | no `ownerId` | has `ownerId` |
+| organization | has `statusReason`, no `settingsVersion` | the reverse |
+| organization settings | no `issuer` | has `issuer` |
+| device | no `userAgent` | has `userAgent` |
+| `POST .../mfa/totp:begin` | no `enrollmentId`, `qrSvg` | has both |
+| unit policy | no `allowedAuthMethods`, `sessionMaxMinutes` in the answer | has both |
+| credential `:revoke` | `createdAt`, no `secret` | the reverse |
+| key version | has `createdAt`, `retiredAt` | neither |
+| unit, group, identity provider, email settings | have `rowVersion` (or `createdAt`) | not declared |
+| unit and group member add | has `created` | not declared |
+| `POST .../users` with `sendInvitation` | answers the user plus `invitation`; the route declares the user only | check in step 3 |
+
+Fields the contract has and the code lacks are either unbuilt behaviour or a contract to correct; neither was changed here.

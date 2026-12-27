@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -23,11 +24,11 @@ internal static class AccountDataApi
 
     public static void MapAccountDataApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/account/v1/deletion-request", (Delegate)Request).ExcludeFromDescription();
-        endpoints.MapGet("/account/v1/deletion-request", (Delegate)Read).ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/deletion-request", (Delegate)Cancel).ExcludeFromDescription();
-        endpoints.MapGet("/account/v1/data-export", (Delegate)Export).ExcludeFromDescription();
-        endpoints.MapGet("/account/v1/data-export/{jobId:guid}", (Delegate)Download).ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/deletion-request", (Delegate)Request).Produces<PendingDeletion>(StatusCodes.Status202Accepted).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/deletion-request", (Delegate)Read).Produces<PendingDeletion>().ExcludeFromDescription();
+        endpoints.MapDelete("/account/v1/deletion-request", (Delegate)Cancel).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/data-export", (Delegate)Export).Produces<DataExportResponse>(StatusCodes.Status202Accepted).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/data-export/{jobId:guid}", (Delegate)Download).Produces<JsonElement>().ExcludeFromDescription();
     }
 
     private static IResult Unauthenticated() => ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required."));
@@ -99,7 +100,7 @@ internal static class AccountDataApi
         }
 
         var result = await http.RequestServices.GetRequiredService<IDataExportPort>().RequestAsync(organizationId, caller.UserId, http.RequestAborted);
-        return result.IsFailure ? ProblemResults.From(result.Error) : Results.Json(new { jobId = result.Value, status = "ready" }, statusCode: StatusCodes.Status202Accepted);
+        return result.IsFailure ? ProblemResults.From(result.Error) : Results.Json(new DataExportResponse(result.Value, "ready"), statusCode: StatusCodes.Status202Accepted);
     }
 
     private static async Task<IResult> Download(HttpContext http, Guid jobId, IOrganizationContextAccessor organization)

@@ -37,7 +37,7 @@ public static class ConsentAdminEndpoints
             var names = await NamesAsync(http, [.. items.Select(i => i.ApplicationId)], ct);
             return Results.Ok(new ConsentPageDto(
                 [.. items.Select(i => new ConsentDto(i.Id, i.UserId, i.ApplicationId, names.GetValueOrDefault(i.ApplicationId) ?? "Unknown application", i.Scopes, i.GrantedAt, i.ExpiresAt))], next));
-        });
+        }).Produces<ConsentPageDto>();
 
         app.MapDelete("/admin/v1/organizations/{organizationId:guid}/consents/{consentId:guid}", async (
             Guid organizationId, Guid consentId, IOrganizationContextAccessor context, ICommandBus bus, HttpContext http, CancellationToken ct) =>
@@ -57,7 +57,7 @@ public static class ConsentAdminEndpoints
             await http.RequestServices.GetRequiredService<IUserApplicationTokenRevoker>()
                 .RevokeForUserAndApplicationAsync(organizationId, result.Value.UserId, result.Value.ApplicationId, ct);
             return Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
 
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/reports/consent", async (
             Guid organizationId, string? groupBy, IOrganizationContextAccessor context, ICommandBus bus, HttpContext http, CancellationToken ct) =>
@@ -77,7 +77,7 @@ public static class ConsentAdminEndpoints
             var names = report.ByUser ? new Dictionary<Guid, string>() : await NamesAsync(http, [.. report.Counts.Select(c => c.Id)], ct);
             return Results.Ok(new ConsentReportDto(
                 report.ByUser ? "user" : "application", [.. report.Counts.Select(c => new ConsentReportItemDto(c.Id, names.GetValueOrDefault(c.Id), c.Count))], report.Truncated, report.GeneratedAt));
-        });
+        }).Produces<ConsentReportDto>();
 
         return app;
     }

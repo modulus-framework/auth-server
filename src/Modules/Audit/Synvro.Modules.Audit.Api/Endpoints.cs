@@ -34,7 +34,7 @@ public static class AuditEndpoints
 
             var result = await queries.SearchAsync(new AuditSearchRequest(start, end, actor, target, action, outcome, correlationId, limit, cursor), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<AuditEventPage>();
 
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/security-events", async (
             Guid organizationId, string? severity, int? limit, string? cursor, IOrganizationContextAccessor context, SecurityEventQueries queries, CancellationToken ct) =>
@@ -46,7 +46,7 @@ public static class AuditEndpoints
 
             var result = await queries.ListAsync(severity, limit, cursor, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<SecurityEventPage>();
 
         app.MapPost("/admin/v1/organizations/{organizationId:guid}/audit-events:export", async (
             Guid organizationId, ExportRequest request, IOrganizationContextAccessor context, ICommandBus bus, CancellationToken ct) =>
@@ -63,7 +63,7 @@ public static class AuditEndpoints
 
             var result = await bus.SendAsync(new RequestAuditExportCommand(start, end, request.Format, request.Filters), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{organizationId}/audit-events/exports/{result.Value.JobId}", result.Value);
-        });
+        }).Produces<ExportJobDto>(StatusCodes.Status202Accepted);
 
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/audit-events/exports/{jobId:guid}", async (
             Guid organizationId, Guid jobId, IOrganizationContextAccessor context, AuditExportQueries queries, CancellationToken ct) =>
@@ -75,7 +75,7 @@ public static class AuditEndpoints
 
             var result = await queries.FindAsync(jobId, ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<ExportJobDto>();
 
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/audit-events/exports/{jobId:guid}/content", async (
             Guid organizationId, Guid jobId, IOrganizationContextAccessor context, ICommandBus bus, CancellationToken ct) =>
@@ -87,7 +87,7 @@ public static class AuditEndpoints
 
             var result = await bus.SendAsync(new DownloadAuditExportCommand(jobId), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.File(result.Value.Content, result.Value.ContentType, result.Value.Name);
-        });
+        }).Produces<byte[]>(StatusCodes.Status200OK, "text/csv", "application/json");
 
         app.MapGet("/admin/v1/organizations/{organizationId:guid}/retention-policy", async (
             Guid organizationId, IOrganizationContextAccessor context, AuditRetentionQueries queries, HttpContext http, CancellationToken ct) =>
@@ -99,7 +99,7 @@ public static class AuditEndpoints
 
             var result = await queries.GetAsync(ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
-        });
+        }).Produces<RetentionPolicyDto>();
 
         app.MapPut("/admin/v1/organizations/{organizationId:guid}/retention-policy", async (
             Guid organizationId, RetentionRequest request, IOrganizationContextAccessor context, ICommandBus bus, HttpContext http, CancellationToken ct) =>
@@ -113,7 +113,7 @@ public static class AuditEndpoints
             int? version = int.TryParse(tag, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
             var result = await bus.SendAsync(new ReplaceRetentionPolicyCommand(request.Classes, request.LegalHold, request.LegalHoldReason, version), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Tagged(http, result.Value);
-        });
+        }).Produces<RetentionPolicyDto>();
 
         // The colon is part of the name, not a route parameter.
         app.MapPost("/admin/v1/audit:verify", async (string? chain, string? from, string? to, ICommandBus bus, CancellationToken ct) =>
@@ -130,7 +130,7 @@ public static class AuditEndpoints
 
             var result = await bus.SendAsync(new VerifyAuditChainCommand(chain == "platform", start, end), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
-        });
+        }).Produces<VerifyResultDto>();
 
         return app;
     }
