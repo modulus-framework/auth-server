@@ -3,6 +3,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
+using Synvro.Modules.Authorization.Application.ApplicationPermissions;
 using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.Authorization.Domain;
 using Synvro.Modules.UsersCredentials.Contracts;
@@ -50,12 +51,13 @@ public enum RoleChange
 }
 
 /// <summary>The permissions the current actor effectively holds in the current organization (grant-ceiling input, AB-14).</summary>
-public sealed class ActorPermissions(ICurrentActor actor, IOrganizationContextAccessor context, ISubjectRoleDirectory directory, ICustomRoleStore customRoles)
+public sealed class ActorPermissions(ICurrentActor actor, IOrganizationContextAccessor context, ISubjectRoleDirectory directory, ICustomRoleStore customRoles, IRegisteredPermissionReader? registry = null)
 {
     public async Task<(RoleSet Roles, IReadOnlySet<string> Held)> ResolveAsync(CancellationToken cancellationToken)
     {
         var organizationId = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
-        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken));
+        var registered = registry is null ? null : await registry.KeysAsync(organizationId, cancellationToken);
+        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken), registered);
         var held = actor.Actor.Id is null
             ? new HashSet<string>(StringComparer.Ordinal)
             : roles.EffectivePermissions(await directory.RoleIdsAsync(organizationId, actor.Actor, cancellationToken));
@@ -104,15 +106,15 @@ public sealed class CreateCustomRoleHandler(
         }
 
         var permissions = (command.Permissions ?? []).Distinct(StringComparer.Ordinal).ToList();
-        var known = CustomRoleRules.ValidatePermissions(permissions);
+        var organizationId = RoleEvents.Org(context);
+        _ = customRoles; // roles are read through ActorPermissions so both views are the same set
+        var (roles, held) = await actorPermissions.ResolveAsync(cancellationToken);
+        var known = CustomRoleRules.ValidatePermissions(permissions, roles.Registered);
         if (known.IsFailure)
         {
             return Result.Failure<RoleDto>(known.Error);
         }
 
-        var organizationId = RoleEvents.Org(context);
-        _ = customRoles; // roles are read through ActorPermissions so both views are the same set
-        var (roles, held) = await actorPermissions.ResolveAsync(cancellationToken);
         var roleId = Guid.CreateVersion7();
         if (command.ParentId is not null && !Guid.TryParse(command.ParentId, out _))
         {
@@ -125,7 +127,7 @@ public sealed class CreateCustomRoleHandler(
             return Result.Failure<RoleDto>(parent.Error);
         }
 
-        var ceiling = GrantCeiling.Check(held, permissions.Concat(command.ParentId is null ? [] : roles.EffectivePermissions([command.ParentId])));
+        var ceiling = GrantCeiling.Check(held, permissions.Concat(command.ParentId is null ? [] : roles.EffectivePermissions([command.ParentId])), roles.Registered);
         if (ceiling.IsFailure)
         {
             return Result.Failure<RoleDto>(ceiling.Error);
@@ -189,7 +191,7 @@ public sealed class AssignRoleHandler(
             return Result.Failure<RoleAssignmentDto>(Error.NotFound("role.not_found", "No such role."));
         }
 
-        var ceiling = GrantCeiling.Check(held, roles.EffectivePermissions([command.RoleRef]));
+        var ceiling = GrantCeiling.Check(held, roles.EffectivePermissions([command.RoleRef]), roles.Registered);
         if (ceiling.IsFailure)
         {
             return Result.Failure<RoleAssignmentDto>(ceiling.Error);
@@ -333,13 +335,13 @@ public sealed class UpdateCustomRoleHandler(
         List<string>? permissions = command.Permissions?.Distinct(StringComparer.Ordinal).ToList();
         if (permissions is not null)
         {
-            var known = CustomRoleRules.ValidatePermissions(permissions);
+            var known = CustomRoleRules.ValidatePermissions(permissions, roles.Registered);
             if (known.IsFailure)
             {
                 return Result.Failure<RoleRefDto>(known.Error);
             }
 
-            var ceiling = GrantCeiling.Check(held, permissions);
+            var ceiling = GrantCeiling.Check(held, permissions, roles.Registered);
             if (ceiling.IsFailure)
             {
                 return Result.Failure<RoleRefDto>(ceiling.Error);
@@ -361,7 +363,7 @@ public sealed class UpdateCustomRoleHandler(
                 return Result.Failure<RoleRefDto>(valid.Error);
             }
 
-            var parentCeiling = GrantCeiling.Check(held, roles.EffectivePermissions([command.ParentId]));
+            var parentCeiling = GrantCeiling.Check(held, roles.EffectivePermissions([command.ParentId]), roles.Registered);
             if (parentCeiling.IsFailure)
             {
                 return Result.Failure<RoleRefDto>(parentCeiling.Error);
@@ -506,7 +508,7 @@ public sealed class ReplaceRoleAssignmentsHandler(
                 return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(Error.NotFound("role.not_found", "No such role."));
             }
 
-            var ceiling = GrantCeiling.Check(held, roles.EffectivePermissions([role]));
+            var ceiling = GrantCeiling.Check(held, roles.EffectivePermissions([role]), roles.Registered);
             if (ceiling.IsFailure)
             {
                 return Result.Failure<IReadOnlyList<RoleAssignmentDto>>(ceiling.Error);

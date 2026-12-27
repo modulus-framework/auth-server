@@ -1,3 +1,4 @@
+using Synvro.Modules.Authorization.Application.ApplicationPermissions;
 using Synvro.Modules.Authorization.Application.Policies;
 using System.Reflection;
 using Synvro.BuildingBlocks.Application.Commands;
@@ -79,6 +80,8 @@ public sealed class AuditTargetTests
         yield return Of(new ApproveDevicePolicyResetCommand(Id, Other), reset, "organization", Id);
 
         var policyVersion = new PolicyVersionDto(1, "Draft", default, "h", At);
+        yield return Of(new CreateApplicationPermissionCommand("orders.read", null, null, null), new ApplicationPermissionDto("orders.read", null, null), "permission", "orders.read");
+        yield return Of(new DeleteApplicationPermissionCommand("orders.read"), new ApplicationPermissionDto("orders.read", null, null), "permission", "orders.read");
         yield return Of(new CreatePolicyCommand("k", null, null), new PolicyDto(Id, "k", null, null), "policy", Id);
         yield return Of(new UpdatePolicyCommand(Id, null, "d", 1), new PolicyDto(Id, "k", "d", null), "policy", Id);
         yield return Of(new DeletePolicyCommand(Id), new PolicyDto(Id, "k", null, null), "policy", Id);
@@ -229,7 +232,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "CreateApplicationPermissionCommand", "VerifyAuditChainCommand platform",
         "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];

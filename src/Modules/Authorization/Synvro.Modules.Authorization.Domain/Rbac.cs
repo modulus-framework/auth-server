@@ -16,15 +16,25 @@ public sealed class RoleSet
 
     private readonly Dictionary<string, RoleDefinition> _roles;
 
-    public RoleSet(IEnumerable<RoleDefinition> roles) => _roles = roles.ToDictionary(r => r.Id, StringComparer.Ordinal);
+    public RoleSet(IEnumerable<RoleDefinition> roles, IReadOnlySet<string>? registered = null)
+    {
+        _roles = roles.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        Registered = registered ?? new HashSet<string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>The application permissions the organization has registered (FR-AZ-006). A role may hold them; a name held but not registered grants nothing.</summary>
+    public IReadOnlySet<string> Registered { get; }
 
     /// <summary>Built-in roles (from the catalogue) plus the given custom roles. A custom role cannot shadow a built-in id.</summary>
-    public static RoleSet WithBuiltIns(IEnumerable<RoleDefinition> custom)
+    public static RoleSet WithBuiltIns(IEnumerable<RoleDefinition> custom, IReadOnlySet<string>? registered = null)
     {
+        // The owner holds every registered application permission too (FR-AZ-006), as it holds every catalogue permission it can grant; otherwise no one could give one out.
         var all = PermissionCatalogue.BuiltInRolePermissions
-            .Select(kv => new RoleDefinition(kv.Key, null, kv.Value.ToHashSet(StringComparer.Ordinal), BuiltIn: true))
+            .Select(kv => new RoleDefinition(kv.Key, null, kv.Key == "organization-owner" && registered is not null
+                ? kv.Value.Concat(registered).ToHashSet(StringComparer.Ordinal)
+                : kv.Value.ToHashSet(StringComparer.Ordinal), BuiltIn: true))
             .Concat(custom.Where(c => !PermissionCatalogue.BuiltInRolePermissions.ContainsKey(c.Id)));
-        return new RoleSet(all);
+        return new RoleSet(all, registered);
     }
 
     public bool Contains(string roleId) => _roles.ContainsKey(roleId);
@@ -107,18 +117,20 @@ public static class GrantCeiling
     /// </summary>
     public static bool IsOrganizationGrantable(string permission) => OrganizationGrantable.Contains(permission);
 
-    public static Result Check(IReadOnlySet<string> held, IEnumerable<string> requested) =>
-        requested.Where(IsOrganizationGrantable).All(held.Contains)
+    /// <summary>The grant ceiling over the permissions a role or assignment would give. Registered application permissions (FR-AZ-006) are grantable too.</summary>
+    public static Result Check(IReadOnlySet<string> held, IEnumerable<string> requested, IReadOnlySet<string>? registered = null) =>
+        requested.Where(p => IsOrganizationGrantable(p) || (registered?.Contains(p) ?? false)).All(held.Contains)
             ? Result.Success()
             : Result.Failure(Error.Forbidden("authz.grant_ceiling", "You cannot grant a permission you do not hold."));
 }
 
 public static class CustomRoleRules
 {
-    public static Result ValidatePermissions(IEnumerable<string> permissions) =>
-        permissions.All(p => PermissionCatalogue.Exists(p) && GrantCeiling.IsOrganizationGrantable(p))
+    /// <summary>A custom role holds organization-grantable catalogue permissions and the application permissions registered in the organization (FR-AZ-006).</summary>
+    public static Result ValidatePermissions(IEnumerable<string> permissions, IReadOnlySet<string>? registered = null) =>
+        permissions.All(p => (PermissionCatalogue.Exists(p) && GrantCeiling.IsOrganizationGrantable(p)) || (registered?.Contains(p) ?? false))
             ? Result.Success()
-            : Result.Failure(Error.Validation("role.unknown_permission", "A custom role may only contain organization permissions from the catalogue."));
+            : Result.Failure(Error.Validation("role.unknown_permission", "A custom role may only contain organization permissions from the catalogue or registered application permissions."));
 }
 
 /// <summary>Maps the platform roles of module 002 to built-in RBAC roles of the catalogue.</summary>

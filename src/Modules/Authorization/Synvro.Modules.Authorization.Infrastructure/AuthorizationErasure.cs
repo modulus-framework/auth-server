@@ -8,6 +8,7 @@ public static class AuthorizationErasure
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("authorization",
     [
         new("authz.policy_versions", ["policy_id"]),
+        new("authz.application_permissions", ["key"]),
         new("authz.policies", ["id"]),
         new("authz.role_assignments", ["id"]),
         new("authz.role_permissions", ["role_id"]),

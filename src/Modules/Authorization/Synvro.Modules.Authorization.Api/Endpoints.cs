@@ -35,6 +35,7 @@ public static class AuthorizationEndpoints
 
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}");
         PolicyEndpoints.Map(g);
+        ApplicationPermissionEndpoints.Map(g);
 
         g.MapGet("/roles", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));

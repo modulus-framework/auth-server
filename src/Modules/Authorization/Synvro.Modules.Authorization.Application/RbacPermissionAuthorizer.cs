@@ -1,5 +1,6 @@
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.Modules.Authorization.Application.ApplicationPermissions;
 using Synvro.Modules.Authorization.Domain;
 using Synvro.Modules.PlatformBootstrap.Contracts;
 using Synvro.Modules.UnitsGroups.Contracts;
@@ -34,15 +35,16 @@ public sealed class RbacPermissionAuthorizer(
     ISubjectRoleDirectory directory,
     ICustomRoleStore customRoles,
     IDecisionLog decisions,
-    IUnitAdminDirectory? unitAdmins = null) : IPermissionAuthorizer
+    IUnitAdminDirectory? unitAdmins = null,
+    IRegisteredPermissionReader? registry = null) : IPermissionAuthorizer
 {
     public async Task<bool> IsAllowedAsync(string permission, CancellationToken cancellationToken) =>
-        Known(permission) && (await HoldsAsync(permission, cancellationToken) || await DenyAsync(permission, cancellationToken));
+        await KnownAsync(permission, cancellationToken) && (await HoldsAsync(permission, cancellationToken) || await DenyAsync(permission, cancellationToken));
 
     public async Task<bool> IsAllowedAsync(string permission, ResourceScope scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        if (!Known(permission))
+        if (!await KnownAsync(permission, cancellationToken))
         {
             return false;
         }
@@ -69,14 +71,14 @@ public sealed class RbacPermissionAuthorizer(
 
     public async Task<bool> HoldsAsync(string permission, CancellationToken cancellationToken)
     {
-        if (!Known(permission))
+        if (!await KnownAsync(permission, cancellationToken))
         {
             return false;
         }
 
         var organizationId = context.Current!.OrganizationId.Value;
         var roleIds = await directory.RoleIdsAsync(organizationId, actor.Actor, cancellationToken);
-        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken));
+        var roles = RoleSet.WithBuiltIns(await customRoles.ListAsync(organizationId, cancellationToken), registry is null ? null : await registry.KeysAsync(organizationId, cancellationToken));
         return roles.EffectivePermissions(roleIds).Contains(permission);
     }
 
@@ -86,6 +88,22 @@ public sealed class RbacPermissionAuthorizer(
             : [];
 
     private bool Known(string permission) => context.Current is not null && actor.Actor.Id is not null && PermissionCatalogue.Exists(permission);
+
+    /// <summary>A catalogue permission, or one the organization registered (FR-AZ-006). An unknown name is denied without a lookup of its roles.</summary>
+    private async Task<bool> KnownAsync(string permission, CancellationToken cancellationToken)
+    {
+        if (context.Current is null || actor.Actor.Id is null)
+        {
+            return false;
+        }
+
+        if (PermissionCatalogue.Exists(permission))
+        {
+            return true;
+        }
+
+        return registry is not null && (await registry.KeysAsync(context.Current.OrganizationId.Value, cancellationToken)).Contains(permission);
+    }
 
     private async Task<bool> DenyAsync(string permission, CancellationToken cancellationToken)
     {

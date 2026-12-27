@@ -48,7 +48,7 @@ public sealed class RoleGrantGate(IPermissionAuthorizer authorizer, IStepUpVerif
             return Result.Failure(Error.NotFound("role.not_found", "No such role."));
         }
 
-        return GrantCeiling.Check(held, roles.EffectivePermissions(gained));
+        return GrantCeiling.Check(held, roles.EffectivePermissions(gained), roles.Registered);
     }
 
     public async Task<Result> CheckUnitAdminAsync(Guid unitId, CancellationToken cancellationToken)
