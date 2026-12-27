@@ -95,6 +95,7 @@ builder.Services.AddBackchannelLogoutDelivery();
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddSmtpChannel(builder.Configuration);
 builder.Services.AddNotificationDelivery();
+Synvro.Modules.ManagementApi.Infrastructure.ManagementApiExtensions.AddWebhookDelivery(builder.Services);
 // Ends owner recoveries that ran out of time or whose organization left Active (FR-RLM-009).
 builder.Services.AddOwnerRecoveryExpiryJob();
 // Reports platform administrators added or changed lately, also past the application (FR-FND-009).

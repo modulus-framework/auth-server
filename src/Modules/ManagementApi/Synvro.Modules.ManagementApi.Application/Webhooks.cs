@@ -246,7 +246,7 @@ public sealed class RotateWebhookSecretHandler(IWebhookStore webhooks, IWebhookS
 }
 
 /// <summary>Reads, behind <c>webhook.read</c>.</summary>
-public sealed class WebhookQueries(IWebhookStore webhooks, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
+public sealed class WebhookQueries(IWebhookStore webhooks, IWebhookDeliveryStore deliveries, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
     private const int MaxLimit = 200;
 
@@ -257,23 +257,12 @@ public sealed class WebhookQueries(IWebhookStore webhooks, IPermissionAuthorizer
             return Result.Failure<WebhookPage>(Denied);
         }
 
-        var size = limit ?? 50;
-        if (size is < 1 or > MaxLimit)
+        if (Page(limit, cursor) is not { IsSuccess: true } page1)
         {
-            return Result.Failure<WebhookPage>(Error.Validation("request.limit_invalid", $"limit must be between 1 and {MaxLimit}."));
+            return Result.Failure<WebhookPage>(Page(limit, cursor).Error);
         }
 
-        Guid? after = null;
-        if (!string.IsNullOrEmpty(cursor))
-        {
-            if (!Guid.TryParseExact(cursor, "N", out var parsed))
-            {
-                return Result.Failure<WebhookPage>(Error.Validation("request.cursor_invalid", "The cursor is not one this list gave."));
-            }
-
-            after = parsed;
-        }
-
+        var (size, after) = page1.Value;
         var rows = await InTransactionAsync(() => webhooks.ListAsync(size + 1, after, cancellationToken), cancellationToken);
         var page = rows.Take(size).ToList();
         return Result.Success(new WebhookPage([.. page.Select(w => w.ToDto())], rows.Count > size ? page[^1].Id.ToString("N") : null));
@@ -288,6 +277,50 @@ public sealed class WebhookQueries(IWebhookStore webhooks, IPermissionAuthorizer
 
         var found = await InTransactionAsync(() => webhooks.FindAsync(id, forUpdate: false, cancellationToken), cancellationToken);
         return found is null ? Result.Failure<WebhookDto>(WebhookErrors.NotFound) : Result.Success(found.ToDto());
+    }
+
+    public async Task<Result<WebhookDeliveryPage>> DeliveriesAsync(Guid webhookId, int? limit, string? cursor, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync("webhook.read", cancellationToken))
+        {
+            return Result.Failure<WebhookDeliveryPage>(Denied);
+        }
+
+        if (Page(limit, cursor) is not { IsSuccess: true } page1)
+        {
+            return Result.Failure<WebhookDeliveryPage>(Page(limit, cursor).Error);
+        }
+
+        var (size, before) = page1.Value;
+        var rows = await InTransactionAsync(
+            async () => await webhooks.FindAsync(webhookId, forUpdate: false, cancellationToken) is null ? null : await deliveries.ListAsync(webhookId, size + 1, before, cancellationToken),
+            cancellationToken);
+        if (rows is null)
+        {
+            return Result.Failure<WebhookDeliveryPage>(WebhookErrors.NotFound);
+        }
+
+        var page = rows.Take(size).ToList();
+        return Result.Success(new WebhookDeliveryPage(page, rows.Count > size ? page[^1].Id.ToString("N") : null));
+    }
+
+    /// <summary>The page size and where it starts (FR-API-003): a size outside 1 to 200, or a cursor this list did not give, is refused.</summary>
+    private static Result<(int Size, Guid? At)> Page(int? limit, string? cursor)
+    {
+        var size = limit ?? 50;
+        if (size is < 1 or > MaxLimit)
+        {
+            return Result.Failure<(int, Guid?)>(Error.Validation("request.limit_invalid", $"limit must be between 1 and {MaxLimit}."));
+        }
+
+        if (string.IsNullOrEmpty(cursor))
+        {
+            return Result.Success<(int, Guid?)>((size, null));
+        }
+
+        return Guid.TryParseExact(cursor, "N", out var at)
+            ? Result.Success<(int, Guid?)>((size, at))
+            : Result.Failure<(int, Guid?)>(Error.Validation("request.cursor_invalid", "The cursor is not one this list gave."));
     }
 
     private static Error Denied => Error.Forbidden("authz.denied", "You are not allowed to perform this action.");

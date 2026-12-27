@@ -81,8 +81,27 @@ public static class ManagementApiEndpoints
         g.MapPost("/{webhookId:guid}:rotate-secret", async (Guid organizationId, Guid webhookId, HttpResponse response, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : WithEtag(response, await bus.SendAsync(new RotateWebhookSecretCommand(webhookId), ct)));
 
+        g.MapPost("/{webhookId:guid}:test", async (Guid organizationId, Guid webhookId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new TestWebhookCommand(webhookId), ct)));
+
+        g.MapGet("/{webhookId:guid}/deliveries", async (Guid organizationId, Guid webhookId, int? limit, string? cursor, IOrganizationContextAccessor ctx, WebhookQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.DeliveriesAsync(webhookId, limit, cursor, ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
+        });
+
+        g.MapPost("/{webhookId:guid}/deliveries/{deliveryId:guid}:replay", async (Guid organizationId, Guid webhookId, Guid deliveryId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new ReplayWebhookDeliveryCommand(webhookId, deliveryId), ct)));
+
         return app;
     }
+
+    private static IResult Answer(Result<WebhookDeliveryDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
 
     private static bool NotOwn(IOrganizationContextAccessor ctx, Guid organizationId) => ctx.Current?.OrganizationId.Value != organizationId;
 

@@ -54,3 +54,5 @@ Last updated **2026-12-26**.
 | [~] | **Done 2026-12-24 against Keycloak** (`compose-federation-check.py`, development stack): registration over TLS with the stack's OpenBao, redirect and return, linking, two-step, unlinking by an administrator, key rotation, provider stopped. **Left:** a public provider (Google, Entra ID) on a real installation |
 | [ ] | An audit export requested, built by the Worker and downloaded on the running stack (AS-AUD-05) | a Compose check |
 | [ ] | A security event mail on the running stack: 20 failed sign-ins or a key revocation, then the `security-admin` receives it (AS-AUD-07) | a Compose check |
+
+- [ ] 2026-12-27: webhook delivery through the Compose stack: registration against OpenBao with the changed policies, the Worker reading the secret, a TLS receiver verifying the signature, a private address refused (spec 016).

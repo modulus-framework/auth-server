@@ -17,6 +17,7 @@ using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.ManagementApi.Api;
 using Synvro.Modules.ManagementApi.Infrastructure;
 
+#pragma warning disable CA1861 // literal arrays read better in test data
 namespace Synvro.Isolation.Tests;
 
 /// <summary>The webhook admin API of module 016 over HTTP, on a real database (FR-API-005).</summary>
@@ -248,6 +249,44 @@ public sealed class WebhookApiTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await Client().GetAsync(Url(_orgA, $"/{id}"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Client().PostAsync(Url(_orgA), Json(New()))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Client().DeleteAsync(Url(_orgA, $"/{id}"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_test_event_is_queued_listed_and_can_be_replayed_and_a_disabled_webhook_refuses_it()
+    {
+        var (id, _) = await CreateAsync();
+
+        var test = await BodyAsync(await Client().PostAsync(Url(_orgA, $"/{id}:test"), null));
+        Assert.Equal("Queued", test.GetProperty("status").GetString());
+        var delivery = test.GetProperty("id").GetGuid();
+        var listed = Assert.Single((await BodyAsync(await Client().GetAsync(Url(_orgA, $"/{id}/deliveries")))).GetProperty("items").EnumerateArray().ToList());
+        Assert.Equal(delivery, listed.GetProperty("id").GetGuid());
+
+        await ExecuteAsync("UPDATE api.webhook_deliveries SET status = 'DeadLettered', attempts = 8 WHERE id = @id", ("id", delivery));
+        var replayed = await BodyAsync(await Client().PostAsync(Url(_orgA, $"/{id}/deliveries/{delivery}:replay"), null));
+        Assert.Equal("Queued", replayed.GetProperty("status").GetString());
+        Assert.Equal(0, replayed.GetProperty("attempts").GetInt32());
+        await ExecuteAsync("UPDATE api.webhook_deliveries SET payload = NULL WHERE id = @id", ("id", delivery));
+        Assert.Equal("webhook.delivery_expired", await CodeAsync(await Client().PostAsync(Url(_orgA, $"/{id}/deliveries/{delivery}:replay"), null)));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").GetAsync(Url(_orgB, $"/{id}/deliveries"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client("b").PostAsync(Url(_orgB, $"/{id}/deliveries/{delivery}:replay"), null)).StatusCode);
+        await Client().SendAsync(Patch(Url(_orgA, $"/{id}"), new { url = "https://hooks.example.com/in", events = new[] { "user.created" }, enabled = false }, "\"1\""));
+        Assert.Equal("webhook.disabled", await CodeAsync(await Client().PostAsync(Url(_orgA, $"/{id}:test"), null)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'webhook.test'", ("o", _orgA)));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM audit.audit_events WHERE organization_id = @o AND action = 'webhook.replay'", ("o", _orgA)));
+    }
+
+    private async Task ExecuteAsync(string sql, params (string, object)[] ps)
+    {
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in ps)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        await command.ExecuteNonQueryAsync();
     }
 
     [Fact]

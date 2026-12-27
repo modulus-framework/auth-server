@@ -11,3 +11,8 @@ path "transit/datakey/wrapped/+" {
 path "secret/data/synvro/organizations/+/smtp" {
   capabilities = ["read"]
 }
+
+# The signing secret of a webhook, to sign the deliveries it sends (module 016).
+path "secret/data/organizations/+/webhooks/+" {
+  capabilities = ["read"]
+}

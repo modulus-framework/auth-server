@@ -97,6 +97,9 @@ public sealed class AuditTargetTests
         yield return Of(new UpdateWebhookCommand(Id, 1, "https://hooks.example.com/in", ["user.created"], null), webhook, "webhook", Id);
         yield return Of(new DeleteWebhookCommand(Id), webhook, "webhook", Id);
         yield return Of(new RotateWebhookSecretCommand(Id), webhook, "webhook", Id);
+        var delivery = new WebhookDeliveryDto(Other, Other, "Queued", 0, null, null);
+        yield return Of(new TestWebhookCommand(Id), delivery, "webhook", Id);
+        yield return Of(new ReplayWebhookDeliveryCommand(Id, Other), delivery, "webhook", Id);
         // Federation
         var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");
         var input = new ProviderInput("corp", "Corp", "oidc", "https://idp.example", null, "c", "s", null, null, null);

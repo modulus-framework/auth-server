@@ -989,7 +989,8 @@
           "Synvro.BuildingBlocks.Application": "[1.0.0, )",
           "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.ManagementApi.Application": "[1.0.0, )",
-          "Synvro.Modules.ManagementApi.Contracts": "[1.0.0, )"
+          "Synvro.Modules.ManagementApi.Contracts": "[1.0.0, )",
+          "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.mfatotp.application": {
