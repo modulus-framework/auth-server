@@ -245,6 +245,7 @@ public static class ProtocolExtensions
             branch.UseAdminBearerRewrite();
             branch.UseAuthentication();
             branch.UseAdminBearer();
+            branch.UseEvaluateBearer();
             branch.UseAccountBearer();
             });
     }

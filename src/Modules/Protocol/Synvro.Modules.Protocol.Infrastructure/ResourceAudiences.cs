@@ -20,7 +20,7 @@ public sealed class ResourceAudiences(IOrganizationContextAccessor context, IRes
     public async ValueTask HandleAsync(ProcessSignInContext handlerContext)
     {
         ArgumentNullException.ThrowIfNull(handlerContext);
-        if (handlerContext.EndpointType != OpenIddictServerEndpointType.Token || handlerContext.Principal is not { } principal || principal.HasScope(AdminBearer.Scope))
+        if (handlerContext.EndpointType != OpenIddictServerEndpointType.Token || handlerContext.Principal is not { } principal || principal.HasScope(AdminBearer.Scope) || principal.HasScope(EvaluateBearer.Scope))
         {
             return;
         }

@@ -23,6 +23,7 @@ public sealed partial class RequestLimits(SharedRateLimiter limiter, ProtocolOpt
     internal static readonly RateRule[] Authorization = [new(120, TimeSpan.FromMinutes(1))];
     internal static readonly RateRule[] Admin = [new(600, TimeSpan.FromMinutes(1))];
     internal static readonly RateRule[] Introspection = [new(600, TimeSpan.FromMinutes(1))];
+    internal static readonly RateRule[] Evaluate = [new(600, TimeSpan.FromMinutes(1))];
 
     private static readonly Meter Meter = new("Synvro.Protocol");
     private static readonly Counter<long> Refused = Meter.CreateCounter<long>("synvro.rate_limit.refused.total", description: "Requests refused by a request limit, by limit and organization");
@@ -69,6 +70,10 @@ public sealed partial class RequestLimits(SharedRateLimiter limiter, ProtocolOpt
     /// The organization's own quota on the admin API, all principals together (FR-API-004, AS-API-10; <see cref="ProtocolOptions.AdminOrganizationPerMinute"/>). Asked only after the principal's own
     /// limit let the request through, so one principal that keeps asking over its limit cannot use up what the others have.
     /// </summary>
+    /// <summary>600 evaluate calls a minute for one calling application (FR-AZ-004; spec 013 section 9, to be confirmed). Asked after the token was verified and its scope checked.</summary>
+    internal Task<RateDecision> EvaluateAsync(Guid organization, Guid application, CancellationToken cancellationToken) =>
+        AcquireAsync("evaluate", organization, application.ToString("N"), Evaluate, cancellationToken);
+
     internal Task<RateDecision> AdminOrganizationAsync(Guid organization, CancellationToken cancellationToken) =>
         AcquireAsync("admin_organization", organization, "all", [new RateRule(options.AdminOrganizationPerMinute, TimeSpan.FromMinutes(1))], cancellationToken);
 

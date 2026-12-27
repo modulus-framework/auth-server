@@ -53,6 +53,8 @@ public static class AdminBearer
         services.AddScoped<AccountCallerHolder>();
         services.AddScoped<IAccountCallerAccessor>(sp => sp.GetRequiredService<AccountCallerHolder>());
         services.AddScoped<AdminCallerHolder>();
+        services.AddScoped<EvaluateCallerHolder>();
+        services.AddScoped<IEvaluateCallerAccessor>(sp => sp.GetRequiredService<EvaluateCallerHolder>());
         services.AddScoped<IAdminCallerAccessor>(sp => sp.GetRequiredService<AdminCallerHolder>());
         services.TryAddSingleton(TimeProvider.System);
         services.RemoveAll<Synvro.BuildingBlocks.Application.Commands.IStepUpVerifier>();
@@ -74,7 +76,7 @@ public static class AdminBearer
         app.Use(async (http, next) =>
         {
             // The account API's tokens are validated in the same way (AccountBearer).
-            if ((http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal) || http.Request.Path.StartsWithSegments(AccountBearer.Prefix, StringComparison.Ordinal))
+            if ((http.Request.Path.StartsWithSegments(Prefix, StringComparison.Ordinal) || http.Request.Path.StartsWithSegments(AccountBearer.Prefix, StringComparison.Ordinal) || http.Request.Path.StartsWithSegments(EvaluateBearer.Prefix, StringComparison.Ordinal))
                 && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             {
                 http.Items[OriginalPath] = http.Request.Path;

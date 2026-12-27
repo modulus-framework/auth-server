@@ -128,7 +128,7 @@ public sealed class HandleTokenRequest(
             var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
             identity.SetClaim(Claims.Subject, client.ClientId);
             identity.SetScopes(request.GetScopes());
-            if (client.ApplicationId is { } applicationId && request.GetScopes().Contains(AdminBearer.Scope))
+            if (client.ApplicationId is { } applicationId && (request.GetScopes().Contains(AdminBearer.Scope) || request.GetScopes().Contains(EvaluateBearer.Scope)))
             {
                 identity.SetClaim(AdminBearer.ApplicationClaim, applicationId.ToString());
             }
@@ -141,7 +141,8 @@ public sealed class HandleTokenRequest(
             var clientPrincipal = new ClaimsPrincipal(identity);
             if (identity.HasClaim(c => c.Type == AdminBearer.ApplicationClaim))
             {
-                clientPrincipal.SetAudiences(AdminBearer.Audience);
+                // The admin API and the evaluate API are different audiences; a token asking for both is an administrator's.
+                clientPrincipal.SetAudiences(request.GetScopes().Contains(AdminBearer.Scope) ? AdminBearer.Audience : EvaluateBearer.Audience);
             }
 
             handlerContext.SignIn(clientPrincipal);

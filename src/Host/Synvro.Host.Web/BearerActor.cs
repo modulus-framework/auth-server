@@ -49,6 +49,12 @@ internal static class BearerActorExtensions
                 services.GetRequiredService<RequestActor>().Actor = new EventActor("user", account.UserId);
             }
 
+            // A resource server calling the evaluate API (FR-AZ-004) is a client: the decision log names the calling application.
+            if (services.GetRequiredService<IEvaluateCallerAccessor>().ApplicationId is { } application)
+            {
+                services.GetRequiredService<RequestActor>().Actor = new EventActor("client", application);
+            }
+
             await next(http);
         });
 }
