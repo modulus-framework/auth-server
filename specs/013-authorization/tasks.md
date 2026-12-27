@@ -18,8 +18,8 @@
 - [ ] T009 Implement `FR-AZ-002`: Control-plane authorization (admin catalogue, built-in roles, grant-ceiling rule) enforced in the applicati... *Done-check:* `dotnet test --filter "FR=FR-AZ-002"` green
 - [ ] T010 [P] Test: AS-AZ-05, AS-AZ-06, AS-AZ-07, AS-AZ-08 `[FR-AZ-003]`. *Done-check:* tests exist, tagged `FR=FR-AZ-003`, and fail for the right reason
 - [ ] T011 Implement `FR-AZ-003`: ABAC engine per F5: validated schema, deterministic evaluation, time budget, versioned lifecycle (draft/tes... *Done-check:* `dotnet test --filter "FR=FR-AZ-003"` green
-- [ ] T012 [P] Test: AS-AZ-09 `[FR-AZ-004]`. *Done-check:* tests exist, tagged `FR=FR-AZ-004`, and fail for the right reason
-- [ ] T013 Implement `FR-AZ-004`: `evaluate` API for resource servers, authenticated with client credentials and an `authz.evaluate` scope, r... *Done-check:* `dotnet test --filter "FR=FR-AZ-004"` green
+- [x] T012 [P] Test: AS-AZ-09 `[FR-AZ-004]`. *Done-check:* tests exist, tagged `FR=FR-AZ-004`, and fail for the right reason
+- [x] T013 Implement `FR-AZ-004`: `evaluate` API for resource servers, authenticated with client credentials and an `authz.evaluate` scope, r... *Done-check:* `dotnet test --filter "FR=FR-AZ-004"` green
 - [ ] T014 [P] Test: AS-AZ-10 `[FR-AZ-005]`. *Done-check:* tests exist, tagged `FR=FR-AZ-005`, and fail for the right reason
 - [ ] T015 Implement `FR-AZ-005`: Policies are organization-isolated, and no policy can reference another organization's attributes (validated at publish). *Done-check:* `dotnet test --filter "FR=FR-AZ-005"` green
 
