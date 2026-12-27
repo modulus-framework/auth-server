@@ -13,7 +13,7 @@ public static class UsersExtensions
     /// <summary>Registers module 004 (requires <c>AddSynvroPersistence</c>). Provides <see cref="IPlatformIdentityPort"/>, so first-run setup and administrator invitations work.</summary>
     public static IServiceCollection AddUsersModule(this IServiceCollection services, BreachedPasswordOptions breached)
     {
-        services.AddSingleton<Synvro.BuildingBlocks.Application.Reports.IReportGenerator, UserListReport>();
+        services.AddSingleton(UserReports.List);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(breached);
         // Opened here, while the host is being built: a configured list that cannot be used stops it (AS-USR-31). A blank setting means no list.

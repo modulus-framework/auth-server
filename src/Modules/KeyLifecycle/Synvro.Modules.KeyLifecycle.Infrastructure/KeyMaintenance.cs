@@ -59,6 +59,7 @@ public static class KeyLifecycleExtensions
     /// <summary>Registers module 006: migrations, the store, the OpenBao backend and the directory module 007 reads. Needs <c>AddSynvroPersistence</c>. Use <see cref="AddKeyMaintenanceJob"/> in the worker.</summary>
     public static IServiceCollection AddKeyLifecycleModule(this IServiceCollection services, OpenBaoOptions openBao, KeyPolicy? policy = null)
     {
+        services.AddSingleton(KeyReports.List);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(openBao);
         openBao.Validate();

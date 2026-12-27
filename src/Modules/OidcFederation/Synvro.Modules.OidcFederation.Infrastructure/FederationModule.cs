@@ -30,6 +30,7 @@ public static class FederationExtensions
     /// <summary>Registers module 014 (requires <c>AddSynvroPersistence</c> and <c>AddSynvroCommands</c>). <paramref name="kvMount"/> is the OpenBao mount the secret references name.</summary>
     public static IServiceCollection AddOidcFederationModule(this IServiceCollection services, bool allowPrivateNetworks, string kvMount)
     {
+        services.AddSingleton(FederationReports.List);
         ArgumentNullException.ThrowIfNull(services);
         services.Configure<FederationOptions>(o => o.AllowPrivateNetworks = allowPrivateNetworks);
         services.AddSingleton(FederationMigrations.Source);

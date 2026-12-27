@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Application.Reports;
 using Synvro.Modules.Audit.Contracts;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
@@ -283,6 +284,66 @@ public sealed partial class RouteAuthorizationSweepTests(PostgresFixture pg, ITe
         Assert.Contains("\"name\":\"Sweep\"", await file.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         using var again = await client.GetAsync($"{reports}/{id}/content");
         Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+    }
+
+    // Each report of the real host against the real schema, as the application role: a column or a grant that is missing fails here. No report may carry a secret's column.
+    [Fact]
+    [Trait("FR", "FR-API-007")]
+    [Trait("AS", "AS-API-09")]
+    public async Task Every_report_runs_with_each_of_its_filters_and_holds_only_its_organizations_rows()
+    {
+        using var host = Host();
+        await SeedReportRowsAsync(_orgA);
+        await SeedReportRowsAsync(Guid.CreateVersion7());
+        var generators = host.Factory.Services.GetServices<IReportGenerator>().ToList();
+        Assert.Equal(["application-list", "key-list", "mfa-factors", "provider-list", "session", "user-list"], generators.Select(g => g.Definition.Type).Order(StringComparer.Ordinal));
+
+        foreach (var generator in generators)
+        {
+            await using var uow = new NpgsqlUnitOfWork(pg.App, new Accessor(_orgA));
+            await uow.BeginAsync(default);
+
+            var table = await generator.GenerateAsync(uow.Transaction!, _orgA, new Dictionary<string, string>(), 10, default);
+
+            Assert.True(table.Rows.Count == 1, $"{generator.Definition.Type}: {table.Rows.Count} rows");
+            Assert.Equal(table.Columns.Count, table.Rows[0].Count);
+            Assert.DoesNotContain(table.Columns, c => Forbidden.Any(f => c.Contains(f, StringComparison.OrdinalIgnoreCase)));
+            Assert.DoesNotContain(table.Rows[0], v => v is not null && v.Contains("do-not-export", StringComparison.Ordinal));
+            foreach (var (filter, values) in generator.Definition.Filters)
+            {
+                foreach (var value in values)
+                {
+                    await generator.GenerateAsync(uow.Transaction!, _orgA, new Dictionary<string, string> { [filter] = value }, 10, default);
+                }
+            }
+        }
+    }
+
+    private static readonly string[] Forbidden = ["secret", "hash", "cipher", "vault", "wrapped", "jwk", "token"];
+
+    private sealed record Accessor(Guid Organization) : IOrganizationContextAccessor
+    {
+        public IOrganizationContext? Current => new Ctx(new OrganizationId(Organization), "rep", new Uri("https://rep.auth.localhost/"));
+    }
+
+    private async Task SeedReportRowsAsync(Guid organization)
+    {
+        string[] statements =
+        [
+            "INSERT INTO users.users (id, organization_id, username, status) VALUES (gen_random_uuid(), @o, 'r-' || @o::text, 'Active')",
+            "INSERT INTO apps.applications (id, organization_id, client_id, name, type, status, grant_types) VALUES (gen_random_uuid(), @o, @o::text, 'R', 'm2m', 'Active', '{client_credentials}')",
+            "INSERT INTO sessions.sessions (id, organization_id, user_id, token_hash, created_at, auth_time, last_seen_at, absolute_expires_at, amr) VALUES (gen_random_uuid(), @o, gen_random_uuid(), sha256('do-not-export'), now(), now(), now(), now() + interval '1 hour', ARRAY['pwd', 'otp'])",
+            "INSERT INTO mfa.totp_factors (id, organization_id, user_id, secret_cipher, status) VALUES (gen_random_uuid(), @o, gen_random_uuid(), convert_to('do-not-export', 'UTF8'), 'Active')",
+            "INSERT INTO keys.key_versions (id, organization_id, kid, purpose, algorithm, state, public_jwk, vault_ref) VALUES (gen_random_uuid(), @o, 'kid-' || @o::text, 'signing', 'ES256', 'Active', '{}', 'do-not-export')",
+            "INSERT INTO federation.identity_providers (id, organization_id, alias, display_name, type, issuer, config_jsonb, client_id, secret_ref, first_login_policy) VALUES (gen_random_uuid(), @o, 'corp', 'Corp', 'oidc', 'https://idp.example', '{}', 'c', 'do-not-export', 'deny')",
+        ];
+        await using var connection = await pg.Migrator.OpenConnectionAsync();
+        foreach (var statement in statements)
+        {
+            await using var command = new NpgsqlCommand(statement, connection);
+            command.Parameters.AddWithValue("o", organization);
+            await command.ExecuteNonQueryAsync();
+        }
     }
 
     [Fact]

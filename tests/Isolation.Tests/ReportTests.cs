@@ -59,8 +59,8 @@ public sealed class ReportTests(PostgresFixture pg)
         s.AddSingleton<ICurrentActor, Actor>();
         s.AddSingleton<ICorrelationContext, Correlation>();
         s.AddSingleton<IPermissionAuthorizer>(new Holds(_permissions));
-        s.AddSingleton<IReportGenerator, UserListReport>();
-        s.AddSingleton<IReportGenerator, ApplicationListReport>();
+        s.AddSingleton(UserReports.List);
+        s.AddSingleton(ApplicationReports.List);
         s.AddReports();
         return s.BuildServiceProvider();
     }
