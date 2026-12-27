@@ -4,11 +4,13 @@
 
 ## Start here
 
-**Next step (2026-12-26, after the policy engine):** ABAC (013) goes on with policy storage and the draft, test, publish and rollback lifecycle with its admin API, then the `evaluate` API; the management API (016, 002) and reporting (020).
+**Next step (2026-12-26, after policy storage):** the `evaluate` API of module 013 (FR-AZ-004) with its decision log; then the management API (016, 002) and reporting (020).
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 
 **Awaiting the owner (2026-12-26):** confirm or change the device-lock choices of spec 011 section 9 (decided 2026-12-26 and built: an administrator may not approve their own device, `device.self_approval`; a completed sign-in waits 5 minutes for the device step; `monitor` lets an unknown browser continue without registering); and the enrollment-code choices of spec 011 section 9: a code approves a device in either approval mode, the limit of three devices is checked before a code, and an administrator with `device.approve` issues codes (G-53).
+
+**2026-12-26, ABAC policy lifecycle (Linux).** Policies are stored, tested against fixtures, published and rolled back through the admin API (migration `0006`, module 013). **No resource server can ask for a decision yet** (the `evaluate` API is next). Choices to confirm: spec 013 section 9. **Verified:** build 0 warnings; all 17 .NET test projects pass in Release (2,888; Isolation 1,196 including `PoliciesApiTests`; Host.Web 458, after the create command's audit case was marked as naming no target; Authorization 96); OpenAPI diff gate (`openapi-diff-dir`, as CI runs it) OK; web type checks; web tests shared 29, console 177, account 48. One console test failed once under load and passed on rerun; not reproduced. Not run: the Compose checks, CI, the `check-all` script (no `pwsh`).
 
 **2026-12-26, ABAC policy engine (Linux).** The pure engine of FR-AZ-003 and FR-AZ-005 (spec 013 section 9 lists three rules **to be confirmed** and one open question on assurance levels). Nothing calls it yet. **Verified:** Authorization 96 tests; the tests and the code were written together, so they were not seen failing first.
 
