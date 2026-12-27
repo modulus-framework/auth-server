@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.Modules.Audit.Contracts;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Synvro.BuildingBlocks.Organizations;
@@ -238,6 +239,19 @@ public sealed partial class RouteAuthorizationSweepTests(PostgresFixture pg, ITe
     {
         var list = wrong.ToList();
         Assert.True(list.Count == 0, $"{list.Count} routes answered otherwise:\n" + string.Join('\n', list));
+    }
+
+    // Only the web host runs the outbox dispatcher. A message with no consumer there is closed as unsubscribed, so a job whose builder is elsewhere is never built.
+    [Fact]
+    [Trait("FR", "FR-AUD-003")]
+    [Trait("AS", "AS-AUD-05")]
+    public async Task The_host_that_dispatches_the_outbox_builds_audit_exports()
+    {
+        using var host = Host();
+
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+
+        Assert.Single(scope.ServiceProvider.GetServices<IIntegrationEventConsumer>(), c => c.EventType == AuditEventTypes.ExportRequested);
     }
 
     [Fact]

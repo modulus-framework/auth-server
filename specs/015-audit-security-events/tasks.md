@@ -69,3 +69,5 @@
 **Erasure step records (2026-11-30, spec 001 task E006).** Migration `0007_erasure_step_records.sql` keeps `step` and `items` of `organization.erasure.step_completed` and of no other action. The record is written by a trigger of module 001, not through `AuditOutbox`: it has no client address.
 
 **Slice (2026-12-02): own sign-in history (FR-ACC-001, spec 018).** `IOwnSignInHistory` (`OwnSignInHistory`) reads the person's `user.sign_in` records (success: actor; refused: target), 50 at most, no address; `GET /account/v1/login-history` in the AuthFlows API. Test `A_person_sees_their_own_sign_ins_and_refused_attempts_and_nobody_elses` (mutation-checked). Open: cursor paging, showing the address or device (privacy decision).
+
+**Fix (2026-12-27):** the export builder was registered in the Worker, which dispatches no events, so no export was ever built on a deployed stack. It is registered in the web host now; test in `RouteAuthorizationSweepTests` (the real web host).

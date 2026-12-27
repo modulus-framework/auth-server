@@ -14,7 +14,7 @@ using Synvro.Modules.Audit.Contracts;
 namespace Synvro.Modules.Audit.Infrastructure;
 
 /// <summary>
-/// FR-AUD-003: the Worker builds a requested export, as the application role inside the organization, and stores it with the job. A range with more records than <c>limit</c> fails the job
+/// FR-AUD-003: builds a requested export (in the web host, which dispatches the outbox), as the application role inside the organization, and stores it with the job. A range with more records than <c>limit</c> fails the job
 /// rather than giving part of it. Repeating a delivery changes nothing once the job has left Queued.
 /// </summary>
 public sealed class AuditExportConsumer(NpgsqlDataSource dataSource, TimeProvider time, int limit = 100_000) : IIntegrationEventConsumer

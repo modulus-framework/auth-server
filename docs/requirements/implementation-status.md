@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-27, audit export fix (FR-AUD-003).** An export asked for on a deployed stack was never built: its builder was registered in the Worker, which runs no outbox dispatcher, so the web host closed the request as unsubscribed after 2 minutes. The builder is now registered in the web host. Jobs asked for before the upgrade stay `Queued` until they expire; ask again. Still not tried on the running stack.
+
 **2026-12-27, platform feature flags (FR-API-006, part; Windows, Docker Desktop).** `GET` and `PUT /admin/v1/platform/feature-flags` (module 002, migration `platform-bootstrap` 0004; run the migrator before the new web image). Nothing reads a flag yet. Verified: build without warnings, PlatformBootstrap 56, Host.Web 487, Architecture 41, the flag store and route authorization sweep tests (5) against PostgreSQL. Not run: the Compose stack, the rest of the isolation project. **To confirm:** key and size rules (spec 016 section 9). **For the owner:** what configuration export and import covers (same section).
 
 **2026-12-27, later: the rest of FR-API-003 (Windows, Docker Desktop).** `Idempotency-Key` on the eight creating routes that ignored it. A list now refuses a `limit` outside 1 to 200 and any `sort` with 422; before, most lowered the limit silently, several at 100. **To confirm:** spec 016 section 9. **Verified:** build 0 warnings; Host.Web 485, Architecture 41, BuildingBlocks 60, the module test projects; for the creating routes 314 filtered isolation tests; after the list rule 195 filtered isolation tests in two batches. **Not run:** `compose-console-check.py` with its two new list checks (the machine ran low on memory), so the rule has not been seen in the real web host; the rest of the isolation project; CI

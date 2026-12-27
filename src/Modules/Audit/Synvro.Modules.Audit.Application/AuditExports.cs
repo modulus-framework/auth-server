@@ -59,7 +59,7 @@ public sealed class AuditExportQueries(IAuditExportStore store, IPermissionAutho
 }
 
 /// <summary>
-/// FR-AUD-003, AS-AUD-05: ask for the records of a time range as a file. The Worker builds it; it is kept for a day. Filters are those of the search, and one that cannot be applied is
+/// FR-AUD-003, AS-AUD-05: ask for the records of a time range as a file. It is built from the outbox; it is kept for a day. Filters are those of the search, and one that cannot be applied is
 /// refused.
 /// </summary>
 public sealed record RequestAuditExportCommand(DateTimeOffset? From, DateTimeOffset? To, string? Format, IReadOnlyDictionary<string, string>? Filters)
