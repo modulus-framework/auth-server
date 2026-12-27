@@ -21,7 +21,7 @@ public interface IRoleReader
 /// <summary>FR-AZ-001 reads (<c>role.read</c>): built-in roles come from the catalogue, custom ones from the organization.</summary>
 public sealed class RoleQueries(IRoleReader reader, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     /// <summary>A page of roles: built-in roles first (by name), then custom roles by id. The cursor is <c>b:N</c> (next built-in) or <c>c:ID</c> (custom roles after ID), base64url.</summary>
     public async Task<Result<RolePage>> ListAsync(int? limit, string? cursor, CancellationToken cancellationToken)

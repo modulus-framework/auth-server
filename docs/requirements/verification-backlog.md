@@ -26,6 +26,7 @@ Last updated **2026-12-26**.
 | [x] | **Done 2026-12-23 on `15ff08e`:** `compose-units-check.py` now signs in a person with a password only, and after the rule their refresh is `invalid_grant`, `prompt=none` is `login_required` and the password asks for an authenticator | `scripts/compose-units-check.py` |
 | [x] | **Done 2026-12-26 (Linux, rootless Podman, Chromium, commit `ebd23a4`):** device lock end to end: register, approve, `enforce`, silent sign-in of an approved browser, a new one waits, a suspended one is refused (AS-SES-08, 09, 12, 13) | `scripts/compose-device-check.py` |
 | [x] | **Done 2026-12-26 (Linux, rootless Podman, Chromium):** approval from another device in the Account Portal: refused under `admin`, signed and accepted under `existing-device`, axe clean on that screen; the approved browser then signs in under `enforce` | `scripts/compose-account-device-check.py` |
+| [ ] | A list refuses `limit=201` and `sort` with 422 in the real web host (`UseListQueryRules` in its pipeline; built 2026-12-27, the machine ran low on memory) | `py scripts/compose-console-check.py` |
 | [ ] | The CI step `Approval from another device`, on GitHub | push, then read the run |
 | [ ] | The runbook's statement that returns a locked-out organization to `monitor`, run on the stack as the database role an operator would use (device-lock runbook, section C) | by hand or in `compose-runbook-check.py` |
 | [ ] | The device page in Firefox and Safari (only Chromium was run), and with axe | extend `web/e2e/device.e2e.mjs` |

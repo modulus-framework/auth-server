@@ -33,7 +33,7 @@ public interface IConsentAdminStore
 /// <summary>The list of an organization's consents (permission <c>consent.read</c>).</summary>
 public sealed class ConsentAdminQueries(IConsentAdminStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork, IOrganizationContextAccessor context, IClock clock)
 {
-    public const int MaxLimit = 100;
+    public const int MaxLimit = 200;
 
     public async Task<Result<(IReadOnlyList<AdminConsent> Items, string? NextCursor)>> ListAsync(Guid? user, Guid? application, int? limit, string? cursor, CancellationToken cancellationToken)
     {

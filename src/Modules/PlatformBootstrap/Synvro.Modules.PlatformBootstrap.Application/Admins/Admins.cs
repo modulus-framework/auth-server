@@ -255,7 +255,7 @@ public sealed class PlatformAdminQueries(IPlatformRepository repository, IPermis
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            admins = [.. (await repository.ListAdminsAsync(Math.Clamp(limit ?? 50, 1, 100), null, cancellationToken)).Select(AdminMapper.ToDto)];
+            admins = [.. (await repository.ListAdminsAsync(Math.Clamp(limit ?? 50, 1, 200), null, cancellationToken)).Select(AdminMapper.ToDto)];
         }
         finally
         {

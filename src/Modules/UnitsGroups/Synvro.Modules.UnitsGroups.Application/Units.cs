@@ -443,7 +443,7 @@ public sealed class DeleteUnitHandler(IUnitStore store, IOrganizationContextAcce
 /// <summary>Read side of module 005 (permission <c>unit.read</c>).</summary>
 public sealed class UnitQueries(IUnitStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     public async Task<Result<UnitDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {

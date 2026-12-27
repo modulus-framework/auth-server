@@ -211,6 +211,9 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         check(status == 200 and capabilities["platform"] == [], f"a tenant owner is no platform caller: {body[:300]}")
         check("organization.settings.update" in capabilities["organizations"][0]["permissions"], "the owner may change the settings")
         check(call("organizations?limit=25")[0] == 403, "listing organizations is the platform's")
+        for query, code in (("limit=201", "request.limit_invalid"), ("sort=username", "request.sort_unknown")):
+            status, _, body = call(f"organizations/{tenant}/users?{query}")
+            check(status == 422 and code in body, f"a list asked for {query} answered {status}: {body[:300]}")
         check(call(f"organizations/{platform_organization}/users")[0] == 404, "another organization must not be found")
 
         # The point of it all (gap G-23): the tenant changes its own setting through the API.

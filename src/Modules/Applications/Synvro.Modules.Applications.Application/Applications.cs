@@ -681,7 +681,7 @@ public sealed class SetApplicationStatusHandler(
 /// <summary>Read side of module 008 (permission <c>app.read</c>). Never returns a secret or a hash.</summary>
 public sealed class ApplicationQueries(IApplicationStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     public async Task<Result<ApplicationDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {

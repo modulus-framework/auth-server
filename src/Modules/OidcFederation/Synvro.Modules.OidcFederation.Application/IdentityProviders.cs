@@ -355,7 +355,7 @@ public sealed class ProviderQueries(IProviderStore providers, IPermissionAuthori
             return Result.Failure<IdentityProviderPage>(Denied);
         }
 
-        var size = Math.Clamp(limit ?? 50, 1, 100);
+        var size = Math.Clamp(limit ?? 50, 1, 200);
         var rows = await InTransactionAsync(() => providers.ListAsync(size + 1, cursor, cancellationToken), cancellationToken);
         var page = rows.Take(size).ToList();
         return Result.Success(new IdentityProviderPage([.. page.Select(IdentityProviderDto.Of)], rows.Count > size ? page[^1].Provider.Alias : null));

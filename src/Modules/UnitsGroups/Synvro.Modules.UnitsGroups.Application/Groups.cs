@@ -515,7 +515,7 @@ public sealed class PutGroupApplicationsHandler(IGroupStore store, IApplicationC
 /// <summary>Read side of the groups (permission <c>group.read</c>).</summary>
 public sealed class GroupQueries(IGroupStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     public async Task<Result<GroupDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {

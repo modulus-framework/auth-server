@@ -711,7 +711,7 @@ public interface IUserReader
 /// <summary>Read side of module 004 (permission <c>user.read</c>).</summary>
 public sealed class UserQueries(IUserReader reader, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     public async Task<Result<UserDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {

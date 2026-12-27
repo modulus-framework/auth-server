@@ -22,7 +22,7 @@ public sealed class OrganizationQueries(
     IPlatformCaller platform,
     IUnitOfWork unitOfWork)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     public async Task<Result<OrganizationResource>> GetAsync(Guid id, CancellationToken cancellationToken)
     {

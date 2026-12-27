@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Synvro.BuildingBlocks.Web;
 using Synvro.BuildingBlocks.Application;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Events;
@@ -87,6 +88,7 @@ public sealed class AuditSearchTests(PostgresFixture pg)
             .Configure(app =>
             {
                 app.UseSynvroHttp();
+                app.UseListQueryRules();
                 app.Use(async (context, next) =>
                 {
                     context.RequestServices.GetRequiredService<IOrganizationContextSetter>().Set(new Accessor(organization).Current!);
@@ -214,7 +216,7 @@ public sealed class AuditSearchTests(PostgresFixture pg)
     [Fact]
     [Trait("FR", "FR-AUD-003")]
     [Trait("AS", "AS-AUD-05")]
-    public async Task A_page_holds_fifty_records_by_default_and_at_most_two_hundred()
+    public async Task A_page_holds_fifty_records_by_default_and_at_most_two_hundred_and_more_is_refused()
     {
         var organization = Guid.CreateVersion7();
         for (var i = 0; i < 201; i++)
@@ -223,8 +225,11 @@ public sealed class AuditSearchTests(PostgresFixture pg)
         }
 
         Assert.Equal(50, (await SearchAsync(organization)).Items.Count);
-        Assert.Equal(200, (await SearchAsync(organization, "?limit=5000")).Items.Count);
-        Assert.Single((await SearchAsync(organization, "?limit=0")).Items);
+        Assert.Equal(200, (await SearchAsync(organization, "?limit=200")).Items.Count);
+        foreach (var query in new[] { "?limit=201", "?limit=0", "?sort=occurredAt" })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SearchAsync(organization, query)).Status);
+        }
     }
 
     [Fact]

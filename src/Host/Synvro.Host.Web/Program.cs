@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Web;
 using Synvro.Bff;
 using Synvro.Modules.Audit.Api;
 using Synvro.Modules.Consent.Api;
@@ -207,6 +208,7 @@ app.UseSynvroMetrics();
 app.UseProtocol(); // OpenIddict: discovery, JWKS, token (organization host = issuer)
 app.UseBearerActor();
 app.UseRateLimiter();
+app.UseListQueryRules(); // after the caller is known and counted: a page of 1 to 200, and no sorting
 app.MapSynvroHealth();
 app.MapSynvroMetrics();
 app.MapOrganizationTenancyApi();

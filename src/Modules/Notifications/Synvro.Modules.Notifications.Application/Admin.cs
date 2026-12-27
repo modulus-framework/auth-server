@@ -177,7 +177,7 @@ public sealed class PutTemplateHandler(INotificationAdminStore store, ITemplateV
 /// <summary>Read side of module 003. Each read checks its permission and runs in a rolled-back unit of work.</summary>
 public sealed class NotificationAdminQueries(INotificationAdminStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork, ITemplateValidator validator)
 {
-    public const int MaxPageSize = 100;
+    public const int MaxPageSize = 200;
 
     private static Error Denied => Error.Forbidden("authz.denied", "You are not allowed to perform this action.");
 

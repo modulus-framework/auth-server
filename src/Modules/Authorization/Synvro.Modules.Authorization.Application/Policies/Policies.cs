@@ -448,7 +448,7 @@ public sealed class PolicyQueries(IPolicyStore store, IPermissionAuthorizer auth
             }
         }
 
-        var size = Math.Clamp(limit ?? 50, 1, 100);
+        var size = Math.Clamp(limit ?? 50, 1, 200);
         return await ReadAsync(async () =>
         {
             var found = await store.ListAsync(after, size + 1, cancellationToken);
