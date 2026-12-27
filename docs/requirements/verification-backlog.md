@@ -55,4 +55,4 @@ Last updated **2026-12-26**.
 | [ ] | An audit export requested, built by the Worker and downloaded on the running stack (AS-AUD-05) | a Compose check |
 | [ ] | A security event mail on the running stack: 20 failed sign-ins or a key revocation, then the `security-admin` receives it (AS-AUD-07) | a Compose check |
 
-- [ ] 2026-12-27: webhook delivery through the Compose stack: registration against OpenBao with the changed policies, the Worker reading the secret, a TLS receiver verifying the signature, a private address refused (spec 016).
+- [x] 2026-12-27: webhook delivery through the Compose stack: registration against OpenBao with the changed policies, the Worker reading the secret, a TLS receiver verifying the signature, a private address refused (spec 016). **Run 2026-12-27, passed** (`compose-webhook-check.py`, Docker Desktop).

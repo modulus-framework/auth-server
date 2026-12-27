@@ -90,7 +90,7 @@ public sealed class WebhookDeliveryTests(PostgresFixture pg)
     private Task<string?> StatusAsync(Guid webhook) => ScalarAsync<string>("SELECT status FROM api.webhook_deliveries WHERE webhook_id = @w", ("w", webhook));
 
     private static EventMessage Event(Guid? organization, string type, object data) =>
-        new(Guid.CreateVersion7(), organization, type, new EventActor("user", Guid.CreateVersion7()), JsonSerializer.SerializeToElement(data, JsonSerializerOptions.Web), "corr-1", DateTimeOffset.UtcNow);
+        new(Guid.CreateVersion7(), organization, type, new EventActor("user", Guid.CreateVersion7()), JsonSerializer.SerializeToElement(data), "corr-1", DateTimeOffset.UtcNow); // as the outbox writes it
 
     private Task FanOutAsync(EventMessage message) => new WebhookFanOut(message.Type, new PostgresWebhookSendStore(pg.App)).HandleAsync(message, default);
 
@@ -102,7 +102,7 @@ public sealed class WebhookDeliveryTests(PostgresFixture pg)
         var disabled = await WebhookAsync(org, false, "organization.status_changed");
         var unsubscribed = await WebhookAsync(org);
         var foreign = await WebhookAsync(other, true, "organization.status_changed");
-        var message = Event(org, "organization.status_changed", new { organizationId = org, from = "Active", to = "Suspended", reason = "Ada asked" });
+        var message = Event(org, "organization.status_changed", new { OrganizationId = org, From = "Active", To = "Suspended", Reason = "Ada asked" });
 
         await FanOutAsync(message);
         await FanOutAsync(message);
@@ -128,7 +128,7 @@ public sealed class WebhookDeliveryTests(PostgresFixture pg)
     {
         var org = Guid.CreateVersion7();
         var webhook = await WebhookAsync(org);
-        await FanOutAsync(Event(org, "user.created", new { userId = Guid.CreateVersion7() }));
+        await FanOutAsync(Event(org, "user.created", new { UserId = Guid.CreateVersion7() }));
 
         await Processor().RunOrganizationAsync(org, default);
         await Processor().RunOrganizationAsync(org, default);
@@ -143,7 +143,7 @@ public sealed class WebhookDeliveryTests(PostgresFixture pg)
     {
         var org = Guid.CreateVersion7();
         var webhook = await WebhookAsync(org);
-        await FanOutAsync(Event(org, "user.created", new { userId = Guid.CreateVersion7() }));
+        await FanOutAsync(Event(org, "user.created", new { UserId = Guid.CreateVersion7() }));
         _sender.Failure = "http_500";
         var delays = new List<TimeSpan>();
 
@@ -173,7 +173,7 @@ public sealed class WebhookDeliveryTests(PostgresFixture pg)
     {
         var org = Guid.CreateVersion7();
         var webhook = await WebhookAsync(org);
-        await FanOutAsync(Event(org, "user.created", new { userId = Guid.CreateVersion7() }));
+        await FanOutAsync(Event(org, "user.created", new { UserId = Guid.CreateVersion7() }));
         await ExecuteAsync("UPDATE api.webhooks SET enabled = false WHERE id = @w", ("w", webhook));
 
         await Processor().RunOrganizationAsync(org, default);
