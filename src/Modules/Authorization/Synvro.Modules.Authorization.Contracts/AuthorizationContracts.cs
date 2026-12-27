@@ -68,3 +68,6 @@ public interface IOrganizationOwnerDirectory
 {
     Task<IReadOnlyList<Guid>> UserOwnersAsync(Guid organizationId, CancellationToken cancellationToken);
 }
+
+/// <summary>Payload of <c>policy.published</c> and <c>policy.rolled_back</c>. Ids only.</summary>
+public sealed record PolicyVersionPublished(Guid PolicyId, int Version);

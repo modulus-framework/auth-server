@@ -7,6 +7,8 @@ public static class AuthorizationErasure
 {
     public static IOrganizationErasureStep Step { get; } = new OrganizationErasureStep("authorization",
     [
+        new("authz.policy_versions", ["policy_id"]),
+        new("authz.policies", ["id"]),
         new("authz.role_assignments", ["id"]),
         new("authz.role_permissions", ["role_id"]),
         new("authz.roles", ["id"], "NOT EXISTS (SELECT 1 FROM authz.roles AS child WHERE child.parent_role_id = t.id)"),

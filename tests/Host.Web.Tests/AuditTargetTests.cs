@@ -1,3 +1,4 @@
+using Synvro.Modules.Authorization.Application.Policies;
 using System.Reflection;
 using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Organizations;
@@ -76,6 +77,15 @@ public sealed class AuditTargetTests
         var reset = new DevicePolicyResetDto(Other, "AwaitingApproval", 0, Other, "r", "T", At, At);
         yield return Of(new RequestDevicePolicyResetCommand(Id, "r", "T"), reset, "organization", Id);
         yield return Of(new ApproveDevicePolicyResetCommand(Id, Other), reset, "organization", Id);
+
+        var policyVersion = new PolicyVersionDto(1, "Draft", default, "h", At);
+        yield return Of(new CreatePolicyCommand("k", null, null), new PolicyDto(Id, "k", null, null), "policy", Id);
+        yield return Of(new UpdatePolicyCommand(Id, null, "d", 1), new PolicyDto(Id, "k", "d", null), "policy", Id);
+        yield return Of(new DeletePolicyCommand(Id), new PolicyDto(Id, "k", null, null), "policy", Id);
+        yield return Of(new CreatePolicyVersionCommand(Id, "{}", null), policyVersion, "policy", Id);
+        yield return Of(new TestPolicyVersionCommand(Id, 1, null), new TestResultDto(true, []), "policy", Id);
+        yield return Of(new PublishPolicyVersionCommand(Id, 1), policyVersion, "policy", Id);
+        yield return Of(new RollbackPolicyVersionCommand(Id, 1), policyVersion, "policy", Id);
 
         // Federation
         var provider = new IdentityProviderDto("corp", "Corp", "oidc", "https://idp.example", "c", null, ["openid"], true, "deny");
@@ -219,7 +229,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "VerifyAuditChainCommand platform",
         "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];

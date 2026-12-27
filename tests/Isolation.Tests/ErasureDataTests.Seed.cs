@@ -37,6 +37,8 @@ public partial class ErasureDataTests
         "INSERT INTO sessions.organization_sign_outs (organization_id, valid_from) VALUES (@o, now())",
         $"INSERT INTO sessions.device_registrations (id, organization_id, user_id, state, proof_type, public_key_jwk, key_thumbprint, label, requested_at) VALUES (gen_random_uuid(), @o, {User}, 'Approved', 'webcrypto-p256', jsonb_build_object(), gen_random_uuid()::text, 'Laptop', now())",
         "INSERT INTO sessions.device_policies (organization_id, scope_type, mode, approval_mode, max_devices_per_user, row_version, updated_at) VALUES (@o, 'organization', 'monitor', 'admin', 3, 1, now())",
+        "INSERT INTO authz.policies (id, organization_id, key) VALUES (gen_random_uuid(), @o, 'p')",
+        "INSERT INTO authz.policy_versions (policy_id, organization_id, version, state, definition_jsonb, hash, created_by, created_at) SELECT id, @o, 1, 'Draft', '{}', 'h', gen_random_uuid(), now() FROM authz.policies WHERE organization_id = @o",
         $"INSERT INTO sessions.device_policy_resets (id, organization_id, requested_by, reason, ticket_reference, requested_at) VALUES (gen_random_uuid(), @o, {User}, 'lockout', 'T-1', now())",
         $"INSERT INTO sessions.device_sign_ins (id, organization_id, user_id, secret_hash, amr, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, ARRAY['pwd'], now())",
         $"INSERT INTO sessions.device_challenges (id, organization_id, user_id, purpose, nonce_hash, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'Enroll', {Hash}, now())",
