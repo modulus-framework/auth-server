@@ -66,6 +66,42 @@ public sealed class OperationalRetentionTests(PostgresFixture pg)
     }
 
     [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("AS", "AS-API-04")]
+    public async Task Idempotency_records_past_their_24_hours_are_deleted_and_a_held_organization_keeps_them()
+    {
+        var held = await HeldOrganizationAsync();
+        var organization = Guid.CreateVersion7();
+        async Task KeyAsync(Guid owner, string key, int hours) => await ExecAsync(
+            "INSERT INTO core.idempotency_keys (organization_id, key, request_hash, response_type, response, created_at) VALUES (@o, @k, 'h', 't', '{}'::jsonb, now() - make_interval(hours => @h))",
+            ("o", owner), ("k", key), ("h", hours));
+        await KeyAsync(organization, "expired", 25);
+        await KeyAsync(organization, "current", 23);
+        await KeyAsync(held, "expired-held", 25);
+
+        var result = await RunAsync(batchSize: 1);
+
+        Assert.True(result.IdempotencyKeys >= 1);
+        Assert.Equal(["current"], await KeysAsync(organization));
+        Assert.Equal(["expired-held"], await KeysAsync(held));
+    }
+
+    private async Task<List<string>> KeysAsync(Guid organization)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand("SELECT key FROM core.idempotency_keys WHERE organization_id = @o ORDER BY key", c);
+        command.Parameters.AddWithValue("o", organization);
+        await using var reader = await command.ExecuteReaderAsync();
+        var keys = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            keys.Add(reader.GetString(0));
+        }
+
+        return keys;
+    }
+
+    [Fact]
     [Trait("FR", "FR-FND-010")]
     [Trait("AS", "AS-FND-18")]
     public async Task Finished_messages_past_the_period_are_deleted_and_everything_else_stays()

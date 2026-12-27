@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 
@@ -113,19 +114,13 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
 
         // 4. Idempotency.
         var key = (command as IIdempotentCommand)?.IdempotencyKey;
-        var hash = string.IsNullOrEmpty(key) ? null : RequestHash(command);
-        IIdempotencyStore? store = null;
-        if (hash is not null)
+        if (key?.Length > IdempotencyLimits.MaxKeyLength)
         {
-            store = services.GetRequiredService<IIdempotencyStore>();
-            var existing = await store.FindAsync(key!, cancellationToken);
-            if (existing is not null)
-            {
-                return existing.RequestHash == hash
-                    ? Result.Success((TResponse)existing.Response)
-                    : Result.Failure<TResponse>(Error.Validation("idempotency.key_reuse", "The idempotency key was already used with a different request."));
-            }
+            return Result.Failure<TResponse>(Error.Validation("idempotency.key_invalid", $"An idempotency key has at most {IdempotencyLimits.MaxKeyLength} characters."));
         }
+
+        var hash = string.IsNullOrEmpty(key) ? null : RequestHash(command, services.GetRequiredService<ICurrentActor>().Actor);
+        var store = hash is null ? null : services.GetRequiredService<IIdempotencyStore>();
 
         // 5. Unit of work: handler, audit and idempotency record commit or roll back together.
         var uow = services.GetRequiredService<IUnitOfWork>();
@@ -134,6 +129,14 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         Result<TResponse>? committed = null;
         try
         {
+            if (store is not null && await store.ClaimAsync(key!, cancellationToken) is { } existing)
+            {
+                await uow.RollbackAsync(cancellationToken);
+                return existing.RequestHash == hash
+                    ? Result.Success((TResponse)existing.Response)
+                    : Result.Failure<TResponse>(Error.Validation("idempotency.key_reuse", "The idempotency key was already used with a different request."));
+            }
+
             var handler = services.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
             var result = await handler.HandleAsync(typed, cancellationToken);
             if (result.IsFailure)
@@ -238,6 +241,7 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         return other is null || other == record.OrganizationId ? null : record with { OrganizationId = other, SecondTrail = true };
     }
 
-    private static string RequestHash(ICommand<TResponse> command) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(command, command.GetType())));
+    // The kind of command and the caller are part of the request: a key never hands one caller what was answered to another.
+    private static string RequestHash(ICommand<TResponse> command, EventActor actor) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new object?[] { command.GetType().FullName, actor.Type, actor.Id, command })));
 }

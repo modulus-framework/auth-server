@@ -274,9 +274,22 @@ public sealed class OrganizationContextMissingException : InvalidOperationExcept
 
 public sealed record IdempotencyRecord(string RequestHash, object Response);
 
+/// <summary>The limits of an <c>Idempotency-Key</c> (FR-API-003).</summary>
+public static class IdempotencyLimits
+{
+    /// <summary>How long a key stands for the request it was first used with.</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromHours(24);
+
+    public const int MaxKeyLength = 128;
+}
+
 public interface IIdempotencyStore
 {
-    Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken);
+    /// <summary>
+    /// Called inside the command's unit of work, before the handler. Holds the key until that unit of work ends, so that a second request with it waits and then finds what the first
+    /// one kept, and returns the record still within <see cref="IdempotencyLimits.Window"/>, if there is one.
+    /// </summary>
+    Task<IdempotencyRecord?> ClaimAsync(string key, CancellationToken cancellationToken);
 
     Task SaveAsync(string key, IdempotencyRecord record, CancellationToken cancellationToken);
 }
@@ -286,7 +299,7 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IdempotencyRecord> _records = new();
 
-    public Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken) =>
+    public Task<IdempotencyRecord?> ClaimAsync(string key, CancellationToken cancellationToken) =>
         Task.FromResult(_records.TryGetValue(key, out var record) ? record : null);
 
     public Task SaveAsync(string key, IdempotencyRecord record, CancellationToken cancellationToken)

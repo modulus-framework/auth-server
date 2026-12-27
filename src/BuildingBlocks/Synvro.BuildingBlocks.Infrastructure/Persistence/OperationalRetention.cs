@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Infrastructure.Configuration;
 
 namespace Synvro.BuildingBlocks.Infrastructure.Persistence;
@@ -28,10 +29,10 @@ public sealed class OperationalRetentionOptions
     public int EndedSessionDays { get; set; } = 30;
 }
 
-public readonly record struct OperationalPruneResult(long OutboxMessages, long Sessions);
+public readonly record struct OperationalPruneResult(long OutboxMessages, long Sessions, long IdempotencyKeys = 0);
 
 /// <summary>
-/// Deletes finished outbox rows and ended sessions in batches, each committing by itself, as <c>synvro_retention</c>. The database lets that identity delete nothing else: not a pending or
+/// Deletes finished outbox rows, ended sessions and expired idempotency records in batches, each committing by itself, as <c>synvro_retention</c>. The database lets that identity delete nothing else: not a pending or
 /// dead-lettered event, not an audit record missing from the store, not a session that is still alive, and nothing of an organization under legal hold. The conditions are repeated here so
 /// that rows that must stay do not fill a batch and stop the run.
 /// </summary>
@@ -39,7 +40,7 @@ public sealed partial class OperationalRetention(NpgsqlDataSource retention, Ope
 {
     private static readonly Meter Meter = new("Synvro.Retention");
 
-    private static readonly Counter<long> Pruned = Meter.CreateCounter<long>("synvro.retention.pruned.total", description: "Rows deleted by the operational retention job, by kind (outbox, session)");
+    private static readonly Counter<long> Pruned = Meter.CreateCounter<long>("synvro.retention.pruned.total", description: "Rows deleted by the operational retention job, by kind (outbox, session, idempotency)");
 
     // No FOR UPDATE: it would need the right to change the rows, which the role does not have. Two workers deleting the same rows is harmless.
     private const string OutboxSql =
@@ -60,14 +61,23 @@ public sealed partial class OperationalRetention(NpgsqlDataSource retention, Ope
           ORDER BY LEAST(revoked_at, absolute_expires_at) LIMIT @batch)
         """;
 
+    private const string IdempotencySql =
+        """
+        DELETE FROM core.idempotency_keys WHERE (organization_id, key) IN (
+          SELECT organization_id, key FROM core.idempotency_keys
+          WHERE created_at < @cutoff AND NOT organizations.under_legal_hold(organization_id)
+          ORDER BY created_at LIMIT @batch)
+        """;
+
     /// <returns>How many rows were deleted. Throws when the run could not finish; what earlier batches deleted stays deleted.</returns>
     public async Task<OperationalPruneResult> RunAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var messages = await DeleteAsync(OutboxSql, now.AddDays(-options.OutboxDays), "outbox", cancellationToken);
         var sessions = await DeleteAsync(SessionSql, now.AddDays(-options.EndedSessionDays), "session", cancellationToken);
-        LogDone(logger, messages, sessions);
-        return new OperationalPruneResult(messages, sessions);
+        var keys = await DeleteAsync(IdempotencySql, now - IdempotencyLimits.Window, "idempotency", cancellationToken);
+        LogDone(logger, messages, sessions, keys);
+        return new OperationalPruneResult(messages, sessions, keys);
     }
 
     private async Task<long> DeleteAsync(string sql, DateTimeOffset cutoff, string kind, CancellationToken cancellationToken)
@@ -93,8 +103,8 @@ public sealed partial class OperationalRetention(NpgsqlDataSource retention, Ope
         return total;
     }
 
-    [LoggerMessage(EventId = 110, Level = LogLevel.Information, Message = "Retention: deleted {Messages} outbox messages and {Sessions} ended sessions")]
-    private static partial void LogDone(ILogger logger, long messages, long sessions);
+    [LoggerMessage(EventId = 110, Level = LogLevel.Information, Message = "Retention: deleted {Messages} outbox messages, {Sessions} ended sessions and {Keys} idempotency records")]
+    private static partial void LogDone(ILogger logger, long messages, long sessions, long keys);
 }
 
 /// <summary>The Worker job: at start, then every hour.</summary>

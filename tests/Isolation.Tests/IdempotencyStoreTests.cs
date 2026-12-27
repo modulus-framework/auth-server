@@ -120,4 +120,90 @@ public sealed class IdempotencyStoreTests(PostgresFixture pg)
         var good = await CreateAsync(sp, org, "fixed" + Guid.NewGuid().ToString("N")[^8..], key);
         Assert.True(good.IsSuccess, good.IsFailure ? good.Error.Code : null);
     }
+
+    private Task AgeAsync(Guid organization, string key, int hours) => ExecuteAsync(
+        "UPDATE core.idempotency_keys SET created_at = now() - make_interval(hours => @h) WHERE organization_id = @o AND key = @k", ("h", hours), ("o", organization), ("k", key));
+
+    private async Task ExecuteAsync(string sql, params (string, object)[] ps)
+    {
+        await using var c = await pg.Migrator.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(sql, c);
+        foreach (var (n, v) in ps)
+        {
+            cmd.Parameters.AddWithValue(n, v);
+        }
+
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static string Name() => "idem" + Guid.NewGuid().ToString("N")[^10..];
+
+    [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("AS", "AS-API-04")]
+    public async Task A_key_is_remembered_for_24_hours_and_then_stands_for_a_new_request()
+    {
+        await using var sp = Services();
+        var org = Guid.CreateVersion7();
+        var key = Guid.NewGuid().ToString();
+        var name = Name();
+        var first = await CreateAsync(sp, org, name, key);
+        Assert.True(first.IsSuccess, first.IsFailure ? first.Error.Code : null);
+
+        await AgeAsync(org, key, 23);
+        Assert.Equal(first.Value.Id, (await CreateAsync(sp, org, name, key)).Value.Id);
+
+        await AgeAsync(org, key, 25);
+        var later = await CreateAsync(sp, org, name + "x", key);
+        Assert.True(later.IsSuccess, later.IsFailure ? later.Error.Code : null);
+        Assert.Equal(later.Value.Id, (await CreateAsync(sp, org, name + "x", key)).Value.Id); // the new request took the key
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("AS", "AS-API-04")]
+    public async Task Requests_with_one_key_that_arrive_together_make_one_change_and_get_one_answer()
+    {
+        await using var sp = Services();
+        var org = Guid.CreateVersion7();
+        var key = Guid.NewGuid().ToString();
+        var name = Name();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => CreateAsync(sp, org, name, key))));
+
+        Assert.All(results, r => Assert.True(r.IsSuccess, r.IsFailure ? r.Error.Code : null));
+        Assert.Single(results.Select(r => r.Value.Id).Distinct());
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM users.users WHERE organization_id = @o", ("o", org)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("AS", "AS-API-04")]
+    public async Task Another_caller_does_not_get_the_answer_kept_for_a_key()
+    {
+        await using var first = Services();
+        await using var second = Services(); // its own caller
+        var org = Guid.CreateVersion7();
+        var key = Guid.NewGuid().ToString();
+        var name = Name();
+        Assert.True((await CreateAsync(first, org, name, key)).IsSuccess);
+
+        var other = await CreateAsync(second, org, name, key);
+
+        Assert.Equal("idempotency.key_reuse", other.Error.Code);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-003")]
+    public async Task A_key_longer_than_128_characters_is_refused_before_anything_changes()
+    {
+        await using var sp = Services();
+        var org = Guid.CreateVersion7();
+
+        var tooLong = await CreateAsync(sp, org, Name(), new string('k', 129));
+
+        Assert.Equal("idempotency.key_invalid", tooLong.Error.Code);
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM users.users WHERE organization_id = @o", ("o", org)));
+        Assert.True((await CreateAsync(sp, org, Name(), new string('k', 128))).IsSuccess);
+    }
 }
