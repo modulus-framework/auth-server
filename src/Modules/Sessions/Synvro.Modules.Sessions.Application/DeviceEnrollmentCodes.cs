@@ -34,8 +34,11 @@ public static class EnrollmentCodes
 }
 
 /// <summary>An administrator issues an enrollment code for a person (permission <c>device.approve</c>, step-up): the way back when their devices are lost (FR-SES-010).</summary>
-public sealed record IssueEnrollmentCodeCommand(Guid UserId) : ICommand<EnrollmentCodeDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<EnrollmentCodeDto>
+public sealed record IssueEnrollmentCodeCommand(Guid UserId, string? IdempotencyKey = null) : ICommand<EnrollmentCodeDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<EnrollmentCodeDto>, IIdempotentCommand, IReplaysWithoutSecrets<EnrollmentCodeDto>
 {
+    // Shown once: a repeat issues nothing and has no code to give (FR-AUD-006). The contract requires the field, so it is empty.
+    EnrollmentCodeDto IReplaysWithoutSecrets<EnrollmentCodeDto>.ForReplay(EnrollmentCodeDto response) => response with { Code = string.Empty };
+
     string IPermissionGuarded.Permission => "device.approve";
 
     string IAuditedCommand.AuditAction => "device.enrollment_code_issue";

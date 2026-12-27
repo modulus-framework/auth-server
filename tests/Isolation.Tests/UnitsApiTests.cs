@@ -70,6 +70,18 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
     private IHost _host = null!;
     private readonly Allow _allow = new();
     private readonly Users _users = new();
+    private readonly Mailbox _mail = new();
+
+    private sealed class Mailbox : Synvro.Modules.Notifications.Contracts.INotificationSender
+    {
+        public int Queued;
+
+        public Task<bool> EnqueueAsync(Synvro.Modules.Notifications.Contracts.NotificationRequest request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Queued);
+            return Task.FromResult(true);
+        }
+    }
 
     public async Task InitializeAsync() =>
         _host = await new HostBuilder()
@@ -89,7 +101,7 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();
                     s.AddSingleton<IClock, UtcClock>();
-                    s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+                    s.AddSingleton<Synvro.Modules.Notifications.Contracts.INotificationSender>(_mail); // the PostgreSQL idempotency store is the registered one
                 })
                 .Configure(app =>
                 {
@@ -357,6 +369,50 @@ public sealed class UnitsApiTests(PostgresFixture pg) : IAsyncLifetime
     }
 
     private static string GroupsUrl(Guid org, string tail = "") => $"/admin/v1/organizations/{org}/groups{tail}";
+
+    /// <summary>Sends one creating request twice with one key and returns both answers.</summary>
+    private static async Task<(JsonElement First, JsonElement Second)> TwiceAsync(HttpClient client, string url, string body)
+    {
+        var key = Guid.NewGuid().ToString();
+        async Task<HttpResponseMessage> SendAsync() => await client.SendAsync(new HttpRequestMessage(HttpMethod.Post, url) { Content = Json(body), Headers = { { "Idempotency-Key", key } } });
+        var first = await SendAsync();
+        var second = await SendAsync();
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(first.Headers.Location, second.Headers.Location);
+        return (await BodyAsync(first), await BodyAsync(second));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("AS", "AS-API-04")]
+    public async Task A_repeated_create_of_a_unit_group_member_or_invitation_gives_the_first_answer_and_changes_nothing()
+    {
+        var client = Client();
+        var name = "Once " + Guid.NewGuid().ToString("N")[..6];
+        var user = Guid.CreateVersion7();
+        _users.Known.Add((OrgA, user));
+
+        var unit = await TwiceAsync(client, Url(OrgA), JsonSerializer.Serialize(new { name }));
+        var unitId = unit.First.GetProperty("id").GetGuid();
+        Assert.Equal(unit.First.GetRawText(), unit.Second.GetRawText());
+
+        var group = await TwiceAsync(client, GroupsUrl(OrgA), JsonSerializer.Serialize(new { name }));
+        var groupId = group.First.GetProperty("id").GetGuid();
+        Assert.Equal(group.First.GetRawText(), group.Second.GetRawText());
+
+        // Without the key the second answer would be 200: the member is there already.
+        var member = await TwiceAsync(client, Url(OrgA, $"/{unitId}/members"), $$"""{"userId":"{{user}}","role":"member"}""");
+        Assert.Equal(member.First.GetRawText(), member.Second.GetRawText());
+        var groupMember = await TwiceAsync(client, GroupsUrl(OrgA, $"/{groupId}/members"), $$"""{"userId":"{{user}}"}""");
+        Assert.Equal(groupMember.First.GetRawText(), groupMember.Second.GetRawText());
+
+        // Without the key the second request would be 409 unit.invitation_recent.
+        var queued = _mail.Queued;
+        var invitation = await TwiceAsync(client, Url(OrgA, $"/{unitId}/invitations"), """{"email":"once@example.com","role":"member"}""");
+        Assert.Equal(invitation.First.GetRawText(), invitation.Second.GetRawText());
+        Assert.Equal(queued + 1, _mail.Queued);
+    }
 
     [Fact]
     [Trait("FR", "FR-ORG-003")]

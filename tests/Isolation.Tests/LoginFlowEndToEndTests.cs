@@ -236,7 +236,6 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSynvroHttp(); // the real, per-request correlation context
                     s.AddSingleton<IClock, UtcClock>();
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationPasswordPolicy>(_passwordPolicy);
-                    s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
                     AddFederation(s);
                 })
                 .Configure(app =>

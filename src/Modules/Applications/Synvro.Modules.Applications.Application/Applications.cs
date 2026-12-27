@@ -206,9 +206,11 @@ public sealed class CreateApplicationHandler(
 }
 
 /// <summary>FR-APP-002: rotate the client secret. The old secret keeps working for the overlap (0 to 168 hours), then only the new one. With <c>CredentialId</c> only that credential is ended; without, every active one.</summary>
-public sealed record RotateClientSecretCommand(Guid ApplicationId, int OverlapHours, Guid? CredentialId = null)
-    : ICommand<RotatedSecretDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RotatedSecretDto>
+public sealed record RotateClientSecretCommand(Guid ApplicationId, int OverlapHours, Guid? CredentialId = null, string? IdempotencyKey = null)
+    : ICommand<RotatedSecretDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<RotatedSecretDto>, IIdempotentCommand, IReplaysWithoutSecrets<RotatedSecretDto>
 {
+    RotatedSecretDto IReplaysWithoutSecrets<RotatedSecretDto>.ForReplay(RotatedSecretDto response) => response with { ClientSecret = string.Empty };
+
     string IPermissionGuarded.Permission => "app.secret.rotate";
 
     string IAuditedCommand.AuditAction => "application.secret.rotate";

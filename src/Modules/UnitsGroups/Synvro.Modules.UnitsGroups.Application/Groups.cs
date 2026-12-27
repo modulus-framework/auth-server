@@ -98,8 +98,8 @@ internal static class GroupErrors
 }
 
 /// <summary>FR-ORG-003: a group, organization-wide or inside a unit, at the top or inside another group (which sets its scope).</summary>
-public sealed record CreateGroupCommand(Guid? UnitId, Guid? ParentId, string? Name)
-    : ICommand<GroupDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<GroupDto>
+public sealed record CreateGroupCommand(Guid? UnitId, Guid? ParentId, string? Name, string? IdempotencyKey = null)
+    : ICommand<GroupDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<GroupDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "group.create";
 
@@ -302,8 +302,8 @@ public sealed class DeleteGroupHandler(IGroupStore store, IRoleGrantGate gate) :
 }
 
 /// <summary>FR-ORG-003: put a person of the organization into a group (once; asking again changes nothing).</summary>
-public sealed record AddGroupMemberCommand(Guid GroupId, Guid UserId)
-    : ICommand<GroupMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<GroupMemberDto>
+public sealed record AddGroupMemberCommand(Guid GroupId, Guid UserId, string? IdempotencyKey = null)
+    : ICommand<GroupMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<GroupMemberDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "group.member.manage";
 

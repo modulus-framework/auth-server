@@ -272,6 +272,27 @@ public sealed partial class LoginFlowEndToEndTests
     private static Dictionary<string, string> WithCode(Dictionary<string, string> form, string code) => new(form) { ["code"] = code };
 
     [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("FR", "FR-AUD-006")]
+    [Trait("AS", "AS-API-04")]
+    public async Task A_repeated_enrollment_code_request_issues_no_second_code_and_does_not_give_the_first_one_again()
+    {
+        var (userId, _) = await AccountUserAsync();
+        var path = $"/admin/v1/organizations/{OrgA}/users/{userId}/device-enrollment-codes";
+        var key = Guid.NewGuid().ToString();
+
+        var first = await AdminCallAsync(HttpMethod.Post, path, idempotencyKey: key);
+        var second = await AdminCallAsync(HttpMethod.Post, path, idempotencyKey: key);
+
+        Assert.Equal(HttpStatusCode.Created, first.Status);
+        Assert.Equal(HttpStatusCode.Created, second.Status);
+        var code = JsonDocument.Parse(first.Body).RootElement.GetProperty("code").GetString()!;
+        Assert.Equal(string.Empty, JsonDocument.Parse(second.Body).RootElement.GetProperty("code").GetString());
+        Assert.Equal("1", await ScalarAsync("SELECT count(*) FROM sessions.device_enrollment_codes WHERE user_id = @u", ("u", userId)));
+        Assert.Equal("0", await ScalarAsync("SELECT count(*) FROM core.idempotency_keys WHERE response::text LIKE '%' || @c || '%'", ("c", code)));
+    }
+
+    [Fact]
     [Trait("FR", "FR-SES-009")]
     [Trait("AS", "AS-SES-14")]
     public async Task Under_enforce_an_administrators_code_registers_a_lost_device_once_and_a_wrong_or_used_code_lets_nothing_in()

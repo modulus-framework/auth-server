@@ -103,8 +103,8 @@ internal static class UnitErrors
 }
 
 /// <summary>FR-ORG-001, AS-ORG-01: a unit under a parent, or a root (no parent). At most 5 levels deep.</summary>
-public sealed record CreateUnitCommand(Guid? ParentId, string? Name)
-    : ICommand<UnitDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitDto>
+public sealed record CreateUnitCommand(Guid? ParentId, string? Name, string? IdempotencyKey = null)
+    : ICommand<UnitDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<UnitDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "unit.create";
 
@@ -271,8 +271,8 @@ public sealed class PatchUnitHandler(IUnitStore store, IPermissionAuthorizer aut
 }
 
 /// <summary>FR-ORG-002: add a person of the organization to a unit with a role, or change the role of a member (one membership per person and unit). Not into a disabled unit.</summary>
-public sealed record AddUnitMemberCommand(Guid UnitId, Guid UserId, string? Role)
-    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitMemberDto>
+public sealed record AddUnitMemberCommand(Guid UnitId, Guid UserId, string? Role, string? IdempotencyKey = null)
+    : ICommand<UnitMemberDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitMemberDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "unit.member.manage";
 

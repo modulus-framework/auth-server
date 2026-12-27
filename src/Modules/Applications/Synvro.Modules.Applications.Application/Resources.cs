@@ -56,8 +56,8 @@ internal static class ResourceMapper
 }
 
 /// <summary>FR-APP-005, AS-APP-22: register a resource.</summary>
-public sealed record CreateResourceCommand(string? Identifier, string? Name, IReadOnlyList<string>? Scopes, bool? Sensitive, string? IntrospectionClientId)
-    : ICommand<ResourceDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ResourceDto>
+public sealed record CreateResourceCommand(string? Identifier, string? Name, IReadOnlyList<string>? Scopes, bool? Sensitive, string? IntrospectionClientId, string? IdempotencyKey = null)
+    : ICommand<ResourceDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ResourceDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "resource.create";
 

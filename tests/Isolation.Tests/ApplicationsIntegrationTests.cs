@@ -75,7 +75,6 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
                     s.AddSingleton<ICurrentActor, Admin>();
                     s.AddSingleton<ICorrelationContext, Correlation>();
                     s.AddSingleton<IClock, UtcClock>();
-                    s.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
                 })
                 .Configure(app =>
                 {
@@ -181,6 +180,43 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         Assert.NotNull(first.Value.ClientSecret);
         Assert.Equal(first.Value.Application.Id, second.Value.Application.Id);
         Assert.Null(second.Value.ClientSecret);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-003")]
+    [Trait("FR", "FR-AUD-006")]
+    [Trait("AS", "AS-API-04")]
+    public async Task A_repeated_new_secret_or_resource_gives_the_first_answer_without_the_secret_and_makes_nothing_more()
+    {
+        var created = await CreateM2mAsync(OrgA, "orders.read");
+        var client = _host.GetTestClient();
+        client.BaseAddress = new Uri("https://a.auth.localhost");
+        async Task<HttpResponseMessage> PostAsync(string url, object body, string key) =>
+            await client.SendAsync(new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body), Headers = { { "Idempotency-Key", key } } });
+        var credentials = $"/admin/v1/organizations/{OrgA}/applications/{created.Application.Id}/credentials";
+
+        var key = Guid.NewGuid().ToString();
+        var first = JsonDocument.Parse(await (await PostAsync(credentials, new { overlapHours = 24 }, key)).Content.ReadAsStringAsync()).RootElement;
+        var second = await PostAsync(credentials, new { overlapHours = 24 }, key);
+        var repeated = JsonDocument.Parse(await second.Content.ReadAsStringAsync()).RootElement;
+
+        var secret = first.GetProperty("secret").GetString()!;
+        Assert.Equal(System.Net.HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(first.GetProperty("id").GetGuid(), repeated.GetProperty("id").GetGuid());
+        Assert.False(repeated.TryGetProperty("secret", out _));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM apps.application_credentials WHERE application_id = @a", ("a", created.Application.Id)));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM core.idempotency_keys WHERE response::text LIKE '%' || @s || '%'", ("s", secret)));
+
+        var resources = $"/admin/v1/organizations/{OrgA}/resources";
+        var resource = new { identifier = "https://api.example/" + Guid.NewGuid().ToString("N"), name = "Once", scopes = Array.Empty<string>() };
+        key = Guid.NewGuid().ToString();
+        var made = await PostAsync(resources, resource, key);
+        var again = await PostAsync(resources, resource, key);
+
+        Assert.Equal(System.Net.HttpStatusCode.Created, made.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Created, again.StatusCode);
+        Assert.Equal(made.Headers.ETag, again.Headers.ETag);
+        Assert.Equal(await made.Content.ReadAsStringAsync(), await again.Content.ReadAsStringAsync());
     }
 
     [Fact]

@@ -80,17 +80,17 @@ public static class ApplicationEndpoints
             NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct)));
 
         // A new secret; the previous one keeps working for the overlap (0 = it stops at once). The secret is in this response only (AS-APP-02).
-        g.MapPost("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, CredentialCreateRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, CredentialCreateRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
                 return NotFound();
             }
 
-            var result = await bus.SendAsync(new RotateClientSecretCommand(appId, body?.OverlapHours ?? DefaultOverlapHours), ct);
+            var result = await bus.SendAsync(new RotateClientSecretCommand(appId, body?.OverlapHours ?? DefaultOverlapHours, IdempotencyKey: http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
-                : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{appId}", new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret));
+                : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{appId}", new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret is { Length: > 0 } secret ? secret : null));
         });
 
         // Rotates one named credential: a new secret is issued and only the named one ends (after the overlap, 0 = at once). The secret is in this response only.
@@ -131,17 +131,18 @@ public static class ApplicationEndpoints
     {
         var r = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/resources");
 
-        r.MapPost("/", async (Guid organizationId, ResourceWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        r.MapPost("/", async (Guid organizationId, ResourceWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
                 return NotFound();
             }
 
-            var result = await bus.SendAsync(new CreateResourceCommand(body?.Identifier, body?.Name, body?.Scopes, body?.Sensitive, body?.IntrospectionClientId), ct);
+            var result = await bus.SendAsync(new CreateResourceCommand(body?.Identifier, body?.Name, body?.Scopes, body?.Sensitive, body?.IntrospectionClientId, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
-                : new EtagResult<ResourceDto>(result.Value, result.Value.RowVersion, $"/admin/v1/organizations/{organizationId}/resources/{result.Value.Id}");
+                // A replayed answer does not keep the version; it is that of a new resource, 1.
+                : new EtagResult<ResourceDto>(result.Value, Math.Max(result.Value.RowVersion, 1), $"/admin/v1/organizations/{organizationId}/resources/{result.Value.Id}");
         });
 
         r.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ResourceQueries queries, CancellationToken ct) =>
@@ -228,7 +229,7 @@ public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>
 public sealed record CredentialCreateRequest(int? OverlapHours);
 
 /// <summary><c>ExpiresAt</c> is when the previous secret stops working (null when it stopped at once).</summary>
-public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, string Secret);
+public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Secret);
 
 public sealed record SystemClientSecretRequest(int? OverlapHours);
 

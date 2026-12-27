@@ -39,11 +39,16 @@ public sealed partial class LoginFlowEndToEndTests
         return _adminTokens[organization] = JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> AdminCallAsync(HttpMethod method, string path, string organization = "a")
+    private async Task<(HttpStatusCode Status, string Body)> AdminCallAsync(HttpMethod method, string path, string organization = "a", string? idempotencyKey = null)
     {
         using var client = new HttpClient(_host.GetTestServer().CreateHandler()) { BaseAddress = new Uri($"https://{organization}.auth.localhost") };
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AdminTokenAsync(organization));
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
         using var response = await client.SendAsync(request);
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }

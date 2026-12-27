@@ -60,8 +60,8 @@ public static class UnitInvitationRules
 /// FR-ORG-002, AS-ORG-03: invite an address to a unit. The link works once, expires (the organization's invitation lifetime) and only for a signed-in account whose verified address is
 /// the invited one. The answer says nothing about whether such an account exists.
 /// </summary>
-public sealed record InviteToUnitCommand(Guid UnitId, string? Email, string? Role)
-    : ICommand<UnitInvitationDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitInvitationDto>
+public sealed record InviteToUnitCommand(Guid UnitId, string? Email, string? Role, string? IdempotencyKey = null)
+    : ICommand<UnitInvitationDto>, IOrganizationScopedCommand, IResourceScoped, IAuditedCommand<UnitInvitationDto>, IIdempotentCommand
 {
     string IPermissionGuarded.Permission => "unit.member.manage";
 

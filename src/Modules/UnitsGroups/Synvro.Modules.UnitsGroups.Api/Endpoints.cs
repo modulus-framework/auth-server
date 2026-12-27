@@ -22,14 +22,14 @@ public static class UnitsEndpoints
         ArgumentNullException.ThrowIfNull(app);
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/units");
 
-        g.MapPost("/", async (Guid organizationId, UnitWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/", async (Guid organizationId, UnitWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
                 return NotFound();
             }
 
-            var result = await bus.SendAsync(new CreateUnitCommand(body?.ParentId, body?.Name), ct);
+            var result = await bus.SendAsync(new CreateUnitCommand(body?.ParentId, body?.Name, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/units/{result.Value.Id}", result.Value);
         });
 
@@ -71,7 +71,7 @@ public static class UnitsEndpoints
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(unitId, limit, cursor, ct)));
 
         // A new membership is 201 with its address; a role set on an existing one is 200.
-        g.MapPost("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, MemberWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/{unitId:guid}/members", async (Guid organizationId, Guid unitId, MemberWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
@@ -83,7 +83,7 @@ public static class UnitsEndpoints
                 return ProblemResults.From(Error.Validation("unit.member_invalid", "A userId and a role are required."));
             }
 
-            var result = await bus.SendAsync(new AddUnitMemberCommand(unitId, userId, body.Role), ct);
+            var result = await bus.SendAsync(new AddUnitMemberCommand(unitId, userId, body.Role, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);
@@ -116,14 +116,14 @@ public static class UnitsEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);
         });
 
-        g.MapPost("/{unitId:guid}/invitations", async (Guid organizationId, Guid unitId, UnitInvitationRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/{unitId:guid}/invitations", async (Guid organizationId, Guid unitId, UnitInvitationRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
                 return NotFound();
             }
 
-            var result = await bus.SendAsync(new InviteToUnitCommand(unitId, body?.Email, body?.Role), ct);
+            var result = await bus.SendAsync(new InviteToUnitCommand(unitId, body?.Email, body?.Role, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/units/{unitId}/invitations/{result.Value.Id}", result.Value);
         });
 
@@ -162,14 +162,14 @@ public static class UnitsEndpoints
     {
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/groups");
 
-        g.MapPost("/", async (Guid organizationId, GroupWriteRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/", async (Guid organizationId, GroupWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
                 return NotFound();
             }
 
-            var result = await bus.SendAsync(new CreateGroupCommand(body?.UnitId, body?.ParentId, body?.Name), ct);
+            var result = await bus.SendAsync(new CreateGroupCommand(body?.UnitId, body?.ParentId, body?.Name, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/groups/{result.Value.Id}", result.Value);
         });
 
@@ -292,7 +292,7 @@ public static class UnitsEndpoints
         g.MapGet("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, int? limit, string? cursor, IOrganizationContextAccessor ctx, GroupQueries queries, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListMembersAsync(groupId, limit, cursor, ct)));
 
-        g.MapPost("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, GroupMemberRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/{groupId:guid}/members", async (Guid organizationId, Guid groupId, GroupMemberRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
@@ -304,7 +304,7 @@ public static class UnitsEndpoints
                 return ProblemResults.From(Error.Validation("group.member_invalid", "A userId is required."));
             }
 
-            var result = await bus.SendAsync(new AddGroupMemberCommand(groupId, userId), ct);
+            var result = await bus.SendAsync(new AddGroupMemberCommand(groupId, userId, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : result.Value.Created ? Results.Created($"/admin/v1/organizations/{organizationId}/groups/{groupId}/members?userId={userId}", result.Value) : Results.Ok(result.Value);

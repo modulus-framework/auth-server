@@ -116,14 +116,14 @@ public static class SessionEndpoints
         }
 
         // FR-SES-009: shown once. The Location is the person's device list, as no code is a resource of its own.
-        g.MapPost("/device-enrollment-codes", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        g.MapPost("/device-enrollment-codes", async (Guid organizationId, Guid userId, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
             if (NotOwn(ctx, organizationId))
             {
                 return NoOrganization();
             }
 
-            var result = await bus.SendAsync(new IssueEnrollmentCodeCommand(userId), ct);
+            var result = await bus.SendAsync(new IssueEnrollmentCodeCommand(userId, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : Results.Created($"/admin/v1/organizations/{organizationId}/users/{userId}/devices", result.Value);
