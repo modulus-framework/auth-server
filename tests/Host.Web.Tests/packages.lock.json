@@ -524,6 +524,8 @@
           "Synvro.Modules.Consent.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Api": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Api": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Api": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Notifications.Api": "[1.0.0, )",
@@ -557,6 +559,7 @@
           "Synvro.Modules.Authorization.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Consent.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.MfaTotp.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.Notifications.Infrastructure": "[1.0.0, )",
           "Synvro.Modules.OidcFederation.Infrastructure": "[1.0.0, )",
@@ -807,6 +810,42 @@
           "Synvro.Modules.KeyLifecycle.Application": "[1.0.0, )",
           "Synvro.Modules.KeyLifecycle.Contracts": "[1.0.0, )",
           "Synvro.Modules.OrganizationTenancy.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.managementapi.api": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.Modules.ManagementApi.Application": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Contracts": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.managementapi.application": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Contracts": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.managementapi.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.managementapi.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "synvro.modules.managementapi.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Synvro.BuildingBlocks.Application": "[1.0.0, )",
+          "Synvro.BuildingBlocks.Infrastructure": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Application": "[1.0.0, )",
+          "Synvro.Modules.ManagementApi.Contracts": "[1.0.0, )"
         }
       },
       "synvro.modules.mfatotp.api": {

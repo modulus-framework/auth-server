@@ -3,12 +3,12 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.ManagementApi.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
-- [ ] T002 Add schema `platform` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
-- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+- [x] T001 Create module projects `Synvro.Modules.ManagementApi.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 Add schema `api` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [~] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
-- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
+- [x] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
 - [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
@@ -41,3 +41,5 @@
 **Slice (2026-11-28): per-principal limit of the admin API (FR-API-004, AS-API-05).** After the bearer token is accepted, `UseAdminBearer` allows one principal (user or client application) 600 requests a minute in an organization, whatever its address; then 429 `rate_limit.exceeded` with `Retry-After` and `synvro_rate_limit_refused_total{limit="admin",organization}`. Requests through the Console's BFF count as the signed-in user. **Open:** per-organization quota, usage counters other than refusals (alert on refusals added 2026-11-29); requests refused with 401 are not limited here.
 
 **Slice (2026-12-21): per-organization quota of the admin API (FR-API-004, AS-API-10).** 3,000 requests a minute for the organization, all principals together, counted after the principal's own 600 (a request refused there is not counted against the organization); `RequestLimits.AdminOrganizationAsync`, called by `UseAdminBearer`; the number is `ProtocolOptions.AdminOrganizationPerMinute`, read from `Protocol:AdminRequestsPerOrganizationPerMinute` (1 to 1,000,000, anything else stops the web host); metric `synvro.rate_limit.refused.total` with `limit="admin_organization"`. Owner accepted the architect's recommendation (spec 016 section 9). Tests: two scenario tests and one options test in `AuthorizationCodeTests.RequestLimits.cs` (the test host sets 700), 4 start-up cases in `HostStartupKeyTests`; swapping the order of the two checks fails the second scenario. **Open:** usage counters other than refusals; the 3,000 is not measured under load (NFR-PERF); requests refused with 401 are not limited here.
+
+**Slice (2026-12-27): foundations of webhooks (T001 to T004, AS-API-06).** Module projects `Synvro.Modules.ManagementApi.*`, registered in the three hosts (the Api project has no endpoint yet). Migration `api/0001`: `api.webhooks` and `api.webhook_deliveries` with forced RLS, a delivery bound to a webhook of its own organization, erasure step `webhooks`. The schema is `api`, as the spec and data model say, not the `platform` of T002's wording. No `api.idempotency_keys`: idempotency is already `core.idempotency_keys` (module 000); `api.report_jobs` comes with the reports. `WebhookSignature` signs and verifies (AS-API-06); **nothing delivers a webhook yet**. T003: event type names only, the commands and DTOs come with the endpoints. T005 open. The management endpoints wait for the event catalogue (spec 9).

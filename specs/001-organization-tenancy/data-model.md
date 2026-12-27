@@ -166,6 +166,7 @@ Steps `keys` and `rbac-defaults` complete when 006 and 013 publish `organization
 | `audit.audit_events`, `chain_heads`, `anchors` | The organization's hash chain: actor and target ids, role names, outcomes. The trigger copies no other free data except the reason of a platform-scope entry | **No**, by design | Keep |
 | `audit.event_addresses` | **Client addresses** | Retention role; after 90 days anyway | Keep its own 90 day rule |
 | `platform.*` | Platform administrators. The Platform Organization cannot be deleted (AS-RLM-17) | n/a | Not touched |
+| `api.webhooks`, `webhook_deliveries` (added 2026-12-27) | Webhook addresses, secret references, delivery history | Yes, by the erasure step `webhooks` | Erase. The signing secrets in OpenBao are not written yet; the management API must add their destruction with them |
 | OpenBao Transit `<organization>-<kid>` | Signing and wrapping keys | **No service** | Destroy (by the operator) |
 | OpenBao KV `organizations/<id>/account-portal-client`, `…/console-client` | Client secrets, written by the web host | **No service** | Destroy (by the operator) |
 | OpenBao KV `synvro/organizations/<id>/smtp` | SMTP password, put there by the operator | **No service** | Destroy (by the operator) |

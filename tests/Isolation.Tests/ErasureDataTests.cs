@@ -21,6 +21,7 @@ public partial class ErasureDataTests(PostgresFixture pg)
     private static readonly IOrganizationErasureStep[] Steps =
     [
         UsersErasure.Step, MfaErasure.Step, SessionsErasure.Step, Synvro.Modules.Consent.Infrastructure.ConsentErasure.Step, BffErasure.Step, ApplicationsErasure.Step, Synvro.Modules.UnitsGroups.Infrastructure.UnitsErasure.Step, Synvro.Modules.OidcFederation.Infrastructure.FederationErasure.Step,
+        Synvro.Modules.ManagementApi.Infrastructure.ManagementApiErasure.Step,
         ProtocolErasure.Step, AuthorizationErasure.Step, NotificationsErasure.Step, Synvro.Modules.Audit.Infrastructure.AuditErasure.Step, CoreErasure.Step,
     ];
 

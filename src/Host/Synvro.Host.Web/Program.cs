@@ -89,6 +89,7 @@ builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
 builder.Services.AddSessionsModule();
 builder.Services.AddUnitsGroupsModule();
 builder.Services.AddConsentModule();
+Synvro.Modules.ManagementApi.Infrastructure.ManagementApiExtensions.AddManagementApiModule(builder.Services);
 // The audit store and its integrity check. The Worker writes the daily anchors into Audit:Anchors:Directory; this host reads them to compare.
 builder.Services.AddAuditModule(new AuditAnchorOptions(builder.Configuration[AuditAnchorOptions.Setting]));
 // Queued notifications: payloads are sealed (Notifications:PayloadKey) and recipients fingerprinted (Notifications:RecipientSalt); missing or malformed secrets stop startup (fail closed).

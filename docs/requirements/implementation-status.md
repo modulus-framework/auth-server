@@ -4,7 +4,9 @@
 
 ## Start here
 
-**Next step (2026-12-27, after the evaluate API):** the management API, spec 016 (`specs/016-management-api/tasks.md`: 2 of 24 tasks done). Start with T001 (module projects `Synvro.Modules.ManagementApi.*`, registered in the host) and T002 (`platform` schema skeleton, grants, RLS template), then the isolation test T004 before any endpoint. After 016 comes 002 (platform bootstrap) and reporting (020). Owner confirmations outstanding: spec 013 section 9 (evaluate, application permissions, policy lifecycle).
+**2026-12-27, spec 016 foundations (Windows, Docker Desktop).** The module exists: schema `api` for webhooks and deliveries (migration `api/0001`, RLS, erasure step `webhooks`) and the delivery signature (AS-API-06). Nothing delivers a webhook and there is no endpoint. **For the owner:** which events a webhook may subscribe to (spec 016 section 9); the management API waits for it. Upgrading needs the migrator, and the web and worker images together (new erasure step). **Verified:** build 0 warnings; ManagementApi 6, Architecture 41, BuildingBlocks 60, Host.Web 462; 126 isolation tests (the new tables, erasure, database login limits, migration line ends); licence gate and `check-all`. The whole isolation project was started and stopped before any result because the machine ran out of memory: **run it in batches.** **Not run:** the other test projects except those named, the Compose checks (`compose-erasure-check.py` now expects 17 steps and has not been run), an image build, CI.
+
+**Next step:** in spec 016, the webhook management API (FR-API-005), once the owner has answered the event catalogue question; T005 comes with it. After 016 comes 002 (platform bootstrap) and reporting (020). Owner confirmations outstanding: spec 013 section 9 (evaluate, application permissions, policy lifecycle).
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 

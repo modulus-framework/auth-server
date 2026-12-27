@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Synvro.Modules.ManagementApi.Application\Synvro.Modules.ManagementApi.Application.csproj" />
+    <ProjectReference Include="..\Synvro.Modules.ManagementApi.Contracts\Synvro.Modules.ManagementApi.Contracts.csproj" />
+  </ItemGroup>
+</Project>

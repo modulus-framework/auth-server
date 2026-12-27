@@ -79,6 +79,13 @@
     <Project Path="src/Modules/Consent/Synvro.Modules.Consent.Contracts/Synvro.Modules.Consent.Contracts.csproj" />
     <Project Path="src/Modules/Consent/Synvro.Modules.Consent.Infrastructure/Synvro.Modules.Consent.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/ManagementApi/">
+    <Project Path="src/Modules/ManagementApi/Synvro.Modules.ManagementApi.Api/Synvro.Modules.ManagementApi.Api.csproj" />
+    <Project Path="src/Modules/ManagementApi/Synvro.Modules.ManagementApi.Application/Synvro.Modules.ManagementApi.Application.csproj" />
+    <Project Path="src/Modules/ManagementApi/Synvro.Modules.ManagementApi.Contracts/Synvro.Modules.ManagementApi.Contracts.csproj" />
+    <Project Path="src/Modules/ManagementApi/Synvro.Modules.ManagementApi.Domain/Synvro.Modules.ManagementApi.Domain.csproj" />
+    <Project Path="src/Modules/ManagementApi/Synvro.Modules.ManagementApi.Infrastructure/Synvro.Modules.ManagementApi.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/MfaTotp/">
     <Project Path="src/Modules/MfaTotp/Synvro.Modules.MfaTotp.Application/Synvro.Modules.MfaTotp.Application.csproj" />
     <Project Path="src/Modules/MfaTotp/Synvro.Modules.MfaTotp.Contracts/Synvro.Modules.MfaTotp.Contracts.csproj" />
@@ -121,6 +128,7 @@
     <Project Path="tests/Sessions.Tests/Sessions.Tests.csproj" />
     <Project Path="tests/OidcFederation.Tests/OidcFederation.Tests.csproj" />
     <Project Path="tests/UnitsGroups.Tests/UnitsGroups.Tests.csproj" />
+    <Project Path="tests/ManagementApi.Tests/ManagementApi.Tests.csproj" />
     <Project Path="tests/MfaTotp.Tests/MfaTotp.Tests.csproj" />
     <Project Path="tests/AuthFlows.Tests/AuthFlows.Tests.csproj" />
     <Project Path="tests/BuildingBlocks.UnitTests/BuildingBlocks.UnitTests.csproj" />
