@@ -96,6 +96,8 @@ builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddSmtpChannel(builder.Configuration);
 builder.Services.AddNotificationDelivery();
 Synvro.Modules.ManagementApi.Infrastructure.ManagementApiExtensions.AddWebhookDelivery(builder.Services);
+// Removes report files past their day (FR-API-007); the reports are built in the web host, which dispatches the outbox.
+Synvro.Modules.ManagementApi.Infrastructure.ManagementApiExtensions.AddReportExpiry(builder.Services, retentionConnection);
 // Ends owner recoveries that ran out of time or whose organization left Active (FR-RLM-009).
 builder.Services.AddOwnerRecoveryExpiryJob();
 // Reports platform administrators added or changed lately, also past the application (FR-FND-009).

@@ -10,6 +10,9 @@ using Synvro.Modules.ManagementApi.Application;
 
 namespace Synvro.Modules.ManagementApi.Api;
 
+/// <summary>The body of a report request.</summary>
+public sealed record ReportBody(string? Type, string? Format, IReadOnlyDictionary<string, string>? Filters);
+
 /// <summary>The body of a webhook create or update.</summary>
 public sealed record WebhookBody(string? Url, IReadOnlyList<string>? Events, bool? Enabled);
 
@@ -22,6 +25,7 @@ public static class ManagementApiEndpoints
     public static IEndpointRouteBuilder MapManagementApi(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        app.MapReports();
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/webhooks");
 
         g.MapPost("/", async (Guid organizationId, WebhookBody? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
@@ -99,6 +103,63 @@ public static class ManagementApiEndpoints
             NotOwn(ctx, organizationId) ? NotFound() : Answer(await bus.SendAsync(new ReplayWebhookDeliveryCommand(webhookId, deliveryId), ct)));
 
         return app;
+    }
+
+    /// <summary>FR-API-007: report jobs. The download gives the file once.</summary>
+    private static void MapReports(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/reports");
+
+        g.MapPost("/", async (Guid organizationId, ReportBody? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            if (body is null)
+            {
+                return BodyRequired();
+            }
+
+            var key = http.Headers["Idempotency-Key"].ToString();
+            var result = await bus.SendAsync(new RequestReportCommand(body.Type, body.Format, body.Filters, key.Length == 0 ? null : key), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Accepted($"/admin/v1/organizations/{organizationId}/reports/{result.Value.Id}", result.Value);
+        });
+
+        g.MapGet("/{reportId:guid}", async (Guid organizationId, Guid reportId, HttpResponse response, IOrganizationContextAccessor ctx, ReportQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await queries.GetAsync(reportId, ct);
+            if (result.IsFailure)
+            {
+                return ProblemResults.From(result.Error);
+            }
+
+            response.Headers.ETag = $"\"{result.Value.Status}\"";
+            return Results.Ok(result.Value);
+        });
+
+        g.MapGet("/{reportId:guid}/content", async (Guid organizationId, Guid reportId, HttpResponse response, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new DownloadReportCommand(reportId), ct);
+            if (result.IsFailure)
+            {
+                return ProblemResults.From(result.Error);
+            }
+
+            response.Headers.CacheControl = "no-store";
+            return Results.File(result.Value.Content, result.Value.ContentType, result.Value.Name);
+        });
     }
 
     private static IResult Answer(Result<WebhookDeliveryDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : Results.Ok(result.Value);

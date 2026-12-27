@@ -254,6 +254,37 @@ public sealed partial class RouteAuthorizationSweepTests(PostgresFixture pg, ITe
         Assert.Single(scope.ServiceProvider.GetServices<IIntegrationEventConsumer>(), c => c.EventType == AuditEventTypes.ExportRequested);
     }
 
+    // The real role check inside the command's transaction, the real dispatcher and the real builder.
+    [Fact]
+    [Trait("FR", "FR-API-007")]
+    [Trait("AS", "AS-API-09")]
+    public async Task A_report_is_requested_built_and_downloaded_once_through_the_web_host()
+    {
+        using var host = Host();
+        var token = await MachineTokenAsync(host.Factory, "organization-owner");
+        using var client = host.Factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var reports = $"http://{_slugA}.auth.localhost/admin/v1/organizations/{_orgA}/reports";
+
+        using var requested = await client.PostAsync(reports, new StringContent("""{"type":"application-list","format":"json"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.Accepted, requested.StatusCode);
+        var id = JsonDocument.Parse(await requested.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetGuid();
+
+        var status = "Queued";
+        for (var i = 0; i < 100 && status == "Queued"; i++)
+        {
+            await Task.Delay(200);
+            status = JsonDocument.Parse(await client.GetStringAsync($"{reports}/{id}")).RootElement.GetProperty("status").GetString()!;
+        }
+
+        Assert.Equal("Completed", status);
+        using var file = await client.GetAsync($"{reports}/{id}/content");
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Contains("\"name\":\"Sweep\"", await file.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        using var again = await client.GetAsync($"{reports}/{id}/content");
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-004")]
     public async Task No_admin_or_account_route_serves_a_caller_without_a_token()

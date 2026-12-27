@@ -75,7 +75,7 @@ Generic asynchronous report jobs (FR-API-007, FR-RPT-002).
 | `requested_by` | uuid | NOT NULL | ID |
 | `requested_at` | timestamptz | NOT NULL | OPS |
 | `completed_at` | timestamptz | NULL | OPS |
-| `result_ref` | text | NULL (single download, then removed) | OPS |
+| `content` | bytea | NULL; the file, removed at download or after 24 h (as module 015's exports; there is no object store) | PII |
 | `downloaded_at` | timestamptz | NULL | OPS |
 
 **Indexes and constraints:** `(organization_id, requested_at DESC)`.

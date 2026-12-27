@@ -63,6 +63,7 @@ public static class ApplicationsExtensions
     /// <summary>Registers module 008 (requires <c>AddSynvroPersistence</c> and <c>AddSynvroCommands</c>). Replaces the deny-all client directory of module 007.</summary>
     public static IServiceCollection AddApplicationsModule(this IServiceCollection services, ClientSecretPepperOptions pepper)
     {
+        services.AddSingleton<Synvro.BuildingBlocks.Application.Reports.IReportGenerator, ApplicationListReport>();
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(pepper);
         services.AddSingleton(ApplicationsMigrations.Source);

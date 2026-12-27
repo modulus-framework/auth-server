@@ -54,6 +54,7 @@ Last updated **2026-12-26**.
 | [x] | **Passed 2026-12-25 (suite `release-v5.3.6`):** Basic OP 36 modules, 1,741 conditions, 0 failed, 8 warnings; `address`, `phone` and unsigned request objects skipped (not offered); 5 captures for review read by the agent; Config OP 34 of 34. The two test applications had PKCE off and `RS256`. Not a certification run; not in CI |
 | [~] | **Done 2026-12-24 against Keycloak** (`compose-federation-check.py`, development stack): registration over TLS with the stack's OpenBao, redirect and return, linking, two-step, unlinking by an administrator, key rotation, provider stopped. **Left:** a public provider (Google, Entra ID) on a real installation |
 | [ ] | An audit export requested, built by the web host and downloaded on the running stack (AS-AUD-05; no export was ever built there before 2026-12-27) | a Compose check |
+| [ ] | A report requested, built and downloaded on the running stack, and the Worker starting with its expiry job (AS-API-09) | a Compose check |
 | [ ] | A security event mail on the running stack: 20 failed sign-ins or a key revocation, then the `security-admin` receives it (AS-AUD-07) | a Compose check |
 
 - [x] 2026-12-27: webhook delivery through the Compose stack: registration against OpenBao with the changed policies, the Worker reading the secret, a TLS receiver verifying the signature, a private address refused (spec 016). **Run 2026-12-27, passed** (`compose-webhook-check.py`, Docker Desktop).

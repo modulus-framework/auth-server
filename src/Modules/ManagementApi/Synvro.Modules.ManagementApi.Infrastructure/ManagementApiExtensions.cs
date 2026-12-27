@@ -4,12 +4,39 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Application.Secrets;
 using Synvro.Modules.ManagementApi.Application;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.BuildingBlocks.Application.Reports;
 using Synvro.Modules.ManagementApi.Domain;
 
 namespace Synvro.Modules.ManagementApi.Infrastructure;
 
 public static class ManagementApiExtensions
 {
+    /// <summary>
+    /// Report jobs (FR-API-007): store, commands and the builder, which is an outbox consumer and so belongs to the host that dispatches the outbox. The reports themselves are the
+    /// <c>IReportGenerator</c>s that the modules owning the data register.
+    /// </summary>
+    public static IServiceCollection AddReports(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IReportStore, PostgresReportStore>();
+        services.AddScoped<ReportQueries>();
+        services.AddScoped<ICommandHandler<RequestReportCommand, ReportDto>, RequestReportHandler>();
+        services.AddScoped<ICommandHandler<DownloadReportCommand, ReportFile>, DownloadReportHandler>();
+        services.AddScoped<IIntegrationEventConsumer>(sp => new ReportBuilder(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetServices<IReportGenerator>(), TimeProvider.System));
+        return services;
+    }
+
+    /// <summary>The Worker's hourly removal of report files past their period. <paramref name="retentionConnectionString"/> signs in as <c>synvro_retention</c> and is used by this alone.</summary>
+    public static IServiceCollection AddReportExpiry(this IServiceCollection services, string retentionConnectionString)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(retentionConnectionString);
+        services.AddKeyedSingleton("api.reports", (_, _) => Npgsql.NpgsqlDataSource.Create(retentionConnectionString));
+        services.AddSingleton(sp => new ReportExpiry(sp.GetRequiredKeyedService<Npgsql.NpgsqlDataSource>("api.reports")));
+        services.AddHostedService<ReportExpiryService>();
+        return services;
+    }
+
     /// <summary>The Worker's part: the sender of queued deliveries.</summary>
     public static IServiceCollection AddWebhookDelivery(this IServiceCollection services)
     {
@@ -38,6 +65,7 @@ public static class ManagementApiExtensions
         services.AddScoped<IWebhookDeliveryStore, PostgresWebhookDeliveryStore>();
         services.AddScoped<ICommandHandler<TestWebhookCommand, WebhookDeliveryDto>, TestWebhookHandler>();
         services.AddScoped<ICommandHandler<ReplayWebhookDeliveryCommand, WebhookDeliveryDto>, ReplayWebhookDeliveryHandler>();
+        services.AddReports();
         services.AddSingleton<PostgresWebhookSendStore>();
         foreach (var type in WebhookRules.Events)
         {

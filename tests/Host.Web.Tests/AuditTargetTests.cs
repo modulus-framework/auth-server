@@ -154,6 +154,9 @@ public sealed class AuditTargetTests
 
         yield return Of(new PutFeatureFlagsCommand([]), new FeatureFlagPage([], null), null, null); // one set for the whole installation
 
+        yield return Of(new RequestReportCommand("user-list", "csv", null, null), new ReportDto(Id, "user-list", "csv", "Queued", null, default), "report", Id);
+        yield return Of(new DownloadReportCommand(Id), new ReportFile(Id, [], "text/csv", "r.csv"), "report", Id);
+
         // Platform administrators: the target is the person whose access changes, as platform.setup.owner_roles records it.
         yield return Of(new InvitePlatformAdminCommand("a@example.com", "platform-admin", null), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
         yield return Of(new ResendPlatformAdminInvitationCommand(Other), new PlatformAdminDto(Other, Id, "platform-admin", "Invited"), "user", Id, ["platform-admin"]);
@@ -246,7 +249,7 @@ public sealed class AuditTargetTests
     [
         "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "PutFeatureFlagsCommand", "InvitePlatformAdminCommand",
         "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "CreateApplicationPermissionCommand", "VerifyAuditChainCommand platform",
-        "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand", "CreateWebhookCommand",
+        "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand", "CreateWebhookCommand", "RequestReportCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];
 

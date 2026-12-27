@@ -60,6 +60,7 @@ public partial class ErasureDataTests
         $"INSERT INTO federation.external_accounts (id, organization_id, user_id, idp_id, subject) SELECT gen_random_uuid(), @o, {User}, id, 'sub' FROM federation.identity_providers WHERE organization_id = @o",
         "INSERT INTO api.webhooks (id, organization_id, url, subscribed_events, secret_ref) VALUES (gen_random_uuid(), @o, 'https://hooks.example.test/in', ARRAY['user.created'], 'ref')",
         "INSERT INTO api.webhook_deliveries (id, organization_id, webhook_id, event_id, status) SELECT gen_random_uuid(), @o, id, gen_random_uuid(), 'Queued' FROM api.webhooks WHERE organization_id = @o",
+        "INSERT INTO api.report_jobs (id, organization_id, report_type, format, status, requested_by, requested_at, expires_at) VALUES (gen_random_uuid(), @o, 'user-list', 'csv', 'Queued', gen_random_uuid(), now(), now())",
         "INSERT INTO federation.sign_in_states (id, organization_id, kind, key_hash, expires_at) VALUES (gen_random_uuid(), @o, 'redirect', sha256('x'), now())",
         "INSERT INTO units.units (id, organization_id, parent_id, name, status, depth, path) VALUES (gen_random_uuid(), @o, NULL, 'Sales', 'Active', 1, '/x/')",
         "INSERT INTO units.unit_members (unit_id, organization_id, user_id, role) VALUES (gen_random_uuid(), @o, gen_random_uuid(), 'member')",

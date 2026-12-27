@@ -9,5 +9,6 @@ public static class ManagementApiErasure
     [
         new("api.webhook_deliveries", ["id"]),
         new("api.webhooks", ["id"]),
+        new("api.report_jobs", ["id"]),
     ]);
 }
