@@ -245,6 +245,64 @@ public class OpenApiDiffTests
     }
 }
 
+// The shapes of a document generated from the code (FR-API-001): a nullable value is a list of types, or a oneOf of null and a reference.
+public class GeneratedDocumentDiffTests
+{
+    private static string Document(string nickname, string owner, string person = "name: { type: string }, mail: { type: string }") => $$"""
+        openapi: 3.1.1
+        paths:
+          /things:
+            get:
+              responses:
+                "200":
+                  content:
+                    application/json:
+                      schema:
+                        type: object
+                        properties:
+                          nickname: {{nickname}}
+                          owner: {{owner}}
+        components:
+          schemas:
+            Person: { type: object, properties: { {{person}} } }
+        """;
+
+    private const string Text = "{ type: ['null', string] }";
+    private const string Ref = "{ oneOf: [ { type: 'null' }, { $ref: '#/components/schemas/Person' } ] }";
+
+    [Fact]
+    [Trait("FR", "FR-API-001")]
+    [Trait("AS", "AS-API-01")]
+    public void A_change_of_type_is_seen_when_the_type_is_a_list()
+    {
+        var found = OpenApiDiff.FindBreakingChanges(Document(Text, Ref), Document("{ type: ['null', integer] }", Ref));
+
+        Assert.Contains("nickname", Assert.Single(found), StringComparison.Ordinal);
+        Assert.Empty(OpenApiDiff.FindBreakingChanges(Document(Text, Ref), Document("{ type: [string, 'null'] }", Ref)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-001")]
+    [Trait("AS", "AS-API-01")]
+    public void A_field_removed_behind_a_nullable_reference_is_breaking()
+    {
+        var found = OpenApiDiff.FindBreakingChanges(Document(Text, Ref), Document(Text, Ref, person: "name: { type: string }"));
+
+        Assert.Contains("owner: property 'mail' was removed", Assert.Single(found), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-API-001")]
+    [Trait("AS", "AS-API-01")]
+    public void A_response_value_that_may_now_be_null_is_breaking()
+    {
+        var sure = "{ $ref: '#/components/schemas/Person' }";
+
+        Assert.Contains("owner", Assert.Single(OpenApiDiff.FindBreakingChanges(Document(Text, sure), Document(Text, Ref))), StringComparison.Ordinal);
+        Assert.Empty(OpenApiDiff.FindBreakingChanges(Document(Text, Ref), Document(Text, Ref)));
+    }
+}
+
 public class NpmLicenseGateTests
 {
     private const string Lockfile = """

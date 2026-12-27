@@ -166,11 +166,19 @@ public static class OpenApiDiff
 
     private static void CompareType(string where, Dictionary<string, object?> oldS, Dictionary<string, object?> newS, List<string> issues)
     {
-        if (oldS.TryGetValue("type", out var oldType) && newS.TryGetValue("type", out var newType) && !Equals(oldType?.ToString(), newType?.ToString()))
+        if (TypeOf(oldS) is { } oldType && TypeOf(newS) is { } newType && oldType != newType)
         {
             issues.Add($"{where}: type changed from {oldType} to {newType}.");
         }
     }
+
+    // OpenAPI 3.1 writes a value that may be null as a list of types; the order says nothing.
+    private static string? TypeOf(Dictionary<string, object?> schema) => schema.GetValueOrDefault("type") switch
+    {
+        null => null,
+        List<object?> list => string.Join('|', list.Select(t => t?.ToString()).Order(StringComparer.Ordinal)),
+        var one => one.ToString(),
+    };
 
     /// <summary>The parameters of a path item and its operation, references followed into the same or another file. A reference that cannot be followed is itself reported.</summary>
     private static Dictionary<(string Name, string In), bool> Parameters(string label, IReadOnlyList<Dictionary<string, object?>> holders, Dictionary<string, object?> doc, Func<string, string?>? files, List<string> issues)
@@ -224,7 +232,32 @@ public static class OpenApiDiff
         return first is not null && first.TryGetValue("schema", out var s) ? s as Dictionary<string, object?> : null;
     }
 
+    // "null or this schema" is read as that schema with null among its types, so that what is behind it is compared and becoming nullable is a change.
     private static Dictionary<string, object?> Resolve(Dictionary<string, object?> schema, Dictionary<string, object?> doc)
+    {
+        foreach (var keyword in new[] { "oneOf", "anyOf" })
+        {
+            if (schema.GetValueOrDefault(keyword) is not List<object?> { Count: 2 } choices)
+            {
+                continue;
+            }
+
+            var others = choices.OfType<Dictionary<string, object?>>().Where(c => c.GetValueOrDefault("type")?.ToString() != "null").ToList();
+            if (others.Count != 1)
+            {
+                continue;
+            }
+
+            var inner = new Dictionary<string, object?>(Follow(others[0], doc));
+            var types = inner.GetValueOrDefault("type") as List<object?> ?? [inner.GetValueOrDefault("type") ?? "object"];
+            inner["type"] = types.Contains("null") ? types : [.. types, "null"];
+            return inner;
+        }
+
+        return Follow(schema, doc);
+    }
+
+    private static Dictionary<string, object?> Follow(Dictionary<string, object?> schema, Dictionary<string, object?> doc)
     {
         var current = schema;
         for (var hops = 0; hops < 8 && current.TryGetValue("$ref", out var refObj) && refObj is string reference && reference.StartsWith("#/", StringComparison.Ordinal); hops++)
