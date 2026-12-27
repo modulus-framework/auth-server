@@ -72,6 +72,19 @@ public sealed class PostgresPolicyStore(IDbSession session) : IPolicyStore
         return (int)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
+    public async Task<IReadOnlyList<PublishedPolicy>> PublishedAsync(CancellationToken cancellationToken)
+    {
+        await using var command = Command("SELECT p.key, pv.version, pv.definition_jsonb::text FROM authz.policies p JOIN authz.policy_versions pv ON pv.policy_id = p.id WHERE pv.state = 'Published' ORDER BY p.key COLLATE \"C\"");
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<PublishedPolicy>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new PublishedPolicy(reader.GetString(0), reader.GetInt32(1), reader.GetString(2)));
+        }
+
+        return rows;
+    }
+
     public async Task<PolicyVersionDto?> VersionAsync(Guid policy, int version, CancellationToken cancellationToken)
     {
         await using var command = Command("SELECT version, state, definition_jsonb::text, hash, created_at FROM authz.policy_versions WHERE policy_id = @policy AND version = @version");

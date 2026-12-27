@@ -33,9 +33,12 @@ public static class AuthorizationEndpoints
         // The caller's own access in the organization of the request (host); no organization id in the route.
         app.MapGet("/admin/v1/me/capabilities", async (CapabilityQueries queries, CancellationToken ct) => WithContentEtag(await queries.GetAsync(ct)));
 
+        DecisionEndpoints.MapEvaluate(app);
+
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}");
         PolicyEndpoints.Map(g);
         ApplicationPermissionEndpoints.Map(g);
+        DecisionEndpoints.MapLog(g);
 
         g.MapGet("/roles", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, RoleQueries queries, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct)));

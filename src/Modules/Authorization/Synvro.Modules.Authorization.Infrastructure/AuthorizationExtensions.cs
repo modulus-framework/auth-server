@@ -55,6 +55,9 @@ public static class AuthorizationExtensions
         services.AddScoped<IApplicationPermissionStore, PostgresApplicationPermissionStore>();
         services.AddSingleton<IRegisteredPermissionReader, PostgresRegisteredPermissionReader>();
         services.AddScoped<ApplicationPermissionQueries>();
+        services.AddScoped<Synvro.Modules.Authorization.Application.Decisions.IDecisionStore, PostgresDecisionStore>();
+        services.AddScoped<Synvro.Modules.Authorization.Application.Decisions.DecisionQueries>();
+        services.AddScoped<ICommandHandler<Synvro.Modules.Authorization.Application.Decisions.EvaluateDecisionCommand, Synvro.Modules.Authorization.Application.Decisions.EvaluationDto>, Synvro.Modules.Authorization.Application.Decisions.EvaluateDecisionHandler>();
         services.AddScoped<ICommandHandler<CreateApplicationPermissionCommand, ApplicationPermissionDto>, CreateApplicationPermissionHandler>();
         services.AddScoped<ICommandHandler<DeleteApplicationPermissionCommand, ApplicationPermissionDto>, DeleteApplicationPermissionHandler>();
         services.AddScoped<ICommandHandler<CreatePolicyCommand, PolicyDto>, PolicyHandlers>();

@@ -32,6 +32,9 @@ public static class PolicyStates
 }
 
 /// <summary>Policies of the current organization (RLS), inside the running unit of work.</summary>
+/// <summary>A published version: the policy key, its version number and its definition as stored.</summary>
+public sealed record PublishedPolicy(string Key, int Version, string Definition);
+
 public interface IPolicyStore
 {
     /// <summary>False when the key is taken.</summary>
@@ -52,6 +55,9 @@ public interface IPolicyStore
     Task<int> AddVersionAsync(Guid organization, Guid policy, string state, string definition, string hash, Guid createdBy, DateTimeOffset at, CancellationToken cancellationToken);
 
     Task<PolicyVersionDto?> VersionAsync(Guid policy, int version, CancellationToken cancellationToken);
+
+    /// <summary>The published version of every policy, for the evaluate API (FR-AZ-004).</summary>
+    Task<IReadOnlyList<PublishedPolicy>> PublishedAsync(CancellationToken cancellationToken);
 
     Task SetStateAsync(Guid policy, int version, string state, CancellationToken cancellationToken);
 
@@ -365,8 +371,26 @@ internal sealed record PolicyFixture(string? Name, string Expected, PolicyReques
 {
     public static PolicyFixture? Read(JsonElement fixture, Guid organization)
     {
-        if (fixture.ValueKind != JsonValueKind.Object || Text(fixture, "action") is not { } action || Text(fixture, "expect") is not ("allow" or "deny" or "notApplicable")
-            || !fixture.TryGetProperty("resource", out var resource) || resource.ValueKind != JsonValueKind.Object || Text(resource, "type") is not { } type)
+        if (fixture.ValueKind != JsonValueKind.Object || PolicyRequestReader.Text(fixture, "expect") is not ("allow" or "deny" or "notApplicable") || PolicyRequestReader.Read(fixture, organization) is not { } request)
+        {
+            return null;
+        }
+
+        return new PolicyFixture(PolicyRequestReader.Text(fixture, "name"), PolicyRequestReader.Text(fixture, "expect")!, request);
+    }
+}
+
+/// <summary>
+/// Reads a request about one action on one resource: the body of an <c>evaluate</c> call and a policy fixture (FR-AZ-003). The attributes are flattened as the engine names them:
+/// <c>subject.*</c> and <c>context.*</c> from the objects of those names, <c>resource.*</c> from <c>resource.attributes</c>.
+/// </summary>
+internal static class PolicyRequestReader
+{
+    /// <summary>The request, or null when <c>action</c> is missing or empty or <c>resource.type</c> is missing.</summary>
+    public static PolicyRequest? Read(JsonElement body, Guid organization)
+    {
+        if (body.ValueKind != JsonValueKind.Object || Text(body, "action") is not { Length: > 0 } action
+            || !body.TryGetProperty("resource", out var resource) || resource.ValueKind != JsonValueKind.Object || Text(resource, "type") is not { Length: > 0 } type)
         {
             return null;
         }
@@ -385,7 +409,7 @@ internal sealed record PolicyFixture(string? Name, string Expected, PolicyReques
 
         foreach (var space in (string[])["subject", "context"])
         {
-            if (fixture.TryGetProperty(space, out var values))
+            if (body.TryGetProperty(space, out var values))
             {
                 Add(values, space + ".");
             }
@@ -398,10 +422,10 @@ internal sealed record PolicyFixture(string? Name, string Expected, PolicyReques
 
         Add(resource, "resource.");
         attributes.Remove("resource.attributes");
-        return new PolicyFixture(Text(fixture, "name"), Text(fixture, "expect")!, new PolicyRequest(organization, action, type, attributes));
+        return new PolicyRequest(organization, action, type, attributes);
     }
 
-    private static string? Text(JsonElement element, string name) =>
+    public static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
 

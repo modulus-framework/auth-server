@@ -9,6 +9,7 @@ public static class AuthorizationErasure
     [
         new("authz.policy_versions", ["policy_id"]),
         new("authz.application_permissions", ["key"]),
+        new("authz.decisions", ["id"]),
         new("authz.policies", ["id"]),
         new("authz.role_assignments", ["id"]),
         new("authz.role_permissions", ["role_id"]),
