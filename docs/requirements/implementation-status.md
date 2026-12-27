@@ -1,10 +1,10 @@
 # Implementation status
 
-> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-26**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
+> Living tracker of what is built, as opposed to `implementation-readiness.md` (what is ready to build). Update it at the end of every working session. Last updated **2026-12-27**. Source of truth per module: its `specs/NNN-*/tasks.md` (done `[x]`, partial `[~]`, and the "slice" paragraphs under the phases).
 
 ## Start here
 
-**Next step (2026-12-27, after the evaluate API):** the management API (016, 002) and reporting (020). Owner confirmations outstanding: spec 013 section 9 (evaluate, application permissions, policy lifecycle).
+**Next step (2026-12-27, after the evaluate API):** the management API, spec 016 (`specs/016-management-api/tasks.md`: 2 of 24 tasks done). Start with T001 (module projects `Synvro.Modules.ManagementApi.*`, registered in the host) and T002 (`platform` schema skeleton, grants, RLS template), then the isolation test T004 before any endpoint. After 016 comes 002 (platform bootstrap) and reporting (020). Owner confirmations outstanding: spec 013 section 9 (evaluate, application permissions, policy lifecycle).
 
 **Still for the owner:** production should run a synchronous standby (decided by delegation; the deployment change needs approval), and the device-lock choices below.
 
