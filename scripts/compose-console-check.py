@@ -13,7 +13,7 @@ With --browser the same stack is driven by a real Chromium instead (web/e2e/cons
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import base64, hashlib, json, os, re, secrets, shlex, shutil, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import base64, datetime, hashlib, json, os, re, secrets, shlex, shutil, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import compose_owner
@@ -215,6 +215,25 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
             status, _, body = call(f"organizations/{tenant}/users?{query}")
             check(status == 422 and code in body, f"a list asked for {query} answered {status}: {body[:300]}")
         check(call(f"organizations/{platform_organization}/users")[0] == 404, "another organization must not be found")
+
+        # The API description the code produces is served to a holder of api.read (FR-API-001), and to nobody without a sign-in.
+        status, _, body = call("openapi.json")
+        check(status == 200 and "/admin/v1/organizations/{organizationId}/reports" in json.loads(body)["paths"], f"the API description answered {status}: {body[:300]}")
+        check(Browser(base).request("/admin/v1/openapi.json")[0] == 401, "the API description is not public")
+
+        # An audit export (AS-AUD-05) and a report (AS-API-09) are built by the running hosts, not only in tests.
+        now = datetime.datetime.now(datetime.timezone.utc)
+        period = {name: (now + datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ") for name, days in (("from", -1), ("to", 1))}
+        for what, request_path, job_path, payload, expected in (
+                ("the audit export", f"organizations/{tenant}/audit-events:export", f"organizations/{tenant}/audit-events/exports", {**period, "format": "csv"}, "organization."),
+                ("the user list report", f"organizations/{tenant}/reports", f"organizations/{tenant}/reports", {"type": "user-list", "format": "csv"}, email)):
+            status, _, body = call(request_path, body=payload, method="POST")
+            check(status == 202, f"requesting {what} answered {status}: {body[:300]}")
+            job = json.loads(body)
+            job = f"{job_path}/{job.get('jobId') or job['id']}"
+            wait(what, lambda: json.loads(call(job)[2])["status"] == "Completed")
+            status, _, body = call(job + "/content")
+            check(status == 200 and expected in body, f"downloading {what} answered {status}: {body[:300]}")
 
         # The point of it all (gap G-23): the tenant changes its own setting through the API.
         status, headers, body = call(f"organizations/{tenant}/settings")
