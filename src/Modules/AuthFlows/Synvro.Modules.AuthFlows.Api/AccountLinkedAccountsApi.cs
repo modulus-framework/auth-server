@@ -15,8 +15,8 @@ internal static class AccountLinkedAccountsApi
 {
     public static void MapAccountLinkedAccountsApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/linked-accounts", (Delegate)List).Produces<ListPage<LinkedAccount>>().ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/linked-accounts/{linkId}", (Delegate)Unlink).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/linked-accounts", (Delegate)List).Produces<ListPage<LinkedAccount>>();
+        endpoints.MapDelete("/account/v1/linked-accounts/{linkId}", (Delegate)Unlink).Produces(StatusCodes.Status204NoContent);
     }
 
     private static (AccountCaller Caller, Guid Organization)? Caller(HttpContext http, IOrganizationContextAccessor organization) =>

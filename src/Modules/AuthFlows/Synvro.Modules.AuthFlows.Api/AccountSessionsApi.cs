@@ -18,9 +18,9 @@ internal static class AccountSessionsApi
 {
     public static void MapAccountSessionsApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/sessions", (Delegate)List).Produces<ListPage<OwnSessionItem>>().ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/sessions/{sessionId}", (Delegate)EndOne).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/sessions:revoke-all", (Delegate)EndOthers).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/sessions", (Delegate)List).Produces<ListPage<OwnSessionItem>>();
+        endpoints.MapDelete("/account/v1/sessions/{sessionId}", (Delegate)EndOne).Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/account/v1/sessions:revoke-all", (Delegate)EndOthers).Produces(StatusCodes.Status204NoContent);
     }
 
     private static (AccountCaller Caller, Guid Organization)? Caller(HttpContext http, IOrganizationContextAccessor organization) =>

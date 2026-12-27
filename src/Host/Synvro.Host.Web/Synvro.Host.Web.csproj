@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\Modules\ManagementApi\Synvro.Modules.ManagementApi.Api\Synvro.Modules.ManagementApi.Api.csproj" />
     <ProjectReference Include="..\..\Modules\ManagementApi\Synvro.Modules.ManagementApi.Infrastructure\Synvro.Modules.ManagementApi.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Bff\Synvro.Bff\Synvro.Bff.csproj" />

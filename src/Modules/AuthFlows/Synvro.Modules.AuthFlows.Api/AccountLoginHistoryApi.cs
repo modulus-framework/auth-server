@@ -16,7 +16,7 @@ internal static class AccountLoginHistoryApi
     private const int Shown = 50;
 
     public static void MapAccountLoginHistoryApi(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet("/account/v1/login-history", (Delegate)List).Produces<ListPage<LoginHistoryItem>>().ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/login-history", (Delegate)List).Produces<ListPage<LoginHistoryItem>>();
 
     private static async Task<IResult> List(HttpContext http, IOrganizationContextAccessor organization)
     {

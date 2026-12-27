@@ -25,12 +25,12 @@ internal static class AccountMfaApi
 
     public static void MapAccountMfaApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/mfa", (Delegate)Status).Produces<MfaStatusResponse>().ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/totp:begin", (Delegate)Begin).Produces<TotpEnrollmentResponse>().ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/totp:confirm", (Delegate)Confirm).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/totp:activate", (Delegate)Activate).Produces<RecoveryCodesResponse>().ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/mfa/totp", (Delegate)Remove).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/mfa/recovery-codes:regenerate", (Delegate)Regenerate).Produces<RecoveryCodesResponse>().ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/mfa", (Delegate)Status).Produces<MfaStatusResponse>();
+        endpoints.MapPost("/account/v1/mfa/totp:begin", (Delegate)Begin).Produces<TotpEnrollmentResponse>();
+        endpoints.MapPost("/account/v1/mfa/totp:confirm", (Delegate)Confirm).Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/account/v1/mfa/totp:activate", (Delegate)Activate).Produces<RecoveryCodesResponse>();
+        endpoints.MapDelete("/account/v1/mfa/totp", (Delegate)Remove).Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/account/v1/mfa/recovery-codes:regenerate", (Delegate)Regenerate).Produces<RecoveryCodesResponse>();
     }
 
     private sealed record Who(AccountCaller Caller, Guid Organization, string Slug, IMfaService Mfa);

@@ -1,6 +1,6 @@
 # Proposal: OpenAPI generated from the code (FR-API-001, AS-API-01)
 
-**Status:** Proposed 2026-12-27. Steps 1 and 2 built (the owner said to continue; to be confirmed). Steps 3 and 4 are not.
+**Status:** Proposed 2026-12-27. Steps 1 to 3 built (the owner said to continue; to be confirmed). Step 4 is not.
 
 ## 1. What is asked
 - FR-API-001: OpenAPI 3.1 documents **generated from code** and diffed in CI; versioned by URL (`/v1`); deprecation headers and a documented policy.
@@ -48,7 +48,7 @@ The hand-written contracts stay as the design surface: a new operation is writte
 The protocol endpoints (`/connect/*`, discovery) follow their own standards; the sign-in pages are HTML. Neither belongs in this document.
 
 ## Steps 1 and 2 done (2026-12-27)
-`RouteContractTests`: every served `/admin` and `/account` route is in a module contract, and declares its success status and body type. The second test is strict: no list of exceptions was needed. The account API routes are no longer marked `ExcludeFromDescription`. `.Produces<T>()` is not checked by the compiler, so the declared property names were compared once with the contract schemas (top level only, not nested types, formats or required fields; request bodies not compared).
+`RouteContractTests`: every served `/admin` and `/account` route is in a module contract, and declares its success status and body type. The second test is strict: no list of exceptions was needed. The account API routes are no longer marked `ExcludeFromDescription` (the commit of step 2 said so but had removed nothing; it was done with step 3). `.Produces<T>()` is not checked by the compiler, so the declared property names were compared once with the contract schemas (top level only, not nested types, formats or required fields; request bodies not compared).
 
 ### Where code and contract differ (for the owner; step 3 will show these and more)
 | Route or type | Code | Contract |
@@ -66,3 +66,8 @@ The protocol endpoints (`/connect/*`, discovery) follow their own standards; the
 | `POST .../users` with `sendInvitation` | answers the user plus `invitation`; the route declares the user only | check in step 3 |
 
 Fields the contract has and the code lacks are either unbuilt behaviour or a contract to correct; neither was changed here.
+
+## Step 3 done (2026-12-27)
+`Microsoft.AspNetCore.OpenApi` 10.0.16 (with `Microsoft.OpenApi` 2.13.0, both MIT) in the web host; nothing serves the document yet. It is committed at `docs/architecture/api/generated/openapi.yaml` (203 operations).
+
+What the document does **not** say, so the gate cannot see a change to it: request headers read by hand (`Idempotency-Key`, `If-Match`) and response headers (`ETag`); error responses; permissions and authentication; query values read by hand. The `invitation` part of a created user is missing. Enum-like strings are plain strings.

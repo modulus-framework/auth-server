@@ -63,6 +63,7 @@ builder.Configuration.AddEnvironmentVariables("SYNVRO_");
 StartupSecurity.Check(builder.Configuration, builder.Environment.IsDevelopment());
 builder.ConfigureSynvroShutdown();
 builder.Services.AddSynvroHttp();
+builder.Services.AddApiDescription();
 builder.Services.AddSynvroMetrics();
 builder.Services.AddSynvroPlatformDependencies();
 builder.Services.AddSingleton<IClock, SystemClock>();

@@ -19,8 +19,8 @@ internal static class AccountConsentsApi
 {
     public static void MapAccountConsentsApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/consents", (Delegate)List).Produces<ListPage<OwnConsentItem>>().ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/consents/{applicationId}", (Delegate)Revoke).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/consents", (Delegate)List).Produces<ListPage<OwnConsentItem>>();
+        endpoints.MapDelete("/account/v1/consents/{applicationId}", (Delegate)Revoke).Produces(StatusCodes.Status204NoContent);
     }
 
     private static IResult Unauthenticated() => ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required."));

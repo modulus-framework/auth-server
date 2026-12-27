@@ -27,6 +27,9 @@ jobs:
         run: |
           mkdir -p /tmp/base && git archive origin/${{ github.base_ref }} specs docs/architecture/api | tar -x -C /tmp/base
           dotnet run --project tools/Synvro.Gates --configuration Release -- openapi-diff-dir /tmp/base/specs specs
+          # The description made from the code (FR-API-001, AS-API-01): the same gate, against the base branch's copy. A base branch from before it has none.
+          mkdir -p /tmp/base/docs/architecture/api/generated
+          dotnet run --project tools/Synvro.Gates --configuration Release -- openapi-diff-dir /tmp/base/docs/architecture/api/generated docs/architecture/api/generated
       - name: SBOM (CycloneDX)
         run: |
           dotnet tool install --global CycloneDX

@@ -24,11 +24,11 @@ internal static class AccountDataApi
 
     public static void MapAccountDataApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/account/v1/deletion-request", (Delegate)Request).Produces<PendingDeletion>(StatusCodes.Status202Accepted).ExcludeFromDescription();
-        endpoints.MapGet("/account/v1/deletion-request", (Delegate)Read).Produces<PendingDeletion>().ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/deletion-request", (Delegate)Cancel).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
-        endpoints.MapGet("/account/v1/data-export", (Delegate)Export).Produces<DataExportResponse>(StatusCodes.Status202Accepted).ExcludeFromDescription();
-        endpoints.MapGet("/account/v1/data-export/{jobId:guid}", (Delegate)Download).Produces<JsonElement>().ExcludeFromDescription();
+        endpoints.MapPost("/account/v1/deletion-request", (Delegate)Request).Produces<PendingDeletion>(StatusCodes.Status202Accepted);
+        endpoints.MapGet("/account/v1/deletion-request", (Delegate)Read).Produces<PendingDeletion>();
+        endpoints.MapDelete("/account/v1/deletion-request", (Delegate)Cancel).Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/account/v1/data-export", (Delegate)Export).Produces<DataExportResponse>(StatusCodes.Status202Accepted);
+        endpoints.MapGet("/account/v1/data-export/{jobId:guid}", (Delegate)Download).Produces<JsonElement>();
     }
 
     private static IResult Unauthenticated() => ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required."));

@@ -15,10 +15,10 @@ internal static class AccountDevicesApi
 {
     public static void MapAccountDevicesApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/devices", (Delegate)List).Produces<ListPage<DeviceDto>>().ExcludeFromDescription();
-        endpoints.MapDelete("/account/v1/devices/{deviceId}", (Delegate)Remove).Produces(StatusCodes.Status204NoContent).ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/devices/challenges", (Delegate)Challenge).Produces<DeviceChallengeResponse>().ExcludeFromDescription();
-        endpoints.MapPost("/account/v1/devices/{deviceId}:approve", (Delegate)Approve).Produces<DeviceDto>().ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/devices", (Delegate)List).Produces<ListPage<DeviceDto>>();
+        endpoints.MapDelete("/account/v1/devices/{deviceId}", (Delegate)Remove).Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/account/v1/devices/challenges", (Delegate)Challenge).Produces<DeviceChallengeResponse>();
+        endpoints.MapPost("/account/v1/devices/{deviceId}:approve", (Delegate)Approve).Produces<DeviceDto>();
     }
 
     /// <summary>Body of <c>createApprovalChallenge</c>: the device to approve and the approved device that will sign.</summary>

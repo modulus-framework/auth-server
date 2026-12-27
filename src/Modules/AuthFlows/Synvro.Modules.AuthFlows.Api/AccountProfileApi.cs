@@ -22,8 +22,8 @@ internal static class AccountProfileApi
 
     public static void MapAccountProfileApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/account/v1/profile", (Delegate)Read).Produces<OwnProfileResponse>().ExcludeFromDescription();
-        endpoints.MapPatch("/account/v1/profile", (Delegate)Edit).Produces<OwnProfileResponse>().ExcludeFromDescription();
+        endpoints.MapGet("/account/v1/profile", (Delegate)Read).Produces<OwnProfileResponse>();
+        endpoints.MapPatch("/account/v1/profile", (Delegate)Edit).Produces<OwnProfileResponse>();
     }
 
     private static IResult Unauthenticated() => ProblemResults.From(Error.Unauthorized("auth.unauthenticated", "A bearer token is required."));

@@ -37,6 +37,12 @@ public partial class RouteAuthorizationSweepTests
 
         Assert.Equal([], undeclared);
 
+        var hidden = host.Factory.Services.GetServices<EndpointDataSource>().SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText!.TrimStart('/') is var path && (path.StartsWith("admin/", StringComparison.Ordinal) || path.StartsWith("account/", StringComparison.Ordinal)))
+            .Where(e => e.Metadata.GetMetadata<IExcludeFromDescriptionMetadata>() is { ExcludeFromDescription: true })
+            .Select(e => e.RoutePattern.RawText).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal([], hidden);
+
         static bool Declares(IProducesResponseTypeMetadata response) =>
             response.StatusCode is 204 or 302 or 303 || (response.StatusCode is >= 200 and < 300 && response.Type is { } type && type != typeof(void));
     }
