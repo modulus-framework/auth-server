@@ -52,7 +52,8 @@ def scenario(base):
 
     # Two signing keys are Active from the start: the ES256 one and, since module 014's RS256 work, the RS256 one (same purpose).
     before = sorted(active())
-    kid = before[0]
+    # The ES256 one: it signs the owners' tokens, which the end of this check expects to be refused. Which id sorts first is chance.
+    [kid] = [k["kid"] for k in json.loads(first.request(jwks)[2])["keys"] if k["alg"] == "ES256" and k["kid"] in before]
     check(kid in published(), "the platform's signing key must be published")
 
     # 1. A request revokes nothing; only one is open; the requester cannot approve.
@@ -83,7 +84,8 @@ def scenario(base):
     check(status == 200, f"the approval answered {status}: {body}")
     wait("the key to leave the published keys", lambda: kid not in published())
     # The revoked key signed these sessions' tokens: they are refused now (the real effect of the revocation), so both owners sign in again.
-    check(first.call(keys)[0] == 401, "a token signed by the revoked key must be refused")
+    status, body = first.call(keys)
+    check(status == 401, f"a token signed by the revoked key must be refused, got {status}: {body[:300]}")
     first.sign_in_again()
     second.sign_in_again()
     fresh = active()
