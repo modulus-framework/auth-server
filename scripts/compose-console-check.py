@@ -234,6 +234,9 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
             wait(what, lambda: json.loads(call(job)[2])["status"] == "Completed")
             status, _, body = call(job + "/content")
             check(status == 200 and expected in body, f"downloading {what} answered {status}: {body[:300]}")
+        status, _, body = call(job + "/content")  # the loop ends with the report, which gives its file once
+        check(status == 404 and code_of(body) == "report.not_found", f"a second download of the report answered {status}: {body[:300]}")
+        sql(f"update api.report_jobs set expires_at = now() - interval '1 minute' where organization_id = '{tenant}'")  # the Worker restarts further down and removes it
 
         # The point of it all (gap G-23): the tenant changes its own setting through the API.
         status, headers, body = call(f"organizations/{tenant}/settings")
@@ -271,6 +274,20 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         check("must have at least 40 characters" in page, f"a short password answered: {page[-400:]}")
         status, _, answer = visitor.request("/auth/verify-email", {"csrf": field(page, "csrf"), "token": verify.group(1), "password": long_enough, "confirm": long_enough})
         check("Account ready" in answer, f"the same link with a long enough password answered {status}: {answer[-400:]}")
+
+        # A signed-in person of the organization without api.read is refused the description (FR-API-001).
+        page = login_page(visitor)
+        return_url = field(page, "return_url")
+        status, _, page = visitor.request("/auth/login", {"username": visitor_email, "password": long_enough, "return_url": return_url, "csrf": field(page, "csrf")})
+        second_step = re.search(r"<strong>Key</strong><br><code>([A-Z2-7 ]+)</code>", page)
+        check(status == 200 and second_step, f"the visitor must be made to enrol ({status}): {page[-500:]}")
+        status, _, answer = visitor.request("/auth/login/enroll", {"code": totp(second_step.group(1).replace(" ", "")), "return_url": return_url, "csrf": field(page, "csrf")})
+        check(status == 200, f"the visitor's enrolment answered {status}: {answer[-500:]}")
+        finish(visitor, return_url)
+        status, _, body = visitor.request("/bff/api/openapi.json")
+        check(status == 403 and code_of(body) == "authz.denied", f"the API description without api.read answered {status}: {body[:300]}")
+        location, _ = go(visitor, "/bff/logout", headers={"Sec-Fetch-Site": "same-origin"})  # the check ends by counting the Console sessions left
+        go(visitor, local(location), expect=(200,))
 
         # Whatever organization roles its administrator takes, nothing of the platform or of another organization opens (AS-PLT-07).
         status, _, body = call(f"organizations/{tenant}/users?limit=25")
@@ -583,6 +600,8 @@ def scenario(base):
     run(CLI, "stop", worker)
     run(CLI, "start", worker)  # not "restart": Podman refuses it while the one-shot services the worker depends on have exited
     wait("today's anchor of every platform organization record", lambda: sql(f"select count(*) from audit.anchors where scope_key in ('platform', '{organization}') and exported_at is not null") == "2")
+    wait("the expired report to be removed by the Worker", lambda: sql("select concat_ws(' ', count(*) filter (where status = 'Expired' and content is null), count(*)) from api.report_jobs") == "1 1")
+    check("Expired reports could not be removed" not in logs_of("worker"), "the Worker's report expiry failed")
     own = {"X-CSRF-Token": user_of(browser)["csrfToken"], "Origin": browser_origin, "Sec-Fetch-Site": "same-origin"}
     for query in ("", "?chain=platform"):
         status, _, body = browser.request("/bff/api/audit:verify" + query, headers=own, method="POST")

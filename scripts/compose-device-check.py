@@ -35,6 +35,7 @@ def browse(profile, base, client, username, password, code=None, enroll_code=Non
     check(result.returncode == 0, f"the browser run failed: {result.stderr[-2000:]}")
     answer = json.loads(result.stdout.strip().splitlines()[-1])
     check(not answer["problems"], f"the page raised errors: {answer['problems']}")
+    check(not answer["violations"], f"the device page breaks WCAG rules: {answer['violations']}")
     return answer, verifiers[0]
 
 

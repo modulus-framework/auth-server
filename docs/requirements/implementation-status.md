@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-27, browsers and small stack checks (Linux, rootless Podman; no product code changed).** **Verified:** web type checks and tests (shared 29, console 177, account 48); `compose-console-check.py`, which now also refuses `openapi.json` to a person without `api.read`, refuses a second report download and sees the Worker remove an expired report; `compose-device-check.py` in Firefox and Chromium with axe (two Firefox-only problems were the check's own: its callback port 9 is blocked there, and Firefox logs the refused favicon). **Not run:** WebKit/Safari (does not start here), the other Compose checks, CI.
+
 **2026-12-27, incident paths on the stack (Linux, rootless Podman; no product code changed).** **Found:** the device-lock runbook's last-resort statement, run as `synvro_migrator` on a production install, would change nothing and report no error (that role has no `BYPASSRLS`); the runbook now says to use the superuser. **Verified:** `compose-device-reset-check.py`, which now runs the runbook's statement, and `compose-introspection-check.py`, which now checks the security event and its mail after a key revocation.
 
 **2026-12-27, verification (Linux, rootless Podman, `e48f7f9`; no product code changed).** **Verified:** build 0 warnings; all 18 .NET test projects pass in Release in one run (3,042 tests, Isolation 1,249); `compose-console-check.py`, extended to fetch `openapi.json`, build and download an audit export and a `user-list` report on the running stack, and with the two list-rule checks. **Not run:** web tests, the other Compose checks, CI.
