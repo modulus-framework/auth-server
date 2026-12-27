@@ -215,6 +215,11 @@ def scenario(base, probe_dll):
         return clients[-1]
 
     owner.sign_in_again()  # the Console's token was signed by the key just revoked
+
+    # The revocation is a security event, listed and mailed to the security administrator (FR-AUD-005, AS-AUD-07).
+    status, body = owner.call(f"organizations/{tenant}/security-events")
+    check(status == 200 and any(e["type"] == "key_revoked" and e["subject"] == revoked for e in json.loads(body)["items"]), f"the revocation must be a security event: {status} {body[:300]}")
+    recovery.new_mail(email, set(), "A signing key was revoked")
     clients = []
     api = application("Orders API", type="m2m", scopes=[])
     web_app = application("Orders web", type="web", scopes=["openid", SCOPE], redirectUris=[CALLBACK], firstParty=True)

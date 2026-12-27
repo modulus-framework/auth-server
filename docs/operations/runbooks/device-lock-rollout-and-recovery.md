@@ -5,7 +5,7 @@
 - **Trigger:** an administrator plans to switch device lock to `enforce`; or people cannot sign in with `device_not_authorized`; or a device is lost or stolen.
 - **Roles:** organization owner, organization administrator or security administrator (policy); they and unit administrators (approvals). A database operator for section C.
 - **Related:** spec 011 (FR-SES-005..012), ADR-019, `docs/architecture/state-machines.md` (Device registration).
-- **Last reviewed:** 2026-12-26 (steps A and D run by `scripts/compose-device-check.py`; section C's statement is not exercised on a stack)
+- **Last reviewed:** 2026-12-27 (steps A and D run by `scripts/compose-device-check.py`; section C's statement is run by `scripts/compose-device-reset-check.py`, with a role that stands in for the production owner)
 
 ## A. Safe rollout to `enforce`
 1. Switch to `monitor`: `PUT /admin/v1/organizations/{id}/device-policy` with `{"mode":"monitor","approvalMode":"admin","maxDevicesPerUser":3}` and the `If-Match` of a `GET` (step-up). People are let in as before, and are offered to register their browser.
@@ -27,8 +27,9 @@
    - one asks: `POST /admin/v1/organizations/{id}/device-policy-resets` `{"reason": "...", "ticketReference": "..."}`;
    - two others approve within 24 hours, at least one a platform owner: `GET` the same path for the id, then `POST .../device-policy-resets/{resetId}:approve`.
    The organization's owners are mailed at the request and at the change. Check who is asking before you approve: the change lets a password (and second step) alone sign in again. Then sign in, register, approve and enforce again.
-3. For the **Platform Organization** itself, or with fewer than three platform administrators, there is no way back through the API. A database operator (a role that row-level security does not apply to) runs:
+3. For the **Platform Organization** itself, or with fewer than three platform administrators, there is no way back through the API. A database operator runs, **as the PostgreSQL superuser** (`postgres` in `deploy/production`):
    `UPDATE sessions.device_policies SET mode = 'monitor', row_version = row_version + 1, updated_at = now() WHERE organization_id = '<id>' AND scope_type = 'organization';`
+   **Do not use `synvro_migrator`:** although it owns the table, in a production install it has no `BYPASSRLS`, so the statement reports `UPDATE 0`, without an error, and nothing changes. Check that it reports `UPDATE 1`.
    This writes **no audit record**: record who did it, when and why, outside the product.
 
 ## D. Lost or stolen device

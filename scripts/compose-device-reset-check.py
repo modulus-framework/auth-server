@@ -8,7 +8,7 @@ One thing is not real: enforcing is done with SQL, because the API refuses it fr
 
 Same needs as compose-owner-recovery-check.py, whose helpers it uses. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
 """
-import importlib.util, json, os, secrets, shutil, ssl, subprocess, sys, tempfile, time, urllib.request
+import importlib.util, json, os, re, secrets, shutil, ssl, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 import compose_owner
@@ -113,6 +113,20 @@ def scenario(base):
         found = sql(f"select string_agg(action || ':' || n, ',' order by action) from (select action, count(*) n from audit.audit_events where scope_key='{chain}' and action like 'device.policy_reset.%' and outcome='success' group by action) x")
         check(found == "device.policy_reset.approve:2,device.policy_reset.request:1", f"the trail of {'the tenant' if chain == tenant else 'the platform'} holds {found}")
     check(not sql("select string_agg(h.scope_key, ',') from audit.chain_heads h, lateral audit.verify_chain(h.scope_key) v"), "an audit chain does not hold")
+
+    # The runbook's last resort (device-lock runbook, section C): which database role can run it. A production install's migrator owns the tables but has no BYPASSRLS
+    # (deploy/production/init-database.sh), and this stack's is a superuser, so a role like the production one stands in for it.
+    runbook = (Path(__file__).resolve().parent.parent / "docs" / "operations" / "runbooks" / "device-lock-rollout-and-recovery.md").read_text(encoding="utf-8")
+    statement = re.search(r"`(UPDATE sessions\.device_policies SET [^`]+);`", runbook)
+    check(statement, "the runbook no longer holds the statement")
+    counted = f"with changed as ({statement.group(1).replace('<id>', tenant)} returning 1) select count(*) from changed"
+    sql(f"update sessions.device_policies set mode = 'enforce' where organization_id = '{tenant}'")
+    sql("create role table_owner nosuperuser nobypassrls; grant usage on schema sessions to table_owner; alter table sessions.device_policies owner to table_owner")
+    changed = sql(f"set role table_owner; {counted}").splitlines()[-1]
+    check(changed == "0" and sql(mode) == "enforce", f"an owner without BYPASSRLS changed {changed} rows: the runbook's warning is wrong")
+    sql("alter table sessions.device_policies owner to synvro_migrator")
+    changed = sql(counted)
+    check(changed == "1" and sql(mode) == "monitor", f"the runbook's statement as a superuser changed {changed} rows")
 
 
 def main():
