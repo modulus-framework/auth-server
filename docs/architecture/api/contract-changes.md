@@ -365,3 +365,7 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 
 - **Changed:** `DeviceReadiness.users` items are now `{userId, username, pendingRequest}` (they were open objects); `total` added, because `users` names at most 1000.
 - **Removed:** the `ETag` response header of `getDeviceReadiness`: the report is computed on each call and nothing sends `If-Match` to it. Nothing was built that sent it.
+
+## 2026-12-26: deleting a policy needs step-up (FR-AZ-003)
+
+- **Changed:** `deletePolicy` carries `x-step-up` (300 s), as publishing does: removing a published policy removes an active control. Nothing was built that called it.

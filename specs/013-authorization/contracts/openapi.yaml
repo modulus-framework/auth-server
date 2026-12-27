@@ -703,6 +703,8 @@ paths:
       security:
       - bearerAuth: []
       x-required-permission: policy.manage
+      x-step-up:
+        max_age_seconds: 300
       x-organization-scoped: true
       x-audit: written in the same transaction (Constitution V)
       responses:
