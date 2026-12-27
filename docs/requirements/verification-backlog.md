@@ -4,7 +4,7 @@ What has been built but **not verified**. Check these first at the start of a se
 
 Older "Not run" notes in `implementation-status.md` and `tasks.md` are history. Those covered by the runs of 2026-12-20 on `75fbd6d` (all .NET and web tests, type checks, backup scripts, `promtool`, gitleaks, Spectral, and every Compose step of CI except the production one) are closed; what is still open is listed below.
 
-Last updated **2026-12-26**.
+Last updated **2026-12-27**.
 
 ## 1. Can be run on the development machine
 
@@ -30,6 +30,9 @@ Last updated **2026-12-26**.
 | [ ] | The CI step `Approval from another device`, on GitHub | push, then read the run |
 | [ ] | The runbook's statement that returns a locked-out organization to `monitor`, run on the stack as the database role an operator would use (device-lock runbook, section C) | by hand or in `compose-runbook-check.py` |
 | [ ] | The device page in Firefox and Safari (only Chromium was run), and with axe | extend `web/e2e/device.e2e.mjs` |
+| [ ] | `GET /admin/v1/openapi.json` on the stack and through the Console's BFF: a holder of `api.read` gets it, others do not (built 2026-12-27, tested in-process only) | by hand or in `compose-console-check.py` |
+| [ ] | The web image builds and starts with `Microsoft.AspNetCore.OpenApi` (lock files changed) | `bash scripts/compose-smoke.sh` |
+| [ ] | The CI step that diffs the generated description, on a pull request | push, then read the run |
 
 ## 2. Needs GitHub
 

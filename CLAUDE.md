@@ -27,6 +27,7 @@ Implementation of R1 is under way (M0 complete; ADR-002, ADR-003, ADR-006 and AD
 | Open security and integration gaps, prioritized | `docs/requirements/security-integration-gaps.md` |
 | Built but not yet verified: check first, tick when run | `docs/requirements/verification-backlog.md` |
 | Accepted OpenAPI contract changes | `docs/architecture/api/contract-changes.md` |
+| Description of the admin and account APIs as the code has it, and how they are deprecated | `docs/architecture/api/generated/openapi.yaml` (generated, do not edit), `docs/architecture/api/deprecation-policy.md` |
 
 ## Workflow (Spec Kit style)
 1. **Specify** → `specs/NNN-slug/spec.md` (behaviour only). 2. **Clarify** → resolve every `[NEEDS CLARIFICATION]`. 3. **Plan** → `plan.md`, `data-model.md`, `contracts/`, `research.md` (spikes). 4. **Tasks** → `tasks.md`. 5. **Implement** → tests first, one task at a time, build green after each.

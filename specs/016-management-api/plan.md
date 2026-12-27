@@ -32,7 +32,7 @@ See `data-model.md`. Forward-only expand/contract migrations in the module's own
 
 ## 5. Key design decisions
 State machines: `docs/architecture/state-machines.md`. ADRs that bind this module: 012
-- **OpenAPI (FR-API-001):** each module contributes its contract; CI merges and lints them and diffs against the last release; the aggregated document is served at `/admin/v1/openapi.json`.
+- **OpenAPI (FR-API-001):** each module contributes its contract; CI merges and lints them and diffs against the last release; the aggregated document is served at `/admin/v1/openapi.json`. *Changed 2026-12-27 (`proposal-openapi.md`):* the served document is generated from the code, because a merge of hand-written files cannot meet AS-API-01; the module contracts remain the design surface.
 - **Idempotency (FR-API-003):** `Idempotency-Key` plus caller and request hash stored for 24 h; same hash returns the stored response, different hash returns 422.
 - **Webhooks (FR-API-005):** HMAC-SHA-256 over `timestamp.body`, per-endpoint secret in OpenBao, 5 min replay window documented with a sample verifier, retry with backoff and dead-letter, manual replay, SSRF-safe delivery.
 - **Rate limiting (FR-API-004):** token-bucket per principal and per organization in Valkey, headers on 429; strict-mode failure policy per ADR-009.

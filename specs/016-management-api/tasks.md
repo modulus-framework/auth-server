@@ -12,8 +12,8 @@
 - [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [ ] T006 [P] Test: AS-API-01 `[FR-API-001]`. *Done-check:* tests exist, tagged `FR=FR-API-001`, and fail for the right reason
-- [ ] T007 Implement `FR-API-001`: REST + OpenAPI 3.1 documents generated from code and diffed in CI. Versioned by URL (`/v1`). Deprecation he... *Done-check:* `dotnet test --filter "FR=FR-API-001"` green
+- [~] T006 [P] Test: AS-API-01 `[FR-API-001]`. *Done-check:* tests exist, tagged `FR=FR-API-001`, and fail for the right reason
+- [~] T007 Implement `FR-API-001`: REST + OpenAPI 3.1 documents generated from code and diffed in CI. Versioned by URL (`/v1`). Deprecation he... *Done-check:* `dotnet test --filter "FR=FR-API-001"` green
 - [ ] T008 [P] Test: AS-API-02 `[FR-API-002]`. *Done-check:* tests exist, tagged `FR=FR-API-002`, and fail for the right reason
 - [ ] T009 Implement `FR-API-002`: Authentication via OIDC bearer tokens (admin API) with scopes + control-plane authorization. API keys are *... *Done-check:* `dotnet test --filter "FR=FR-API-002"` green
 - [ ] T010 [P] Test: AS-API-03, AS-API-04 `[FR-API-003]`. *Done-check:* tests exist, tagged `FR=FR-API-003`, and fail for the right reason
