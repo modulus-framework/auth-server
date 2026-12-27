@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-27: module 016, reports (FR-API-007): additive only
+
+New: `downloadReport` (`GET .../reports/{reportId}/content`), which the draft's `downloadUrl` needs; `requestReport` accepts `Idempotency-Key`. `pdf` stays in the format list and is refused (`422 report.format_unsupported`) until R1.1.
+
 ## 2026-12-23: module 005, unit policy (FR-ORG-005): additive; two declared fields are refused
 
 New: `getUnitPolicy`; `putUnitPolicy` is now served and needs a fresh sign-in with MFA. Only `mfaRequired` is supported: `sessionMaxMinutes` and `allowedAuthMethods` are refused (`422 unit.policy_not_supported`) rather than stored and not enforced.
