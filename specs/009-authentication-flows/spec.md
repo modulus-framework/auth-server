@@ -57,6 +57,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-AUT-11 [FR-AUT-001] Given a session cookie, when inspected, then it is __Host- prefixed, Secure, HttpOnly, SameSite=Lax and is rotated at authentication (no session fixation).
 - AS-AUT-12 [FR-AUT-009] Given device lock `enforce` and an `Approved` device, when the user completes credentials and MFA, then the page signs the challenge, the session is created bound to that device, and `acr`/`amr` are unchanged.
 - AS-AUT-13 [FR-AUT-009] Given device lock `enforce` and an unenrolled browser, when credentials and MFA succeed, then no session or code exists and the enrollment-request page is shown; the response never reveals whether a wrong password or an unauthorized device caused an earlier failure.
+- AS-AUT-14 [FR-AUT-003] Given an authorization request with `login_hint`, when the sign-in page is shown, then the username field holds the hint as plain text; a hint longer than 254 characters or with control characters is ignored; the person can change it and nothing is decided from it.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-001, NFR-A11Y-001, NFR-I18N-001.

@@ -34,6 +34,17 @@ public sealed partial class AuthorizationCodeTests
     }
 
     [Fact]
+    [Trait("FR", "FR-AUT-003")]
+    [Trait("AS", "AS-AUT-14")]
+    public async Task The_login_hint_reaches_the_sign_in_page()
+    {
+        var (_, challenge) = Pkce();
+        var response = await GetAsync(Client(), AuthorizeUrl(challenge: challenge, extra: "&login_hint=ada%40example.com"), withSession: false);
+
+        Assert.Contains("login_hint=ada%40example.com", Query(response.Headers.Location!)["return_url"]!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     [Trait("FR", "FR-AZ-001")]
     [Trait("AS", "AS-AZ-18")]
     public async Task Access_and_id_tokens_and_userinfo_carry_the_claims_as_arrays()

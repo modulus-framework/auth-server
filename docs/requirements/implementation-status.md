@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-28, `login_hint` (FR-AUT-003, AS-AUT-14).** The authorization request's hint fills the username field of the sign-in page. Verified: AuthFlows 36 tests and the protocol test that the hint reaches the page. Not run: the other projects since, the Compose stack. `acr_values` and `acr` wait for the owner to define assurance levels.
+
 **2026-12-28, role, permission and group claims (FR-AZ-001, FR-OID-004; G-54 closed; Windows).** Scopes `roles`, `permissions`, `groups` put the claims into access and ID tokens and userinfo (owner decisions; rules in spec 013 section 9 and `integrator-notes.md`). No migration and no admin API change; the three names are now reserved resource scopes. **Verified:** build 0 warnings; all 18 .NET test projects pass in Release (3,053 tests, Isolation 1,253); licence gate; traceability check (the completeness check still reports the duplicate AS-SES-29 to 31). **Not run:** the Compose stack, CI. **Next:** the rest of `remaining-work-r1.md`; suggested: `login_hint`, `acr_values` and `acr` (FR-AUT-003).
 
 **2026-12-28, Release 1 compared with the code (documents only; no test run).** The remaining work is listed in [`remaining-work-r1.md`](remaining-work-r1.md) and the task boxes of modules 004 to 013 and 015 to 017 are brought up to date. **Main finding:** access and ID tokens carry no roles, permissions or groups (FR-AZ-001, FR-OID-004; G-54). **Next:** the owner orders the list; the suggestion is G-54 first.

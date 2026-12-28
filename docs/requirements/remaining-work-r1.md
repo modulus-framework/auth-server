@@ -6,7 +6,7 @@ Made 2026-12-28 by comparing each Release 1 requirement with test tags and sourc
 | Requirement | Missing |
 |---|---|
 | FR-OID-004 | No custom claim mappers (role, permission and group claims were built 2026-12-28) |
-| FR-AUT-003, FR-SES-001 | `login_hint`, `acr_values` and the `acr` claim are not handled |
+| FR-AUT-003, FR-SES-001 | `acr_values` and the `acr` claim are not handled (no assurance levels are defined: **owner to decide**). `login_hint` was built 2026-12-28 |
 | FR-OID-005, FR-APP-004 | No per-application or per-organization token lifetimes; no per-application sign-in methods, consent mode or session limits |
 | FR-APP-005 | No scope management (create, describe, consent flag, claim mapping) |
 | FR-APP-001, FR-APP-002 | An application cannot be deleted; no `private_key_jwt` |

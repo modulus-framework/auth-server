@@ -87,8 +87,16 @@ public static class AuthFlowsEndpoints
         }
 
         await OfferProvidersAsync(http, current.OrganizationId.Value);
-        return Render(http, return_url!, string.Empty, error: null);
+        return Render(http, return_url!, LoginHint(return_url!), error: null);
     }
+
+    /// <summary>The <c>login_hint</c> of the authorization request, to fill the username field with (FR-AUT-003). Only a hint: it is shown encoded and proves nothing.</summary>
+    private static string LoginHint(string returnUrl) =>
+        returnUrl.StartsWith("/connect/authorize?", StringComparison.Ordinal)
+        && System.Web.HttpUtility.ParseQueryString(returnUrl[(returnUrl.IndexOf('?', StringComparison.Ordinal) + 1)..])["login_hint"] is { Length: <= MaxIdentifierLength } hint
+        && !hint.Any(char.IsControl)
+            ? hint
+            : string.Empty;
 
     private static async Task<IResult> SubmitLogin(HttpContext http, IOrganizationContextAccessor organization, IPasswordAuthenticator authenticator, ISessionService sessions)
     {
