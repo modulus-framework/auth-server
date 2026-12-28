@@ -4,7 +4,7 @@ What has been built but **not verified**. Check these first at the start of a se
 
 Older "Not run" notes in `implementation-status.md` and `tasks.md` are history. Those covered by the runs of 2026-12-20 on `75fbd6d` (all .NET and web tests, type checks, backup scripts, `promtool`, gitleaks, Spectral, and every Compose step of CI except the production one) are closed; what is still open is listed below.
 
-Last updated **2026-12-27**.
+Last updated **2026-12-28**.
 
 ## 1. Can be run on the development machine
 
@@ -33,6 +33,8 @@ Last updated **2026-12-27**.
 | [x] | **2026-12-27, later:** a signed-in person of a tenant without `api.read` gets 403 `authz.denied` on the stack. **Done 2026-12-27 (Linux, rootless Podman, `e48f7f9` plus the extended check):** `compose-console-check.py` passes. A tenant owner gets it through the BFF and a caller without a token gets 401. **Left:** a signed-in caller without `api.read` on the stack (in-process tests only). `GET /admin/v1/openapi.json` on the stack and through the Console's BFF: a holder of `api.read` gets it, others do not (built 2026-12-27, tested in-process only) | by hand or in `compose-console-check.py` |
 | [x] | **Done 2026-12-27 (Linux, rootless Podman, `e48f7f9` plus the extended check):** `compose-console-check.py` passes. The web image builds and starts with `Microsoft.AspNetCore.OpenApi` (lock files changed) | `bash scripts/compose-smoke.sh` |
 | [ ] | The CI step that diffs the generated description, on a pull request | push, then read the run |
+| [x] | **Done 2026-12-27 (Linux, rootless Podman):** every Compose functional check on the current tree; one (platform key) failed by chance, was fixed and passed four times | the scripts listed in `CLAUDE.md` |
+| [~] | **2026-12-27:** upgrade and rollback from `c3804ef` passed (A1 to A3). **Not run:** rolling, restore, incompatible migration, narrowed grant and the four failover runs (stopped by the owner) | `PREVIOUS=c3804ef` with the rehearsal scripts |
 
 ## 2. Needs GitHub
 
