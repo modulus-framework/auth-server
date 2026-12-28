@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-28: module 008, registered scopes (FR-APP-005): the scope routes are served; one change of behaviour
+- The scope routes of the draft are served for the first time, with `getScope` (new) and `Scope.id`. Additive in the description.
+- **Behaviour:** `createApplication`, `updateApplication`, `createResource` and `updateResource` now answer 422 `application.scope_unknown` / `resource.scope_unknown` for a scope that is neither built in nor registered. Names already held were registered by migration `apps/0016`. The gate does not see this. Accepted with `docs/requirements/proposal-scopes.md` (owner: "decide the best decision").
+
 ## 2026-12-27: module 016, description generated from the code (FR-API-001)
 
 New: `docs/architecture/api/generated/openapi.yaml`, every `/admin` and `/account` route as the code describes it, kept equal to the code by a test (`SYNVRO_UPDATE_API_DOCUMENT=1` writes it again) and compared with the base branch by the same gate. The hand-written contracts are unchanged. A breaking change accepted there is recorded here like any other. The gate now compares type lists and looks behind a nullable `oneOf`, which the generated document uses.
