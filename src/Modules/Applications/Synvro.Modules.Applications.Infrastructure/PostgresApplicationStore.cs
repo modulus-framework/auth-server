@@ -82,13 +82,20 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
         return await ApplicationReader.FindAsync(session.Connection, session.Transaction, "id = @key", ("key", id), cancellationToken);
     }
 
+    public async Task<string?> FindNameAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT name FROM apps.applications WHERE id = @id");
+        cmd.Parameters.AddWithValue("id", id);
+        return await cmd.ExecuteScalarAsync(cancellationToken) as string;
+    }
+
     public async Task<OAuthApplication?> FindBySystemPurposeAsync(string purpose, CancellationToken cancellationToken) =>
         await ApplicationReader.FindAsync(session.Connection, session.Transaction, "system_purpose = @key", ("key", purpose), cancellationToken);
 
     public async Task<IReadOnlyList<OAuthApplication>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken)
     {
         var ids = new List<Guid>();
-        await using (var cmd = Command("SELECT id FROM apps.applications WHERE (@after::uuid IS NULL OR id > @after::uuid) ORDER BY id LIMIT @limit"))
+        await using (var cmd = Command("SELECT id FROM apps.applications WHERE status <> 'Deleted' AND (@after::uuid IS NULL OR id > @after::uuid) ORDER BY id LIMIT @limit"))
         {
             cmd.Parameters.Add(new NpgsqlParameter("after", NpgsqlDbType.Uuid) { Value = (object?)after ?? DBNull.Value });
             cmd.Parameters.AddWithValue("limit", limit);
@@ -216,7 +223,7 @@ internal static class ApplicationReader
         string consentMode;
         bool requirePkce;
         string signingAlg;
-        await using (var cmd = new NpgsqlCommand($"SELECT id, organization_id, client_id, name, type, status, grant_types, row_version, first_party, backchannel_logout_uri, backchannel_logout_session_required, mfa_required, system_purpose, consent_mode, assignment_required, require_pkce, id_token_signing_alg FROM apps.applications WHERE {where}", connection, transaction))
+        await using (var cmd = new NpgsqlCommand($"SELECT id, organization_id, client_id, name, type, status, grant_types, row_version, first_party, backchannel_logout_uri, backchannel_logout_session_required, mfa_required, system_purpose, consent_mode, assignment_required, require_pkce, id_token_signing_alg FROM apps.applications WHERE ({where}) AND status <> 'Deleted'", connection, transaction))
         {
             cmd.Parameters.AddWithValue(parameter.Name, parameter.Value);
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken);

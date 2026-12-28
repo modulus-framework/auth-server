@@ -76,7 +76,11 @@ public interface IApplicationStore
     /// <summary>Adds the application with its redirect URIs, scopes and credentials. False when the <c>client_id</c> is taken in this organization.</summary>
     Task<bool> AddAsync(OAuthApplication application, CancellationToken cancellationToken);
 
+    /// <summary>The application, unless it is deleted: a deleted one is not found.</summary>
     Task<OAuthApplication?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The name, of a deleted application too, so that records about it stay readable.</summary>
+    async Task<string?> FindNameAsync(Guid id, CancellationToken cancellationToken) => (await FindAsync(id, cancellationToken))?.Name;
 
     /// <summary>The current organization's client the platform manages for this purpose, if any (at most one).</summary>
     Task<OAuthApplication?> FindBySystemPurposeAsync(string purpose, CancellationToken cancellationToken);
@@ -677,6 +681,59 @@ public sealed class SetApplicationStatusHandler(
     }
 }
 
+
+public sealed record DeleteApplicationCommand(Guid ApplicationId)
+    : ICommand<ApplicationDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<ApplicationDto>
+{
+    string IPermissionGuarded.Permission => "app.delete";
+
+    string IAuditedCommand.AuditAction => "application.delete";
+
+    AuditDetails IAuditedCommand<ApplicationDto>.Audit(ApplicationDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+}
+
+/// <summary>FR-APP-001: deletes a disabled application by marking it; the row stays, so its client id is never used again.</summary>
+public sealed class DeleteApplicationHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation,
+    IClientTokenRevoker? tokens = null) : ICommandHandler<DeleteApplicationCommand, ApplicationDto>
+{
+    public async Task<Result<ApplicationDto>> HandleAsync(DeleteApplicationCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var application = await store.FindAsync(command.ApplicationId, cancellationToken);
+        if (application is null)
+        {
+            return Result.Failure<ApplicationDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (application.SystemPurpose is not null)
+        {
+            return Result.Failure<ApplicationDto>(Error.Conflict("application.system_managed", "The platform manages this client, so it cannot be deleted."));
+        }
+
+        var deleted = application.Delete();
+        if (deleted.IsFailure)
+        {
+            return Result.Failure<ApplicationDto>(deleted.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        if (tokens is not null)
+        {
+            await tokens.RevokeForClientAsync(application.OrganizationId, application.ClientId, cancellationToken);
+        }
+
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString()), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        return Result.Success(AppMapper.ToDto(application));
+    }
+}
 
 /// <summary>Read side of module 008 (permission <c>app.read</c>). Never returns a secret or a hash.</summary>
 public sealed class ApplicationQueries(IApplicationStore store, IPermissionAuthorizer authorizer, IUnitOfWork unitOfWork)

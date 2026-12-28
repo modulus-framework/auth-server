@@ -27,6 +27,8 @@ Every spec must use these state names and transitions.
 
 **Refresh-token family:** `Active → Rotated(each use) → Revoked(family on reuse)`. Replay of a rotated token revokes the whole family and the linked session, emits a `security.refresh_reuse_detected` event.
 
+**Application:** `Active ⇄ Disabled → Deleted`. `Deleted` is terminal; the row and its `client_id` stay until the organization is erased.
+
 **Application credential:** `Active → Expiring(grace) → Expired | Revoked`. At most two valid secrets during rotation (overlap window, default 24 h **(proposed)**).
 
 **Device registration:** `Pending → Approved ⇄ Suspended → Revoked`; `Pending → Rejected | Expired`. `Revoked` is terminal (a new enrollment is needed).

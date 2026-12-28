@@ -14,6 +14,6 @@ public static class ApplicationReports
         }),
         ["id", "clientId", "name", "type", "status", "createdAt"],
         "SELECT id, client_id, name, type, status, created_at FROM apps.applications " +
-        "WHERE organization_id = @organization AND (@type::text IS NULL OR type = @type) AND (@status::text IS NULL OR status = @status) " +
+        "WHERE organization_id = @organization AND status <> 'Deleted' AND (@type::text IS NULL OR type = @type) AND (@status::text IS NULL OR status = @status) " +
         "ORDER BY id LIMIT @limit");
 }

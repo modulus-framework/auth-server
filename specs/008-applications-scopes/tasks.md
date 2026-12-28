@@ -12,8 +12,8 @@
 - [~] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [~] T006 (first slice done, see below) [P] Test: AS-APP-01, AS-APP-12 `[FR-APP-001]`. *Done-check:* tests exist, tagged `FR=FR-APP-001`, and fail for the right reason *(2026-12-28: applications cannot be deleted)*
-- [~] T007 (first slice done, see below) Implement `FR-APP-001`: Register/edit/delete/activate/deactivate apps by type (web, SPA, native, mobile, M2M, service, API/resource... *Done-check:* `dotnet test --filter "FR=FR-APP-001"` green *(2026-12-28: applications cannot be deleted)*
+- [~] T006 (first slice done, see below) [P] Test: AS-APP-01, AS-APP-12 `[FR-APP-001]`. *Done-check:* tests exist, tagged `FR=FR-APP-001`, and fail for the right reason *(2026-12-28: delete built (soft); no Console button)*
+- [~] T007 (first slice done, see below) Implement `FR-APP-001`: Register/edit/delete/activate/deactivate apps by type (web, SPA, native, mobile, M2M, service, API/resource... *Done-check:* `dotnet test --filter "FR=FR-APP-001"` green *(2026-12-28: delete built (soft); no Console button)*
 - [~] T008 (first slice done, see below) [P] Test: AS-APP-02, AS-APP-03, AS-APP-04 `[FR-APP-002]`. *Done-check:* tests exist, tagged `FR=FR-APP-002`, and fail for the right reason *(2026-12-28: no private_key_jwt)*
 - [~] T009 (first slice done, see below) Implement `FR-APP-002`: Client credentials: secret (shown once; HMAC stored), `private_key_jwt` (registered JWKS or JWKS URI with S... *Done-check:* `dotnet test --filter "FR=FR-APP-002"` green *(2026-12-28: no private_key_jwt)*
 - [x] T010 (first slice done, see below; AS-APP-06 tested 2026-12-22) [P] Test: AS-APP-05, AS-APP-06 `[FR-APP-003]`. *Done-check:* tests exist, tagged `FR=FR-APP-003`, and fail for the right reason

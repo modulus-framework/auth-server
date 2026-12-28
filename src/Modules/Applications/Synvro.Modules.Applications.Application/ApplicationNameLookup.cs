@@ -15,9 +15,9 @@ public sealed class ApplicationNameLookup(IApplicationStore store, IUnitOfWork u
         {
             foreach (var id in applicationIds.Distinct().Take(100))
             {
-                if (await store.FindAsync(id, cancellationToken) is { } application)
+                if (await store.FindNameAsync(id, cancellationToken) is { } name)
                 {
-                    names[id] = application.Name;
+                    names[id] = name;
                 }
             }
         }

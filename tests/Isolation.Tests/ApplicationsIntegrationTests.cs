@@ -398,6 +398,33 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
     }
 
     [Fact]
+    [Trait("FR", "FR-APP-001")]
+    [Trait("AS", "AS-APP-30")]
+    public async Task A_deleted_application_is_gone_from_the_api_and_its_client_id_stays_taken()
+    {
+        var client = ApiClient("a");
+        var baseUrl = $"/admin/v1/organizations/{OrgA}/applications";
+        var clientId = "gone-" + Guid.NewGuid().ToString("N")[..10];
+        var created = await client.PostAsJsonAsync(baseUrl, new { name = "Gone", type = "m2m", clientId });
+        Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("application").GetProperty("id").GetString()!;
+
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.DeleteAsync($"{baseUrl}/{id}")).StatusCode); // still active
+        await client.PostAsync($"{baseUrl}/{id}:deactivate", null);
+        var other = ApiClient("b");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.DeleteAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await other.DeleteAsync($"/admin/v1/organizations/{OrgB}/applications/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await client.DeleteAsync($"{baseUrl}/{id}")).StatusCode);
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PostAsync($"{baseUrl}/{id}:activate", null)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.DeleteAsync($"{baseUrl}/{id}")).StatusCode);
+        Assert.DoesNotContain(id, await (await client.GetAsync(baseUrl + "?limit=200")).Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var again = await client.PostAsJsonAsync(baseUrl, new { name = "Again", type = "m2m", clientId });
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    [Fact]
     [Trait("FR", "FR-APP-003")]
     [Trait("AS", "AS-APP-06")]
     public async Task The_admin_api_replaces_cors_origins_only_with_canonical_origins_and_reads_them_back()

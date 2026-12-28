@@ -33,6 +33,10 @@ Ask for the scopes `roles`, `permissions` or `groups` (the application must be a
 
 Access and ID tokens carry `acr`: `urn:synvro:acr:sf` (one factor) or `urn:synvro:acr:mfa` (two or more). Send `acr_values=urn:synvro:acr:mfa` to ask for the second factor; a person without one enrols it at sign-in, and with `prompt=none` you get `login_required`. The first value Synvro knows decides, so `sf mfa` accepts a password. **Always check the `acr` of the token you receive:** the parameter is part of a request the browser can change. `phr` is never claimed yet.
 
+## Deleted applications
+
+`DELETE .../applications/{id}` needs the application to be disabled first and a recent sign-in. The application then answers 404 and its `clientId` cannot be registered again. A resource whose `introspectionClientId` named it must name another before it can be saved.
+
 ## Access tokens and revocation
 - An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
 - A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).

@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-28, deleting an application (FR-APP-001; AS-APP-28 to 30; owner decisions: soft delete, disabled first).** `DELETE .../applications/{id}` with `app.delete` and a recent sign-in; migration `apps/0015`; the generated API description gained the route. **Verified:** build 0 warnings; all 18 .NET test projects in Release (Isolation 1,261). One failure there (the new command had no audit-target case) was fixed and Host.Web (493), Applications (170) and the FR-APP-001 isolation tests rerun; traceability check OK. **Rollback risk, not rehearsed:** the previous release cannot read status `Deleted`, so after a rollback, listing the applications of an organization that deleted one would fail. **Not done:** a Console button; the Compose stack.
+
 **2026-12-28, `acr_values` and `acr` (FR-AUT-002, FR-AUT-003; AS-AUT-15 to 17).** The values are those already decided in `open-questions.md` (`urn:synvro:acr:sf`, `:mfa`; `phr` never claimed). Asking for two factors sends a one-factor session back to the sign-in; access and ID tokens carry `acr`. Verified: build 0 warnings; 174 protocol and sign-in isolation tests, AuthFlows, Architecture, Host.Web. Not run: the other projects, the Compose stack. **For the owner:** ABAC policies still may not order `acr` (spec 013 section 9), although the levels are now named.
 
 **2026-12-28, `login_hint` (FR-AUT-003, AS-AUT-14).** The authorization request's hint fills the username field of the sign-in page. Verified: AuthFlows 36 tests and the protocol test that the hint reaches the page. Not run: the other projects since, the Compose stack. `acr_values` and `acr` wait for the owner to define assurance levels.

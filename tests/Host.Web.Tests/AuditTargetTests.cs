@@ -196,6 +196,7 @@ public sealed class AuditTargetTests
         yield return Of(new SetApplicationAssignmentPolicyCommand(Id, true), new AssignmentPolicyDto(true), "application", Id);
         yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);
         yield return Of(new SetApplicationStatusCommand(Id, false), App(), "application", Id);
+        yield return Of(new DeleteApplicationCommand(Id), App(), "application", Id);
         yield return Of(new CreateResourceCommand("https://orders.example", "Orders", [], null, null), Resource(), "resource", Id);
         yield return Of(new UpdateResourceCommand(Id, "https://orders.example", "Orders", [], null, null, 1), Resource(), "resource", Id);
         yield return Of(new DeleteResourceCommand(Id), new DeletedResourceDto(Id), "resource", Id);

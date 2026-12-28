@@ -88,7 +88,7 @@ public sealed class PostgresResourceStore(IDbSession session) : IResourceStore
 
     public async Task<bool> IsConfidentialClientAsync(string clientId, CancellationToken cancellationToken)
     {
-        await using var cmd = Command("SELECT type FROM apps.applications WHERE client_id = @client");
+        await using var cmd = Command("SELECT type FROM apps.applications WHERE client_id = @client AND status <> 'Deleted'");
         cmd.Parameters.AddWithValue("client", clientId);
         return await cmd.ExecuteScalarAsync(cancellationToken) is string type && ApplicationTypes.TryParse(type, out var parsed) && ApplicationTypes.AllowsSecret(parsed);
     }

@@ -9,7 +9,7 @@ using Synvro.Modules.Applications.Domain;
 
 namespace Synvro.Modules.Applications.Tests;
 
-public class ApplicationTests
+public partial class ApplicationTests
 {
     private static readonly Guid Org = Guid.CreateVersion7();
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);

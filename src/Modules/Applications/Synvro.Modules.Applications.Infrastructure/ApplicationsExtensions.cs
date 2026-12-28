@@ -91,6 +91,7 @@ public static class ApplicationsExtensions
         services.AddScoped<ICommandHandler<RotateSystemClientSecretCommand, SystemClientSecretRotatedDto>, RotateSystemClientSecretHandler>();
         services.AddScoped<ApplicationQueries>();
         services.AddScoped<ICommandHandler<SetApplicationStatusCommand, ApplicationDto>, SetApplicationStatusHandler>();
+        services.AddScoped<ICommandHandler<DeleteApplicationCommand, ApplicationDto>, DeleteApplicationHandler>();
         services.AddScoped<ICommandHandler<ReplaceApplicationUrisCommand, UriListDto>, ReplaceApplicationUrisHandler>();
         services.AddScoped<ICommandHandler<ReplaceApplicationOriginsCommand, UriListDto>, ReplaceApplicationOriginsHandler>();
         services.AddScoped<ICommandHandler<SetBackchannelLogoutCommand, BackchannelLogoutDto>, SetBackchannelLogoutHandler>();

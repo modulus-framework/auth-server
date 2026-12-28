@@ -57,6 +57,17 @@ public static class ApplicationEndpoints
         g.MapPost("/{appId:guid}:deactivate", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await bus.SendAsync(new SetApplicationStatusCommand(appId, Active: false), ct))).Produces<ApplicationDto>();
 
+        g.MapDelete("/{appId:guid}", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new DeleteApplicationCommand(appId), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        }).Produces(StatusCodes.Status204NoContent);
+
         // Optimistic concurrency: If-Match carries the ETag (row version) of the GET; missing is 422, stale is 409.
         g.MapPatch("/{appId:guid}", async (Guid organizationId, Guid appId, ApplicationPatchRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : WithEtag(await bus.SendAsync(new PatchApplicationCommand(appId, body?.Name, body?.GrantTypes, body?.Scopes, body?.FirstParty, IfMatch(http), body?.ConsentMode, body?.RequirePkce, body?.IdTokenSigningAlg), ct))).Produces<ApplicationDto>();

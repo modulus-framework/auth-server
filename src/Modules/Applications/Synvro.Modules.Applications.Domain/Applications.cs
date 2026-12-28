@@ -18,6 +18,9 @@ public enum ApplicationStatus
 {
     Active,
     Disabled,
+
+    /// <summary>Kept for the record: the client id is never used again. Terminal; only erasing the organization removes the row.</summary>
+    Deleted,
 }
 
 /// <summary>States of a credential (docs/architecture/state-machines.md).</summary>
@@ -718,4 +721,25 @@ public sealed class OAuthApplication
     public void Disable() => Status = ApplicationStatus.Disabled;
 
     public void Activate() => Status = ApplicationStatus.Active;
+
+    /// <summary>Only a disabled application is deleted (owner decision 2026-12-28); every secret is revoked with it.</summary>
+    public Result Delete()
+    {
+        if (Status == ApplicationStatus.Active)
+        {
+            return Result.Failure(Error.Conflict("application.active", "Deactivate the application before deleting it."));
+        }
+
+        foreach (var id in Credentials.Where(c => c.State != CredentialState.Revoked).Select(c => c.Id).ToList())
+        {
+            var revoked = RevokeCredential(id);
+            if (revoked.IsFailure)
+            {
+                return Result.Failure(revoked.Error);
+            }
+        }
+
+        Status = ApplicationStatus.Deleted;
+        return Result.Success();
+    }
 }
