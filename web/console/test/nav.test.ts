@@ -17,7 +17,7 @@ describe("visibleRoutes [FR=FR-CON-002]", () => {
   it("lists no screen that does not exist yet, whatever the caller may do", () => {
     const everything = consoleRoutes.map((r) => r.capability);
 
-    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "admins", "users", "settings", "units", "groups", "applications", "resources", "roles", "identity-providers", "keys", "notifications", "audit"]);
+    expect(visibleRoutes(everything, everything).map((r) => r.id)).toEqual(["dashboard", "organizations", "admins", "users", "settings", "units", "groups", "applications", "resources", "scopes", "roles", "identity-providers", "keys", "notifications", "audit"]);
   });
 
   // The menu links to `#<path>` and the shell looks the screen up by `#<id>`: the two have to be the same word, or the link opens nothing.

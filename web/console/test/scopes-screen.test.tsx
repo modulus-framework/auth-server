@@ -1,0 +1,112 @@
+// Scopes screen (FR-CON-004, spec 008 FR-APP-005, AS-APP-31 and AS-APP-32): list, register, edit with If-Match, delete after typing the name; built-in scopes are read-only.
+import axe from "axe-core";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ScopesScreen, type ScopesScreenProps } from "../src/features/scopes/ScopesScreen.js";
+
+const base = "*/bff/api/organizations/t-1/scopes";
+const orders = { id: "s1", name: "orders.read", displayName: "Read orders", description: "Your orders", builtIn: false };
+const openid = { id: null, name: "openid", displayName: null, description: null, builtIn: true };
+const calls: { method: string; csrf: string | null; ifMatch: string | null; body: unknown }[] = [];
+let items: unknown[] = [openid, orders];
+
+async function record(request: Request) {
+  calls.push({ method: request.method, csrf: request.headers.get("x-csrf-token"), ifMatch: request.headers.get("if-match"), body: await request.json().catch(() => null) });
+}
+
+const server = setupServer(
+  http.get(base, () => HttpResponse.json({ items, nextCursor: null })),
+  http.get(`${base}/orders.read`, () => HttpResponse.json(orders, { headers: { ETag: '"2"' } })),
+  http.post(base, async ({ request }) => {
+    await record(request);
+    return HttpResponse.json(orders, { status: 201 });
+  }),
+  http.patch(`${base}/orders.read`, async ({ request }) => {
+    await record(request);
+    return HttpResponse.json(orders, { headers: { ETag: '"3"' } });
+  }),
+  http.delete(`${base}/orders.read`, async ({ request }) => {
+    await record(request);
+    items = [openid];
+    return new HttpResponse(null, { status: 204 });
+  }),
+);
+
+beforeAll(() => server.listen());
+beforeEach(() => {
+  items = [openid, orders];
+  calls.length = 0;
+});
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+});
+afterAll(() => server.close());
+
+function show(props: Partial<ScopesScreenProps> = {}) {
+  return render(<ScopesScreen organizationId="t-1" getCsrfToken={() => "tok"} canCreate canUpdate canDelete {...props} />);
+}
+
+describe("scopes [FR=FR-CON-004] [AS=AS-APP-31]", () => {
+  it("lists the scopes, offers nothing on a built-in one and passes axe", async () => {
+    const view = show();
+    expect(await screen.findByText("Read orders")).toBeTruthy();
+    expect(screen.getByText("Built in")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit openid" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete openid" })).toBeNull();
+    expect((await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
+  });
+
+  it("offers no change to someone who may only read", async () => {
+    show({ canCreate: false, canUpdate: false, canDelete: false });
+    await screen.findByText("Read orders");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("registers a scope", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "New scope" }));
+    await userEvent.type(screen.getByLabelText("Name (cannot be changed later)"), "invoices.read");
+    await userEvent.type(screen.getByLabelText("Title shown to people (optional)"), "Read invoices");
+    await userEvent.click(screen.getByRole("button", { name: "Create scope" }));
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "POST", csrf: "tok", body: { name: "invoices.read", displayName: "Read invoices", description: "" } });
+  });
+
+  it("updates with the version it read", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit orders.read" }));
+    const form = await screen.findByRole("form", { name: "Edit orders.read" });
+    await userEvent.clear(within(form).getByLabelText("Description shown to people (optional)"));
+    await userEvent.click(within(form).getByRole("button", { name: "Save scope" }));
+
+    expect(await screen.findByText("Scope saved.")).toBeTruthy();
+    expect(calls[0]).toMatchObject({ method: "PATCH", ifMatch: '"2"', body: { displayName: "Read orders", description: "" } });
+  });
+
+  it("deletes after the name is typed", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete orders.read" }));
+    const dialog = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog"));
+    await userEvent.type(within(dialog).getByRole("textbox"), "orders.read");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(screen.queryByText("Read orders")).toBeNull());
+    expect(calls[0]).toMatchObject({ method: "DELETE" });
+  });
+
+  it("says why a scope in use is not deleted", async () => {
+    server.use(http.delete(`${base}/orders.read`, () => HttpResponse.json({ status: 409, code: "scope.in_use", title: "An application or a resource holds this scope.", correlationId: "c-1" }, { status: 409 })));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete orders.read" }));
+    const dialog = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog"));
+    await userEvent.type(within(dialog).getByRole("textbox"), "orders.read");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("scope.in_use");
+  });
+});

@@ -9,6 +9,7 @@ import { redirectToLogin, useSession, type BffUser, type Session } from "./sessi
 import { IdentityProvidersScreen } from "../features/identity-providers/IdentityProvidersScreen.js";
 import { RolesScreen } from "../features/roles/RolesScreen.js";
 import { ResourcesScreen } from "../features/resources/ResourcesScreen.js";
+import { ScopesScreen } from "../features/scopes/ScopesScreen.js";
 import { PlatformAdminsScreen } from "../features/platform-admins/PlatformAdminsScreen.js";
 import { KeysScreen } from "../features/keys/KeysScreen.js";
 import { NotificationsScreen } from "../features/email/NotificationsScreen.js";
@@ -168,6 +169,17 @@ function renderScreen(routeId: string, user: BffUser, { getCsrfToken, refreshSes
           canCreate={user.capabilities.includes("resource.create")}
           canUpdate={user.capabilities.includes("resource.update")}
           canDelete={user.capabilities.includes("resource.delete")}
+        />
+      );
+    case "scopes":
+      return (
+        <ScopesScreen
+          getCsrfToken={getCsrfToken}
+          refreshSession={refreshSession}
+          organizationId={user.organization.id}
+          canCreate={user.capabilities.includes("scope.create")}
+          canUpdate={user.capabilities.includes("scope.update")}
+          canDelete={user.capabilities.includes("scope.delete")}
         />
       );
     case "identity-providers":
