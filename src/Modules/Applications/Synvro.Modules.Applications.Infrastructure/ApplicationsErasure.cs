@@ -14,6 +14,7 @@ public static class ApplicationsErasure
         new("apps.application_scopes", ["application_id"]),
         new("apps.resource_scopes", ["resource_id"]),
         new("apps.resources", ["id"]),
+        new("apps.scopes", ["id"]),
         new("apps.applications", ["id"]),
     ]);
 }

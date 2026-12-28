@@ -134,7 +134,50 @@ public static class ApplicationEndpoints
         }).Produces<CredentialInfoDto>();
 
         MapResources(app);
+        MapScopes(app);
         return app;
+    }
+
+    /// <summary>Registered scopes (FR-APP-005). The update needs <c>If-Match</c> (422 without, 412 stale); the name cannot change.</summary>
+    private static void MapScopes(IEndpointRouteBuilder app)
+    {
+        var s = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/scopes");
+
+        s.MapPost("/", async (Guid organizationId, ScopeWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new CreateScopeCommand(body?.Name, body?.DisplayName, body?.Description, http.Headers["Idempotency-Key"].FirstOrDefault()), ct);
+            return result.IsFailure
+                ? ProblemResults.From(result.Error)
+                // A replayed answer does not keep the version; it is that of a new scope, 1.
+                : new EtagResult<ScopeDto>(result.Value, Math.Max(result.Value.RowVersion, 1), $"/admin/v1/organizations/{organizationId}/scopes/{Uri.EscapeDataString(result.Value.Name)}");
+        }).Produces<ScopeDto>(StatusCodes.Status201Created);
+
+        s.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, ScopeQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<ScopePage>();
+
+        s.MapGet("/{name}", async (Guid organizationId, string name, IOrganizationContextAccessor ctx, ScopeQueries queries, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : ScopeWithEtag(await queries.GetAsync(name, ct))).Produces<ScopeDto>();
+
+        s.MapPatch("/{name}", async (Guid organizationId, string name, ScopeWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId)
+                ? NotFound()
+                : ScopeWithEtag(await bus.SendAsync(new UpdateScopeCommand(name, body?.Name, body?.DisplayName, body?.Description, IfMatch(http)), ct))).Produces<ScopeDto>();
+
+        s.MapDelete("/{name}", async (Guid organizationId, string name, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new DeleteScopeCommand(name), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
+        }).Produces(StatusCodes.Status204NoContent);
     }
 
     /// <summary>Resources (audiences), FR-APP-005, contract draft.6. The write is a whole new resource; the update needs <c>If-Match</c> (422 without, 412 stale).</summary>
@@ -178,6 +221,8 @@ public static class ApplicationEndpoints
             return result.IsFailure ? ProblemResults.From(result.Error) : Results.NoContent();
         }).Produces(StatusCodes.Status204NoContent);
     }
+
+    private static IResult ScopeWithEtag(Result<ScopeDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult<ScopeDto>(result.Value, result.Value.RowVersion);
 
     private static IResult ResourceWithEtag(Result<ResourceDto> result) => result.IsFailure ? ProblemResults.From(result.Error) : new EtagResult<ResourceDto>(result.Value, result.Value.RowVersion);
 
@@ -245,4 +290,6 @@ public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeO
 public sealed record SystemClientSecretRequest(int? OverlapHours);
 
 /// <summary>Body of <c>createResource</c> and <c>updateResource</c> (<c>ResourceWrite</c>).</summary>
+public sealed record ScopeWriteRequest(string? Name, string? DisplayName, string? Description);
+
 public sealed record ResourceWriteRequest(string? Identifier, string? Name, IReadOnlyList<string>? Scopes, bool? Sensitive, string? IntrospectionClientId);

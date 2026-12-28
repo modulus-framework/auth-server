@@ -20,6 +20,7 @@ public sealed partial class LoginFlowEndToEndTests
     {
         await using var scope = _host.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(OrgA), "x", new Uri("https://a.auth.localhost/")));
+        await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateScopeCommand("orders.read", null, null)); // refused when an earlier test registered it
         var created = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new CreateApplicationCommand("Orders <App>", "spa", [Redirect], [.. Asked, "email", "offline_access"], null, false, null, FirstParty: firstParty, ConsentMode: consentMode));
         Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
         return (created.Value.Application.ClientId, created.Value.Application.Id);
@@ -206,6 +207,32 @@ public sealed partial class LoginFlowEndToEndTests
         await ScalarAsync("UPDATE consent.user_consents SET expires_at = now() - interval '1 second' WHERE organization_id = @o AND user_id = @u AND application_id = @a RETURNING '1'", ("o", OrgA), ("u", userId), ("a", app));
         var (_, _, again) = await ScreenAsync(browser, await browser.GetAsync(Url(clientId, Pkce().Challenge, Asked)));
         Assert.Equal(Asked.Order(), again.Order());
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("FR", "FR-CNS-001")]
+    [Trait("AS", "AS-APP-33")]
+    public async Task The_screen_shows_the_organizations_texts_for_a_registered_scope()
+    {
+        var (browser, _) = await NewConsentUserAsync();
+        var name = "reports." + Guid.NewGuid().ToString("N");
+        var bare = "bare." + Guid.NewGuid().ToString("N");
+        string clientId;
+        await using (var scope = _host.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IOrganizationContextSetter>().Set(new Ctx(new OrganizationId(OrgA), "x", new Uri("https://a.auth.localhost/")));
+            var bus = scope.ServiceProvider.GetRequiredService<ICommandBus>();
+            Assert.True((await bus.SendAsync(new CreateScopeCommand(name, "Read <reports>", "Monthly & yearly reports"))).IsSuccess);
+            Assert.True((await bus.SendAsync(new CreateScopeCommand(bare, null, null))).IsSuccess);
+            var created = await bus.SendAsync(new CreateApplicationCommand("Reports", "spa", [Redirect], ["openid", name, bare], null, false, null));
+            clientId = created.Value.Application.ClientId;
+        }
+
+        var (html, _, offered) = await ScreenAsync(browser, await browser.GetAsync(Url(clientId, Pkce().Challenge, ["openid", name, bare])));
+        Assert.Equal(3, offered.Length);
+        Assert.Contains("Read &lt;reports&gt;<br><small>Monthly &amp; yearly reports</small>", html, StringComparison.Ordinal);
+        Assert.Contains($"> {bare}</label>", html, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -81,6 +81,12 @@ public static class ApplicationsExtensions
         services.AddSingleton<IResourceDirectory, PostgresResourceDirectory>();
         services.AddScoped<IResourceStore, PostgresResourceStore>();
         services.AddScoped<ResourceQueries>();
+        services.AddScoped<IScopeStore, PostgresScopeStore>();
+        services.AddScoped<ScopeQueries>();
+        services.AddScoped<ICommandHandler<CreateScopeCommand, ScopeDto>, CreateScopeHandler>();
+        services.AddScoped<ICommandHandler<UpdateScopeCommand, ScopeDto>, UpdateScopeHandler>();
+        services.AddScoped<ICommandHandler<DeleteScopeCommand, DeletedScopeDto>, DeleteScopeHandler>();
+        services.AddSingleton<IScopeDescriptions, PostgresScopeDescriptions>();
         services.AddScoped<ICommandHandler<CreateResourceCommand, ResourceDto>, CreateResourceHandler>();
         services.AddScoped<ICommandHandler<UpdateResourceCommand, ResourceDto>, UpdateResourceHandler>();
         services.AddScoped<ICommandHandler<DeleteResourceCommand, DeletedResourceDto>, DeleteResourceHandler>();

@@ -13,7 +13,7 @@ public class ResourceTests
 {
     private static readonly Guid Org = Guid.CreateVersion7();
 
-    private sealed class Store : IResourceStore
+    internal sealed class Store : IResourceStore
     {
         public Dictionary<Guid, ApiResource> Rows { get; } = [];
         public HashSet<string> ConfidentialClients { get; } = ["orders-api"];
@@ -62,7 +62,8 @@ public class ResourceTests
     private static (Store Store, CreateResourceHandler Create, UpdateResourceHandler Update, DeleteResourceHandler Delete) Rig()
     {
         var store = new Store();
-        return (store, new CreateResourceHandler(store, new Accessor()), new UpdateResourceHandler(store), new DeleteResourceHandler(store));
+        var scopes = new ScopeTests.Store { KnowsAll = true };
+        return (store, new CreateResourceHandler(store, new Accessor(), scopes), new UpdateResourceHandler(store, scopes), new DeleteResourceHandler(store));
     }
 
     [Fact]

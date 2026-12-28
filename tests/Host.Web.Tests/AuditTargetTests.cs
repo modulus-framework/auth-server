@@ -200,6 +200,9 @@ public sealed class AuditTargetTests
         yield return Of(new CreateResourceCommand("https://orders.example", "Orders", [], null, null), Resource(), "resource", Id);
         yield return Of(new UpdateResourceCommand(Id, "https://orders.example", "Orders", [], null, null, 1), Resource(), "resource", Id);
         yield return Of(new DeleteResourceCommand(Id), new DeletedResourceDto(Id), "resource", Id);
+        yield return Of(new CreateScopeCommand("orders.read", null, null), new ScopeDto(Id, "orders.read", null, null, false), "scope", "orders.read");
+        yield return Of(new UpdateScopeCommand("orders.read", null, null, null, 1), new ScopeDto(Id, "orders.read", null, null, false), "scope", "orders.read");
+        yield return Of(new DeleteScopeCommand("orders.read"), new DeletedScopeDto("orders.read"), "scope", "orders.read");
 
         // Audit: the integrity check is itself audited. The platform chain has no id, and its record has its own action.
         yield return Of(new VerifyAuditChainCommand(false, null, null), new VerifyResultDto(true, At, At, 0, null, false), "organization", Current);
@@ -249,7 +252,7 @@ public sealed class AuditTargetTests
     private static readonly HashSet<string> NamesNothingWhenRefused =
     [
         "CreateOrganizationCommand", "RevokeConsentCommand", "ImportOrganizationConfigCommand", "ImportOrganizationConfigCommand dry run", "ReplaceReservedSlugsCommand", "PutFeatureFlagsCommand", "InvitePlatformAdminCommand",
-        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreatePolicyCommand", "CreateApplicationPermissionCommand", "VerifyAuditChainCommand platform",
+        "UpdatePlatformAdminCommand", "ResendPlatformAdminInvitationCommand", "CompleteSetupCommand", "CreateCustomRoleCommand", "CreateUserCommand", "CreateApplicationCommand", "CreateUnitCommand", "CreateGroupCommand", "CreateResourceCommand", "CreateScopeCommand", "CreatePolicyCommand", "CreateApplicationPermissionCommand", "VerifyAuditChainCommand platform",
         "CreateProviderCommand", "UpdateProviderCommand", "DeleteProviderCommand", "DiscoverProviderCommand", "PutMappersCommand", "CreateWebhookCommand", "RequestReportCommand",
         "RotateKeysCommand", "RevokeKeyCommand", "RevokeTenantKeyCommand", "RequestPlatformKeyRevocationCommand", "ApprovePlatformKeyRevocationCommand", "CancelPlatformKeyRevocationCommand", "PutTemplateCommand",
     ];

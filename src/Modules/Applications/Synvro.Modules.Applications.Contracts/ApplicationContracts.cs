@@ -125,5 +125,21 @@ public sealed record ResourceDto(Guid Id, string Identifier, string Name, IReadO
 
 public sealed record ResourcePage(IReadOnlyList<ResourceDto> Items, string? NextCursor);
 
+/// <summary>A scope as the admin API shows it (<c>Scope</c>, contract 008). A built-in scope has no id and cannot be changed.</summary>
+public sealed record ScopeDto(Guid? Id, string Name, string? DisplayName, string? Description, bool BuiltIn, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0);
+
+public sealed record ScopePage(IReadOnlyList<ScopeDto> Items, string? NextCursor);
+
+public sealed record DeletedScopeDto(string Name);
+
+/// <summary>The texts an organization gave a scope, for the consent screen (FR-CNS-001).</summary>
+public sealed record ScopeText(string? DisplayName, string? Description);
+
+public interface IScopeDescriptions
+{
+    /// <summary>The registered ones among <paramref name="names"/>.</summary>
+    Task<IReadOnlyDictionary<string, ScopeText>> ForAsync(Guid organizationId, IReadOnlyCollection<string> names, CancellationToken cancellationToken);
+}
+
 /// <summary>The answer of a deletion: which resource is gone.</summary>
 public sealed record DeletedResourceDto(Guid Id);

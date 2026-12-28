@@ -1,6 +1,6 @@
 # Proposal: scope management (FR-APP-005, the rest)
 
-**Status:** **Proposed 2026-12-28, not accepted. Nothing in it is built.** Spec 008 FR-APP-005 and AS-APP-09; spec 012 FR-CNS-001, FR-CNS-002; spec 004 FR-USR-005; spec 007 FR-OID-004.
+**Status:** **Accepted 2026-12-28 as written:** the owner answered "decide the best decision", so the recommendations below are taken on the owner's behalf and can be reversed. Spec 008 FR-APP-005 and AS-APP-09, 31 to 33; spec 012 FR-CNS-001, FR-CNS-002; spec 004 FR-USR-005; spec 007 FR-OID-004.
 
 ## Already decided by the owner (2026-12-28)
 - A scope flagged "consent required" is put to the person **even when the application's consent mode is `implicit`**.
@@ -25,7 +25,7 @@ Sources: [Keycloak server administration](https://www.keycloak.org/docs/latest/s
 ## Proposed behaviour
 
 ### 1. A scope record
-Per organization: `name` (cannot be changed), `displayName` (at most 100), `description` (at most 500), `consentRequired` (default false), `claims` (point 5), `requiredPermissions` (point 6). One text each, no translations (localisation stays open). Built-in scopes (`openid`, `profile`, `email`, `offline_access`, `roles`, `permissions`, `groups`, `admin`, `account`) are listed as `builtIn: true` and cannot be created, changed or deleted; `phone` and `address` stay reserved.
+Per organization: `name` (cannot be changed), `displayName` (at most 100), `description` (at most 500), `consentRequired` (default false), `claims` (point 5), `requiredPermissions` (point 6). One text each, no translations (localisation stays open). Built-in scopes (`openid`, `profile`, `email`, `offline_access`, `roles`, `permissions`, `groups`, `admin`, `account`, `authz.evaluate`) are listed as `builtIn: true` and cannot be created, changed or deleted; `phone` and `address` stay reserved.
 
 ### 2. A scope must be registered before it is given to an application or resource
 The Keycloak rule. It matches "deny by default", and a typing mistake is refused instead of becoming a new scope.

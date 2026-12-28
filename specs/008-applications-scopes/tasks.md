@@ -20,8 +20,8 @@
 - [x] T011 (first slice done, see below; CORS origins done 2026-12-22: storage, `PUT .../origins`, creation, `CorsMiddleware`) Implement `FR-APP-003`: Redirect URIs, post-logout URIs, allowed CORS origins: validated (https only except loopback/native schemes... *Done-check:* `dotnet test --filter "FR=FR-APP-003"` green
 - [~] T012 [P] Test: AS-APP-07, AS-APP-08 `[FR-APP-004]`. *Done-check:* tests exist, tagged `FR=FR-APP-004`, and fail for the right reason *(2026-12-28: MFA and assignment only; no methods, token lifetimes, consent mode or session limits)*
 - [~] T013 Implement `FR-APP-004`: Per-application policies: MFA required, allowed auth methods, token lifetimes (≤ organization ceilings), consent m... *Done-check:* `dotnet test --filter "FR=FR-APP-004"` green *(2026-12-28: MFA and assignment only; no methods, token lifetimes, consent mode or session limits)*
-- [ ] T014 [P] Test: AS-APP-09 `[FR-APP-005]`. *Done-check:* tests exist, tagged `FR=FR-APP-005`, and fail for the right reason
-- [ ] T015 Implement `FR-APP-005`: Scopes: CRUD, display names/descriptions (localized), consent-required flag, claim mappings, scope-to-permi... *Done-check:* `dotnet test --filter "FR=FR-APP-005"` green
+- [~] T014 [P] Test: AS-APP-09 `[FR-APP-005]`. *Done-check:* tests exist, tagged `FR=FR-APP-005`, and fail for the right reason
+- [~] T015 Implement `FR-APP-005`: Scopes: CRUD, display names/descriptions (localized), consent-required flag, claim mappings, scope-to-permi... *Done-check:* `dotnet test --filter "FR=FR-APP-005"` green
 - [ ] T016 [P] Test: AS-APP-10 `[FR-APP-006]`. *Done-check:* tests exist, tagged `FR=FR-APP-006`, and fail for the right reason
 - [ ] T017 Implement `FR-APP-006`: Application usage and authentication history views. *Done-check:* `dotnet test --filter "FR=FR-APP-006"` green
 - [ ] T018 [P] Test: AS-APP-11 `[FR-APP-007]`. *Done-check:* tests exist, tagged `FR=FR-APP-007`, and fail for the right reason
@@ -87,3 +87,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **2026-12-23, assignment required (the `group/role access requirement` of FR-APP-004, AS-APP-08; groups only).** Migration `0013_assignment_required.sql`, `PUT .../assignment-policy` (`app.assign`). Test: `LoginFlowEndToEndTests.Assignment.cs`. T012 and T013 stay open for AS-APP-07 and the rest of the per-application policy.
 
 **Slice (2026-12-25, FR-APP-010, AS-APP-25, AS-APP-26):** `requirePkce` and `idTokenSigningAlg` (migration `0014`, API, Console editor). Tests: `ProtocolChoiceTests`.
+
+**Slice (2026-12-28): registered scopes** (`docs/requirements/proposal-scopes.md`). Migration `apps/0016` (registers every name already held), domain `ScopeRecord`, create/update/delete and queries, API, the registration rule on applications and resources, consent screen texts, Console Scopes screen. AS-APP-31 to 33. **Open:** the consent-required flag (and AS-APP-09 as a whole), claim mappings, required permissions, localised texts.

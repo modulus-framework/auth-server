@@ -249,6 +249,7 @@ public sealed class EvaluateApiEndToEndTests(PostgresFixture pg) : IAsyncLifetim
     [Trait("AS", "AS-AZ-09")]
     public async Task A_token_without_the_evaluate_scope_is_refused_with_403_and_a_missing_or_bad_token_with_401()
     {
+        await AsOwnerAsync(bus => bus.SendAsync(new CreateScopeCommand("reporting", null, null)));
         var (clientId, secret) = await ResourceServerAsync("authz.evaluate", "reporting");
         var reportingToken = await TokenAsync(clientId, secret, "reporting");
 

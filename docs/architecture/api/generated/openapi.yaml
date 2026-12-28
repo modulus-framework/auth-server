@@ -2181,6 +2181,127 @@ paths:
       responses:
         '204':
           description: No Content
+  '/admin/v1/organizations/{organizationId}/scopes':
+    post:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/ScopeWriteRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeDto'
+    get:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopePage'
+  '/admin/v1/organizations/{organizationId}/scopes/{name}':
+    get:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeDto'
+    patch:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/ScopeWriteRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeDto'
+    delete:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: No Content
   '/admin/v1/organizations/{organizationId}/notifications/email':
     get:
       tags:
@@ -7595,6 +7716,65 @@ components:
             - 'null'
             - string
         reason:
+          type:
+            - 'null'
+            - string
+    ScopeDto:
+      required:
+        - id
+        - name
+        - displayName
+        - description
+        - builtIn
+      type: object
+      properties:
+        id:
+          type:
+            - 'null'
+            - string
+          format: uuid
+        name:
+          type: string
+        displayName:
+          type:
+            - 'null'
+            - string
+        description:
+          type:
+            - 'null'
+            - string
+        builtIn:
+          type: boolean
+    ScopePage:
+      required:
+        - items
+        - nextCursor
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScopeDto'
+        nextCursor:
+          type:
+            - 'null'
+            - string
+    ScopeWriteRequest:
+      required:
+        - name
+        - displayName
+        - description
+      type: object
+      properties:
+        name:
+          type:
+            - 'null'
+            - string
+        displayName:
+          type:
+            - 'null'
+            - string
+        description:
           type:
             - 'null'
             - string

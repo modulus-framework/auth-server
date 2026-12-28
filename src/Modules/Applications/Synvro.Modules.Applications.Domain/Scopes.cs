@@ -1,0 +1,88 @@
+using Synvro.BuildingBlocks.Domain;
+
+namespace Synvro.Modules.Applications.Domain;
+
+/// <summary>
+/// A scope an organization has registered (FR-APP-005, <c>docs/requirements/proposal-scopes.md</c>): a name that applications and resources may be given, with the text the consent screen shows.
+/// </summary>
+public sealed class ScopeRecord
+{
+    public const int MaxDisplayNameLength = 100;
+    public const int MaxDescriptionLength = 500;
+
+    /// <summary>The scope a resource server needs for the evaluate API (module 013, FR-AZ-004): the product's own, so no organization registers it.</summary>
+    private const string Evaluate = "authz.evaluate";
+
+    /// <summary>The scopes the product gives a meaning to. Listed with every organization's scopes; never created, changed or deleted.</summary>
+    public static readonly IReadOnlyList<string> BuiltIn =
+        [AccountAccess.Scope, AdminAccess.Scope, Evaluate, "email", "groups", "offline_access", "openid", "permissions", "profile", "roles"];
+
+    private ScopeRecord(Guid id, Guid organizationId, string name, string? displayName, string? description, int rowVersion)
+    {
+        Id = id;
+        OrganizationId = organizationId;
+        Name = name;
+        DisplayName = displayName;
+        Description = description;
+        RowVersion = rowVersion;
+    }
+
+    public Guid Id { get; }
+
+    public Guid OrganizationId { get; }
+
+    public string Name { get; }
+
+    public string? DisplayName { get; private set; }
+
+    public string? Description { get; private set; }
+
+    public int RowVersion { get; private set; }
+
+    /// <summary>True for a name that needs no registration: the built-in scopes and the two kept for later (<c>phone</c>, <c>address</c>).</summary>
+    public static bool NeedsNoRecord(string name) => name == Evaluate || ApiResource.ReservedScopes.Contains(name);
+
+    public static Result<ScopeRecord> Create(Guid organizationId, string? name, string? displayName, string? description)
+    {
+        if (!ScopeNames.IsValid(name))
+        {
+            return Result.Failure<ScopeRecord>(Error.Validation("scope.name_invalid", "A scope name is letters, digits and . _ : - only, at most 64 characters, and starts with a letter or digit."));
+        }
+
+        if (NeedsNoRecord(name!))
+        {
+            return Result.Failure<ScopeRecord>(Error.Validation("scope.reserved", "This name belongs to the product and cannot be registered."));
+        }
+
+        return Text(displayName, description) is { } refused
+            ? Result.Failure<ScopeRecord>(refused)
+            : Result.Success(new ScopeRecord(Guid.CreateVersion7(), organizationId, name!, Blank(displayName), Blank(description), 1));
+    }
+
+    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, int rowVersion) =>
+        new(id, organizationId, name, displayName, description, rowVersion);
+
+    /// <summary>A null field is left as it is; an empty one is cleared.</summary>
+    public Result Change(string? displayName, string? description)
+    {
+        if (Text(displayName, description) is { } refused)
+        {
+            return Result.Failure(refused);
+        }
+
+        DisplayName = displayName is null ? DisplayName : Blank(displayName);
+        Description = description is null ? Description : Blank(description);
+        return Result.Success();
+    }
+
+    /// <summary>After a write was stored against <paramref name="expected"/>.</summary>
+    public void Saved(int expected) => RowVersion = expected + 1;
+
+    private static Error? Text(string? displayName, string? description) =>
+        displayName?.Trim().Length > MaxDisplayNameLength || description?.Trim().Length > MaxDescriptionLength
+        || (displayName?.Any(char.IsControl) ?? false) || (description?.Any(c => char.IsControl(c) && c is not ('\r' or '\n')) ?? false)
+            ? Error.Validation("scope.text_invalid", $"A display name has at most {MaxDisplayNameLength} characters and a description at most {MaxDescriptionLength}.")
+            : null;
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

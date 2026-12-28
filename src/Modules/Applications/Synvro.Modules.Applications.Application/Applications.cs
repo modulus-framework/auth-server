@@ -127,7 +127,8 @@ public sealed class CreateApplicationHandler(
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
-    ICorrelationContext correlation) : ICommandHandler<CreateApplicationCommand, CreatedApplicationDto>
+    ICorrelationContext correlation,
+    IScopeStore scopes) : ICommandHandler<CreateApplicationCommand, CreatedApplicationDto>
 {
     public async Task<Result<CreatedApplicationDto>> HandleAsync(CreateApplicationCommand command, CancellationToken cancellationToken)
     {
@@ -172,6 +173,11 @@ public sealed class CreateApplicationHandler(
             {
                 return Result.Failure<CreatedApplicationDto>(refusedOrigins.Error);
             }
+        }
+
+        if (!await ScopeRegistration.AllKnownAsync(scopes, application.AllowedScopes, [], cancellationToken))
+        {
+            return Result.Failure<CreatedApplicationDto>(ScopeRegistration.Unknown("application"));
         }
 
         string? secret = null;
@@ -570,7 +576,8 @@ public sealed class PatchApplicationHandler(
     IEventOutbox outbox,
     IClock clock,
     ICurrentActor actor,
-    ICorrelationContext correlation) : ICommandHandler<PatchApplicationCommand, ApplicationDto>
+    ICorrelationContext correlation,
+    IScopeStore scopes) : ICommandHandler<PatchApplicationCommand, ApplicationDto>
 {
     public async Task<Result<ApplicationDto>> HandleAsync(PatchApplicationCommand command, CancellationToken cancellationToken)
     {
@@ -595,6 +602,7 @@ public sealed class PatchApplicationHandler(
             return Result.Failure<ApplicationDto>(Error.Conflict("application.stale_version", "The application was changed by someone else; reload and retry."));
         }
 
+        string[] held = [.. application.AllowedScopes];
         var changed = application.Update(command.Name, command.GrantTypes, command.Scopes, command.FirstParty, command.ConsentMode);
         if (changed.IsFailure)
         {
@@ -604,6 +612,11 @@ public sealed class PatchApplicationHandler(
         if (application.Choose(command.RequirePkce, command.IdTokenSigningAlg) is { IsFailure: true } refusedChoice)
         {
             return Result.Failure<ApplicationDto>(refusedChoice.Error);
+        }
+
+        if (!await ScopeRegistration.AllKnownAsync(scopes, command.Scopes, held, cancellationToken))
+        {
+            return Result.Failure<ApplicationDto>(ScopeRegistration.Unknown("application"));
         }
 
         if (!await store.UpdateAsync(application, cancellationToken, expected))

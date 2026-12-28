@@ -221,6 +221,8 @@ def scenario(base, probe_dll):
     check(status == 200 and any(e["type"] == "key_revoked" and e["subject"] == revoked for e in json.loads(body)["items"]), f"the revocation must be a security event: {status} {body[:300]}")
     recovery.new_mail(email, set(), "A signing key was revoked")
     clients = []
+    status, body = owner.call(f"organizations/{tenant}/scopes", {"name": SCOPE, "displayName": "Read orders"}, "POST", {"Idempotency-Key": "scope"})
+    check(status == 201, f"registering the scope answered {status}: {body}")
     api = application("Orders API", type="m2m", scopes=[])
     web_app = application("Orders web", type="web", scopes=["openid", SCOPE], redirectUris=[CALLBACK], firstParty=True)
     worker = application("Orders worker", type="m2m", scopes=[SCOPE])

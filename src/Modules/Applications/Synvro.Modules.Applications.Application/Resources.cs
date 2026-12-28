@@ -68,7 +68,7 @@ public sealed record CreateResourceCommand(string? Identifier, string? Name, IRe
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
-public sealed class CreateResourceHandler(IResourceStore store, IOrganizationContextAccessor context) : ICommandHandler<CreateResourceCommand, ResourceDto>
+public sealed class CreateResourceHandler(IResourceStore store, IOrganizationContextAccessor context, IScopeStore scopes) : ICommandHandler<CreateResourceCommand, ResourceDto>
 {
     public async Task<Result<ResourceDto>> HandleAsync(CreateResourceCommand command, CancellationToken cancellationToken)
     {
@@ -83,6 +83,11 @@ public sealed class CreateResourceHandler(IResourceStore store, IOrganizationCon
         if (await ResourceMapper.CheckAsync(store, resource, null, cancellationToken) is { } refused)
         {
             return Result.Failure<ResourceDto>(refused);
+        }
+
+        if (!await ScopeRegistration.AllKnownAsync(scopes, resource.Scopes, [], cancellationToken))
+        {
+            return Result.Failure<ResourceDto>(ScopeRegistration.Unknown("resource"));
         }
 
         return await store.AddAsync(resource, cancellationToken) switch
@@ -107,7 +112,7 @@ public sealed record UpdateResourceCommand(Guid ResourceId, string? Identifier, 
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("resource", ResourceId);
 }
 
-public sealed class UpdateResourceHandler(IResourceStore store) : ICommandHandler<UpdateResourceCommand, ResourceDto>
+public sealed class UpdateResourceHandler(IResourceStore store, IScopeStore scopes) : ICommandHandler<UpdateResourceCommand, ResourceDto>
 {
     public async Task<Result<ResourceDto>> HandleAsync(UpdateResourceCommand command, CancellationToken cancellationToken)
     {
@@ -127,6 +132,7 @@ public sealed class UpdateResourceHandler(IResourceStore store) : ICommandHandle
             return Result.Failure<ResourceDto>(ResourceMapper.Stale());
         }
 
+        string[] held = [.. resource.Scopes];
         var replaced = resource.Replace(command.Identifier, command.Name, command.Scopes, command.Sensitive, command.IntrospectionClientId);
         if (replaced.IsFailure)
         {
@@ -136,6 +142,11 @@ public sealed class UpdateResourceHandler(IResourceStore store) : ICommandHandle
         if (await ResourceMapper.CheckAsync(store, resource, resource.Id, cancellationToken) is { } refused)
         {
             return Result.Failure<ResourceDto>(refused);
+        }
+
+        if (!await ScopeRegistration.AllKnownAsync(scopes, resource.Scopes, held, cancellationToken))
+        {
+            return Result.Failure<ResourceDto>(ScopeRegistration.Unknown("resource"));
         }
 
         switch (await store.UpdateAsync(resource, expected, cancellationToken))

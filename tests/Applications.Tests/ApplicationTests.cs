@@ -64,7 +64,7 @@ public partial class ApplicationTests
         public Rig()
         {
             Secrets = new ClientSecrets(Pepper);
-            Create = new CreateApplicationHandler(Store, Secrets, new Accessor(), Outbox, new Clock(), new FixedActor(), new Corr());
+            Create = new CreateApplicationHandler(Store, Secrets, new Accessor(), Outbox, new Clock(), new FixedActor(), new Corr(), new ScopeTests.Store { KnowsAll = true });
             Rotate = new RotateClientSecretHandler(Store, Secrets, new Accessor(), Outbox, new Clock(), new FixedActor(), new Corr());
             SetStatus = new SetApplicationStatusHandler(Store, new Accessor(), Outbox, new Clock(), new FixedActor(), new Corr());
         }

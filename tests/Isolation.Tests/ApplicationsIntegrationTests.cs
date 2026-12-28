@@ -24,7 +24,7 @@ namespace Synvro.Isolation.Tests;
 
 /// <summary>Modules 008 and 007 together on a real database and HTTP: an application created by command authenticates at the token endpoint of its own organization only (FR-APP-001/002, FR-OID-002).</summary>
 [Collection("postgres")]
-public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
+public sealed partial class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLifetime
 {
     private static readonly Guid OrgA = Guid.CreateVersion7();
     private static readonly Guid OrgB = Guid.CreateVersion7();
@@ -135,6 +135,7 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
 
     private async Task<CreatedApplicationDto> CreateM2mAsync(Guid org, params string[] scopes)
     {
+        await RegisterScopesAsync(org, scopes);
         var created = await SendAsync(org, new CreateApplicationCommand("Orders service", "m2m", [], scopes, null, true, null));
         Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
         return created.Value;
@@ -625,6 +626,8 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         var linked = await CreateM2mAsync(OrgA);
         var scope = NewScope("orders");
         var identifier = $"https://orders-{Guid.NewGuid():N}.example";
+        await RegisterScopesAsync(OrgA, scope);
+        await RegisterScopesAsync(OrgB, scope);
 
         var created = await client.PostAsJsonAsync(baseUrl, new { identifier, name = "Orders API", scopes = (string[])[scope], introspectionClientId = linked.Application.ClientId });
         var createdText = await created.Content.ReadAsStringAsync();
@@ -651,9 +654,12 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
         Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(await updated.Content.ReadAsStringAsync()).RootElement.GetProperty("introspectionClientId").ValueKind);
         Assert.Equal(System.Net.HttpStatusCode.PreconditionFailed, (await SendJsonAsync(client, HttpMethod.Patch, $"{baseUrl}/{id}", new { identifier, name = "Lost" }, etag)).StatusCode);
 
+        var same = NewScope("same");
+        await RegisterScopesAsync(OrgA, same);
+
         // The database keeps a scope to one resource and an identifier to one resource; sensitive and reserved scopes are refused; a public client cannot be linked.
         Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/other", name = "Other", scopes = (string[])[scope] })).StatusCode);
-        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsJsonAsync(baseUrl, new { identifier, name = "Same", scopes = (string[])[NewScope("same")] })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await client.PostAsJsonAsync(baseUrl, new { identifier, name = "Same", scopes = (string[])[same] })).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/s", name = "S", sensitive = true })).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, (await client.PostAsJsonAsync(baseUrl, new { identifier = identifier + "/r", name = "R", scopes = (string[])["openid"] })).StatusCode);
         var spa = await SendAsync(OrgA, new CreateApplicationCommand("Front", "spa", ["https://front.example/cb"], ["openid"], null, false, null));
@@ -680,6 +686,7 @@ public sealed class ApplicationsIntegrationTests(PostgresFixture pg) : IAsyncLif
 
     private async Task<string> ResourceAsync(Guid org, string identifier, string scope, string? introspectionClient)
     {
+        await RegisterScopesAsync(org, scope);
         var created = await SendAsync(org, new CreateResourceCommand(identifier, "Orders API", [scope], null, introspectionClient));
         Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
         return created.Value.Id.ToString();

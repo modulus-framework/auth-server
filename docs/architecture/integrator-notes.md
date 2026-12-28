@@ -33,6 +33,10 @@ Ask for the scopes `roles`, `permissions` or `groups` (the application must be a
 
 Access and ID tokens carry `acr`: `urn:synvro:acr:sf` (one factor) or `urn:synvro:acr:mfa` (two or more). Send `acr_values=urn:synvro:acr:mfa` to ask for the second factor; a person without one enrols it at sign-in, and with `prompt=none` you get `login_required`. The first value Synvro knows decides, so `sf mfa` accepts a password. **Always check the `acr` of the token you receive:** the parameter is part of a request the browser can change. `phr` is never claimed yet.
 
+## Scopes must be registered
+
+Since 2026-12-28 an application or a resource can only be **newly** given a scope that is built in or registered (`POST /admin/v1/organizations/{id}/scopes`, or Console → Scopes); otherwise 422 `application.scope_unknown` or `resource.scope_unknown`. A script that invents a scope while creating an application has to create the scope first. Names held before the upgrade were registered by the migration. A scope that an application or resource holds cannot be deleted (409 `scope.in_use`). Token requests are unchanged.
+
 ## Deleted applications
 
 `DELETE .../applications/{id}` needs the application to be disabled first and a recent sign-in. The application then answers 404 and its `clientId` cannot be registered again. A resource whose `introspectionClientId` named it must name another before it can be saved.

@@ -28,8 +28,8 @@ internal static class ConsentPages
         endpoints.MapPost(Path, Submit).ExcludeFromDescription().DisableAntiforgery().Limited();
     }
 
-    // Fixed English text until the scope catalogue (FR-APP-005) exists; any other scope is shown by its name.
-    private static string Describe(string scope) => scope switch
+    // Fixed English text for the built-in scopes; a registered scope is shown with the organization's texts (FR-APP-005), any other by its name.
+    private static string? BuiltInText(string scope) => scope switch
     {
         "openid" => "Know who you are",
         "profile" => "See your name, username, language and time zone",
@@ -38,7 +38,7 @@ internal static class ConsentPages
         "roles" => "See the roles you hold in this organization",
         "permissions" => "See what you are permitted to do in this organization's applications",
         "groups" => "See the groups you are in",
-        _ => scope,
+        _ => null,
     };
 
     /// <summary>The request behind the screen, or the answer to give instead.</summary>
@@ -92,7 +92,15 @@ internal static class ConsentPages
         var names = await http.RequestServices.GetRequiredService<IApplicationNames>().NamesAsync([id], http.RequestAborted);
         var csrf = AuthFlowsEndpoints.NewCsrf(http);
         static string E(string text) => WebUtility.HtmlEncode(text);
-        var choices = string.Concat(ask.Select(s => $"<label><input type=\"checkbox\" name=\"scopes\" value=\"{E(s)}\" checked> {E(Describe(s))}</label>\n"));
+        var texts = await http.RequestServices.GetRequiredService<IScopeDescriptions>().ForAsync(screen.Request.OrganizationId, [.. ask.Where(s => BuiltInText(s) is null)], http.RequestAborted);
+        string Describe(string scope)
+        {
+            var text = texts.GetValueOrDefault(scope);
+            var title = E(BuiltInText(scope) ?? text?.DisplayName ?? scope);
+            return text?.Description is { } description ? $"{title}<br><small>{E(description)}</small>" : title;
+        }
+
+        var choices = string.Concat(ask.Select(s => $"<label><input type=\"checkbox\" name=\"scopes\" value=\"{E(s)}\" checked> {Describe(s)}</label>\n"));
         return AuthFlowsEndpoints.Page(http, "Allow access", $"""
             <p><strong>{E(names.GetValueOrDefault(id) ?? "An application")}</strong> asks to:</p>
             <form method="post" action="{Path}">
