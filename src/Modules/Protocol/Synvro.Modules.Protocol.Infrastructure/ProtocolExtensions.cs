@@ -92,8 +92,13 @@ public static class ProtocolExtensions
             server.Configure(o => o.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
             // Discovery names what works (FR-OID-001): clients and the conformance suite read it. The standard claim scopes of FR-OID-004 and their claims; scopes of resources are per organization and not listed.
             server.RegisterScopes(Scopes.Profile, Scopes.Email, ClaimScopes.Roles, ClaimScopes.Permissions, ClaimScopes.Groups);
-            server.RegisterClaims(Claims.Name, Claims.PreferredUsername, Claims.Locale, Claims.Zoneinfo, Claims.Email, Claims.EmailVerified,
+            server.RegisterClaims(Claims.Name, Claims.PreferredUsername, Claims.Locale, Claims.Zoneinfo, Claims.Email, Claims.EmailVerified, Claims.AuthenticationContextReference,
                 ClaimScopes.Roles, ClaimScopes.Permissions, ClaimScopes.Groups);
+            server.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler.UseInlineHandler(context =>
+            {
+                context.Metadata["acr_values_supported"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { Synvro.Modules.Protocol.Contracts.AcrValues.SingleFactor, Synvro.Modules.Protocol.Contracts.AcrValues.MultiFactor });
+                return default;
+            }));
             // No client can be given a key (FR-APP-002, private_key_jwt not built): not offered and not accepted.
             server.Configure(o => o.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt));
             server.SetAuthorizationCodeLifetime(TimeSpan.FromSeconds(60));

@@ -58,6 +58,9 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-AUT-12 [FR-AUT-009] Given device lock `enforce` and an `Approved` device, when the user completes credentials and MFA, then the page signs the challenge, the session is created bound to that device, and `acr`/`amr` are unchanged.
 - AS-AUT-13 [FR-AUT-009] Given device lock `enforce` and an unenrolled browser, when credentials and MFA succeed, then no session or code exists and the enrollment-request page is shown; the response never reveals whether a wrong password or an unauthorized device caused an earlier failure.
 - AS-AUT-14 [FR-AUT-003] Given an authorization request with `login_hint`, when the sign-in page is shown, then the username field holds the hint as plain text; a hint longer than 254 characters or with control characters is ignored; the person can change it and nothing is decided from it.
+- AS-AUT-15 [FR-AUT-003] Given a session with one factor, when a request's `acr_values` prefers `urn:synvro:acr:mfa` (or `phr`), then the person goes back to the sign-in (with `prompt=none`, `login_required`); when it prefers `sf` or names nothing known, the session is enough.
+- AS-AUT-16 [FR-AUT-002] Given a sign-in, when tokens are issued, then `acr` in the access and ID token is `urn:synvro:acr:mfa` if a second factor was passed and `urn:synvro:acr:sf` otherwise; `phr` is never claimed in R1.
+- AS-AUT-17 [FR-AUT-003] Given a person without a second factor who is asked for one through `acr_values`, when they give their password, then they enrol one before a session exists.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001, NFR-PERF-001, NFR-A11Y-001, NFR-I18N-001.

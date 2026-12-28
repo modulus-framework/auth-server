@@ -230,6 +230,10 @@ public sealed class HandleTokenRequest(
                 identity.AddClaim(copy);
             }
 
+            // How strong the sign-in was (FR-AUT-002), from the methods the session recorded.
+            identity.AddClaim(new Claim(Claims.AuthenticationContextReference, Synvro.Modules.Protocol.Contracts.AcrValues.Of(source.GetClaims(Claims.AuthenticationMethodReference)))
+                .SetDestinations(Destinations.AccessToken, Destinations.IdentityToken));
+
             var principal = new ClaimsPrincipal(identity);
             // Claims by scope go to the ID token only (FR-OID-004); the access token stays small and userinfo reads them fresh. A user who is no longer Active gets no tokens.
             if (context.Current is { } current && Guid.TryParse(source.GetClaim(Claims.Subject), out var userId) && source.HasScope(Scopes.OpenId))

@@ -99,7 +99,7 @@ public static class ProtocolEndpoints
         var client = request.ClientId is { } clientId ? await directory.FindAsync(current.OrganizationId.Value, clientId, http.RequestAborted) : null;
         // The same for a person whose unit requires MFA (FR-ORG-005).
         var needsMfa = session is not null
-            && ((!session.Amr.Contains("mfa") && client?.MfaRequired == true)
+            && ((!session.Amr.Contains("mfa") && (client?.MfaRequired == true || Synvro.Modules.Protocol.Contracts.AcrValues.AsksForSecondFactor(request.AcrValues)))
                 || !await UnitMfaGate.AllowsAsync(http.RequestServices, session.Amr, current.OrganizationId.Value, session.UserId, http.RequestAborted));
         var mustLogin = session is null || request.HasPromptValue(PromptValues.Login) || tooOld || tooOldForAdmin || needsMfa;
         if (mustLogin)

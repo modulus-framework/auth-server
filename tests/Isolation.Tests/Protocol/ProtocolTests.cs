@@ -128,6 +128,7 @@ public sealed class ProtocolTests(PostgresFixture pg) : IAsyncLifetime
         // ways of authenticating a client that a client can be given (private_key_jwt is not built, FR-APP-002).
         static IEnumerable<string?> Values(System.Text.Json.JsonElement json, string name) => json.GetProperty(name).EnumerateArray().Select(e => e.GetString());
         Assert.Equal(["email", "groups", "offline_access", "openid", "permissions", "profile", "roles"], Values(doc, "scopes_supported").Order(StringComparer.Ordinal));
+        Assert.Equal(["urn:synvro:acr:sf", "urn:synvro:acr:mfa"], Values(doc, "acr_values_supported"));
         Assert.Equal(["client_secret_basic", "client_secret_post"], Values(doc, "token_endpoint_auth_methods_supported").Order(StringComparer.Ordinal));
         foreach (var other in new[] { "introspection_endpoint_auth_methods_supported", "revocation_endpoint_auth_methods_supported" })
         {

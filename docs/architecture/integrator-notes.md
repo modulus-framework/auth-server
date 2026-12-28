@@ -29,6 +29,10 @@ Ask for the scopes `roles`, `permissions` or `groups` (the application must be a
 - Machine clients (client credentials) get none of these claims.
 - `roles`, `permissions` and `groups` can no longer be a resource's scope. A resource that already has one of these as a scope must drop it before it can be saved again.
 
+## How strong a sign-in was (`acr`)
+
+Access and ID tokens carry `acr`: `urn:synvro:acr:sf` (one factor) or `urn:synvro:acr:mfa` (two or more). Send `acr_values=urn:synvro:acr:mfa` to ask for the second factor; a person without one enrols it at sign-in, and with `prompt=none` you get `login_required`. The first value Synvro knows decides, so `sf mfa` accepts a password. **Always check the `acr` of the token you receive:** the parameter is part of a request the browser can change. `phr` is never claimed yet.
+
 ## Access tokens and revocation
 - An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
 - A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).

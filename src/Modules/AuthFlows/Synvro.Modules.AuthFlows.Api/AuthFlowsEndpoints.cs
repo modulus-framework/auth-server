@@ -186,6 +186,12 @@ public static class AuthFlowsEndpoints
         }
 
         var query = returnUrl.IndexOf('?', StringComparison.Ordinal) is var i and >= 0 ? System.Web.HttpUtility.ParseQueryString(returnUrl[(i + 1)..]) : null;
+        // The application may ask for it in this one request (acr_values, FR-AUT-003).
+        if (Synvro.Modules.Protocol.Contracts.AcrValues.AsksForSecondFactor(query?["acr_values"]))
+        {
+            return true;
+        }
+
         return query?["client_id"] is { Length: > 0 } clientId
             && http.RequestServices.GetService(typeof(Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory)) is Synvro.Modules.Protocol.Contracts.IProtocolClientDirectory directory
             && (await directory.FindAsync(organizationId, clientId, http.RequestAborted))?.MfaRequired == true;

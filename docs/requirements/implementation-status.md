@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-28, `acr_values` and `acr` (FR-AUT-002, FR-AUT-003; AS-AUT-15 to 17).** The values are those already decided in `open-questions.md` (`urn:synvro:acr:sf`, `:mfa`; `phr` never claimed). Asking for two factors sends a one-factor session back to the sign-in; access and ID tokens carry `acr`. Verified: build 0 warnings; 174 protocol and sign-in isolation tests, AuthFlows, Architecture, Host.Web. Not run: the other projects, the Compose stack. **For the owner:** ABAC policies still may not order `acr` (spec 013 section 9), although the levels are now named.
+
 **2026-12-28, `login_hint` (FR-AUT-003, AS-AUT-14).** The authorization request's hint fills the username field of the sign-in page. Verified: AuthFlows 36 tests and the protocol test that the hint reaches the page. Not run: the other projects since, the Compose stack. `acr_values` and `acr` wait for the owner to define assurance levels.
 
 **2026-12-28, role, permission and group claims (FR-AZ-001, FR-OID-004; G-54 closed; Windows).** Scopes `roles`, `permissions`, `groups` put the claims into access and ID tokens and userinfo (owner decisions; rules in spec 013 section 9 and `integrator-notes.md`). No migration and no admin API change; the three names are now reserved resource scopes. **Verified:** build 0 warnings; all 18 .NET test projects pass in Release (3,053 tests, Isolation 1,253); licence gate; traceability check (the completeness check still reports the duplicate AS-SES-29 to 31). **Not run:** the Compose stack, CI. **Next:** the rest of `remaining-work-r1.md`; suggested: `login_hint`, `acr_values` and `acr` (FR-AUT-003).
