@@ -17,12 +17,13 @@ export interface ApplicationsScreenProps {
   canUpdate: boolean;
   canRotate: boolean;
   canAssign?: boolean;
+  canDelete?: boolean;
   /** Re-authentication (step-up); defaults to the BFF login redirect. */
   reauthenticate?: () => Promise<void>;
   refreshSession?: () => Promise<void>;
 }
 
-type Pending = { kind: "deactivate" | "rotate"; application: Application };
+type Pending = { kind: "deactivate" | "rotate" | "delete"; application: Application };
 
 const TYPES = [
   ["web", "Web application with a server"],
@@ -38,7 +39,7 @@ async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
 }
 
-export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, canUpdate, canRotate, canAssign = false, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationsScreenProps): ReactNode {
+export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, canUpdate, canRotate, canAssign = false, canDelete = false, reauthenticate = signInAgain, refreshSession = async () => undefined }: ApplicationsScreenProps): ReactNode {
   const client = useMemo(
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
@@ -93,7 +94,8 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
     try {
       const operation = async (): Promise<OperationResult<T>> => {
         const { data, error, response } = await call();
-        return data === undefined ? { ok: false, response, error } : { ok: true, value: data };
+        // A deletion answers 204, with no body.
+        return response.ok ? { ok: true, value: (data ?? true) as T } : { ok: false, response, error };
       };
       const result = await runWithStepUp(() => retryOnceOnCsrfInvalid(operation, refreshSession), reauthenticate);
       if (result.ok) return result.value;
@@ -139,6 +141,13 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
         : client.POST("/admin/v1/organizations/{organizationId}/applications/{appId}:deactivate", { params }),
     );
     if (done !== null) await load();
+  }
+
+  async function remove(application: Application): Promise<void> {
+    const done = await change(() => client.DELETE("/admin/v1/organizations/{organizationId}/applications/{appId}", { params: { path: { organizationId, appId: application.id } } }));
+    if (done === null) return;
+    if (editing === application.id) setEditing(null);
+    await load();
   }
 
   async function rotate(application: Application): Promise<void> {
@@ -243,6 +252,11 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
                       Activate
                     </button>
                   )}
+                  {canDelete && a.status === "Disabled" && (
+                    <button type="button" disabled={busy} aria-label={`Delete ${a.name}`} onClick={() => setPending({ kind: "delete", application: a })}>
+                      Delete
+                    </button>
+                  )}
                   {canRotate && (a.type === "web" || a.type === "m2m" || a.type === "service" || a.type === "api") && (
                     <button type="button" disabled={busy} aria-label={`New secret for ${a.name}`} onClick={() => setPending({ kind: "rotate", application: a })}>
                       New secret
@@ -322,12 +336,19 @@ export function ApplicationsScreen({ organizationId, getCsrfToken, canCreate, ca
           onOpenChange={(open) => {
             if (!open) setPending(null);
           }}
-          title={pending.kind === "deactivate" ? `Deactivate ${pending.application.name}?` : `New secret for ${pending.application.name}?`}
-          body={pending.kind === "deactivate" ? "Nobody can sign in through it and its tokens stop working. Deactivating the Account Portal's client closes the portal; the server refuses to deactivate the Console's own sign-in client." : "The current secret keeps working for 24 hours, then only the new one."}
+          title={{ deactivate: `Deactivate ${pending.application.name}?`, rotate: `New secret for ${pending.application.name}?`, delete: `Delete ${pending.application.name}?` }[pending.kind]}
+          body={
+            {
+              deactivate: "Nobody can sign in through it and its tokens stop working. Deactivating the Account Portal's client closes the portal; the server refuses to deactivate the Console's own sign-in client.",
+              rotate: "The current secret keeps working for 24 hours, then only the new one.",
+              delete: "This cannot be undone. The application disappears from the lists, its secrets are revoked and its client ID can never be used again.",
+            }[pending.kind]
+          }
           confirmationText={pending.application.name}
-          confirmLabel={pending.kind === "deactivate" ? "Deactivate" : "Create new secret"}
+          confirmLabel={{ deactivate: "Deactivate", rotate: "Create new secret", delete: "Delete" }[pending.kind]}
           onConfirm={() => {
-            void (pending.kind === "deactivate" ? setStatus(pending.application, "deactivate") : rotate(pending.application));
+            const { kind, application } = pending;
+            void (kind === "deactivate" ? setStatus(application, "deactivate") : kind === "rotate" ? rotate(application) : remove(application));
           }}
         />
       )}

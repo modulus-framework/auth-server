@@ -112,6 +112,36 @@ describe("applications [FR=FR-CON-004]", () => {
     await waitFor(() => expect(reauthenticate).toHaveBeenCalled());
   });
 
+  it("deletes a disabled application after the name is typed [FR=FR-APP-001]", async () => {
+    items = [{ ...orders, status: "Disabled" }];
+    server.use(
+      http.delete(`${base}/a1`, async ({ request }) => {
+        await record(request);
+        items = [];
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    show({ canDelete: true });
+    await screen.findByText("orders-client");
+    await userEvent.click(screen.getByRole("button", { name: "Delete Orders" }));
+    expect(posts).toHaveLength(0);
+    await confirm("Delete");
+    await waitFor(() => expect(screen.queryByText("orders-client")).toBeNull());
+    expect(posts[0]).toMatchObject({ csrf: "tok" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers delete only for a disabled application and with the permission [FR=FR-APP-001]", async () => {
+    show({ canDelete: true });
+    await screen.findByText("orders-client");
+    expect(screen.queryByRole("button", { name: "Delete Orders" })).toBeNull();
+    cleanup();
+    items = [{ ...orders, status: "Disabled" }];
+    show();
+    await screen.findByText("orders-client");
+    expect(screen.queryByRole("button", { name: "Delete Orders" })).toBeNull();
+  });
+
   it("offers no action without its permission", async () => {
     show({ canCreate: false, canUpdate: false, canRotate: false });
     await screen.findByText("orders-client");
