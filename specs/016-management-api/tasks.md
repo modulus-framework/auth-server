@@ -12,20 +12,20 @@
 - [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [~] T006 [P] Test: AS-API-01 `[FR-API-001]`. *Done-check:* tests exist, tagged `FR=FR-API-001`, and fail for the right reason
-- [~] T007 Implement `FR-API-001`: REST + OpenAPI 3.1 documents generated from code and diffed in CI. Versioned by URL (`/v1`). Deprecation he... *Done-check:* `dotnet test --filter "FR=FR-API-001"` green
-- [ ] T008 [P] Test: AS-API-02 `[FR-API-002]`. *Done-check:* tests exist, tagged `FR=FR-API-002`, and fail for the right reason
-- [ ] T009 Implement `FR-API-002`: Authentication via OIDC bearer tokens (admin API) with scopes + control-plane authorization. API keys are *... *Done-check:* `dotnet test --filter "FR=FR-API-002"` green
-- [ ] T010 [P] Test: AS-API-03, AS-API-04 `[FR-API-003]`. *Done-check:* tests exist, tagged `FR=FR-API-003`, and fail for the right reason
-- [ ] T011 Implement `FR-API-003`: Cursor pagination, filtering and sorting on allow-listed fields, `Idempotency-Key` on POST create/transitio... *Done-check:* `dotnet test --filter "FR=FR-API-003"` green
+- [x] T006 [P] Test: AS-API-01 `[FR-API-001]`. *Done-check:* tests exist, tagged `FR=FR-API-001`, and fail for the right reason *(2026-12-28: notice period still an owner question)*
+- [x] T007 Implement `FR-API-001`: REST + OpenAPI 3.1 documents generated from code and diffed in CI. Versioned by URL (`/v1`). Deprecation he... *Done-check:* `dotnet test --filter "FR=FR-API-001"` green *(2026-12-28: notice period still an owner question)*
+- [x] T008 [P] Test: AS-API-02 `[FR-API-002]`. *Done-check:* tests exist, tagged `FR=FR-API-002`, and fail for the right reason
+- [x] T009 Implement `FR-API-002`: Authentication via OIDC bearer tokens (admin API) with scopes + control-plane authorization. API keys are *... *Done-check:* `dotnet test --filter "FR=FR-API-002"` green
+- [~] T010 [P] Test: AS-API-03, AS-API-04 `[FR-API-003]`. *Done-check:* tests exist, tagged `FR=FR-API-003`, and fail for the right reason *(2026-12-28: sort refused everywhere; few list filters)*
+- [~] T011 Implement `FR-API-003`: Cursor pagination, filtering and sorting on allow-listed fields, `Idempotency-Key` on POST create/transitio... *Done-check:* `dotnet test --filter "FR=FR-API-003"` green *(2026-12-28: sort refused everywhere; few list filters)*
 - [x] T012 [P] Test: AS-API-05 `[FR-API-004]`. *Done-check:* tests exist, tagged `FR=FR-API-004`, and fail for the right reason
 - [x] T013 (per-principal limit and, since 2026-12-21, the organization quota) Implement `FR-API-004`: Rate limiting (F7) with per-principal and per-organization quotas, usage counters exposed as metrics. *Done-check:* `dotnet test --filter "FR=FR-API-004"` green
-- [ ] T014 [P] Test: AS-API-06, AS-API-07 `[FR-API-005]`. *Done-check:* tests exist, tagged `FR=FR-API-005`, and fail for the right reason
-- [ ] T015 Implement `FR-API-005`: Outbound webhooks: per-organization endpoints, event subscriptions, HMAC-SHA256 signature with timestamp, retry wi... *Done-check:* `dotnet test --filter "FR=FR-API-005"` green
-- [ ] T016 [P] Test: AS-API-08 `[FR-API-006]`. *Done-check:* tests exist, tagged `FR=FR-API-006`, and fail for the right reason
-- [ ] T017 Implement `FR-API-006`: Config export/import contract and platform feature flags API. *Done-check:* `dotnet test --filter "FR=FR-API-006"` green
-- [ ] T018 [P] Test: AS-API-09 `[FR-API-007]`. *Done-check:* tests exist, tagged `FR=FR-API-007`, and fail for the right reason
-- [ ] T019 Implement `FR-API-007`: Reporting endpoints and CSV/JSON export, with PDF via a headless-free .NET PDF library chosen by license re... *Done-check:* `dotnet test --filter "FR=FR-API-007"` green
+- [x] T014 [P] Test: AS-API-06, AS-API-07 `[FR-API-005]`. *Done-check:* tests exist, tagged `FR=FR-API-005`, and fail for the right reason
+- [x] T015 Implement `FR-API-005`: Outbound webhooks: per-organization endpoints, event subscriptions, HMAC-SHA256 signature with timestamp, retry wi... *Done-check:* `dotnet test --filter "FR=FR-API-005"` green
+- [~] T016 [P] Test: AS-API-08 `[FR-API-006]`. *Done-check:* tests exist, tagged `FR=FR-API-006`, and fail for the right reason *(2026-12-28: feature flags only; no configuration export or import)*
+- [~] T017 Implement `FR-API-006`: Config export/import contract and platform feature flags API. *Done-check:* `dotnet test --filter "FR=FR-API-006"` green *(2026-12-28: feature flags only; no configuration export or import)*
+- [~] T018 [P] Test: AS-API-09 `[FR-API-007]`. *Done-check:* tests exist, tagged `FR=FR-API-007`, and fail for the right reason *(2026-12-28: six reports; no PDF)*
+- [~] T019 Implement `FR-API-007`: Reporting endpoints and CSV/JSON export, with PDF via a headless-free .NET PDF library chosen by license re... *Done-check:* `dotnet test --filter "FR=FR-API-007"` green *(2026-12-28: six reports; no PDF)*
 
 ## Final phase — Hardening and checkpoint
 - [ ] T020 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green

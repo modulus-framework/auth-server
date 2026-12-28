@@ -3,23 +3,23 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.ApplicationsScopes.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
-- [ ] T002 Add schema `apps` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
-- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+- [x] T001 Create module projects `Synvro.Modules.ApplicationsScopes.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 Add schema `apps` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [x] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
-- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
-- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+- [~] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation` *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
+- [~] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [~] T006 (first slice done, see below) [P] Test: AS-APP-01, AS-APP-12 `[FR-APP-001]`. *Done-check:* tests exist, tagged `FR=FR-APP-001`, and fail for the right reason
-- [~] T007 (first slice done, see below) Implement `FR-APP-001`: Register/edit/delete/activate/deactivate apps by type (web, SPA, native, mobile, M2M, service, API/resource... *Done-check:* `dotnet test --filter "FR=FR-APP-001"` green
-- [~] T008 (first slice done, see below) [P] Test: AS-APP-02, AS-APP-03, AS-APP-04 `[FR-APP-002]`. *Done-check:* tests exist, tagged `FR=FR-APP-002`, and fail for the right reason
-- [~] T009 (first slice done, see below) Implement `FR-APP-002`: Client credentials: secret (shown once; HMAC stored), `private_key_jwt` (registered JWKS or JWKS URI with S... *Done-check:* `dotnet test --filter "FR=FR-APP-002"` green
-- [~] T010 (first slice done, see below; AS-APP-06 tested 2026-12-22) [P] Test: AS-APP-05, AS-APP-06 `[FR-APP-003]`. *Done-check:* tests exist, tagged `FR=FR-APP-003`, and fail for the right reason
-- [~] T011 (first slice done, see below; CORS origins done 2026-12-22: storage, `PUT .../origins`, creation, `CorsMiddleware`) Implement `FR-APP-003`: Redirect URIs, post-logout URIs, allowed CORS origins: validated (https only except loopback/native schemes... *Done-check:* `dotnet test --filter "FR=FR-APP-003"` green
-- [ ] T012 [P] Test: AS-APP-07, AS-APP-08 `[FR-APP-004]`. *Done-check:* tests exist, tagged `FR=FR-APP-004`, and fail for the right reason
-- [ ] T013 Implement `FR-APP-004`: Per-application policies: MFA required, allowed auth methods, token lifetimes (≤ organization ceilings), consent m... *Done-check:* `dotnet test --filter "FR=FR-APP-004"` green
+- [~] T006 (first slice done, see below) [P] Test: AS-APP-01, AS-APP-12 `[FR-APP-001]`. *Done-check:* tests exist, tagged `FR=FR-APP-001`, and fail for the right reason *(2026-12-28: applications cannot be deleted)*
+- [~] T007 (first slice done, see below) Implement `FR-APP-001`: Register/edit/delete/activate/deactivate apps by type (web, SPA, native, mobile, M2M, service, API/resource... *Done-check:* `dotnet test --filter "FR=FR-APP-001"` green *(2026-12-28: applications cannot be deleted)*
+- [~] T008 (first slice done, see below) [P] Test: AS-APP-02, AS-APP-03, AS-APP-04 `[FR-APP-002]`. *Done-check:* tests exist, tagged `FR=FR-APP-002`, and fail for the right reason *(2026-12-28: no private_key_jwt)*
+- [~] T009 (first slice done, see below) Implement `FR-APP-002`: Client credentials: secret (shown once; HMAC stored), `private_key_jwt` (registered JWKS or JWKS URI with S... *Done-check:* `dotnet test --filter "FR=FR-APP-002"` green *(2026-12-28: no private_key_jwt)*
+- [x] T010 (first slice done, see below; AS-APP-06 tested 2026-12-22) [P] Test: AS-APP-05, AS-APP-06 `[FR-APP-003]`. *Done-check:* tests exist, tagged `FR=FR-APP-003`, and fail for the right reason
+- [x] T011 (first slice done, see below; CORS origins done 2026-12-22: storage, `PUT .../origins`, creation, `CorsMiddleware`) Implement `FR-APP-003`: Redirect URIs, post-logout URIs, allowed CORS origins: validated (https only except loopback/native schemes... *Done-check:* `dotnet test --filter "FR=FR-APP-003"` green
+- [~] T012 [P] Test: AS-APP-07, AS-APP-08 `[FR-APP-004]`. *Done-check:* tests exist, tagged `FR=FR-APP-004`, and fail for the right reason *(2026-12-28: MFA and assignment only; no methods, token lifetimes, consent mode or session limits)*
+- [~] T013 Implement `FR-APP-004`: Per-application policies: MFA required, allowed auth methods, token lifetimes (≤ organization ceilings), consent m... *Done-check:* `dotnet test --filter "FR=FR-APP-004"` green *(2026-12-28: MFA and assignment only; no methods, token lifetimes, consent mode or session limits)*
 - [ ] T014 [P] Test: AS-APP-09 `[FR-APP-005]`. *Done-check:* tests exist, tagged `FR=FR-APP-005`, and fail for the right reason
 - [ ] T015 Implement `FR-APP-005`: Scopes: CRUD, display names/descriptions (localized), consent-required flag, claim mappings, scope-to-permi... *Done-check:* `dotnet test --filter "FR=FR-APP-005"` green
 - [ ] T016 [P] Test: AS-APP-10 `[FR-APP-006]`. *Done-check:* tests exist, tagged `FR=FR-APP-006`, and fail for the right reason

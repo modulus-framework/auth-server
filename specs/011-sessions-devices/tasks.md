@@ -3,21 +3,21 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.SessionsDevices.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
-- [ ] T002 Add schema `sessions` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
-- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+- [x] T001 Create module projects `Synvro.Modules.SessionsDevices.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 Add schema `sessions` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [x] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
-- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
-- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+- [~] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation` *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
+- [~] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
 - [~] T006 (first slice done, see below) [P] Test: AS-SES-01 `[FR-SES-001]`. *Done-check:* tests exist, tagged `FR=FR-SES-001`, and fail for the right reason
-- [~] T007 (first slice done, see below) Implement `FR-SES-001`: Server-side sessions in PostgreSQL with a Valkey cache. Created at authentication, rotated on privilege cha... *Done-check:* `dotnet test --filter "FR=FR-SES-001"` green
+- [~] T007 (first slice done, see below) Implement `FR-SES-001`: Server-side sessions in PostgreSQL with a Valkey cache. Created at authentication, rotated on privilege cha... *Done-check:* `dotnet test --filter "FR=FR-SES-001"` green *(2026-12-28: no Valkey cache, no acr)*
 - [~] T008 (first slice done, see below) [P] Test: AS-SES-02, AS-SES-03 `[FR-SES-002]`. *Done-check:* tests exist, tagged `FR=FR-SES-002`, and fail for the right reason
-- [~] T009 (first slice done, see below) Implement `FR-SES-002`: Organization policies: idle timeout, absolute lifetime, concurrent-session limit with strategy (`block|evict-oldes... *Done-check:* `dotnet test --filter "FR=FR-SES-002"` green
+- [~] T009 (first slice done, see below) Implement `FR-SES-002`: Organization policies: idle timeout, absolute lifetime, concurrent-session limit with strategy (`block|evict-oldes... *Done-check:* `dotnet test --filter "FR=FR-SES-002"` green *(2026-12-28: no remember-me)*
 - [~] T010 [P] Test: AS-SES-04, AS-SES-05 `[FR-SES-003]`. *Done-check:* tests exist, tagged `FR=FR-SES-003`, and fail for the right reason
-- [~] T011 Implement `FR-SES-003`: List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when... *Done-check:* `dotnet test --filter "FR=FR-SES-003"` green
+- [~] T011 Implement `FR-SES-003`: List sessions (own, admin), device/browser parsed from User-Agent, approximate location from IP **only when... *Done-check:* `dotnet test --filter "FR=FR-SES-003"` green *(2026-12-28: no device, browser or location)*
 - [ ] T012 [P] Test: AS-SES-06 `[FR-SES-004]`. *Done-check:* tests exist, tagged `FR=FR-SES-004`, and fail for the right reason
 - [ ] T013 Implement `FR-SES-004`: Unusual-session flag (new device fingerprint hash + IP network + UA) and new-login notification. *Done-check:* `dotnet test --filter "FR=FR-SES-004"` green
 - [~] T014 [P] Test: AS-SES-07 `[FR-SES-005]`. *Done-check:* tests exist, tagged `FR=FR-SES-005`, and fail for the right reason

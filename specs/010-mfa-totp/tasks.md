@@ -7,11 +7,11 @@
 ## Phase 1 — Setup
 - [~] T001 (Contracts, Application, Infrastructure and tests created and registered in the Web host and migrator; Domain and Api later) Create module projects `Synvro.Modules.MfaTotp.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
 - [x] T002 Add schema `mfa` (the plan says `mfa`; this line said `authn`) migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
-- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+- [x] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
 - [x] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
-- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+- [~] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
 - [x] T006 [P] Test: AS-MFA-01 `[FR-MFA-001]`. *Done-check:* tests exist, tagged `FR=FR-MFA-001`, and fail for the right reason
@@ -21,7 +21,7 @@
 - [x] T010 [P] Test: AS-MFA-04 `[FR-MFA-003]`. *Done-check:* tests exist, tagged `FR=FR-MFA-003`, and fail for the right reason
 - [x] T011 Implement `FR-MFA-003`: Recovery codes: 10 single-use codes shown once, regenerate invalidates old, each use audited and notified. *Done-check:* `dotnet test --filter "FR=FR-MFA-003"` green
 - [~] T012 [P] (AS-MFA-06 done) Test: AS-MFA-05, AS-MFA-06 (add: administrator-assisted recovery, including ending a lock) `[FR-MFA-004]`. *Done-check:* tests exist, tagged `FR=FR-MFA-004`, and fail for the right reason
-- [ ] T013 (follow-up recorded by the owner: administrator-assisted MFA recovery for users who lost authenticator and recovery codes, also ending an active lock; step-up, audited, user notified) Implement `FR-MFA-004`: Enforcement by organization, application and group. Admin reset (step-up, audited, user notified). Removal require... *Done-check:* `dotnet test --filter "FR=FR-MFA-004"` green
+- [~] T013 (follow-up recorded by the owner: administrator-assisted MFA recovery for users who lost authenticator and recovery codes, also ending an active lock; step-up, audited, user notified) Implement `FR-MFA-004`: Enforcement by organization, application and group. Admin reset (step-up, audited, user notified). Removal require... *Done-check:* `dotnet test --filter "FR=FR-MFA-004"` green *(2026-12-28: admin reset built; enforcement by group is not)*
 - [ ] T014 [P] Test: AS-MFA-07 `[FR-MFA-005]`. *Done-check:* tests exist, tagged `FR=FR-MFA-005`, and fail for the right reason
 - [ ] T015 Implement `FR-MFA-005`: Trusted-device ("remember this browser") using **server-issued signed token bound to session policy and use... *Done-check:* `dotnet test --filter "FR=FR-MFA-005"` green
 - [ ] T016 [P] Test: AS-MFA-08 `[FR-MFA-006]`. *Done-check:* tests exist, tagged `FR=FR-MFA-006`, and fail for the right reason

@@ -3,27 +3,27 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.AuditSecurityEvents.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
-- [ ] T002 Add schema `audit` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
-- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+- [x] T001 Create module projects `Synvro.Modules.AuditSecurityEvents.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [x] T002 Add schema `audit` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [x] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
-- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
-- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+- [~] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation` *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
+- [~] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [ ] T006 [P] Test: AS-AUD-01, AS-AUD-02 `[FR-AUD-001]`. *Done-check:* tests exist, tagged `FR=FR-AUD-001`, and fail for the right reason
-- [ ] T007 Implement `FR-AUD-001`: Audit every event class in BRS 5.17, with actor, target, organization, outcome, IP, UA hash, correlation id, redac... *Done-check:* `dotnet test --filter "FR=FR-AUD-001"` green
-- [ ] T008 [P] Test: AS-AUD-03, AS-AUD-04 `[FR-AUD-002]`. *Done-check:* tests exist, tagged `FR=FR-AUD-002`, and fail for the right reason
-- [ ] T009 Implement `FR-AUD-002`: Integrity per F7 and verify endpoint `POST /audit/v1/verify?from&to` returning chain status. *Done-check:* `dotnet test --filter "FR=FR-AUD-002"` green
-- [ ] T010 [P] Test: AS-AUD-05, AS-AUD-09 `[FR-AUD-003]`. *Done-check:* tests exist, tagged `FR=FR-AUD-003`, and fail for the right reason
-- [ ] T011 Implement `FR-AUD-003`: Search/filter by user, application, event, outcome, time, correlation id with cursor paging. Export CSV/JSO... *Done-check:* `dotnet test --filter "FR=FR-AUD-003"` green
-- [ ] T012 [P] Test: AS-AUD-06 `[FR-AUD-004]`. *Done-check:* tests exist, tagged `FR=FR-AUD-004`, and fail for the right reason
-- [ ] T013 Implement `FR-AUD-004`: Retention by class with legal-hold override, partition-drop job, and per-organization configuration within platfor... *Done-check:* `dotnet test --filter "FR=FR-AUD-004"` green
-- [ ] T014 [P] Test: AS-AUD-07 `[FR-AUD-005]`. *Done-check:* tests exist, tagged `FR=FR-AUD-005`, and fail for the right reason
-- [ ] T015 Implement `FR-AUD-005`: Security events (failed login bursts, refresh reuse, key events, admin anomalies) with severity, and surfac... *Done-check:* `dotnet test --filter "FR=FR-AUD-005"` green
-- [ ] T016 [P] Test: AS-AUD-08 `[FR-AUD-006]`. *Done-check:* tests exist, tagged `FR=FR-AUD-006`, and fail for the right reason
-- [ ] T017 Implement `FR-AUD-006`: Redaction corpus tests (NFR-SEC-003, BR-025). *Done-check:* `dotnet test --filter "FR=FR-AUD-006"` green
+- [~] T006 [P] Test: AS-AUD-01, AS-AUD-02 `[FR-AUD-001]`. *Done-check:* tests exist, tagged `FR=FR-AUD-001`, and fail for the right reason *(2026-12-28: no user-agent hash; not every event class of BRS 5.17)*
+- [~] T007 Implement `FR-AUD-001`: Audit every event class in BRS 5.17, with actor, target, organization, outcome, IP, UA hash, correlation id, redac... *Done-check:* `dotnet test --filter "FR=FR-AUD-001"` green *(2026-12-28: no user-agent hash; not every event class of BRS 5.17)*
+- [x] T008 [P] Test: AS-AUD-03, AS-AUD-04 `[FR-AUD-002]`. *Done-check:* tests exist, tagged `FR=FR-AUD-002`, and fail for the right reason
+- [x] T009 Implement `FR-AUD-002`: Integrity per F7 and verify endpoint `POST /audit/v1/verify?from&to` returning chain status. *Done-check:* `dotnet test --filter "FR=FR-AUD-002"` green
+- [~] T010 [P] Test: AS-AUD-05, AS-AUD-09 `[FR-AUD-003]`. *Done-check:* tests exist, tagged `FR=FR-AUD-003`, and fail for the right reason *(2026-12-28: AS-AUD-05 not measured at 10 million records)*
+- [x] T011 Implement `FR-AUD-003`: Search/filter by user, application, event, outcome, time, correlation id with cursor paging. Export CSV/JSO... *Done-check:* `dotnet test --filter "FR=FR-AUD-003"` green
+- [~] T012 [P] Test: AS-AUD-06 `[FR-AUD-004]`. *Done-check:* tests exist, tagged `FR=FR-AUD-004`, and fail for the right reason *(2026-12-28: no partition-drop job and no retention by class)*
+- [~] T013 Implement `FR-AUD-004`: Retention by class with legal-hold override, partition-drop job, and per-organization configuration within platfor... *Done-check:* `dotnet test --filter "FR=FR-AUD-004"` green *(2026-12-28: no partition-drop job and no retention by class)*
+- [~] T014 [P] Test: AS-AUD-07 `[FR-AUD-005]`. *Done-check:* tests exist, tagged `FR=FR-AUD-005`, and fail for the right reason *(2026-12-28: no administrator anomalies)*
+- [~] T015 Implement `FR-AUD-005`: Security events (failed login bursts, refresh reuse, key events, admin anomalies) with severity, and surfac... *Done-check:* `dotnet test --filter "FR=FR-AUD-005"` green *(2026-12-28: no administrator anomalies)*
+- [x] T016 [P] Test: AS-AUD-08 `[FR-AUD-006]`. *Done-check:* tests exist, tagged `FR=FR-AUD-006`, and fail for the right reason
+- [x] T017 Implement `FR-AUD-006`: Redaction corpus tests (NFR-SEC-003, BR-025). *Done-check:* `dotnet test --filter "FR=FR-AUD-006"` green
 
 **Slice (2026-11-26): the stored trail (parts of FR-AUD-001 and FR-AUD-002; T002, T004, T006 to T009 partly).** Project `Synvro.Modules.Audit.Infrastructure`, schema `audit` (events, chain heads). Every `audit.recorded` and platform-scope record of a committed transaction is in a per-scope hash chain (plan section 5); the application role reads only, organizations see only their own; `audit.verify_chain(scope)` reports the first missing, relinked or changed record. Tests: `AuditStoreTests` (AS-AUD-01, 03 and 04 as far as built), `compose-console-check.py` (the real hosts' records are all stored and every chain holds). **Open:** AS-AUD-01 in full (the command pipeline's records have no target, and no record has an IP or user-agent hash); AS-AUD-02 (sign-in success and failure, logout and revocation are **not audited**), and failure and denied outcomes generally; the verify endpoint, daily off-host anchors (without them, a database owner can rewrite a chain consistently) and a scheduled check; search and export; retention and legal hold; security events; the AS-AUD-08 corpus through all modules; the outbox keeps the audit rows too and nothing prunes them.
 

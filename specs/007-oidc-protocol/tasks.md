@@ -4,28 +4,28 @@
 
 ## Phase 1 — Setup
 - [~] T001 (Application and Infrastructure projects only; Contracts, Domain, Api and the `protocol` schema come with their features) Create module projects `Synvro.Modules.OidcProtocol.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
-- [ ] T002 Add schema `protocol` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
-- [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
+- [x] T002 Add schema `protocol` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
+- [x] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
 ## Phase 2 — Foundational
-- [ ] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation`
-- [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
+- [~] T004 Test: RLS returns zero rows when `app.organization_id` is unset and rows of another organization are never visible. *Done-check:* `dotnet test --filter Category=Isolation` *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
+- [~] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes *(2026-12-28: RLS is in the migrations; no isolation test was matched to this task on 2026-12-28)*
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [~] T006 (first slice done, see below) [P] Test: AS-OID-01, AS-OID-13 `[FR-OID-001]`. *Done-check:* tests exist, tagged `FR=FR-OID-001`, and fail for the right reason
-- [~] T007 (first slice done, see below) Implement `FR-OID-001`: Discovery and JWKS per organization (issuer = organization host), with metadata reflecting only enabled features. *Done-check:* `dotnet test --filter "FR=FR-OID-001"` green
-- [~] T008 (first slice done, see below) [P] Test: AS-OID-02, AS-OID-03, AS-OID-04, AS-OID-14 `[FR-OID-002]`. *Done-check:* tests exist, tagged `FR=FR-OID-002`, and fail for the right reason
-- [~] T009 (first slice done, see below) Implement `FR-OID-002`: Authorization Code + PKCE (S256 only), confidential Authorization Code, Client Credentials, Refresh Token w... *Done-check:* `dotnet test --filter "FR=FR-OID-002"` green
-- [~] T010 (first slice done, see below) [P] Test: AS-OID-05 `[FR-OID-003]`. *Done-check:* tests exist, tagged `FR=FR-OID-003`, and fail for the right reason
-- [~] T011 (first slice done, see below) Implement `FR-OID-003`: Endpoints: authorize, token, userinfo, introspection, revocation, end-session; device and PAR per spike S1 ... *Done-check:* `dotnet test --filter "FR=FR-OID-003"` green
-- [~] T012 [P] Test: AS-OID-06 `[FR-OID-004]`. *Done-check:* tests exist, tagged `FR=FR-OID-004`, and fail for the right reason
-- [~] T013 Implement `FR-OID-004`: Claims: standard claims by scope, custom claim mappers (user attribute, role, group, static, expression-fre... *Done-check:* `dotnet test --filter "FR=FR-OID-004"` green
+- [x] T006 (first slice done, see below) [P] Test: AS-OID-01, AS-OID-13 `[FR-OID-001]`. *Done-check:* tests exist, tagged `FR=FR-OID-001`, and fail for the right reason
+- [x] T007 (first slice done, see below) Implement `FR-OID-001`: Discovery and JWKS per organization (issuer = organization host), with metadata reflecting only enabled features. *Done-check:* `dotnet test --filter "FR=FR-OID-001"` green
+- [x] T008 (first slice done, see below) [P] Test: AS-OID-02, AS-OID-03, AS-OID-04, AS-OID-14 `[FR-OID-002]`. *Done-check:* tests exist, tagged `FR=FR-OID-002`, and fail for the right reason
+- [x] T009 (first slice done, see below) Implement `FR-OID-002`: Authorization Code + PKCE (S256 only), confidential Authorization Code, Client Credentials, Refresh Token w... *Done-check:* `dotnet test --filter "FR=FR-OID-002"` green
+- [x] T010 (first slice done, see below) [P] Test: AS-OID-05 `[FR-OID-003]`. *Done-check:* tests exist, tagged `FR=FR-OID-003`, and fail for the right reason
+- [x] T011 (first slice done, see below) Implement `FR-OID-003`: Endpoints: authorize, token, userinfo, introspection, revocation, end-session; device and PAR per spike S1 ... *Done-check:* `dotnet test --filter "FR=FR-OID-003"` green
+- [~] T012 [P] Test: AS-OID-06 `[FR-OID-004]`. *Done-check:* tests exist, tagged `FR=FR-OID-004`, and fail for the right reason *(2026-12-28: no custom claim mappers and no roles, permissions or groups claims)*
+- [~] T013 Implement `FR-OID-004`: Claims: standard claims by scope, custom claim mappers (user attribute, role, group, static, expression-fre... *Done-check:* `dotnet test --filter "FR=FR-OID-004"` green *(2026-12-28: no custom claim mappers and no roles, permissions or groups claims)*
 - [ ] T014 [P] Test: AS-OID-07 `[FR-OID-005]`. *Done-check:* tests exist, tagged `FR=FR-OID-005`, and fail for the right reason
 - [ ] T015 Implement `FR-OID-005`: Per-application and per-organization token configuration within ceilings (F6). *Done-check:* `dotnet test --filter "FR=FR-OID-005"` green
-- [~] T016 (first slice done, see below) [P] Test: AS-OID-08, AS-OID-09 `[FR-OID-006]`. *Done-check:* tests exist, tagged `FR=FR-OID-006`, and fail for the right reason
-- [~] T017 (first slice done, see below) Implement `FR-OID-006`: Validation of requests: exact redirect URI, `response_type`/`grant_type` allowed for client, scope allowed ... *Done-check:* `dotnet test --filter "FR=FR-OID-006"` green
-- [ ] T018 [P] Test: AS-OID-10, AS-OID-15 `[FR-OID-007]`. *Done-check:* tests exist, tagged `FR=FR-OID-007`, and fail for the right reason
-- [ ] T019 Implement `FR-OID-007`: Revocation checks: disabled app (BR-011), suspended user (BR-012), revoked session, consent revoked (BR-022... *Done-check:* `dotnet test --filter "FR=FR-OID-007"` green
+- [x] T016 (first slice done, see below) [P] Test: AS-OID-08, AS-OID-09 `[FR-OID-006]`. *Done-check:* tests exist, tagged `FR=FR-OID-006`, and fail for the right reason
+- [x] T017 (first slice done, see below) Implement `FR-OID-006`: Validation of requests: exact redirect URI, `response_type`/`grant_type` allowed for client, scope allowed ... *Done-check:* `dotnet test --filter "FR=FR-OID-006"` green
+- [x] T018 [P] Test: AS-OID-10, AS-OID-15 `[FR-OID-007]`. *Done-check:* tests exist, tagged `FR=FR-OID-007`, and fail for the right reason
+- [x] T019 Implement `FR-OID-007`: Revocation checks: disabled app (BR-011), suspended user (BR-012), revoked session, consent revoked (BR-022... *Done-check:* `dotnet test --filter "FR=FR-OID-007"` green
 - [~] T020 (stores covered through the flows, see refresh slice) [P] Test: AS-OID-11 `[FR-OID-008]`. *Done-check:* tests exist, tagged `FR=FR-OID-008`, and fail for the right reason
 - [~] T021 (stores, organization column, retention job done; audit of issue/revoke open) Implement `FR-OID-008`: Token storage via OpenIddict stores with organization column, pruning job per retention policy, audit of issue/rev... *Done-check:* `dotnet test --filter "FR=FR-OID-008"` green
 - [x] T022 [P] Test: AS-OID-12 `[FR-OID-009]`. *Done-check:* tests exist, tagged `FR=FR-OID-009`, and fail for the right reason

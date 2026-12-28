@@ -3,7 +3,7 @@
 **Spec**: `spec.md` · **Plan**: `plan.md` · **Regenerated** 2026-11-20 from the accepted spec and plan; re-validate with `/speckit.tasks` if the spec changes. Conventions: `docs/quality/spec-conventions.md` (test before implementation, `[P]` = parallel-safe, each task keeps the build green).
 
 ## Phase 1 — Setup
-- [ ] T001 Create module projects `Synvro.Modules.AuthenticationFlows.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests`
+- [~] T001 Create module projects `Synvro.Modules.AuthenticationFlows.{Contracts,Domain,Application,Infrastructure,Api}` from the module template and register in the host. *Done-check:* `dotnet build` and `dotnet test tests/Architecture.Tests` *(2026-12-28: one Api project over other modules; no own domain or schema)*
 - [ ] T002 Add schema `authn` migration skeleton, application-role grants and RLS policy template. *Done-check:* migrations apply on a clean database
 - [ ] T003 [P] Add Contracts: commands/queries DTOs, integration events from `contracts/contracts.md`. *Done-check:* build
 
@@ -12,25 +12,25 @@
 - [ ] T005 Implement entity configurations, repositories and organization-context interceptor wiring. *Done-check:* isolation test passes
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
-- [~] T006 (first slice done, see below) [P] Test: AS-AUT-01, AS-AUT-11 `[FR-AUT-001]`. *Done-check:* tests exist, tagged `FR=FR-AUT-001`, and fail for the right reason
-- [~] T007 (first slice done, see below) Implement `FR-AUT-001`: Login by username or email + password with organization policy; generic errors; progressive lockout (004). *Done-check:* `dotnet test --filter "FR=FR-AUT-001"` green
-- [ ] T008 [P] Test: AS-AUT-02, AS-AUT-03 `[FR-AUT-002]`. *Done-check:* tests exist, tagged `FR=FR-AUT-002`, and fail for the right reason
-- [ ] T009 Implement `FR-AUT-002`: Authentication pipeline as ordered, policy-driven steps (primary → MFA → step-up) producing `acr`/`amr`. St... *Done-check:* `dotnet test --filter "FR=FR-AUT-002"` green
-- [~] T010 (first slice done, see below) [P] Test: AS-AUT-04 `[FR-AUT-003]`. *Done-check:* tests exist, tagged `FR=FR-AUT-003`, and fail for the right reason
-- [~] T011 (first slice done, see below) Implement `FR-AUT-003`: SSO via organization session cookie, `prompt`, `max_age`, `login_hint`, `acr_values` handling per OIDC Core. *Done-check:* `dotnet test --filter "FR=FR-AUT-003"` green
-- [~] T012 (first slice done, see below) [P] Test: AS-AUT-05 `[FR-AUT-004]`. *Done-check:* tests exist, tagged `FR=FR-AUT-004`, and fail for the right reason
-- [~] T013 (first slice done, see below) Implement `FR-AUT-004`: Logout: RP-initiated, back-channel logout (OIDC Back-Channel Logout 1.0, R1), front-channel optional; globa... *Done-check:* `dotnet test --filter "FR=FR-AUT-004"` green
-- [~] T014 (first slice done, see below) [P] Test: AS-AUT-06, AS-AUT-07 `[FR-AUT-005]`. *Done-check:* tests exist, tagged `FR=FR-AUT-005`, and fail for the right reason
-- [~] T015 (first slice done, see below) Implement `FR-AUT-005`: Registration, forgot/reset password, verify email, consent and error pages: server-rendered, localized, acc... *Done-check:* `dotnet test --filter "FR=FR-AUT-005"` green
+- [x] T006 (first slice done, see below) [P] Test: AS-AUT-01, AS-AUT-11 `[FR-AUT-001]`. *Done-check:* tests exist, tagged `FR=FR-AUT-001`, and fail for the right reason
+- [x] T007 (first slice done, see below) Implement `FR-AUT-001`: Login by username or email + password with organization policy; generic errors; progressive lockout (004). *Done-check:* `dotnet test --filter "FR=FR-AUT-001"` green
+- [~] T008 [P] Test: AS-AUT-02, AS-AUT-03 `[FR-AUT-002]`. *Done-check:* tests exist, tagged `FR=FR-AUT-002`, and fail for the right reason *(2026-12-28: no group policy and no acr)*
+- [~] T009 Implement `FR-AUT-002`: Authentication pipeline as ordered, policy-driven steps (primary → MFA → step-up) producing `acr`/`amr`. St... *Done-check:* `dotnet test --filter "FR=FR-AUT-002"` green *(2026-12-28: no group policy and no acr)*
+- [~] T010 (first slice done, see below) [P] Test: AS-AUT-04 `[FR-AUT-003]`. *Done-check:* tests exist, tagged `FR=FR-AUT-003`, and fail for the right reason *(2026-12-28: no login_hint, acr_values or acr)*
+- [~] T011 (first slice done, see below) Implement `FR-AUT-003`: SSO via organization session cookie, `prompt`, `max_age`, `login_hint`, `acr_values` handling per OIDC Core. *Done-check:* `dotnet test --filter "FR=FR-AUT-003"` green *(2026-12-28: no login_hint, acr_values or acr)*
+- [x] T012 (first slice done, see below) [P] Test: AS-AUT-05 `[FR-AUT-004]`. *Done-check:* tests exist, tagged `FR=FR-AUT-004`, and fail for the right reason
+- [x] T013 (first slice done, see below) Implement `FR-AUT-004`: Logout: RP-initiated, back-channel logout (OIDC Back-Channel Logout 1.0, R1), front-channel optional; globa... *Done-check:* `dotnet test --filter "FR=FR-AUT-004"` green
+- [~] T014 (first slice done, see below) [P] Test: AS-AUT-06, AS-AUT-07 `[FR-AUT-005]`. *Done-check:* tests exist, tagged `FR=FR-AUT-005`, and fail for the right reason *(2026-12-28: no localisation or theming)*
+- [~] T015 (first slice done, see below) Implement `FR-AUT-005`: Registration, forgot/reset password, verify email, consent and error pages: server-rendered, localized, acc... *Done-check:* `dotnet test --filter "FR=FR-AUT-005"` green *(2026-12-28: no localisation or theming)*
 - [ ] T016 [P] Test: AS-AUT-08 `[FR-AUT-006]`. *Done-check:* tests exist, tagged `FR=FR-AUT-006`, and fail for the right reason
 - [ ] T017 Implement `FR-AUT-006`: Login notifications for new device/location, and anomaly flag for later R2/R3 scoring. *Done-check:* `dotnet test --filter "FR=FR-AUT-006"` green
-- [ ] T018 [P] Test: AS-AUT-09 `[FR-AUT-007]`. *Done-check:* tests exist, tagged `FR=FR-AUT-007`, and fail for the right reason
-- [ ] T019 Implement `FR-AUT-007`: Re-authentication and step-up endpoint for Console and Account portal sensitive actions. *Done-check:* `dotnet test --filter "FR=FR-AUT-007"` green
-- [ ] T020 [P] Test: AS-AUT-10 `[FR-AUT-008]`. *Done-check:* tests exist, tagged `FR=FR-AUT-008`, and fail for the right reason
-- [ ] T021 Implement `FR-AUT-008`: External IdP buttons rendered from 014. Phone/SMS OTP are not in R1. *Done-check:* `dotnet test --filter "FR=FR-AUT-008"` green
+- [~] T018 [P] Test: AS-AUT-09 `[FR-AUT-007]`. *Done-check:* tests exist, tagged `FR=FR-AUT-007`, and fail for the right reason *(2026-12-28: Console step-up only; the Account Portal does not use max_age)*
+- [~] T019 Implement `FR-AUT-007`: Re-authentication and step-up endpoint for Console and Account portal sensitive actions. *Done-check:* `dotnet test --filter "FR=FR-AUT-007"` green *(2026-12-28: Console step-up only; the Account Portal does not use max_age)*
+- [x] T020 [P] Test: AS-AUT-10 `[FR-AUT-008]`. *Done-check:* tests exist, tagged `FR=FR-AUT-008`, and fail for the right reason
+- [x] T021 Implement `FR-AUT-008`: External IdP buttons rendered from 014. Phone/SMS OTP are not in R1. *Done-check:* `dotnet test --filter "FR=FR-AUT-008"` green
 
-- [ ] T022 [P] Test: AS-AUT-12, AS-AUT-13 `[FR-AUT-009]`. *Done-check:* tests exist, tagged `FR=FR-AUT-009`, and fail for the right reason
-- [ ] T023 Implement `FR-AUT-009`: Device gate pipeline step, first-party nonce-protected challenge-signing script, enrollment-request page. *Done-check:* `dotnet test --filter "FR=FR-AUT-009"` green
+- [x] T022 [P] Test: AS-AUT-12, AS-AUT-13 `[FR-AUT-009]`. *Done-check:* tests exist, tagged `FR=FR-AUT-009`, and fail for the right reason
+- [x] T023 Implement `FR-AUT-009`: Device gate pipeline step, first-party nonce-protected challenge-signing script, enrollment-request page. *Done-check:* `dotnet test --filter "FR=FR-AUT-009"` green
 
 ## Login flow (2026-11-22)
 Done: prerequisites `IPasswordAuthenticator` (004: uniform failure and hashing work, lockout, rehash) and `ISessionService` (011), and the module itself, `Synvro.Modules.AuthFlows.Api`: server-rendered `GET/POST /auth/login` and `POST /auth/logout`. No script and no framework; every value is HTML-encoded; per-request nonce CSP (`default-src 'none'`, no `unsafe-inline`), `Cache-Control: no-store`, `nosniff`, `Referrer-Policy: no-referrer`; double-submit CSRF token in a `__Host-` cookie (no data-protection key ring to share between instances); `return_url` must be the authorize endpoint of this host (no open redirect); an identical response for unknown user and wrong password (AS-AUT-01); the session cookie is `__Host-`, Secure, HttpOnly, SameSite=Lax, a browser-session cookie, and a login revokes any existing session first (AS-AUT-11); logout revokes server-side. 22 page tests and 8 end-to-end tests on the real stack (PostgreSQL, OpenIddict, users, applications, sessions): authorize, login, authorize, token, single use, single sign-on, logout, cross-organization.

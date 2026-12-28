@@ -14,14 +14,14 @@
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
 - [~] T006 (first slice done, see below) [P] Test: AS-USR-01, AS-USR-02 `[FR-USR-001]`. *Done-check:* tests exist, tagged `FR=FR-USR-001`, and fail for the right reason
 - [~] T007 (first slice done, see below) Implement `FR-USR-001`: CRUD, search (prefix, email, status, attribute filters, cursor paging), activate/deactivate/suspend/archive... *Done-check:* `dotnet test --filter "FR=FR-USR-001"` green
-- [ ] T008 [P] Test: AS-USR-03, AS-USR-04, AS-USR-05 `[FR-USR-002]`. *Done-check:* tests exist, tagged `FR=FR-USR-002`, and fail for the right reason
-- [ ] T009 Implement `FR-USR-002`: Self-registration when organization policy allows. Flow: validate → create `Pending` → send verification (single-u... *Done-check:* `dotnet test --filter "FR=FR-USR-002"` green
+- [~] T008 [P] Test: AS-USR-03, AS-USR-04, AS-USR-05 `[FR-USR-002]`. *Done-check:* tests exist, tagged `FR=FR-USR-002`, and fail for the right reason *(2026-12-28: no registration approval)*
+- [~] T009 Implement `FR-USR-002`: Self-registration when organization policy allows. Flow: validate → create `Pending` → send verification (single-u... *Done-check:* `dotnet test --filter "FR=FR-USR-002"` green *(2026-12-28: no registration approval)*
 - [~] T010 (first slice done, see below) [P] Test: AS-USR-06, AS-USR-07, AS-USR-08, AS-USR-17 `[FR-USR-003]`. *Done-check:* tests exist, tagged `FR=FR-USR-003`, and fail for the right reason
 - [~] T011 (first slice done, see below) Implement `FR-USR-003`: Password policy (F7), change (requires current password or recent auth), reset via emailed single-use token... *Done-check:* `dotnet test --filter "FR=FR-USR-003"` green
 - [~] T012 (first slice done, see below) [P] Test: AS-USR-09, AS-USR-16 `[FR-USR-004]`. *Done-check:* tests exist, tagged `FR=FR-USR-004`, and fail for the right reason
 - [~] T013 (first slice done, see below) Implement `FR-USR-004`: Lockout and unlock (automatic expiry or admin unlock). *Done-check:* `dotnet test --filter "FR=FR-USR-004"` green
-- [ ] T014 [P] Test: AS-USR-10 `[FR-USR-005]`. *Done-check:* tests exist, tagged `FR=FR-USR-005`, and fail for the right reason
-- [ ] T015 Implement `FR-USR-005`: Profile and custom attributes: organization-defined attribute schema (type, required, validation, visibility `user... *Done-check:* `dotnet test --filter "FR=FR-USR-005"` green
+- [~] T014 [P] Test: AS-USR-10 `[FR-USR-005]`. *Done-check:* tests exist, tagged `FR=FR-USR-005`, and fail for the right reason *(2026-12-28: attributes are stored; no schema, types or visibility)*
+- [~] T015 Implement `FR-USR-005`: Profile and custom attributes: organization-defined attribute schema (type, required, validation, visibility `user... *Done-check:* `dotnet test --filter "FR=FR-USR-005"` green *(2026-12-28: attributes are stored; no schema, types or visibility)*
 - [ ] T016 [P] Test: AS-USR-11 `[FR-USR-006]`. *Done-check:* tests exist, tagged `FR=FR-USR-006`, and fail for the right reason
 - [ ] T017 Implement `FR-USR-006`: Email/phone change requires verification of the new value, notifies the old, keeps old valid until confirmed. *Done-check:* `dotnet test --filter "FR=FR-USR-006"` green
 - [ ] T018 [P] Test: AS-USR-12 `[FR-USR-007]`. *Done-check:* tests exist, tagged `FR=FR-USR-007`, and fail for the right reason
@@ -30,8 +30,8 @@
 - [ ] T021 Implement `FR-USR-008`: Bulk operations (suspend, delete, assign role/group) with per-item result. *Done-check:* `dotnet test --filter "FR=FR-USR-008"` green
 - [x] T022 [P] Test: AS-USR-14 `[FR-USR-009]`. *Done-check:* tests exist, tagged `FR=FR-USR-009`, and fail for the right reason
 - [x] T023 Implement `FR-USR-009`: Account deletion: self-request → grace 14 d **(proposed)** → anonymize (PII removed, tombstone retained) → ... *Done-check:* `dotnet test --filter "FR=FR-USR-009"` green
-- [ ] T024 [P] Test: AS-USR-15 `[FR-USR-010]`. *Done-check:* tests exist, tagged `FR=FR-USR-010`, and fail for the right reason
-- [ ] T025 Implement `FR-USR-010`: Account activity history (own and admin view). *Done-check:* `dotnet test --filter "FR=FR-USR-010"` green
+- [~] T024 [P] Test: AS-USR-15 `[FR-USR-010]`. *Done-check:* tests exist, tagged `FR=FR-USR-010`, and fail for the right reason *(2026-12-28: own sign-in history only)*
+- [~] T025 Implement `FR-USR-010`: Account activity history (own and admin view). *Done-check:* `dotnet test --filter "FR=FR-USR-010"` green *(2026-12-28: own sign-in history only)*
 
 ## First slice (2026-11-22)
 Done: projects (Contracts, Domain, Application, Infrastructure; no Api yet), `users` schema (users, user_emails, password_credentials) with RLS, `IPasswordHasher` with an interim PBKDF2-HMAC-SHA256 implementation (BCL, 600 000 iterations, `NeedsRehash`; Argon2id replaces it once a library is verified in the dependency inventory), email normalisation, baseline password policy, `PlatformIdentityService` implementing `IPlatformIdentityPort` (first owner Active with verified email and hashed password; invited administrator Pending without credential; `user.created` event), wired into the web host and migrator. Tested: unit (22) and real PostgreSQL (setup end to end, RLS, per-organization username uniqueness).

@@ -13,23 +13,24 @@
 
 ## Phase 3 — Requirements (ordered; each FR = test task then implementation task)
 - [~] T006 (AS-AZ-01, AS-AZ-02 at domain level; AS-AZ-11 open) [P] Test: AS-AZ-01, AS-AZ-02, AS-AZ-11 `[FR-AZ-001]`. *Done-check:* tests exist, tagged `FR=FR-AZ-001`, and fail for the right reason
-- [ ] T007 Implement `FR-AZ-001`: Roles, permissions, hierarchy, assignments (user/group, scoped organization/org/app), resolution API for token cla... *Done-check:* `dotnet test --filter "FR=FR-AZ-001"` green
-- [~] T008 (AS-AZ-03, AS-AZ-04 domain and authorizer level; endpoints open) [P] Test: AS-AZ-03, AS-AZ-04 `[FR-AZ-002]`. *Done-check:* tests exist, tagged `FR=FR-AZ-002`, and fail for the right reason
-- [ ] T009 Implement `FR-AZ-002`: Control-plane authorization (admin catalogue, built-in roles, grant-ceiling rule) enforced in the applicati... *Done-check:* `dotnet test --filter "FR=FR-AZ-002"` green
-- [ ] T010 [P] Test: AS-AZ-05, AS-AZ-06, AS-AZ-07, AS-AZ-08 `[FR-AZ-003]`. *Done-check:* tests exist, tagged `FR=FR-AZ-003`, and fail for the right reason
-- [ ] T011 Implement `FR-AZ-003`: ABAC engine per F5: validated schema, deterministic evaluation, time budget, versioned lifecycle (draft/tes... *Done-check:* `dotnet test --filter "FR=FR-AZ-003"` green
+- [~] T007 Implement `FR-AZ-001`: Roles, permissions, hierarchy, assignments (user/group, scoped organization/org/app), resolution API for token cla... *Done-check:* `dotnet test --filter "FR=FR-AZ-001"` green *(2026-12-28: no token claims (roles, permissions, groups))*
+- [x] T008 (AS-AZ-03, AS-AZ-04 domain and authorizer level; endpoints open) [P] Test: AS-AZ-03, AS-AZ-04 `[FR-AZ-002]`. *Done-check:* tests exist, tagged `FR=FR-AZ-002`, and fail for the right reason
+- [x] T009 Implement `FR-AZ-002`: Control-plane authorization (admin catalogue, built-in roles, grant-ceiling rule) enforced in the applicati... *Done-check:* `dotnet test --filter "FR=FR-AZ-002"` green
+- [x] T010 [P] Test: AS-AZ-05, AS-AZ-06, AS-AZ-07, AS-AZ-08 `[FR-AZ-003]`. *Done-check:* tests exist, tagged `FR=FR-AZ-003`, and fail for the right reason
+- [x] T011 Implement `FR-AZ-003`: ABAC engine per F5: validated schema, deterministic evaluation, time budget, versioned lifecycle (draft/tes... *Done-check:* `dotnet test --filter "FR=FR-AZ-003"` green
 - [x] T012 [P] Test: AS-AZ-09 `[FR-AZ-004]`. *Done-check:* tests exist, tagged `FR=FR-AZ-004`, and fail for the right reason
 - [x] T013 Implement `FR-AZ-004`: `evaluate` API for resource servers, authenticated with client credentials and an `authz.evaluate` scope, r... *Done-check:* `dotnet test --filter "FR=FR-AZ-004"` green
-- [ ] T014 [P] Test: AS-AZ-10 `[FR-AZ-005]`. *Done-check:* tests exist, tagged `FR=FR-AZ-005`, and fail for the right reason
-- [ ] T015 Implement `FR-AZ-005`: Policies are organization-isolated, and no policy can reference another organization's attributes (validated at publish). *Done-check:* `dotnet test --filter "FR=FR-AZ-005"` green
+- [x] T014 [P] Test: AS-AZ-10 `[FR-AZ-005]`. *Done-check:* tests exist, tagged `FR=FR-AZ-005`, and fail for the right reason
+- [x] T015 Implement `FR-AZ-005`: Policies are organization-isolated, and no policy can reference another organization's attributes (validated at publish). *Done-check:* `dotnet test --filter "FR=FR-AZ-005"` green
 
 ## Open follow-ups (recorded 2026-11-22, after the first slice)
 - [~] F01 Role and assignment commands (`CreateCustomRole`, `AssignRole`, `UnassignRole`) done and tested (unit + real Postgres: grant ceiling, last-owner rule, RLS, event and audit in one transaction). Open: HTTP endpoints (needs the Api project, F06), update/delete role, group subjects, unit/application scopes, GET role/assignment queries.
 - [~] F02 Platform administrator bridge done 2026-11-22 (`IPlatformAdminRoleSource` in 002 Contracts, `PlatformAwareRoleDirectory`: platform-owner/admin direct, platform-security to security-admin, platform-auditor to auditor; only in the Platform Organization, only Active administrators, only `platform_admin` actors). Open: assign `organization-owner` to the first owner of each customer organization (`rbac-defaults` provisioning step).
 - [ ] F03 AS-AZ-11: policy cache refreshed within 5 s after publish.
-- [ ] F04 Group-derived roles (needs module 005 `IGroupDirectory`); `IClaimsResolver` for module 007.
-- [ ] F05 Persisted decision log (module 015) replacing `StructuredLogDecisionLog`.
-- [ ] F06 Api project, OpenAPI, endpoint Isolation tests, canary corpus (T016–T018).
+- [~] F04 Group-derived roles (needs module 005 `IGroupDirectory`); `IClaimsResolver` for module 007. *(2026-12-28: group roles done; no claims resolver for module 007)*
+- [~] F05 Persisted decision log (module 015) replacing `StructuredLogDecisionLog`. *(2026-12-28: evaluate decisions are stored; control-plane decisions are only logged)*
+- [x] F06 Api project, OpenAPI, endpoint Isolation tests, canary corpus (T016–T018).
+- [x] F07 `FR-AZ-006` Application permissions: registered by an organization, held by custom roles. *(recorded 2026-12-28)*
 
 ## Final phase — Hardening and checkpoint
 - [ ] T016 OpenAPI for this module complete in `contracts/openapi.yaml`; contract tests and breaking-change diff green
