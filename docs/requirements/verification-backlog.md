@@ -35,7 +35,7 @@ Last updated **2026-12-28**.
 | [ ] | The CI step that diffs the generated description, on a pull request | push, then read the run |
 | [x] | **Done 2026-12-27 (Linux, rootless Podman):** every Compose functional check on the current tree; one (platform key) failed by chance, was fixed and passed four times | the scripts listed in `CLAUDE.md` |
 | [~] | **2026-12-27:** upgrade and rollback from `c3804ef` passed (A1 to A3). **Not run:** rolling, restore, incompatible migration, narrowed grant and the four failover runs (stopped by the owner) | `PREVIOUS=c3804ef` with the rehearsal scripts |
-| [ ] | Role, permission and group claims (2026-12-28) on the Compose stack: an application allowed the scopes gets them from the real database in its tokens and userinfo | a Compose check |
+| [x] | **Done 2026-12-28 (Windows, Docker Desktop, `py`): passes.** Role, permission and group claims (2026-12-28) on the Compose stack: an application allowed the scopes gets them from the real database in its tokens and userinfo; also `login_hint`, `acr_values` and `acr`, and deleting an application | `python3 scripts/compose-application-claims-check.py` |
 | [ ] | Rollback after an application was deleted (2026-12-28): the previous release cannot read status `Deleted` | a rollback rehearsal with a deleted application |
 
 ## 2. Needs GitHub

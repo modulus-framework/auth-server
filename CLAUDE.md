@@ -75,6 +75,7 @@ python3 scripts/compose-introspection-check.py # introspection after a key revoc
 python3 scripts/compose-erasure-check.py # a deleted organization erased end to end, one under legal hold untouched (the 30 day grace period is skipped with SQL)
 python3 scripts/compose-rotation-check.py # Console and Account Portal client secrets replaced; sign-in goes on or recovers
 python3 scripts/compose-units-check.py # units, groups, and a role given to a group reaching a member at their next request and leaving with them
+python3 scripts/compose-application-claims-check.py # what an application sees: login_hint, role/permission/group claims, acr, and deleting an application
 python3 scripts/compose-device-check.py # device lock in a real Chromium: register, approve, enforce, refuse (needs `npm ci` in web/ and Playwright's Chromium; `DEVICE_BROWSER=firefox` runs it in Firefox)
 python3 scripts/compose-account-device-check.py # an approved browser approves a waiting one from the Account Portal, only under `existing-device` (same needs)
 python3 scripts/compose-federation-check.py # sign-in with a real Keycloak over TLS, the outbound guard on (module 014; needs openssl)
