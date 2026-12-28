@@ -97,9 +97,10 @@ Scopes.
 | `name` | text | NOT NULL | ID |
 | `display_name` | text | NULL | OPS |
 | `description` | text | NULL | OPS |
-| `built_in` | boolean | NOT NULL DEFAULT false | OPS |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() | OPS |
+| `row_version` | integer | NOT NULL DEFAULT 1 | OPS |
 
-**Indexes and constraints:** unique `(organization_id, name)`.
+**Indexes and constraints:** unique `(organization_id, name)`. Built-in scopes are not stored; the code lists them.
 
 ### `apps.resources`
 Resources (audiences, RFC 8707).

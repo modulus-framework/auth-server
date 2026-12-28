@@ -10,7 +10,7 @@
 - POST …/applications/{appId}/credentials · POST …/credentials/{cid}:rotate|:revoke
 - PUT …/applications/{appId}/redirect-uris|post-logout-uris|origins
 - PUT …/applications/{appId}/policy
-- POST|GET …/scopes · PATCH|DELETE …/scopes/{name}
+- POST|GET …/scopes · GET|PATCH|DELETE …/scopes/{name}
 - POST|GET …/resources · PATCH|DELETE …/resources/{id}
 - GET …/applications/{appId}/usage|history
 
@@ -18,6 +18,6 @@
 
 - `application.created|updated|deleted|disabled`
 - `application.secret_rotated`
-- `scope.created|updated|deleted`
+- `scope.created|updated|deleted` (**not published**; changes are audited only)
 
 Event envelope (all events): `{ id, type, occurredAt, organizationId, correlationId, actor, data }`; `data` never contains secrets or PII beyond ids (Constitution IV).
