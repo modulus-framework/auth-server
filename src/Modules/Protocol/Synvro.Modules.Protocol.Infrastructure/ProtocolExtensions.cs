@@ -1,3 +1,4 @@
+using Synvro.Modules.Authorization.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -90,8 +91,9 @@ public static class ProtocolExtensions
             // PKCE is required per application (ValidateClientPolicy, FR-APP-010), not for the server as a whole.
             server.Configure(o => o.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
             // Discovery names what works (FR-OID-001): clients and the conformance suite read it. The standard claim scopes of FR-OID-004 and their claims; scopes of resources are per organization and not listed.
-            server.RegisterScopes(Scopes.Profile, Scopes.Email);
-            server.RegisterClaims(Claims.Name, Claims.PreferredUsername, Claims.Locale, Claims.Zoneinfo, Claims.Email, Claims.EmailVerified);
+            server.RegisterScopes(Scopes.Profile, Scopes.Email, ClaimScopes.Roles, ClaimScopes.Permissions, ClaimScopes.Groups);
+            server.RegisterClaims(Claims.Name, Claims.PreferredUsername, Claims.Locale, Claims.Zoneinfo, Claims.Email, Claims.EmailVerified,
+                ClaimScopes.Roles, ClaimScopes.Permissions, ClaimScopes.Groups);
             // No client can be given a key (FR-APP-002, private_key_jwt not built): not offered and not accepted.
             server.Configure(o => o.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt));
             server.SetAuthorizationCodeLifetime(TimeSpan.FromSeconds(60));

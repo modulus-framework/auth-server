@@ -18,8 +18,8 @@
 - [x] T009 (first slice done, see below) Implement `FR-OID-002`: Authorization Code + PKCE (S256 only), confidential Authorization Code, Client Credentials, Refresh Token w... *Done-check:* `dotnet test --filter "FR=FR-OID-002"` green
 - [x] T010 (first slice done, see below) [P] Test: AS-OID-05 `[FR-OID-003]`. *Done-check:* tests exist, tagged `FR=FR-OID-003`, and fail for the right reason
 - [x] T011 (first slice done, see below) Implement `FR-OID-003`: Endpoints: authorize, token, userinfo, introspection, revocation, end-session; device and PAR per spike S1 ... *Done-check:* `dotnet test --filter "FR=FR-OID-003"` green
-- [~] T012 [P] Test: AS-OID-06 `[FR-OID-004]`. *Done-check:* tests exist, tagged `FR=FR-OID-004`, and fail for the right reason *(2026-12-28: no custom claim mappers and no roles, permissions or groups claims)*
-- [~] T013 Implement `FR-OID-004`: Claims: standard claims by scope, custom claim mappers (user attribute, role, group, static, expression-fre... *Done-check:* `dotnet test --filter "FR=FR-OID-004"` green *(2026-12-28: no custom claim mappers and no roles, permissions or groups claims)*
+- [~] T012 [P] Test: AS-OID-06 `[FR-OID-004]`. *Done-check:* tests exist, tagged `FR=FR-OID-004`, and fail for the right reason *(2026-12-28: no custom claim mappers; roles, permissions and groups claims done)*
+- [~] T013 Implement `FR-OID-004`: Claims: standard claims by scope, custom claim mappers (user attribute, role, group, static, expression-fre... *Done-check:* `dotnet test --filter "FR=FR-OID-004"` green *(2026-12-28: no custom claim mappers; roles, permissions and groups claims done)*
 - [ ] T014 [P] Test: AS-OID-07 `[FR-OID-005]`. *Done-check:* tests exist, tagged `FR=FR-OID-005`, and fail for the right reason
 - [ ] T015 Implement `FR-OID-005`: Per-application and per-organization token configuration within ceilings (F6). *Done-check:* `dotnet test --filter "FR=FR-OID-005"` green
 - [x] T016 (first slice done, see below) [P] Test: AS-OID-08, AS-OID-09 `[FR-OID-006]`. *Done-check:* tests exist, tagged `FR=FR-OID-006`, and fail for the right reason

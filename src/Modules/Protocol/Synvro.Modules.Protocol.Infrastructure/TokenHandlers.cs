@@ -246,6 +246,12 @@ public sealed class HandleTokenRequest(
                 }
             }
 
+            // FR-AZ-001: read at every issue, so a role taken away or a group left is seen at the next refresh.
+            if (context.Current is { } claiming && Guid.TryParse(source.GetClaim(Claims.Subject), out var claimed))
+            {
+                AuthorizationClaims.AddTo(identity, await AuthorizationClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, source.GetScopes(), handlerContext.CancellationToken));
+            }
+
             // The scopes stay those of the original grant; a refresh request may only narrow them (OpenIddict checks that), never widen.
             principal.SetScopes(source.GetScopes());
             if (adminTimeLeft is { } left)

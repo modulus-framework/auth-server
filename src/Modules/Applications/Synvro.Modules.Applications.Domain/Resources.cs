@@ -16,7 +16,7 @@ public sealed class ApiResource
     /// <summary>Scopes with a meaning of their own (OpenID Connect, refresh, the admin and account APIs): never a resource's.</summary>
     public static readonly IReadOnlySet<string> ReservedScopes = new HashSet<string>(StringComparer.Ordinal)
     {
-        "openid", "profile", "email", "phone", "address", "offline_access", AdminAccess.Scope, AccountAccess.Scope,
+        "openid", "profile", "email", "phone", "address", "offline_access", "roles", "permissions", "groups", AdminAccess.Scope, AccountAccess.Scope,
     };
 
     private ApiResource(Guid id, Guid organizationId, string identifier, string name, IReadOnlyList<string> scopes, string? introspectionClientId, int rowVersion)

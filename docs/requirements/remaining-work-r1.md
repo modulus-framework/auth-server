@@ -5,7 +5,7 @@ Made 2026-12-28 by comparing each Release 1 requirement with test tags and sourc
 ## 1. Integration gaps (what an application notices)
 | Requirement | Missing |
 |---|---|
-| FR-AZ-001, FR-OID-004 | Tokens carry no `roles`, `permissions` or `groups` claims, and there are no custom claim mappers. An application learns roles only through the evaluate API, one permission at a time (G-54) |
+| FR-OID-004 | No custom claim mappers (role, permission and group claims were built 2026-12-28) |
 | FR-AUT-003, FR-SES-001 | `login_hint`, `acr_values` and the `acr` claim are not handled |
 | FR-OID-005, FR-APP-004 | No per-application or per-organization token lifetimes; no per-application sign-in methods, consent mode or session limits |
 | FR-APP-005 | No scope management (create, describe, consent flag, claim mapping) |

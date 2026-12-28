@@ -71,3 +71,23 @@ public interface IOrganizationOwnerDirectory
 
 /// <summary>Payload of <c>policy.published</c> and <c>policy.rolled_back</c>. Ids only.</summary>
 public sealed record PolicyVersionPublished(Guid PolicyId, int Version);
+
+/// <summary>The scopes that ask for authorization claims in a token (FR-AZ-001). Each names its claim.</summary>
+public static class ClaimScopes
+{
+    public const string Roles = "roles";
+    public const string Permissions = "permissions";
+    public const string Groups = "groups";
+
+    /// <summary>The claim naming the claims that were left out because they were too large.</summary>
+    public const string OmittedClaim = "claims_omitted";
+}
+
+/// <summary>A person's claims: null when its scope was not asked for or it was left out as too large (then named in <c>Omitted</c>).</summary>
+public sealed record TokenClaims(IReadOnlyList<string>? Roles, IReadOnlyList<string>? Permissions, IReadOnlyList<string>? Groups, IReadOnlyList<string> Omitted);
+
+/// <summary>FR-AZ-001: what module 007 puts into a person's tokens and userinfo. Committed data of one organization, on its own connection.</summary>
+public interface IClaimsResolver
+{
+    Task<TokenClaims> ResolveAsync(Guid organizationId, Guid userId, IReadOnlyCollection<string> scopes, CancellationToken cancellationToken);
+}

@@ -18,6 +18,17 @@ What an application or API that uses Synvro has to know and cannot read from the
 - Send PKCE (`S256`). Only a confidential web application that an administrator registered without it (`requirePkce: false`) may leave it out.
 - ID tokens and logout tokens are `ES256`, or `RS256` if the application chose it. The JWKS holds a key of each: pick by `kid`. Access tokens are always `ES256`.
 
+## Roles, permissions and groups in tokens
+
+Ask for the scopes `roles`, `permissions` or `groups` (the application must be allowed them). The claims of the same names are in the access token, the ID token and userinfo, always as arrays.
+
+- They hold your organization's own data: custom role names (held directly, through a group, or as the parent of one held), registered application permissions, and group names including the groups around them. Synvro's built-in roles and admin permissions are never listed.
+- A claim with no values is absent. A claim with more than 100 values is left out too, and `claims_omitted` names it: then ask the evaluate API. Do not treat that as "holds nothing".
+- The values are read when a token is issued or userinfo is read. A removed role stays in an access token already issued until it expires.
+- Group names are unique only among siblings, so two groups with one name appear once. Renaming a role or group changes the value you compare.
+- Machine clients (client credentials) get none of these claims.
+- `roles`, `permissions` and `groups` can no longer be a resource's scope. A resource that already has one of these as a scope must drop it before it can be saved again.
+
 ## Access tokens and revocation
 - An access token lives **10 minutes**. An API that only checks the signature and `exp` accepts a token until then, also after the person was signed out or the token was revoked. For operations where that is not acceptable use `Synvro.ResourceServer` with introspection (`src/ResourceServer/README.md`, FR-OID-010).
 - A token carries `aud` when its scopes belong to a registered resource. Introspection of such a token is answered only to the resource's linked confidential client. A token **without** `aud` is introspected by its own client only (AS-OID-25).

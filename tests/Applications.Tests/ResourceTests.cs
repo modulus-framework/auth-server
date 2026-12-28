@@ -106,6 +106,9 @@ public class ResourceTests
     [InlineData("phone")]
     [InlineData("address")]
     [InlineData("offline_access")]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    [InlineData("groups")]
     [InlineData("admin")]
     [InlineData("account")]
     public async Task A_reserved_scope_cannot_belong_to_a_resource(string scope)

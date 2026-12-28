@@ -35,6 +35,9 @@ internal static class ConsentPages
         "profile" => "See your name, username, language and time zone",
         "email" => "See your email address",
         "offline_access" => "Keep this access when you are not using it",
+        "roles" => "See the roles you hold in this organization",
+        "permissions" => "See what you are permitted to do in this organization's applications",
+        "groups" => "See the groups you are in",
         _ => scope,
     };
 

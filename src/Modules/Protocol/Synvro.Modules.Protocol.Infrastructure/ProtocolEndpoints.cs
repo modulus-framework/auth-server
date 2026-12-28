@@ -63,6 +63,11 @@ public static class ProtocolEndpoints
             claims[type] = type == Claims.EmailVerified ? value == "true" : value;
         }
 
+        foreach (var (type, values) in await AuthorizationClaims.ForAsync(http.RequestServices, current.OrganizationId.Value, Guid.Parse(subject), result.Principal.GetScopes(), http.RequestAborted))
+        {
+            claims[type] = values;
+        }
+
         return Results.Json(claims);
     }
 

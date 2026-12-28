@@ -9,6 +9,9 @@ public interface IGroupDirectory
     /// </summary>
     Task<IReadOnlyList<string>> RoleRefsOfMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>The names of the groups the person is in and of the groups those are inside (FR-AZ-001). None without an implementation.</summary>
+    Task<IReadOnlyList<string>> GroupNamesOfMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>([]);
+
     /// <summary>Whether the person is in a group assigned to the application, or in a group inside one (FR-APP-004). No without an implementation.</summary>
     Task<bool> IsAssignedToApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken) => Task.FromResult(false);
 }

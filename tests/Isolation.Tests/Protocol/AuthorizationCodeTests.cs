@@ -90,7 +90,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                 return Task.FromResult<ProtocolApplication?>(null);
             }
 
-            var scopes = new HashSet<string> { "openid", "profile", "email", "offline_access", "orders.read", "admin" };
+            var scopes = new HashSet<string> { "openid", "profile", "email", "offline_access", "orders.read", "admin", "roles", "permissions", "groups" };
             ProtocolApplication? app = clientId switch
             {
                 "spa-app" => new ProtocolApplication("spa-app", false, true, [Redirect], scopes, Code.ToHashSet(), [PostLogout]),
@@ -186,6 +186,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
     private IHost _host = null!;
     private readonly Sessions _sessions = new();
     private readonly Profiles _profiles = new();
+    private readonly ClaimsSource _claims = new();
     private readonly Apps _apps = new();
     private readonly Resources _resources = new();
     private readonly Issuers _issuers = new();
@@ -206,6 +207,7 @@ public sealed partial class AuthorizationCodeTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationIssuers>(_issuers);
                     s.AddSingleton<ISessionService>(_sessions);
                     s.AddSingleton<IUserProfileReader>(_profiles);
+                    s.AddSingleton<Synvro.Modules.Authorization.Contracts.IClaimsResolver>(_claims);
                     s.AddProtocolModule(new ProtocolOptions(RequireHttps: false, AdminOrganizationPerMinute: AdminOrganizationQuota));
                     s.AddOpenIddict().AddServer(server => server.AddEventHandler<OpenIddict.Server.OpenIddictServerEvents.ProcessSignInContext>(handler => handler
                         .UseInlineHandler(context =>

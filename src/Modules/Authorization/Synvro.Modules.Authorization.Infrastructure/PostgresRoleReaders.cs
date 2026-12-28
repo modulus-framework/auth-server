@@ -9,8 +9,12 @@ namespace Synvro.Modules.Authorization.Infrastructure;
 /// Role lookups that run before a unit of work exists (the authorizer): a READ ONLY transaction as <c>synvro_app</c> with <c>app.organization_id</c> set, so RLS limits every row to the
 /// current organization. Group-derived roles are added when module 005 provides <c>IGroupDirectory</c>.
 /// </summary>
-public sealed class PostgresRoleReader(NpgsqlDataSource dataSource) : ISubjectRoleDirectory, ICustomRoleStore
+public sealed class PostgresRoleReader(NpgsqlDataSource dataSource) : ISubjectRoleDirectory, ICustomRoleStore, IRoleNameReader
 {
+    public async Task<IReadOnlyDictionary<string, string>> NamesAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        (await ReadAsync(organizationId, "SELECT id::text, name FROM authz.roles", _ => { }, r => (Id: r.GetString(0), Name: r.GetString(1)), cancellationToken))
+            .ToDictionary(r => r.Id, r => r.Name, StringComparer.Ordinal);
+
     public async Task<IReadOnlyList<string>> RoleIdsAsync(Guid organizationId, EventActor actor, CancellationToken cancellationToken)
     {
         if (actor.Id is not { } subject)

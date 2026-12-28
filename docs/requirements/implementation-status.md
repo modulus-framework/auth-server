@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2026-12-28, role, permission and group claims (FR-AZ-001, FR-OID-004; G-54 closed; Windows).** Scopes `roles`, `permissions`, `groups` put the claims into access and ID tokens and userinfo (owner decisions; rules in spec 013 section 9 and `integrator-notes.md`). No migration and no admin API change; the three names are now reserved resource scopes. **Verified:** build 0 warnings; all 18 .NET test projects pass in Release (3,053 tests, Isolation 1,253); licence gate; traceability check (the completeness check still reports the duplicate AS-SES-29 to 31). **Not run:** the Compose stack, CI. **Next:** the rest of `remaining-work-r1.md`; suggested: `login_hint`, `acr_values` and `acr` (FR-AUT-003).
+
 **2026-12-28, Release 1 compared with the code (documents only; no test run).** The remaining work is listed in [`remaining-work-r1.md`](remaining-work-r1.md) and the task boxes of modules 004 to 013 and 015 to 017 are brought up to date. **Main finding:** access and ID tokens carry no roles, permissions or groups (FR-AZ-001, FR-OID-004; G-54). **Next:** the owner orders the list; the suggestion is G-54 first.
 
 **2026-12-27, one rehearsal on the current code (Linux, rootless Podman).** `compose-rollback-rehearsal.py` (A1 to A3, A6) with `PREVIOUS=c3804ef`, so the six migrations of the webhook, report, idempotency and feature flag work are in between: every check passed after the upgrade and again with the previous images over the upgraded database, with no errors in the web or worker log. Seconds to healthy: upgrade 44, rollback 109 (both include a build). **Stopped by the owner during the next run, so not run:** the rolling, restore, incompatible-migration, narrowed-grant and four failover rehearsals.

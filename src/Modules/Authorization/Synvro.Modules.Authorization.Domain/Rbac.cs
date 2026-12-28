@@ -57,6 +57,21 @@ public sealed class RoleSet
         return result;
     }
 
+    /// <summary>The given roles and all their ancestors. Unknown roles are left out.</summary>
+    public IReadOnlySet<string> WithAncestors(IEnumerable<string> roleIds)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in roleIds)
+        {
+            // Adding stops the walk at a role already seen, so a cycle cannot loop.
+            for (var current = id; current is not null && _roles.TryGetValue(current, out var role) && result.Add(current); current = role.ParentId)
+            {
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>Would <paramref name="parentId"/> be an acceptable parent of <paramref name="roleId"/> (null = no parent)? Rejects unknown parents, cycles and a hierarchy deeper than 5.</summary>
     public Result ValidateParent(string roleId, string? parentId)
     {

@@ -35,6 +35,12 @@ public static class AuthorizationExtensions
         });
         services.AddSingleton<ICustomRoleStore>(sp => sp.GetRequiredService<PostgresRoleReader>());
         services.TryAddSingleton<IDecisionLog, StructuredLogDecisionLog>();
+        services.AddSingleton<IClaimsResolver>(sp => new ClaimsResolver(
+            sp.GetRequiredService<ISubjectRoleDirectory>(),
+            sp.GetRequiredService<ICustomRoleStore>(),
+            sp.GetRequiredService<PostgresRoleReader>(),
+            sp.GetRequiredService<IRegisteredPermissionReader>(),
+            sp.GetService<IGroupDirectory>()));
         services.RemoveAll<IPermissionAuthorizer>();
         services.AddScoped<IPermissionAuthorizer, RbacPermissionAuthorizer>();
         services.AddScoped<IRoleWriter, PostgresRoleWriter>();

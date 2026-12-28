@@ -37,6 +37,35 @@ public sealed class PostgresGroupDirectory(NpgsqlDataSource dataSource) : IGroup
         return roles;
     }
 
+    public async Task<IReadOnlyList<string>> GroupNamesOfMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+        {
+            setup.Parameters.AddWithValue("org", organizationId.ToString());
+            await setup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT DISTINCT above.name
+            FROM units.group_members m
+            JOIN units.groups g ON g.id = m.group_id
+            JOIN units.groups above ON starts_with(g.path, above.path)
+            WHERE m.user_id = @user
+            """, connection, transaction);
+        cmd.Parameters.AddWithValue("user", userId);
+        var names = new List<string>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await r.ReadAsync(cancellationToken))
+        {
+            names.Add(r.GetString(0));
+        }
+
+        return names;
+    }
+
     public async Task<bool> IsAssignedToApplicationAsync(Guid organizationId, Guid userId, Guid applicationId, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
