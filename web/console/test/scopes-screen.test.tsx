@@ -103,6 +103,60 @@ describe("scopes [FR=FR-CON-004] [AS=AS-APP-31]", () => {
     expect(calls[0]).toMatchObject({ method: "PATCH", body: { consentRequired: false } });
   });
 
+  it("registers claim mappings with their types [AS=AS-APP-34]", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "New scope" }));
+    await userEvent.type(screen.getByLabelText("Name (cannot be changed later)"), "hr");
+    await userEvent.click(screen.getByRole("button", { name: "Add claim" }));
+    const first = screen.getByRole("group", { name: "Claim 1" });
+    await userEvent.type(within(first).getByLabelText("Claim name"), "department");
+    await userEvent.type(within(first).getByLabelText("User attribute"), "dept");
+    await userEvent.click(screen.getByRole("button", { name: "Add claim" }));
+    const second = screen.getByRole("group", { name: "Claim 2" });
+    await userEvent.type(within(second).getByLabelText("Claim name"), "quota");
+    await userEvent.selectOptions(within(second).getByLabelText("Source"), "constant");
+    await userEvent.selectOptions(within(second).getByLabelText("Value type"), "number");
+    await userEvent.type(within(second).getByLabelText("Value"), "25");
+    await userEvent.click(screen.getByRole("button", { name: "Add claim" }));
+    const third = screen.getByRole("group", { name: "Claim 3" });
+    await userEvent.type(within(third).getByLabelText("Claim name"), "beta");
+    await userEvent.selectOptions(within(third).getByLabelText("Source"), "constant");
+    await userEvent.selectOptions(within(third).getByLabelText("Value type"), "boolean");
+    await userEvent.click(screen.getByRole("button", { name: "Create scope" }));
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect((calls[0]!.body as { claims: unknown }).claims).toEqual([
+      { claim: "department", kind: "attribute", attribute: "dept" },
+      { claim: "quota", kind: "constant", value: 25 },
+      { claim: "beta", kind: "constant", value: true },
+    ]);
+  });
+
+  it("sends claim mappings on an edit only when they changed [AS=AS-APP-37]", async () => {
+    const mapped = { ...orders, claims: [{ claim: "tier", kind: "constant", value: "gold" }] };
+    server.use(http.get(`${base}/orders.read`, () => HttpResponse.json(mapped, { headers: { ETag: '"2"' } })));
+    items = [openid, mapped];
+    show();
+    expect(await screen.findByText("tier")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Edit orders.read" }));
+    await userEvent.click(within(await screen.findByRole("form", { name: "Edit orders.read" })).getByRole("button", { name: "Save scope" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).not.toHaveProperty("claims");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit orders.read" }));
+    await userEvent.click(within(await screen.findByRole("group", { name: "Claim 1" })).getByRole("button", { name: "Remove claim 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save scope" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ method: "PATCH", body: { claims: [] } });
+  });
+
+  it("passes axe with the claim fields open", async () => {
+    const view = show();
+    await userEvent.click(await screen.findByRole("button", { name: "New scope" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add claim" }));
+    expect((await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
+  });
+
   it("deletes after the name is typed", async () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Delete orders.read" }));
