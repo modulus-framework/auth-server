@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Compose check of what an application sees, on the real stack (FR-AZ-001, FR-OID-004, FR-AUT-002, FR-AUT-003, FR-APP-001).
+"""Compose check of what an application sees, on the real stack (FR-AZ-001, FR-OID-004, FR-AUT-002, FR-AUT-003, FR-APP-001, FR-APP-005).
 
 A tenant is created; its owner accepts the invitation by mail and signs in on the tenant's Console. The owner registers an application permission, a custom role that holds it and a
 group that holds the role, puts a second person in the group and registers a public application. Then:
 1. `login_hint` fills the username of the sign-in page (AS-AUT-14);
-2. the person signs in with a password: access token, ID token and userinfo carry `roles`, `permissions` and `groups` (AS-AZ-18), and `acr` says one factor (AS-AUT-16);
+2. the person signs in with a password: access token, ID token and userinfo carry `roles`, `permissions` and `groups` (AS-AZ-18), the claims the `hr.directory` scope maps from a user
+   attribute and a fixed value, with their types (AS-APP-34), and `acr` says one factor (AS-AUT-16);
 3. a request for two factors is `login_required` with `prompt=none`, and otherwise the password leads to setting up an authenticator (AS-AUT-15, AS-AUT-17);
 4. the person is taken out of the group: the next refresh carries none of the three claims;
 5. the application is not deleted while active, is deleted when disabled, is then gone, its client id stays taken and it can no longer be used (AS-APP-28 to 30).
@@ -23,7 +24,8 @@ units = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(units)
 recovery, console = units.recovery, units.console
 
-SCOPE = "openid offline_access roles permissions groups"
+SCOPE = "openid offline_access roles permissions groups hr.directory"
+MAPPED = {"department": "Finance", "grade": 7, "tier": "gold"}
 
 
 class Application(units.PasswordOnly):
@@ -81,7 +83,7 @@ def scenario(base):
         return json.loads(answer) if answer else None
 
     address = f"dana-{slug}@mail.example"
-    dana = expect(201, f"{organization}/users", {"username": address, "email": address, "displayName": "Dana", "sendInvitation": True}, "POST", "dana-" + slug)
+    dana = expect(201, f"{organization}/users", {"username": address, "email": address, "displayName": "Dana", "sendInvitation": True, "attributes": {"department": "Finance", "grade": 7}}, "POST", "dana-" + slug)
     dana_id = dana.get("id") or dana.get("userId")
     join(address)
 
@@ -92,6 +94,11 @@ def scenario(base):
     expect(201, f"{organization}/groups/{group}/members", {"userId": dana_id}, "POST", "member-" + slug)
     roles = f"{organization}/groups/{group}/role-assignments"
     expect(200, roles, {"ids": [role]}, "PUT", if_match=owner.etag(roles))
+    mappings = [{"claim": "department", "kind": "attribute", "attribute": "department"}, {"claim": "grade", "kind": "attribute", "attribute": "grade"},
+                {"claim": "tier", "kind": "constant", "value": "gold"}]
+    expect(201, f"{organization}/scopes", {"name": "hr.directory", "claims": mappings}, "POST", "scope-" + slug)
+    refused = expect(422, f"{organization}/scopes", {"name": "hr.forged", "claims": [{"claim": "roles", "kind": "constant", "value": "owner"}]}, "POST", "forged-" + slug)
+    check(refused.get("code") == "scope.claim_reserved", f"unexpected refusal: {refused}")
     client_id = "claims-" + slug
     registration = {"name": "Invoices", "type": "spa", "clientId": client_id, "scopes": SCOPE.split(), "redirectUris": [CALLBACK], "firstParty": True}
     application = expect(201, f"{organization}/applications", registration, "POST", "app-" + slug)["application"]["id"]
@@ -117,11 +124,16 @@ def scenario(base):
     for name in ("access_token", "id_token"):
         read = claims(tokens[name])
         check({k: read.get(k) for k in wanted} == wanted, f"{name} has {read}")
+        check({k: read.get(k) for k in MAPPED} == MAPPED, f"{name} has {read}")
         check(read.get("acr") == "urn:synvro:acr:sf", f"{name} has acr {read.get('acr')}")
     compose_owner.HOST = host
     status, _, body = Browser(base).request("/connect/userinfo", headers={"Authorization": "Bearer " + tokens["access_token"]}, method="GET")
     check(status == 200 and {k: json.loads(body).get(k) for k in wanted} == wanted, f"userinfo answered {status}: {body}")
-    print("roles, permissions, groups and acr in the tokens and userinfo: ok")
+    check({k: json.loads(body).get(k) for k in MAPPED} == MAPPED, f"userinfo answered {body}")
+    trail = lambda: sql(f"select data_jsonb->>'claims' from audit.audit_events where organization_id='{tenant}' and action='scope.create' and outcome='success'")
+    wait("the scope in the audit trail", trail)
+    check(json.loads(trail()) == ["department=attribute:department", "grade=attribute:grade", "tier=constant"], f"the trail has {trail()}")
+    print("roles, permissions, groups, mapped claims and acr in the tokens and userinfo: ok")
 
     more = "&acr_values=" + urllib.parse.quote("urn:synvro:acr:mfa")
     silent = app.authorize(more + "&prompt=none")
