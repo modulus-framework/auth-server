@@ -97,6 +97,7 @@ Scopes.
 | `name` | text | NOT NULL | ID |
 | `display_name` | text | NULL | OPS |
 | `description` | text | NULL | OPS |
+| `consent_required` | boolean | NOT NULL DEFAULT false (AS-APP-09) | OPS |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() | OPS |
 | `row_version` | integer | NOT NULL DEFAULT 1 | OPS |
 

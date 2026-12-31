@@ -5,7 +5,7 @@
 **Status**: Accepted, implementation-ready  
 **BRS sources**: §5.15, BR-022  
 **Depends on**: 004, 008  
-**Last updated**: 2026-12-03
+**Last updated**: 2026-12-31
 
 > Behaviour and constraints only; implementation lives in `plan.md`. Terms follow `docs/requirements/glossary.md`; state names follow `docs/architecture/state-machines.md`.
 
@@ -40,6 +40,9 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-CNS-03 [FR-CNS-002] Given remembered consent for scopes A and B, when the app later requests A, B and C, then only C is asked (incremental) and remembered consent expires per policy.
 - AS-CNS-04 [FR-CNS-003] Given revoked consent, when the app refreshes or re-authorises, then refresh tokens and authorisations are revoked and the consent screen reappears (BR-022).
 - AS-CNS-05 [FR-CNS-004] Given consent records, when an admin runs the consent report by app or by user, then results are organization-scoped and the export is audited.
+- AS-CNS-06 [FR-CNS-002] Given a scope flagged "consent required" (FR-APP-005) and an application in `implicit` mode, when the scope is requested and the person has not approved it on the screen, then the screen offers it (with `prompt=none`, `consent_required`); once approved it is not asked again, also after other scopes are recorded. An approval given on the screen before the flag was set counts.
+- AS-CNS-07 [FR-CNS-002] Given the screen offering a consent-required scope, when the person unticks it and allows, then the tokens carry the other scopes without it, and it is asked again at the next request.
+- AS-CNS-08 [FR-CNS-002] Given a consent that `implicit` mode recorded silently, when the scope is then flagged, then that record is no approval and the next authorization request asks; refresh tokens already issued go on.
 
 ## 5. Non-functional requirements
 Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003, NFR-SEC-004, NFR-OBS-001, NFR-MAINT-001.
@@ -55,7 +58,7 @@ Applicable (see `docs/requirements/nfr-catalogue.md`): NFR-SEC-001, NFR-SEC-003,
 Clarified by the owner, 2026-12-03:
 - A recorded consent lasts **365 days** (one platform default, no setting). After it the person is asked again.
 - **System clients** (the Account Portal and the admin sign-in client) never show a screen and are never recorded. Every other application, first-party ones included, is recorded.
-- Until the scope catalogue (FR-APP-005) exists, the screen describes the built-in scopes (`openid`, `profile`, `email`, `offline_access`) with fixed English text and shows any other scope by name. **Localization stays open.**
+- The screen describes the built-in scopes with fixed English text, a registered scope with the organization's title and description, and any other by its name. **Localization stays open.**
 - `consentMode` is settable on an application (spec 008): `implicit` only for a first-party application; the default is `implicit` for first-party and `required` otherwise.
 
 **Decided 2026-12-25 under the owner's delegation (reversible):**
@@ -63,6 +66,12 @@ Clarified by the owner, 2026-12-03:
 - The administrator's list shows live consents only, with the person's id. Revoking needs `consent.revoke` and no step-up (the contract asks none); it may be repeated while nothing newer replaced the consent.
 - The report is by application or by person, at most 1,000 lines, and taking it is audited (AS-CNS-05).
 - `consent.granted` and `consent.revoked` are queued with the change. **`consent.expired` is not published:** expiry is checked when used, and no job marks it.
+
+**Consent-required scopes (2026-12-31).** The rules are `docs/requirements/proposal-scopes.md` point 4 (accepted 2026-12-28). Choices the proposal did not spell out, made while building (reversible):
+- **Unticking refuses the one scope; the Deny button refuses the whole request** (`access_denied`), as before.
+- **`prompt=consent` asks about requested consent-required scopes again in `implicit` mode**, though that mode otherwise ignores it.
+- A refusal is not remembered. Refusing a scope that an earlier record held removes it from the consent, which ends the application's tokens for the person, as any narrowing does.
+- Consents recorded before this change hold no screen approval, so a scope flagged later is asked about once even where the person had been shown it.
 
 ## 8. Out of scope
 - Capabilities assigned to other modules, and R2/R3 items listed in `docs/requirements/release-roadmap.md`.

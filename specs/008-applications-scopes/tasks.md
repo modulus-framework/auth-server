@@ -89,3 +89,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Slice (2026-12-25, FR-APP-010, AS-APP-25, AS-APP-26):** `requirePkce` and `idTokenSigningAlg` (migration `0014`, API, Console editor). Tests: `ProtocolChoiceTests`.
 
 **Slice (2026-12-28): registered scopes** (`docs/requirements/proposal-scopes.md`). Migration `apps/0016` (registers every name already held), domain `ScopeRecord`, create/update/delete and queries, API, the registration rule on applications and resources, consent screen texts, Console Scopes screen. AS-APP-31 to 33. **Open:** the consent-required flag (and AS-APP-09 as a whole), claim mappings, required permissions, localised texts.
+
+**Slice (2026-12-31): consent-required flag** (AS-APP-09; module 012, AS-CNS-06 to 08). Migration `apps/0017`, `consentRequired` in the domain, commands, API and Console. Tests: `ScopeTests`, `ApplicationsIntegrationTests.Scopes`, `LoginFlowEndToEndTests.ConsentRequired`, console `scopes-screen.test.tsx`. **Open:** claim mappings, required permissions, localised texts.

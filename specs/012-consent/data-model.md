@@ -23,6 +23,7 @@ Consent granted by a user to an application (granted scopes, distinct from reque
 | `user_id` | uuid | NOT NULL | ID |
 | `application_id` | uuid | NOT NULL | ID |
 | `granted_scopes` | text[] | NOT NULL | OPS |
+| `approved_scopes` | text[] | NOT NULL DEFAULT '{}'; the granted scopes the person ticked on the screen (AS-CNS-06, AS-CNS-08) | OPS |
 | `granted_at` | timestamptz | NOT NULL | OPS |
 | `expires_at` | timestamptz | NULL | OPS |
 | `revoked_at` | timestamptz | NULL | OPS |

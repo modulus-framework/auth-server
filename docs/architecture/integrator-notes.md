@@ -37,6 +37,13 @@ Access and ID tokens carry `acr`: `urn:synvro:acr:sf` (one factor) or `urn:synvr
 
 Since 2026-12-28 an application or a resource can only be **newly** given a scope that is built in or registered (`POST /admin/v1/organizations/{id}/scopes`, or Console → Scopes); otherwise 422 `application.scope_unknown` or `resource.scope_unknown`. A script that invents a scope while creating an application has to create the scope first. Names held before the upgrade were registered by the migration. A scope that an application or resource holds cannot be deleted (409 `scope.in_use`). Token requests are unchanged.
 
+## Scopes that require consent
+
+An administrator can mark a registered scope "consent required". A person is then asked to approve it on the consent screen **also by applications that otherwise never show one** (`implicit` mode, first-party included), at the next authorization request after the flag is set.
+- The person may refuse the scope: the tokens then lack it. **Read the `scope` of the token response or token; do not assume every requested scope was granted.**
+- With `prompt=none` and no approval the answer is `consent_required`: send the person through an authorization request without `prompt=none`.
+- Refresh tokens already issued keep the scope until they end; revoke the consent to end them sooner. Client credentials and the platform's own sign-in clients are not affected.
+
 ## Deleted applications
 
 `DELETE .../applications/{id}` needs the application to be disabled first and a recent sign-in. The application then answers 404 and its `clientId` cannot be registered again. A resource whose `introspectionClientId` named it must name another before it can be saved.
