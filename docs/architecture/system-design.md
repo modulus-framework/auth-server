@@ -202,7 +202,7 @@ Foreign-organization IDs return **404, not 403**. Jobs carry `organization_id` a
 | 005 | `units`, `unit_members`, `groups`, `group_members` |
 | 006 | `key_versions` (`kid` unique, `public_jwk`, `vault_ref`, lifecycle timestamps), `key_events` |
 | 007 | OpenIddict custom entity types carrying `organization_id`; mapping `apps.applications ↔ protocol.applications` |
-| 008 | `applications` (unique `(organization_id, client_id)`), `application_credentials`, `redirect_uris`, `post_logout_uris`, `allowed_origins`, `scopes`, `resources`, `resource_scopes` |
+| 008 | `applications` (unique `(organization_id, client_id)`), `application_credentials`, `redirect_uris`, `post_logout_uris`, `allowed_origins`, `scopes`, `scope_claims`, `resources`, `resource_scopes` |
 | 009 / 010 | `login_attempts`, `login_challenges`, `authenticators`, `recovery_codes` |
 | 011 / 012 | `sessions`, `session_clients`, `device_registrations`, `user_consents` |
 | 013 | `roles`, `permissions`, `role_permissions`, `role_assignments`, `policies`, `policy_versions`, partitioned `decision_log` |

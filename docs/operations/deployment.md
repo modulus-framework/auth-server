@@ -255,6 +255,13 @@ Backups: load `deploy/prometheus/backup-alerts.yml`. Its metrics come from `scri
 - First-party applications (except the platform's two sign-in clients) now get a consent record at sign-in, which people see in the Account Portal.
 - **Earlier consent revocations did not end tokens** (a defect, fixed here). If one was revoked on an installation, suspend or sign out the affected person, or disable the application.
 
+### Scopes and application deletion (upgrade, 2026-12-28 to 2026-12-31)
+**Not yet tried as an upgrade of a database that holds data** (the migrations ran on fresh Compose stacks and in tests).
+- **Run the migrator first:** applications `0015_application_deleted.sql` to `0018_scope_claims.sql`, consent `0004_approved_scopes.sql`, audit `0013_scope_claim_records.sql`.
+- **A scope must now be registered** before an application or resource is newly given it. The migration registers the names already held.
+- The consent flag and claim mappings change nothing until an administrator sets them.
+- **Rollback:** an older release ignores the consent flag (flagged scopes are given without asking) and the claim mappings (the claims stop appearing). One from before application deletion cannot read an application with status `Deleted`, so listing the applications of an organization that deleted one fails.
+
 ### Breached-password list (web host)
 Synvro refuses a **new** password that is on your list: at first-run setup, user creation, invitation acceptance, password reset and self-registration. **No list comes with Synvro and none is configured by default**: until you add one, known breached passwords are accepted.
 

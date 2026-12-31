@@ -5,7 +5,6 @@ Made 2026-12-28 by comparing each Release 1 requirement with test tags and sourc
 ## 1. Integration gaps (what an application notices)
 | Requirement | Missing |
 |---|---|
-| FR-OID-004 | No custom claim mappers (role, permission and group claims were built 2026-12-28) |
 | FR-SES-001 | A session stores no `acr`; it is derived from `amr` when a token is issued (`login_hint`, `acr_values` and `acr` were built 2026-12-28) |
 | FR-OID-005, FR-APP-004 | No per-application or per-organization token lifetimes; no per-application sign-in methods, consent mode or session limits |
 | FR-APP-005 | Scopes are registered and described (built 2026-12-28) and can require consent and map claims (built 2026-12-31); no required permissions (`proposal-scopes.md`); one text per scope, not localised |
