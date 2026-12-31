@@ -20,11 +20,11 @@ export interface ScopesScreenProps {
 }
 
 type Failure = { title: string; code: string; stale: boolean; correlationId?: string };
-type Form = { name: string; displayName: string; description: string };
+type Form = { name: string; displayName: string; description: string; consentRequired: boolean };
 /** The scope being edited, with the version (`ETag`) an update has to name. */
 type Editing = Form & { etag: string };
 
-const EMPTY: Form = { name: "", displayName: "", description: "" };
+const EMPTY: Form = { name: "", displayName: "", description: "", consentRequired: false };
 
 async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
@@ -109,7 +109,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
         fail(error, response);
         return;
       }
-      setEditing({ name: data.name, displayName: data.displayName ?? "", description: data.description ?? "", etag: response.headers.get("etag") ?? "" });
+      setEditing({ name: data.name, displayName: data.displayName ?? "", description: data.description ?? "", consentRequired: data.consentRequired, etag: response.headers.get("etag") ?? "" });
     } catch {
       fail(null);
     }
@@ -134,7 +134,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
       client.PATCH("/admin/v1/organizations/{organizationId}/scopes/{name}", {
         params: { path: { organizationId, name: current.name }, header: { "If-Match": current.etag } },
         // An empty text clears it.
-        body: { name: current.name, displayName: current.displayName, description: current.description },
+        body: { name: current.name, displayName: current.displayName, description: current.description, consentRequired: current.consentRequired },
       }),
     );
     if (!done) return;
@@ -202,6 +202,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
               <th scope="col">Name</th>
               <th scope="col">Title</th>
               <th scope="col">Description</th>
+              <th scope="col">Consent</th>
               <th scope="col">Actions</th>
             </tr>
           </thead>
@@ -213,6 +214,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
                 </td>
                 <td>{s.builtIn ? "Built in" : (s.displayName ?? "none")}</td>
                 <td>{s.description ?? ""}</td>
+                <td>{s.consentRequired ? "Required" : ""}</td>
                 <td>
                   {!s.builtIn && canUpdate && (
                     <button type="button" aria-label={`Edit ${s.name}`} onClick={() => void edit(s.name)}>
@@ -245,6 +247,11 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
             Description shown to people (optional)
             <input value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={500} />
           </label>
+          <label>
+            <input type="checkbox" checked={editing.consentRequired} onChange={(e) => setEditing({ ...editing, consentRequired: e.target.checked })} />
+            People must approve this scope
+          </label>
+          <p>They are asked once, even for applications that otherwise do not ask. It applies from their next sign-in to the application.</p>
           <button type="submit" disabled={busy}>
             Save scope
           </button>
@@ -267,6 +274,11 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
             Description shown to people (optional)
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={500} />
           </label>
+          <label>
+            <input type="checkbox" checked={form.consentRequired} onChange={(e) => setForm({ ...form, consentRequired: e.target.checked })} />
+            People must approve this scope
+          </label>
+          <p>They are asked once, even for applications that otherwise do not ask.</p>
           <button type="submit" disabled={busy}>
             Create scope
           </button>

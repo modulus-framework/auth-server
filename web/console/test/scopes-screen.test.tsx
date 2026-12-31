@@ -8,8 +8,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ScopesScreen, type ScopesScreenProps } from "../src/features/scopes/ScopesScreen.js";
 
 const base = "*/bff/api/organizations/t-1/scopes";
-const orders = { id: "s1", name: "orders.read", displayName: "Read orders", description: "Your orders", builtIn: false };
-const openid = { id: null, name: "openid", displayName: null, description: null, builtIn: true };
+const orders = { id: "s1", name: "orders.read", displayName: "Read orders", description: "Your orders", builtIn: false, consentRequired: false };
+const openid = { id: null, name: "openid", displayName: null, description: null, builtIn: true, consentRequired: false };
 const calls: { method: string; csrf: string | null; ifMatch: string | null; body: unknown }[] = [];
 let items: unknown[] = [openid, orders];
 
@@ -74,7 +74,7 @@ describe("scopes [FR=FR-CON-004] [AS=AS-APP-31]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create scope" }));
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]).toMatchObject({ method: "POST", csrf: "tok", body: { name: "invoices.read", displayName: "Read invoices", description: "" } });
+    expect(calls[0]).toMatchObject({ method: "POST", csrf: "tok", body: { name: "invoices.read", displayName: "Read invoices", description: "", consentRequired: false } });
   });
 
   it("updates with the version it read", async () => {
@@ -86,6 +86,21 @@ describe("scopes [FR=FR-CON-004] [AS=AS-APP-31]", () => {
 
     expect(await screen.findByText("Scope saved.")).toBeTruthy();
     expect(calls[0]).toMatchObject({ method: "PATCH", ifMatch: '"2"', body: { displayName: "Read orders", description: "" } });
+  });
+
+  it("sets whether people must approve a scope, and shows it [AS=AS-APP-09]", async () => {
+    server.use(http.get(`${base}/orders.read`, () => HttpResponse.json({ ...orders, consentRequired: true }, { headers: { ETag: '"2"' } })));
+    items = [openid, { ...orders, consentRequired: true }];
+    show();
+    expect(await screen.findByText("Required")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Edit orders.read" }));
+    const box = within(await screen.findByRole("form", { name: "Edit orders.read" })).getByRole<HTMLInputElement>("checkbox", { name: "People must approve this scope" });
+    expect(box.checked).toBe(true);
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Save scope" }));
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PATCH", body: { consentRequired: false } });
   });
 
   it("deletes after the name is typed", async () => {
