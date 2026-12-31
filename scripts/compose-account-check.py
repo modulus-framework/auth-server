@@ -271,6 +271,33 @@ def scenario(base):
         check(status == 400, f"the application's refresh token must end with the consent, got {status}")
         cc.wait("the revocation's audit record", lambda: cc.sql(f"select count(*) from audit.audit_events where organization_id = '{tenant}' and action = 'consent.revoke' and actor_id = '{user}'") == "1")
 
+        # 8b. A scope that requires consent (FR-APP-005, AS-APP-09, AS-CNS-06): a first-party application that otherwise shows no screen asks for it once, and the token carries it.
+        payroll, silent, silent_client = "payroll." + slug, str(uuid.uuid4()), "first-party-" + slug
+        cc.sql(f"insert into apps.scopes (id, organization_id, name, display_name, consent_required) values (gen_random_uuid(), '{tenant}', '{payroll}', 'Read your payslips', true)")
+        cc.sql(f"insert into apps.applications (id, organization_id, client_id, name, type, status, grant_types, first_party, consent_mode) values ('{silent}', '{tenant}', '{silent_client}', 'First Party App', 'spa', 'Active', array['authorization_code'], true, 'implicit')")
+        cc.sql(f"insert into apps.redirect_uris (id, organization_id, application_id, uri) values (gen_random_uuid(), '{tenant}', '{silent}', '{redirect}')")
+        for scope in ("openid", payroll):
+            cc.sql(f"insert into apps.application_scopes (application_id, organization_id, scope_name) values ('{silent}', '{tenant}', '{scope}')")
+        asked = {"client_id": silent_client, "redirect_uri": redirect, "response_type": "code", "scope": "openid " + payroll, "state": "s", "code_challenge": challenge, "code_challenge_method": "S256"}
+        location, _ = go(fresh, "/connect/authorize?" + urllib.parse.urlencode({**asked, "prompt": "none"}))
+        check("error=consent_required" in location, f"a flagged scope must not be given silently, got {location.split('?')[0]}")
+        location, _ = go(fresh, "/connect/authorize?" + urllib.parse.urlencode(asked))
+        check("/auth/consent?return_url=" in location, f"a flagged scope must show the consent screen, got {location.split('?')[0]}")
+        _, page = go(fresh, cc.local(location), expect=(200,))
+        check("Read your payslips" in page and 'value="openid"' not in page, "the screen must ask about the flagged scope only, with its title")
+        status, headers, body = fresh.request("/auth/consent", [("csrf", field(page, "csrf")), ("return_url", field(page, "return_url")), ("decision", "allow"), ("scopes", payroll)])
+        check(status == 302, f"the decision answered {status}: {body[-300:]}")
+        location, _ = go(fresh, cc.local(headers["Location"]))
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)["code"][0]
+        status, _, body = Browser(base).request("/connect/token", {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": silent_client, "redirect_uri": redirect})
+        check(status == 200, f"the code exchange answered {status}: {body}")
+        claims = json.loads(base64.urlsafe_b64decode(json.loads(body)["access_token"].split(".")[1] + "=="))
+        check(set(claims["scope"].split()) == {"openid", payroll}, f"the token must carry the approved scope, got {claims['scope']!r}")
+        granted = cc.sql(f"select array_to_string(approved_scopes, ' ') from consent.user_consents where organization_id = '{tenant}' and user_id = '{user}' and application_id = '{silent}' and revoked_at is null")
+        check(granted == payroll, f"the approval must be on record, got {granted!r}")
+        location, _ = go(fresh, "/connect/authorize?" + urllib.parse.urlencode({**asked, "prompt": "none"}))
+        check("code=" in location, f"an approved scope is not asked again, got {location.split('?')[0]}")
+
         # 9. Sign out: only the portal itself can ask; the session and the sign-in session end.
         status, _, _ = person.request("/account/bff/logout", headers={"Sec-Fetch-Site": "cross-site"})
         check(status == 403 and portal_user(person)["authenticated"], "a sign-out from elsewhere must be refused")
