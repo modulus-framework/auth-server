@@ -521,6 +521,8 @@ export interface components {
             builtIn: boolean;
             /** @description A person must approve this scope on the consent screen, whatever the application's consent mode. Always false for a built-in scope. */
             consentRequired: boolean;
+            /** @description Claims a grant of this scope adds to the access token, the ID token and userinfo (FR-APP-005). Always empty for a built-in scope. */
+            claims?: components["schemas"]["ScopeClaim"][];
         };
         ScopeWrite: {
             name: string;
@@ -528,6 +530,18 @@ export interface components {
             description?: string;
             /** @description Absent means false when a scope is created and unchanged when it is updated. */
             consentRequired?: boolean;
+            /** @description Replaces the claim mappings of the scope; absent leaves them as they are (none for a new scope), an empty list removes them. Giving them needs a recent sign-in. An organization has at most 30. */
+            claims?: components["schemas"]["ScopeClaim"][];
+        };
+        ScopeClaim: {
+            /** @description Not a claim the product or the protocol uses, and not starting with `synvro` or `oi_` (422 scope.claim_reserved). One scope of the organization only (409 scope.claim_taken). */
+            claim: string;
+            /** @enum {string} */
+            kind: "attribute" | "constant";
+            /** @description For `attribute`, the user attribute whose value, with its type, becomes the claim. A person without it gets no claim; a machine client gets none. */
+            attribute?: string;
+            /** @description For `constant`, a text of 1 to 1024 characters, a number or a boolean. */
+            value?: string | number | boolean;
         };
         Resource: {
             /** Format: uuid */

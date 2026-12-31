@@ -127,6 +127,14 @@ public interface IUserProfileReader
     Task<UserProfile?> FindAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// A person's custom attributes, for the claim mappings of scopes (FR-USR-005, FR-APP-005). Empty for an unknown user, one of another organization, or one who is not Active.
+/// </summary>
+public interface IUserAttributeReader
+{
+    Task<IReadOnlyDictionary<string, System.Text.Json.JsonElement>> ReadAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+}
+
 /// <summary>A person's own profile as the Account Portal shows it. The username and the email address are shown and cannot be changed here.</summary>
 public sealed record OwnProfile(string Username, string? DisplayName, string? Locale, string? Timezone, string? Email, bool EmailVerified);
 

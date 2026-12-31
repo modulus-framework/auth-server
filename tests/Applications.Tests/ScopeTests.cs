@@ -2,6 +2,7 @@ using Synvro.BuildingBlocks.Application.Commands;
 using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Application;
+using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.Applications.Domain;
 
 namespace Synvro.Modules.Applications.Tests;
@@ -18,10 +19,21 @@ public class ScopeTests
         public HashSet<string> Held { get; } = new(StringComparer.Ordinal);
         public bool KnowsAll { get; init; }
 
+        public Task<ClaimsStored> SetClaimsAsync(ScopeRecord scope, CancellationToken ct)
+        {
+            var others = Rows.Values.Where(r => r.Name != scope.Name).SelectMany(r => r.Claims).ToList();
+            if (others.Count + scope.Claims.Count > ScopeClaim.MaxPerOrganization)
+            {
+                return Task.FromResult(ClaimsStored.OverLimit);
+            }
+
+            return Task.FromResult(scope.Claims.Any(c => others.Any(o => o.Claim == c.Claim)) ? ClaimsStored.Taken : ClaimsStored.Stored);
+        }
+
         public Task<bool> AddAsync(ScopeRecord scope, CancellationToken ct) => Task.FromResult(Rows.TryAdd(scope.Name, scope));
 
         public Task<ScopeRecord?> FindAsync(string name, CancellationToken ct) =>
-            Task.FromResult(Rows.GetValueOrDefault(name) is { } r ? ScopeRecord.Rehydrate(r.Id, r.OrganizationId, r.Name, r.DisplayName, r.Description, r.ConsentRequired, r.RowVersion) : null);
+            Task.FromResult(Rows.GetValueOrDefault(name) is { } r ? ScopeRecord.Rehydrate(r.Id, r.OrganizationId, r.Name, r.DisplayName, r.Description, r.ConsentRequired, r.RowVersion, r.Claims) : null);
 
         public Task<IReadOnlyList<ScopeRecord>> ListAsync(int limit, string? after, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ScopeRecord>>([.. Rows.Values.OrderBy(r => r.Name, StringComparer.Ordinal).Where(r => after is null || string.CompareOrdinal(r.Name, after) > 0).Take(limit)]);
@@ -117,6 +129,109 @@ public class ScopeTests
         Assert.Equal("scope.text_invalid", (await create.HandleAsync(new CreateScopeCommand("a", null, new string('x', 501)), default)).Error.Code);
         Assert.Equal("scope.built_in", (await new UpdateScopeHandler(store).HandleAsync(new UpdateScopeCommand("openid", null, "x", null, 1), default)).Error.Code);
         Assert.Equal("scope.built_in", (await new DeleteScopeHandler(store).HandleAsync(new DeleteScopeCommand("profile"), default)).Error.Code);
+    }
+
+    private static readonly string[] TextInAList = ["x"];
+
+    private static ScopeClaimDto Attribute(string claim, string attribute) => new(claim, "attribute", attribute);
+
+    private static ScopeClaimDto Constant(string claim, object value) => new(claim, "constant", Value: System.Text.Json.JsonSerializer.SerializeToElement(value));
+
+    private static async Task<string?> CreateWithAsync(Store store, string name, params ScopeClaimDto[] claims)
+    {
+        var made = await new CreateScopeHandler(store, new Accessor()).HandleAsync(new CreateScopeCommand(name, null, null) { Claims = claims }, default);
+        return made.IsFailure ? made.Error.Code : null;
+    }
+
+    [Theory]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-36")]
+    [InlineData("sub")]
+    [InlineData("iss")]
+    [InlineData("aud")]
+    [InlineData("exp")]
+    [InlineData("auth_time")]
+    [InlineData("amr")]
+    [InlineData("acr")]
+    [InlineData("scope")]
+    [InlineData("client_id")]
+    [InlineData("email_verified")]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    [InlineData("groups")]
+    [InlineData("organization_id")]
+    [InlineData("active")]
+    [InlineData("username")]
+    [InlineData("cnf")]
+    [InlineData("synvro_app")]
+    [InlineData("synvro_anything")]
+    [InlineData("oi_scp")]
+    public async Task A_claim_the_product_or_the_protocol_uses_cannot_be_mapped(string claim) =>
+        Assert.Equal("scope.claim_reserved", await CreateWithAsync(new Store(), "hr", Constant(claim, "x")));
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-36")]
+    public async Task A_malformed_mapping_is_refused()
+    {
+        ScopeClaimDto[] bad =
+        [
+            Constant("Dept", "x"), Constant("dept-name", "x"), Constant("", "x"), Constant(new string('a', 65), "x"),
+            new("dept", "expression", "dept"), new("dept", null, "dept"),
+            new("dept", "attribute"), Attribute("dept", "Not A Key"), new("dept", "attribute", "dept", System.Text.Json.JsonSerializer.SerializeToElement("x")),
+            new("dept", "constant"), new("dept", "constant", "dept", System.Text.Json.JsonSerializer.SerializeToElement("x")),
+            Constant("dept", TextInAList), Constant("dept", new { a = 1 }), Constant("dept", ""), Constant("dept", new string('x', 1025)),
+            Constant("dept", "a\0b"), new("dept", "constant", Value: System.Text.Json.JsonDocument.Parse("\"\\uD800\"").RootElement),
+        ];
+        foreach (var claim in bad)
+        {
+            Assert.Equal("scope.claim_invalid", await CreateWithAsync(new Store(), "hr", claim));
+        }
+
+        Assert.Equal("scope.claim_invalid", await CreateWithAsync(new Store(), "hr", Constant("dept", "a"), Constant("dept", "b")));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-36")]
+    public async Task A_claim_belongs_to_one_scope_and_their_number_is_bounded()
+    {
+        var store = new Store();
+        ScopeClaimDto[] Ten(string prefix) => [.. Enumerable.Range(0, 10).Select(i => Constant($"{prefix}_{i}", i))];
+
+        Assert.Equal("scope.claim_limit", await CreateWithAsync(new Store(), "hr", [.. Ten("a"), Constant("one_more", 1)]));
+        Assert.Null(await CreateWithAsync(store, "a", Ten("a")));
+        Assert.Equal("scope.claim_taken", await CreateWithAsync(store, "other", Constant("a_0", 1)));
+        store.Rows.Remove("other"); // the refused command's transaction is rolled back; this fake has none
+        Assert.Null(await CreateWithAsync(store, "b", Ten("b")));
+        Assert.Null(await CreateWithAsync(store, "c", Ten("c")));
+        Assert.Equal("scope.claim_limit", await CreateWithAsync(store, "d", Constant("d_0", 1)));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-37")]
+    public async Task Only_a_change_of_mappings_asks_for_a_recent_sign_in_and_the_record_names_them_without_values()
+    {
+        static bool StepUp(object command) => command is IRequiresStepUpWhen { RequiresStepUp: true };
+        Assert.False(StepUp(new CreateScopeCommand("a", null, null)));
+        Assert.False(StepUp(new CreateScopeCommand("a", null, null) { Claims = [] }));
+        Assert.True(StepUp(new CreateScopeCommand("a", null, null) { Claims = [Constant("tier", "gold")] }));
+        Assert.False(StepUp(new UpdateScopeCommand("a", null, "x", null, 1)));
+        Assert.True(StepUp(new UpdateScopeCommand("a", null, null, null, 1) { Claims = [] }));
+
+        var store = new Store();
+        var command = new CreateScopeCommand("hr", null, null) { Claims = [Attribute("department", "dept"), Constant("tier", "gold")] };
+        var made = await new CreateScopeHandler(store, new Accessor()).HandleAsync(command, default);
+        var audit = ((IAuditedCommand<ScopeDto>)command).Audit(made.Value, null);
+        Assert.Equal(["department=attribute:dept", "tier=constant"], audit.Claims!);
+
+        var update = new UpdateScopeCommand("hr", null, null, null, 1) { Claims = [] };
+        var changed = await new UpdateScopeHandler(store).HandleAsync(update, default);
+        Assert.Empty(((IAuditedCommand<ScopeDto>)update).Audit(changed.Value, null).Claims!);
+        Assert.Empty(changed.Value.Claims);
+        var untouched = new UpdateScopeCommand("hr", null, "Human resources", null, 2);
+        Assert.Null(((IAuditedCommand<ScopeDto>)untouched).Audit(changed.Value, null).Claims);
     }
 
     [Fact]

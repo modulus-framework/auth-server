@@ -133,6 +133,12 @@ public sealed class HandleTokenRequest(
                 identity.SetClaim(AdminBearer.ApplicationClaim, applicationId.ToString());
             }
 
+            // AS-APP-35: a machine client has no attributes, so the constant claims of its scopes only.
+            if (context.Current is { } machine)
+            {
+                ScopeMappedClaims.AddTo(identity, await ScopeMappedClaims.ForAsync(services, machine.OrganizationId.Value, null, request.GetScopes(), handlerContext.CancellationToken));
+            }
+
             foreach (var claim in identity.Claims)
             {
                 claim.SetDestinations(Destinations.AccessToken);
@@ -254,6 +260,8 @@ public sealed class HandleTokenRequest(
             if (context.Current is { } claiming && Guid.TryParse(source.GetClaim(Claims.Subject), out var claimed))
             {
                 AuthorizationClaims.AddTo(identity, await AuthorizationClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, source.GetScopes(), handlerContext.CancellationToken));
+                // AS-APP-34: what the granted scopes map, read at every issue as well.
+                ScopeMappedClaims.AddTo(identity, await ScopeMappedClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, source.GetScopes(), handlerContext.CancellationToken), Destinations.AccessToken, Destinations.IdentityToken);
             }
 
             // The scopes stay those of the original grant; a refresh request may only narrow them (OpenIddict checks that), never widen.

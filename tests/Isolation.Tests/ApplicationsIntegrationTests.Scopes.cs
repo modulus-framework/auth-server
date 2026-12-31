@@ -1,13 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Synvro.Modules.Applications.Application;
 using Synvro.Modules.Applications.Infrastructure;
 
 namespace Synvro.Isolation.Tests;
 
-/// <summary>Registered scopes on a real database (FR-APP-005, AS-APP-31 and AS-APP-32).</summary>
+/// <summary>Registered scopes on a real database (FR-APP-005, AS-APP-31, AS-APP-32, AS-APP-35 and AS-APP-36).</summary>
 public sealed partial class ApplicationsIntegrationTests
 {
     /// <summary>Registers the names an application or resource of a test is about to be given; one already there is left.</summary>
@@ -25,6 +26,72 @@ public sealed partial class ApplicationsIntegrationTests
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(body.Contains("\"code\"", StringComparison.Ordinal), $"{(int)response.StatusCode} {body}");
         return JsonDocument.Parse(body).RootElement.GetProperty("code").GetString()!;
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-36")]
+    [Trait("Category", "Isolation")]
+    public async Task Claim_mappings_are_stored_one_name_per_organization_and_go_with_their_scope()
+    {
+        var client = ApiClient("a");
+        var scopes = $"/admin/v1/organizations/{OrgA}/scopes";
+        var (first, second) = (NewScope("hr"), NewScope("crm"));
+        var claim = "dept_" + Guid.NewGuid().ToString("N");
+
+        var created = await client.PostAsJsonAsync(scopes, new { name = first, claims = new object[] { new { claim, kind = "attribute", attribute = "department" }, new { claim = claim + "_v", kind = "constant", value = 7 } } });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var read = JsonDocument.Parse(await (await client.GetAsync($"{scopes}/{first}")).Content.ReadAsStringAsync()).RootElement.GetProperty("claims").EnumerateArray().ToList();
+        Assert.Equal([claim, claim + "_v"], read.Select(c => c.GetProperty("claim").GetString()!));
+        Assert.Equal("department", read[0].GetProperty("attribute").GetString());
+        Assert.Equal(7, read[1].GetProperty("value").GetInt32());
+
+        var taken = await client.PostAsJsonAsync(scopes, new { name = second, claims = new[] { new { claim, kind = "constant", value = "x" } } });
+        Assert.Equal((HttpStatusCode.Conflict, "scope.claim_taken"), (taken.StatusCode, await CodeOfAsync(taken)));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{scopes}/{second}")).StatusCode);
+
+        // Another organization may use the same claim name.
+        var other = ApiClient("b");
+        Assert.Equal(HttpStatusCode.Created, (await other.PostAsJsonAsync($"/admin/v1/organizations/{OrgB}/scopes", new { name = first, claims = new[] { new { claim, kind = "constant", value = "b" } } })).StatusCode);
+
+        // The list carries them too; deleting the scope frees the names.
+        var listed = JsonDocument.Parse(await (await client.GetAsync($"{scopes}?limit=200")).Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(2, listed.Single(s => s.GetProperty("name").GetString() == first).GetProperty("claims").GetArrayLength());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{scopes}/{first}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(scopes, new { name = second, claims = new[] { new { claim, kind = "constant", value = "x" } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{scopes}/{second}")).StatusCode);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-35")]
+    [Trait("Category", "Isolation")]
+    public async Task A_machine_client_gets_the_constant_claims_of_its_scopes_and_no_attribute_claim()
+    {
+        var name = NewScope("sync");
+        var suffix = Guid.NewGuid().ToString("N");
+        var made = await SendAsync(OrgA, new CreateScopeCommand(name, null, null)
+        {
+            Claims =
+            [
+                new("tier_" + suffix, "constant", Value: JsonSerializer.SerializeToElement("gold")),
+                new("limit_" + suffix, "constant", Value: JsonSerializer.SerializeToElement(25)),
+                new("beta_" + suffix, "constant", Value: JsonSerializer.SerializeToElement(true)),
+                new("dept_" + suffix, "attribute", "department"),
+            ],
+        });
+        Assert.True(made.IsSuccess, made.IsFailure ? made.Error.Code : null);
+        var app = (await SendAsync(OrgA, new CreateApplicationCommand("Sync", "m2m", null, [name], null, true, null))).Value;
+
+        var token = await TokenAsync("a", app.Application.ClientId, app.ClientSecret!, name);
+        var body = await token.Content.ReadAsStringAsync();
+        Assert.True(token.IsSuccessStatusCode, body);
+        var claims = JsonDocument.Parse(Base64UrlEncoder.Decode(JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!.Split('.')[1])).RootElement;
+
+        Assert.Equal("gold", claims.GetProperty("tier_" + suffix).GetString());
+        Assert.Equal(25, claims.GetProperty("limit_" + suffix).GetInt32());
+        Assert.True(claims.GetProperty("beta_" + suffix).GetBoolean());
+        Assert.False(claims.TryGetProperty("dept_" + suffix, out _));
     }
 
     [Fact]
@@ -125,7 +192,7 @@ public sealed partial class ApplicationsIntegrationTests
         // The database as it was before the migration, then the migration as the migrator runs it; all rolled back.
         await using var connection = await pg.Migrator.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
-        await using (var cmd = new NpgsqlCommand("DROP TABLE apps.scopes; " + migration, connection, transaction))
+        await using (var cmd = new NpgsqlCommand("DROP TABLE apps.scope_claims; DROP TABLE apps.scopes; " + migration, connection, transaction))
         {
             await cmd.ExecuteNonQueryAsync();
         }

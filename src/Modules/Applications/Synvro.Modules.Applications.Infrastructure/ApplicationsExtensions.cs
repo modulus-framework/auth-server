@@ -79,6 +79,8 @@ public static class ApplicationsExtensions
         services.AddSingleton<IProtocolClientDirectory, PostgresClientDirectory>();
         services.RemoveAll<IResourceDirectory>();
         services.AddSingleton<IResourceDirectory, PostgresResourceDirectory>();
+        services.RemoveAll<IScopeClaimDirectory>();
+        services.AddSingleton<IScopeClaimDirectory, PostgresScopeClaimDirectory>();
         services.AddScoped<IResourceStore, PostgresResourceStore>();
         services.AddScoped<ResourceQueries>();
         services.AddScoped<IScopeStore, PostgresScopeStore>();

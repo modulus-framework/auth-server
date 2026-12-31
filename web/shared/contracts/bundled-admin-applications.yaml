@@ -949,6 +949,9 @@ paths:
         - bearerAuth: []
       x-required-permission: scope.create
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+        when: the request gives claim mappings
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
@@ -1079,6 +1082,9 @@ paths:
         - bearerAuth: []
       x-required-permission: scope.update
       x-organization-scoped: true
+      x-step-up:
+        max_age_seconds: 300
+        when: the request has `claims`
       x-audit: written in the same transaction (Constitution V)
       requestBody:
         required: true
@@ -1763,6 +1769,11 @@ components:
         consentRequired:
           type: boolean
           description: A person must approve this scope on the consent screen, whatever the application's consent mode. Always false for a built-in scope.
+        claims:
+          type: array
+          description: Claims a grant of this scope adds to the access token, the ID token and userinfo (FR-APP-005). Always empty for a built-in scope.
+          items:
+            $ref: '#/components/schemas/ScopeClaim'
       required:
         - name
         - builtIn
@@ -1779,8 +1790,38 @@ components:
         consentRequired:
           type: boolean
           description: Absent means false when a scope is created and unchanged when it is updated.
+        claims:
+          type: array
+          maxItems: 10
+          description: Replaces the claim mappings of the scope; absent leaves them as they are (none for a new scope), an empty list removes them. Giving them needs a recent sign-in. An organization has at most 30.
+          items:
+            $ref: '#/components/schemas/ScopeClaim'
       required:
         - name
+    ScopeClaim:
+      type: object
+      properties:
+        claim:
+          type: string
+          pattern: ^[a-z0-9_]{1,64}$
+          description: Not a claim the product or the protocol uses, and not starting with `synvro` or `oi_` (422 scope.claim_reserved). One scope of the organization only (409 scope.claim_taken).
+        kind:
+          type: string
+          enum:
+            - attribute
+            - constant
+        attribute:
+          type: string
+          description: For `attribute`, the user attribute whose value, with its type, becomes the claim. A person without it gets no claim; a machine client gets none.
+        value:
+          description: For `constant`, a text of 1 to 1024 characters, a number or a boolean.
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+      required:
+        - claim
+        - kind
     Resource:
       type: object
       properties:

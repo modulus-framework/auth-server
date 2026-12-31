@@ -7719,6 +7719,25 @@ components:
           type:
             - 'null'
             - string
+    ScopeClaimDto:
+      required:
+        - claim
+        - kind
+      type: object
+      properties:
+        claim:
+          type:
+            - 'null'
+            - string
+        kind:
+          type:
+            - 'null'
+            - string
+        attribute:
+          type:
+            - 'null'
+            - string
+        value: { }
     ScopeDto:
       required:
         - id
@@ -7748,6 +7767,10 @@ components:
         consentRequired:
           type: boolean
           default: false
+        claims:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScopeClaimDto'
     ScopePage:
       required:
         - items
@@ -7785,6 +7808,12 @@ components:
           type:
             - 'null'
             - boolean
+        claims:
+          type:
+            - 'null'
+            - array
+          items:
+            $ref: '#/components/schemas/ScopeClaimDto'
     SecondStepMethodItem:
       required:
         - methodId

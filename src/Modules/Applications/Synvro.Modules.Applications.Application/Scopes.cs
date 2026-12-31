@@ -7,6 +7,17 @@ using Synvro.Modules.Applications.Domain;
 
 namespace Synvro.Modules.Applications.Application;
 
+public enum ClaimsStored
+{
+    Stored,
+
+    /// <summary>Another scope of the organization holds one of the claim names.</summary>
+    Taken,
+
+    /// <summary>The organization would have more mappings than it may.</summary>
+    OverLimit,
+}
+
 /// <summary>Registered scopes of the current organization inside the command's unit of work (RLS).</summary>
 public interface IScopeStore
 {
@@ -20,6 +31,9 @@ public interface IScopeStore
 
     /// <summary>Stores the texts and the flag when the stored version is <paramref name="expectedVersion"/>.</summary>
     Task<bool> UpdateAsync(ScopeRecord scope, int expectedVersion, CancellationToken cancellationToken);
+
+    /// <summary>Replaces the stored claim mappings of a stored scope with those it has now.</summary>
+    Task<ClaimsStored> SetClaimsAsync(ScopeRecord scope, CancellationToken cancellationToken);
 
     Task<bool> DeleteAsync(string name, CancellationToken cancellationToken);
 
@@ -46,7 +60,46 @@ internal static class ScopeRegistration
 
 internal static class ScopeMapper
 {
-    public static ScopeDto ToDto(ScopeRecord s) => new(s.Id, s.Name, s.DisplayName, s.Description, false, s.ConsentRequired, s.RowVersion);
+    public static ScopeDto ToDto(ScopeRecord s) => new(s.Id, s.Name, s.DisplayName, s.Description, false, s.ConsentRequired, s.RowVersion)
+    {
+        Claims = [.. s.Claims.Select(ToDto)],
+    };
+
+    private static ScopeClaimDto ToDto(ScopeClaim c) =>
+        new(c.Claim, c.Kind, c.Attribute, c.ValueJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(c.ValueJson));
+
+    /// <summary>Gives the scope the mappings asked for and stores them; the scope itself must be stored already.</summary>
+    public static async Task<Error?> StoreClaimsAsync(IScopeStore store, ScopeRecord scope, IReadOnlyList<ScopeClaimDto> requested, CancellationToken cancellationToken)
+    {
+        var claims = new List<ScopeClaim>(requested.Count);
+        foreach (var r in requested)
+        {
+            var claim = ScopeClaim.Create(r?.Claim, r?.Kind, r?.Attribute, r?.Value);
+            if (claim.IsFailure)
+            {
+                return claim.Error;
+            }
+
+            claims.Add(claim.Value);
+        }
+
+        var set = scope.SetClaims(claims);
+        if (set.IsFailure)
+        {
+            return set.Error;
+        }
+
+        return await store.SetClaimsAsync(scope, cancellationToken) switch
+        {
+            ClaimsStored.Taken => Error.Conflict("scope.claim_taken", "Another scope of this organization already sets one of these claims."),
+            ClaimsStored.OverLimit => ScopeClaim.OverLimit(),
+            _ => null,
+        };
+    }
+
+    /// <summary>What the audit record keeps of mappings (AS-APP-37): claim and attribute names, never values.</summary>
+    public static IReadOnlyList<string> ForAudit(IReadOnlyList<ScopeClaimDto> claims) =>
+        [.. claims.Select(c => c.Kind == ScopeClaim.AttributeKind ? $"{c.Claim}={c.Kind}:{c.Attribute}" : $"{c.Claim}={c.Kind}")];
 
     public static ScopeDto BuiltIn(string name) => new(null, name, null, null, true);
 
@@ -59,15 +112,21 @@ internal static class ScopeMapper
 
 /// <summary>FR-APP-005, AS-APP-31: register a scope.</summary>
 public sealed record CreateScopeCommand(string? Name, string? DisplayName, string? Description, string? IdempotencyKey = null)
-    : ICommand<ScopeDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ScopeDto>, IIdempotentCommand
+    : ICommand<ScopeDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUpWhen, IAuditedCommand<ScopeDto>, IIdempotentCommand
 {
     public bool ConsentRequired { get; init; }
+
+    /// <summary>Claim mappings; giving any needs a recent sign-in, because they release data to applications (AS-APP-37).</summary>
+    public IReadOnlyList<ScopeClaimDto>? Claims { get; init; }
+
+    bool IRequiresStepUpWhen.RequiresStepUp => Claims is { Count: > 0 };
 
     string IPermissionGuarded.Permission => "scope.create";
 
     string IAuditedCommand.AuditAction => "scope.create";
 
-    AuditDetails IAuditedCommand<ScopeDto>.Audit(ScopeDto response, OrganizationId? organization) => AuditDetails.On("scope", response.Name);
+    AuditDetails IAuditedCommand<ScopeDto>.Audit(ScopeDto response, OrganizationId? organization) =>
+        AuditDetails.On("scope", response.Name) with { Claims = response.Claims.Count > 0 ? ScopeMapper.ForAudit(response.Claims) : null };
 
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
@@ -83,24 +142,35 @@ public sealed class CreateScopeHandler(IScopeStore store, IOrganizationContextAc
             return Result.Failure<ScopeDto>(created.Error);
         }
 
-        return await store.AddAsync(created.Value, cancellationToken)
-            ? Result.Success(ScopeMapper.ToDto(created.Value))
-            : Result.Failure<ScopeDto>(Error.Conflict("scope.name_taken", "A scope with this name is already registered."));
+        if (!await store.AddAsync(created.Value, cancellationToken))
+        {
+            return Result.Failure<ScopeDto>(Error.Conflict("scope.name_taken", "A scope with this name is already registered."));
+        }
+
+        return command.Claims is { Count: > 0 } claims && await ScopeMapper.StoreClaimsAsync(store, created.Value, claims, cancellationToken) is { } refused
+            ? Result.Failure<ScopeDto>(refused)
+            : Result.Success(ScopeMapper.ToDto(created.Value));
     }
 }
 
-/// <summary>FR-APP-005, AS-APP-31: change the texts and the consent flag of a scope with the version read (<c>If-Match</c>). The name cannot change.</summary>
+/// <summary>FR-APP-005, AS-APP-31: change the texts, the consent flag and the claim mappings of a scope with the version read (<c>If-Match</c>). The name cannot change.</summary>
 public sealed record UpdateScopeCommand(string Name, string? NewName, string? DisplayName, string? Description, int? IfMatch)
-    : ICommand<ScopeDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ScopeDto>
+    : ICommand<ScopeDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUpWhen, IAuditedCommand<ScopeDto>
 {
     /// <summary>Null leaves the flag as it is.</summary>
     public bool? ConsentRequired { get; init; }
+
+    /// <summary>Null leaves the mappings as they are; a list replaces them, which needs a recent sign-in (AS-APP-37).</summary>
+    public IReadOnlyList<ScopeClaimDto>? Claims { get; init; }
+
+    bool IRequiresStepUpWhen.RequiresStepUp => Claims is not null;
 
     string IPermissionGuarded.Permission => "scope.update";
 
     string IAuditedCommand.AuditAction => "scope.update";
 
-    AuditDetails IAuditedCommand<ScopeDto>.Audit(ScopeDto response, OrganizationId? organization) => AuditDetails.On("scope", response.Name);
+    AuditDetails IAuditedCommand<ScopeDto>.Audit(ScopeDto response, OrganizationId? organization) =>
+        AuditDetails.On("scope", response.Name) with { Claims = Claims is null ? null : ScopeMapper.ForAudit(response.Claims) };
 
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => ScopeNames.IsValid(Name) ? AuditDetails.On("scope", Name) : AuditDetails.NoTarget;
 }
@@ -144,6 +214,12 @@ public sealed class UpdateScopeHandler(IScopeStore store) : ICommandHandler<Upda
         if (!await store.UpdateAsync(scope, expected, cancellationToken))
         {
             return Result.Failure<ScopeDto>(ScopeMapper.Stale());
+        }
+
+        // After the versioned write, which holds the row: a stale request changes no mapping.
+        if (command.Claims is { } claims && await ScopeMapper.StoreClaimsAsync(store, scope, claims, cancellationToken) is { } refused)
+        {
+            return Result.Failure<ScopeDto>(refused);
         }
 
         scope.Saved(expected);

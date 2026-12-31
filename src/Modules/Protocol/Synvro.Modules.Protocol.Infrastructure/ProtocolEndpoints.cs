@@ -68,6 +68,11 @@ public static class ProtocolEndpoints
             claims[type] = values;
         }
 
+        foreach (var (type, value) in await ScopeMappedClaims.ForAsync(http.RequestServices, current.OrganizationId.Value, Guid.Parse(subject), result.Principal.GetScopes(), http.RequestAborted))
+        {
+            claims[type] = value;
+        }
+
         return Results.Json(claims);
     }
 

@@ -135,6 +135,18 @@ public class CommandPipelineTests
         public string Permission => "thing.invite";
     }
 
+    private sealed record SometimesGuarded(bool Sensitive) : ICommand<string>, IPermissionGuarded, IRequiresStepUpWhen
+    {
+        public string Permission => "thing.update";
+
+        public bool RequiresStepUp => Sensitive;
+    }
+
+    private sealed class SometimesGuardedHandler : ICommandHandler<SometimesGuarded, string>
+    {
+        public Task<Result<string>> HandleAsync(SometimesGuarded command, CancellationToken cancellationToken) => Task.FromResult(Result.Success("done"));
+    }
+
     private sealed class GuardedOnlyHandler : ICommandHandler<GuardedOnly, string>
     {
         public Task<Result<string>> HandleAsync(GuardedOnly command, CancellationToken cancellationToken) => Task.FromResult(Result.Success("done"));
@@ -206,6 +218,7 @@ public class CommandPipelineTests
         services.AddSingleton<IRefusalAuditor>(new FakeRefusalAuditor(rec));
         services.AddSingleton<ICommandHandler<DoPlatformThing, string>, DoPlatformThingHandler>();
         services.AddSingleton<ICommandHandler<GuardedOnly, string>, GuardedOnlyHandler>();
+        services.AddSingleton<ICommandHandler<SometimesGuarded, string>, SometimesGuardedHandler>();
         services.AddSingleton<IClock, FixedClock>();
         services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
         if (allow)
@@ -218,6 +231,16 @@ public class CommandPipelineTests
         services.AddSingleton<ICommandHandler<CreateThing, Guid>>(new CreateThingHandler(rec, handlerBehaviour));
         services.AddSingleton<ICommandHandler<Idem, string>>(new IdemHandler(rec));
         return (services.BuildServiceProvider().GetRequiredService<ICommandBus>(), rec);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-FND-006")]
+    public async Task A_command_asks_for_step_up_only_when_it_says_the_request_is_sensitive()
+    {
+        var (bus, _) = Build(); // no step-up verifier: every step-up is refused
+
+        Assert.Equal("done", (await bus.SendAsync(new SometimesGuarded(Sensitive: false))).Value);
+        Assert.Equal("auth.step_up_required", (await bus.SendAsync(new SometimesGuarded(Sensitive: true))).Error.Code);
     }
 
     // ---- AS-FND-07 ----------------------------------------------------------------------------------------------

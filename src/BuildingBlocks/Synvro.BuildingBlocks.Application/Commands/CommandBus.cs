@@ -107,7 +107,7 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
         }
 
         // 3b. Step-up: privileged commands need a recent strong authentication.
-        if (command is IRequiresStepUp && !await services.GetRequiredService<IStepUpVerifier>().IsSatisfiedAsync(cancellationToken))
+        if ((command is IRequiresStepUp || command is IRequiresStepUpWhen { RequiresStepUp: true }) && !await services.GetRequiredService<IStepUpVerifier>().IsSatisfiedAsync(cancellationToken))
         {
             return await RefusedAsync(services, typed, organization, Error.Forbidden("auth.step_up_required", "A recent strong authentication is required for this action."));
         }
@@ -161,7 +161,8 @@ internal sealed class CommandInvoker<TCommand, TResponse> : CommandInvoker<TResp
                         services.GetRequiredService<ICorrelationContext>().Id,
                         services.GetRequiredService<IClock>().UtcNow,
                         subject.Target,
-                        subject.Roles);
+                        subject.Roles,
+                        Claims: subject.Claims);
                     var writer = services.GetRequiredService<IAuditWriter>();
                     await writer.WriteAsync(record, cancellationToken);
                     if (await SecondRecordAsync(services, typed, record, cancellationToken) is { } second)

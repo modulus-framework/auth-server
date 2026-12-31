@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Synvro.BuildingBlocks.Domain;
 
 namespace Synvro.Modules.Applications.Domain;
@@ -8,6 +9,8 @@ namespace Synvro.Modules.Applications.Domain;
 /// </summary>
 public sealed class ScopeRecord
 {
+    private static readonly IReadOnlyList<ScopeClaim> NoClaims = [];
+
     public const int MaxDisplayNameLength = 100;
     public const int MaxDescriptionLength = 500;
 
@@ -44,6 +47,27 @@ public sealed class ScopeRecord
 
     public int RowVersion { get; private set; }
 
+    /// <summary>The claims this scope adds to tokens, at most <see cref="ScopeClaim.MaxPerScope"/>.</summary>
+    public IReadOnlyList<ScopeClaim> Claims { get; private set; } = NoClaims;
+
+    /// <summary>Replaces the mappings. One claim name appears once.</summary>
+    public Result SetClaims(IReadOnlyList<ScopeClaim> claims)
+    {
+        ArgumentNullException.ThrowIfNull(claims);
+        if (claims.Count > ScopeClaim.MaxPerScope)
+        {
+            return Result.Failure(ScopeClaim.OverLimit());
+        }
+
+        if (claims.Select(c => c.Claim).Distinct(StringComparer.Ordinal).Count() != claims.Count)
+        {
+            return Result.Failure(ScopeClaim.Invalid());
+        }
+
+        Claims = claims;
+        return Result.Success();
+    }
+
     /// <summary>True for a name that needs no registration: the built-in scopes and the two kept for later (<c>phone</c>, <c>address</c>).</summary>
     public static bool NeedsNoRecord(string name) => name == Evaluate || ApiResource.ReservedScopes.Contains(name);
 
@@ -64,8 +88,8 @@ public sealed class ScopeRecord
             : Result.Success(new ScopeRecord(Guid.CreateVersion7(), organizationId, name!, Blank(displayName), Blank(description), consentRequired, 1));
     }
 
-    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, bool consentRequired, int rowVersion) =>
-        new(id, organizationId, name, displayName, description, consentRequired, rowVersion);
+    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, bool consentRequired, int rowVersion, IReadOnlyList<ScopeClaim>? claims = null) =>
+        new(id, organizationId, name, displayName, description, consentRequired, rowVersion) { Claims = claims ?? NoClaims };
 
     /// <summary>A null field is left as it is; an empty text is cleared.</summary>
     public Result Change(string? displayName, string? description, bool? consentRequired = null)

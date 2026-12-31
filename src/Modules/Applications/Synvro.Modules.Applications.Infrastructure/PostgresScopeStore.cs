@@ -28,7 +28,7 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
     {
         await using var cmd = Command($"SELECT {Columns} FROM apps.scopes WHERE name = @name");
         cmd.Parameters.AddWithValue("name", name);
-        return (await ReadAsync(cmd, cancellationToken)).SingleOrDefault();
+        return (await WithClaimsAsync(await ReadAsync(cmd, cancellationToken), cancellationToken)).SingleOrDefault();
     }
 
     public async Task<IReadOnlyList<ScopeRecord>> ListAsync(int limit, string? after, CancellationToken cancellationToken)
@@ -36,7 +36,51 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
         await using var cmd = Command($"SELECT {Columns} FROM apps.scopes WHERE (@after::text IS NULL OR name COLLATE \"C\" > @after::text) ORDER BY name COLLATE \"C\" LIMIT @limit");
         Text(cmd, "after", after);
         cmd.Parameters.AddWithValue("limit", limit);
-        return await ReadAsync(cmd, cancellationToken);
+        return await WithClaimsAsync(await ReadAsync(cmd, cancellationToken), cancellationToken);
+    }
+
+    public async Task<ClaimsStored> SetClaimsAsync(ScopeRecord scope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        // One writer of mappings per organization at a time, so two cannot both take the last places.
+        await using (var hold = Command("SELECT pg_advisory_xact_lock(hashtextextended('apps.scope_claims:' || @org, 0))"))
+        {
+            hold.Parameters.AddWithValue("org", scope.OrganizationId.ToString());
+            await hold.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var clear = Command("DELETE FROM apps.scope_claims WHERE scope_id = @scope"))
+        {
+            clear.Parameters.AddWithValue("scope", scope.Id);
+            await clear.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var count = Command("SELECT count(*) FROM apps.scope_claims"))
+        {
+            if ((long)(await count.ExecuteScalarAsync(cancellationToken))! + scope.Claims.Count > ScopeClaim.MaxPerOrganization)
+            {
+                return ClaimsStored.OverLimit;
+            }
+        }
+
+        foreach (var (claim, position) in scope.Claims.Select((c, i) => (c, i)))
+        {
+            await using var insert = Command("INSERT INTO apps.scope_claims (id, organization_id, scope_id, position, claim, kind, attribute, value) VALUES (@id, @org, @scope, @position, @claim, @kind, @attribute, @value) ON CONFLICT (organization_id, claim) DO NOTHING");
+            insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            insert.Parameters.AddWithValue("org", scope.OrganizationId);
+            insert.Parameters.AddWithValue("scope", scope.Id);
+            insert.Parameters.AddWithValue("position", position);
+            insert.Parameters.AddWithValue("claim", claim.Claim);
+            insert.Parameters.AddWithValue("kind", claim.Kind);
+            Text(insert, "attribute", claim.Attribute);
+            insert.Parameters.Add(new NpgsqlParameter("value", NpgsqlDbType.Jsonb) { Value = (object?)claim.ValueJson ?? DBNull.Value });
+            if (await insert.ExecuteNonQueryAsync(cancellationToken) != 1)
+            {
+                return ClaimsStored.Taken;
+            }
+        }
+
+        return ClaimsStored.Stored;
     }
 
     public async Task<bool> UpdateAsync(ScopeRecord scope, int expectedVersion, CancellationToken cancellationToken)
@@ -82,6 +126,34 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
         }
 
         return [.. names.Where(n => !found.Contains(n))];
+    }
+
+    private async Task<IReadOnlyList<ScopeRecord>> WithClaimsAsync(IReadOnlyList<ScopeRecord> scopes, CancellationToken cancellationToken)
+    {
+        if (scopes.Count == 0)
+        {
+            return scopes;
+        }
+
+        await using var cmd = Command("SELECT scope_id, claim, attribute, value::text FROM apps.scope_claims WHERE scope_id = ANY(@scopes) ORDER BY scope_id, position");
+        cmd.Parameters.Add(new NpgsqlParameter("scopes", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = scopes.Select(s => s.Id).ToArray() });
+        var claims = new Dictionary<Guid, List<ScopeClaim>>();
+        await using (var r = await cmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await r.ReadAsync(cancellationToken))
+            {
+                if (!claims.TryGetValue(r.GetGuid(0), out var list))
+                {
+                    claims[r.GetGuid(0)] = list = [];
+                }
+
+                list.Add(new ScopeClaim(r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)));
+            }
+        }
+
+        return [.. scopes.Select(s => claims.TryGetValue(s.Id, out var own)
+            ? ScopeRecord.Rehydrate(s.Id, s.OrganizationId, s.Name, s.DisplayName, s.Description, s.ConsentRequired, s.RowVersion, own)
+            : s)];
     }
 
     private static void Text(NpgsqlCommand cmd, string name, string? value) =>

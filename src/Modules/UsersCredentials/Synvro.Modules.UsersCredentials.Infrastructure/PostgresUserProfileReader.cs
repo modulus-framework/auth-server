@@ -4,8 +4,26 @@ using Synvro.Modules.UsersCredentials.Contracts;
 namespace Synvro.Modules.UsersCredentials.Infrastructure;
 
 /// <summary>Profile read for tokens and userinfo. Own read-only transaction as <c>synvro_app</c> with the organization set, so RLS limits the row to the organization (fails closed).</summary>
-public sealed class PostgresUserProfileReader(NpgsqlDataSource dataSource) : IUserProfileReader
+public sealed class PostgresUserProfileReader(NpgsqlDataSource dataSource) : IUserProfileReader, IUserAttributeReader
 {
+    public async Task<IReadOnlyDictionary<string, System.Text.Json.JsonElement>> ReadAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+        {
+            setup.Parameters.AddWithValue("org", organizationId.ToString());
+            await setup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new NpgsqlCommand("SELECT attributes_jsonb::text FROM users.users WHERE id = @id AND organization_id = @org AND status = 'Active'", connection, transaction);
+        cmd.Parameters.AddWithValue("id", userId);
+        cmd.Parameters.AddWithValue("org", organizationId);
+        return await cmd.ExecuteScalarAsync(cancellationToken) is string json
+            ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(json) ?? []
+            : new Dictionary<string, System.Text.Json.JsonElement>();
+    }
+
     public async Task<UserProfile?> FindAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);

@@ -84,7 +84,7 @@ public static class PasswordPolicy
 
 /// <summary>
 /// Custom profile attributes (FR-USR-005, first slice): a flat object of at most 50 keys; a key is lower-case <c>[a-z][a-z0-9_.-]{0,63}</c>; a value is a string (at most 1024 characters), a number or
-/// a boolean; at most 16 KB in all. Attributes are data only: nothing in authorization reads them, and they reach tokens only through explicit claim mappers (not built yet). The organization-defined
+/// a boolean; at most 16 KB in all. Attributes are data only: nothing in authorization reads them, and they reach tokens only through the claim mappings of a scope (FR-APP-005). The organization-defined
 /// schema (types, required, visibility) comes later.
 /// </summary>
 public static class UserAttributes

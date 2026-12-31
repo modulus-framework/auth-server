@@ -30,6 +30,12 @@ public interface IPermissionGuarded
 /// <summary>The command needs a recent strong authentication (step-up). Checked right after authorization; denied by default until module 010 registers the real verifier.</summary>
 public interface IRequiresStepUp;
 
+/// <summary>Step-up that depends on what the request changes: asked for only when <see cref="RequiresStepUp"/> says so.</summary>
+public interface IRequiresStepUpWhen
+{
+    bool RequiresStepUp { get; }
+}
+
 /// <summary>
 /// Serialises every change that can leave an organization or the platform without an owner who can sign in (suspending a user, removing the owner role, disabling a platform
 /// administrator). Held until the current unit of work ends, so a check made after it sees every earlier change.
@@ -144,7 +150,7 @@ public interface ISecondAuditTrail<in TCommand>
 public sealed record AuditTarget(string Type, string Id);
 
 /// <summary><paramref name="Roles"/> are role references, for a change of someone's access (the target is that user or client).</summary>
-public sealed record AuditDetails(AuditTarget? Target, IReadOnlyList<string>? Roles = null)
+public sealed record AuditDetails(AuditTarget? Target, IReadOnlyList<string>? Roles = null, IReadOnlyList<string>? Claims = null)
 {
     /// <summary>For the few commands that have no single object to name.</summary>
     public static AuditDetails NoTarget { get; } = new((AuditTarget?)null);
@@ -233,7 +239,7 @@ public interface IAuditWriter
 }
 
 /// <param name="Refusal">Set when the record is of a refused attempt (outcome <c>denied</c>): the error code of the refusal, a constant of the code. Nothing changed.</param>
-public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null, string? Refusal = null, bool SecondTrail = false);
+public sealed record AuditRecord(string Action, OrganizationId? OrganizationId, EventActor Actor, string CorrelationId, DateTimeOffset OccurredAt, AuditTarget? Target = null, IReadOnlyList<string>? Roles = null, string? Refusal = null, bool SecondTrail = false, IReadOnlyList<string>? Claims = null);
 
 /// <summary>
 /// Records an attempted change that was refused for access (AS-AUD-10), outside any unit of work of the command. It limits how many it stores for one caller, and it never throws:

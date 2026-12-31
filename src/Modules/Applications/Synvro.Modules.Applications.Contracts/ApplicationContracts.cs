@@ -126,7 +126,13 @@ public sealed record ResourceDto(Guid Id, string Identifier, string Name, IReadO
 public sealed record ResourcePage(IReadOnlyList<ResourceDto> Items, string? NextCursor);
 
 /// <summary>A scope as the admin API shows it (<c>Scope</c>, contract 008). A built-in scope has no id and cannot be changed.</summary>
-public sealed record ScopeDto(Guid? Id, string Name, string? DisplayName, string? Description, bool BuiltIn, bool ConsentRequired = false, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0);
+public sealed record ScopeDto(Guid? Id, string Name, string? DisplayName, string? Description, bool BuiltIn, bool ConsentRequired = false, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0)
+{
+    public IReadOnlyList<ScopeClaimDto> Claims { get; init; } = [];
+}
+
+/// <summary>A claim a scope adds to tokens: <c>attribute</c> names a user attribute, <c>constant</c> carries a text, number or boolean.</summary>
+public sealed record ScopeClaimDto(string? Claim, string? Kind, string? Attribute = null, System.Text.Json.JsonElement? Value = null);
 
 public sealed record ScopePage(IReadOnlyList<ScopeDto> Items, string? NextCursor);
 
