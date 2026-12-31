@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2026-12-31: module 008, claim mappings of scopes (FR-APP-005): additive; two operations can now ask for step-up
+- `Scope.claims` and `ScopeWrite.claims`, schema `ScopeClaim`. New codes on `createScope` and `updateScope`: 409 `scope.claim_taken`; 422 `scope.claim_reserved`, `scope.claim_invalid`, `scope.claim_limit`.
+- **Behaviour:** a request that gives or changes mappings answers 403 `auth.step_up_required` without a recent sign-in (`x-step-up` with `when`). A request without `claims` is as before. Accepted with `docs/requirements/proposal-scopes.md`, point 5.
+
 ## 2026-12-28: module 008, registered scopes (FR-APP-005): the scope routes are served; one change of behaviour
 - The scope routes of the draft are served for the first time, with `getScope` (new) and `Scope.id`. Additive in the description.
 - **Behaviour:** `createApplication`, `updateApplication`, `createResource` and `updateResource` now answer 422 `application.scope_unknown` / `resource.scope_unknown` for a scope that is neither built in nor registered. Names already held were registered by migration `apps/0016`. The gate does not see this. Accepted with `docs/requirements/proposal-scopes.md` (owner: "decide the best decision").
