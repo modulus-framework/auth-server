@@ -71,3 +71,5 @@
 **Slice (2026-12-02): own sign-in history (FR-ACC-001, spec 018).** `IOwnSignInHistory` (`OwnSignInHistory`) reads the person's `user.sign_in` records (success: actor; refused: target), 50 at most, no address; `GET /account/v1/login-history` in the AuthFlows API. Test `A_person_sees_their_own_sign_ins_and_refused_attempts_and_nobody_elses` (mutation-checked). Open: cursor paging, showing the address or device (privacy decision).
 
 **Fix (2026-12-27):** the export builder was registered in the Worker, which dispatches no events, so no export was ever built on a deployed stack. It is registered in the web host now; test in `RouteAuthorizationSweepTests` (the real web host).
+
+**Slice (2026-12-31, AS-APP-37):** migration `0013_scope_claim_records.sql` adds `claims` (claim and attribute names, never values) to the data kept for `scope.create` and `scope.update`.

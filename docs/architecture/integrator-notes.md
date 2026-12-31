@@ -44,6 +44,14 @@ An administrator can mark a registered scope "consent required". A person is the
 - With `prompt=none` and no approval the answer is `consent_required`: send the person through an authorization request without `prompt=none`.
 - Refresh tokens already issued keep the scope until they end; revoke the consent to end them sooner. Client credentials and the platform's own sign-in clients are not affected.
 
+## Claims added by scopes
+
+A registered scope can map claims: a user attribute or a fixed text, number or boolean. When the scope is granted they are in the access token, the ID token and userinfo, with their JSON type.
+- **Treat every mapped claim as optional.** A person without the attribute gets no claim, and a client credentials token carries the fixed values only.
+- They are read at every issue: a changed attribute or mapping is seen at the next refresh, not in tokens already issued.
+- An attribute releases personal data to the application and to every API the access token is sent to. Adding a mapping to a scope does not ask people who already consented.
+- An organization has at most 30 mappings. Long values make large tokens; servers commonly limit a request's headers to 8 to 32 KB.
+
 ## Deleted applications
 
 `DELETE .../applications/{id}` needs the application to be disabled first and a recent sign-in. The application then answers 404 and its `clientId` cannot be registered again. A resource whose `introspectionClientId` named it must name another before it can be saved.

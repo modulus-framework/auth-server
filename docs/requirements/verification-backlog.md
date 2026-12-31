@@ -4,7 +4,7 @@ What has been built but **not verified**. Check these first at the start of a se
 
 Older "Not run" notes in `implementation-status.md` and `tasks.md` are history. Those covered by the runs of 2026-12-20 on `75fbd6d` (all .NET and web tests, type checks, backup scripts, `promtool`, gitleaks, Spectral, and every Compose step of CI except the production one) are closed; what is still open is listed below.
 
-Last updated **2026-12-28**.
+Last updated **2026-12-31**.
 
 ## 1. Can be run on the development machine
 
@@ -28,6 +28,7 @@ Last updated **2026-12-28**.
 | [x] | **Done 2026-12-26 (Linux, rootless Podman, Chromium):** approval from another device in the Account Portal: refused under `admin`, signed and accepted under `existing-device`, axe clean on that screen; the approved browser then signs in under `enforce` | `scripts/compose-account-device-check.py` |
 | [x] | **Done 2026-12-27 (Linux, rootless Podman, `e48f7f9` plus the extended check):** `compose-console-check.py` passes. A list refuses `limit=201` and `sort` with 422 in the real web host (`UseListQueryRules` in its pipeline; built 2026-12-27, the machine ran low on memory) | `py scripts/compose-console-check.py` |
 | [ ] | The CI step `Approval from another device`, on GitHub | push, then read the run |
+| [ ] | Console Scopes screen in a real browser: the consent checkbox and the claim rows, with the new sign-in asked for when claims are saved (2026-12-31) | `KEEP=1` a Console stack, then by hand |
 | [x] | **Done 2026-12-27 (Linux, rootless Podman):** `compose-device-reset-check.py` runs it from the runbook's text. A table owner without `BYPASSRLS` (what `synvro_migrator` is in a production install, stood in for on the dev stack) changes 0 rows without an error; the superuser changes 1. The runbook now says so. The statement was not run on a production install. The runbook's statement that returns a locked-out organization to `monitor`, run on the stack as the database role an operator would use (device-lock runbook, section C) | by hand or in `compose-runbook-check.py` |
 | [~] | **Done 2026-12-27 (Linux): `compose-device-check.py` passes with `DEVICE_BROWSER=firefox` (Playwright Firefox 159) and Chromium, axe clean wherever the browser stops on the device page. Left:** WebKit and Safari (WebKit does not start on this machine, it needs `libicu74`). The device page in Firefox and Safari (only Chromium was run), and with axe | extend `web/e2e/device.e2e.mjs` |
 | [x] | **2026-12-27, later:** a signed-in person of a tenant without `api.read` gets 403 `authz.denied` on the stack. **Done 2026-12-27 (Linux, rootless Podman, `e48f7f9` plus the extended check):** `compose-console-check.py` passes. A tenant owner gets it through the BFF and a caller without a token gets 401. **Left:** a signed-in caller without `api.read` on the stack (in-process tests only). `GET /admin/v1/openapi.json` on the stack and through the Console's BFF: a holder of `api.read` gets it, others do not (built 2026-12-27, tested in-process only) | by hand or in `compose-console-check.py` |

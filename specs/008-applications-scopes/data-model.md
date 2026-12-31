@@ -103,6 +103,22 @@ Scopes.
 
 **Indexes and constraints:** unique `(organization_id, name)`. Built-in scopes are not stored; the code lists them.
 
+### `apps.scope_claims`
+Claim mappings of a scope (FR-APP-005, AS-APP-34 to 37; migration 0018). At most 10 per scope and 30 per organization.
+
+| Column | Type | Constraints | Class |
+|---|---|---|---|
+| `id` | uuid | PK | ID |
+| `organization_id` | uuid | NOT NULL | ID |
+| `scope_id` | uuid | NOT NULL, references `apps.scopes`, deleted with it | ID |
+| `position` | integer | NOT NULL (the order given) | OPS |
+| `claim` | text | NOT NULL CHECK `^[a-z0-9_]{1,64}$` | OPS |
+| `kind` | text | NOT NULL CHECK in (attribute, constant) | OPS |
+| `attribute` | text | NULL; set for `attribute` | OPS |
+| `value` | jsonb | NULL; a text, number or boolean for `constant` | OPS |
+
+**Indexes and constraints:** unique `(organization_id, claim)`. A `constant` value goes into every token of the scope: it must not hold a secret.
+
 ### `apps.resources`
 Resources (audiences, RFC 8707).
 

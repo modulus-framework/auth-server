@@ -61,3 +61,5 @@
 **Slice (2026-12-20): operational retention (FR-FND-010, AS-FND-18, owner decision).** `OperationalRetention` (Worker, at start and hourly) deletes finished outbox rows and ended sessions after 30 days; organizations migration `0011` (legal hold), audit `0008` (outbox, audit copy required), sessions `0006`. Tests: `OperationalRetentionTests` (3, real PostgreSQL). **Left:** `core.consumed_events`, `notify.deliveries` and `bff`-unrelated history are still kept for ever (NFR-DATA-001); the existing token retention does not check legal hold.
 
 **Slice (2026-12-27): the diff gate reads the shapes of a generated document (FR-FND-007, AS-FND-09).** A type written as a list is compared, and a nullable `oneOf` is followed; 3 tests in `GeneratedDocumentDiffTests`.
+
+**Slice (2026-12-31, AS-APP-37):** `IRequiresStepUpWhen` (step-up that depends on what a request changes) and `AuditDetails.Claims` (claim mapping names in the record). Test: `CommandPipelineTests`.

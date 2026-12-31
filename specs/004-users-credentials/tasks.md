@@ -129,3 +129,5 @@ Each task: tests first, then code, build and tests green, its own commit.
 **Slice (2026-12-19): full check of a large breached-password list (FR-USR-003, AS-USR-53, G-34 part).** `BreachedPasswordList.CheckAllAsync`, run by `BreachedPasswordReport` after start; log events 93 and 94. Tests: `BreachedPasswordTests` (3 new), `BreachedPasswordMetricsTests` (1 new). Not measured with the full download.
 
 **Slice (2026-12-19): logout of a deleted person's live sessions (AS-USR-54, G-46).** Protocol migration `0009_pending_logouts`; the Worker's protocol deletion step records them; `DeletionLogoutSigner` in the web host signs them every 30 s; erased with the organization. Test: `LoginFlowEndToEndTests` (end to end) and `compose-account-check.py`.
+
+**Slice (2026-12-31, FR-USR-005 part, AS-APP-34):** `IUserAttributeReader`: the attributes of an Active person, read for the claim mappings of scopes (module 008). **Still open:** people editing attributes of their own; when they can, a mapping must refuse those attributes (`proposal-scopes.md` point 5).

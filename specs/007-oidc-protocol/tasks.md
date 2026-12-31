@@ -118,3 +118,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Slice (2026-12-25, AS-OID-13, first conformance run):** discovery names the standard scopes, claims and only the client authentication methods that work; `email_verified` is a boolean in the ID token; `ReturnErrorsToTheClient` sends authorization errors back to an accepted redirect address (RFC 6749 4.1.2.1); `RefuseRequestObjects` answers `request` and `request_uri`. Tests in `ProtocolTests` and `AuthorizationCodeTests`. AS-OID-13 is **not met** (G-49).
 
 **Slice (2026-12-25, owner decision, FR-APP-010, AS-OID-26, AS-OID-27):** PKCE is checked per application (`ValidateClientPolicy`); `SignWithTheApplicationsAlgorithm` and the logout token use the application's algorithm.
+
+**Slice (2026-12-31, AS-APP-34, AS-APP-35):** the claims mapped by granted scopes are added to access and ID tokens at every code and refresh exchange and to userinfo; machine clients get the constant ones (`ScopeMappedClaims`, `IScopeClaimDirectory`). Test: `LoginFlowEndToEndTests.ScopeClaims`.
