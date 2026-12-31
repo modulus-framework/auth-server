@@ -7,7 +7,7 @@ using Synvro.Modules.Applications.Contracts;
 
 namespace Synvro.Isolation.Tests;
 
-/// <summary>Claims a granted scope adds to tokens and userinfo (FR-APP-005, FR-OID-004; AS-APP-34, AS-APP-37).</summary>
+/// <summary>Claims a granted scope adds to tokens and userinfo (FR-APP-005, FR-OID-004; AS-APP-34, AS-APP-37, AS-OID-06).</summary>
 public sealed partial class LoginFlowEndToEndTests
 {
     private static ScopeClaimDto Fixed(string claim, object value) => new(claim, "constant", Value: JsonSerializer.SerializeToElement(value));
@@ -30,6 +30,7 @@ public sealed partial class LoginFlowEndToEndTests
     [Trait("FR", "FR-APP-005")]
     [Trait("FR", "FR-OID-004")]
     [Trait("AS", "AS-APP-34")]
+    [Trait("AS", "AS-OID-06")]
     public async Task A_granted_scope_adds_its_claims_with_their_types_to_the_tokens_and_userinfo()
     {
         var username = "clm-" + Guid.NewGuid().ToString("N")[..8];
