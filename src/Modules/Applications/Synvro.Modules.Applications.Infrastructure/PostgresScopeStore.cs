@@ -9,12 +9,13 @@ namespace Synvro.Modules.Applications.Infrastructure;
 /// <summary>Registered scopes inside the command's unit of work (<c>synvro_app</c>, RLS on <c>app.organization_id</c>).</summary>
 public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
 {
-    private const string Columns = "id, organization_id, name, display_name, description, row_version";
+    private const string Columns = "id, organization_id, name, display_name, description, consent_required, row_version";
 
     public async Task<bool> AddAsync(ScopeRecord scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        await using var cmd = Command("INSERT INTO apps.scopes (id, organization_id, name, display_name, description) VALUES (@id, @org, @name, @display, @description) ON CONFLICT DO NOTHING");
+        await using var cmd = Command("INSERT INTO apps.scopes (id, organization_id, name, display_name, description, consent_required) VALUES (@id, @org, @name, @display, @description, @consent) ON CONFLICT DO NOTHING");
+        cmd.Parameters.AddWithValue("consent", scope.ConsentRequired);
         cmd.Parameters.AddWithValue("id", scope.Id);
         cmd.Parameters.AddWithValue("org", scope.OrganizationId);
         cmd.Parameters.AddWithValue("name", scope.Name);
@@ -41,9 +42,10 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
     public async Task<bool> UpdateAsync(ScopeRecord scope, int expectedVersion, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        await using var cmd = Command("UPDATE apps.scopes SET display_name = @display, description = @description, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND row_version = @expected");
+        await using var cmd = Command("UPDATE apps.scopes SET display_name = @display, description = @description, consent_required = @consent, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND row_version = @expected");
         cmd.Parameters.AddWithValue("id", scope.Id);
         cmd.Parameters.AddWithValue("expected", expectedVersion);
+        cmd.Parameters.AddWithValue("consent", scope.ConsentRequired);
         Text(cmd, "display", scope.DisplayName);
         Text(cmd, "description", scope.Description);
         return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
@@ -91,7 +93,7 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
-            list.Add(ScopeRecord.Rehydrate(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5)));
+            list.Add(ScopeRecord.Rehydrate(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5), r.GetInt32(6)));
         }
 
         return list;

@@ -10,16 +10,17 @@ namespace Synvro.Modules.Consent.Infrastructure;
 /// <summary>Consents are read and written by endpoints outside any command's unit of work, so each call runs its own transaction as <c>synvro_app</c> with <c>app.organization_id</c> set (RLS).</summary>
 public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelationContext? correlation = null) : IConsentStore, IConsentDecisionStore
 {
-    public async Task<IReadOnlyList<string>> FindLiveAsync(Guid organizationId, Guid userId, Guid applicationId, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<LiveConsent> FindLiveAsync(Guid organizationId, Guid userId, Guid applicationId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetOrganizationAsync(connection, transaction, organizationId, readOnly: true, cancellationToken);
-        await using var cmd = new NpgsqlCommand("SELECT granted_scopes FROM consent.user_consents WHERE user_id = @user AND application_id = @app AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > @now)", connection, transaction);
+        await using var cmd = new NpgsqlCommand("SELECT granted_scopes, approved_scopes FROM consent.user_consents WHERE user_id = @user AND application_id = @app AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > @now)", connection, transaction);
         cmd.Parameters.AddWithValue("user", userId);
         cmd.Parameters.AddWithValue("app", applicationId);
         cmd.Parameters.AddWithValue("now", now);
-        return await cmd.ExecuteScalarAsync(cancellationToken) as string[] ?? [];
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await r.ReadAsync(cancellationToken) ? new(r.GetFieldValue<string[]>(0), r.GetFieldValue<string[]>(1)) : LiveConsent.None;
     }
 
     public async Task AddAsync(Guid organizationId, Guid userId, PendingDecision decision, DateTimeOffset now, CancellationToken cancellationToken)
@@ -73,7 +74,7 @@ public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelati
         return scopes;
     }
 
-    public async Task GrantAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, DateTimeOffset grantedAt, DateTimeOffset? expiresAt, CancellationToken cancellationToken)
+    public async Task GrantAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, IReadOnlyList<string> approved, DateTimeOffset grantedAt, DateTimeOffset? expiresAt, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -88,13 +89,14 @@ public sealed class PostgresConsentStore(NpgsqlDataSource dataSource, ICorrelati
         }
 
         var id = Guid.CreateVersion7();
-        await using (var insert = new NpgsqlCommand("INSERT INTO consent.user_consents (id, organization_id, user_id, application_id, granted_scopes, granted_at, expires_at) VALUES (@id, @org, @user, @app, @scopes, @at, @exp)", connection, transaction))
+        await using (var insert = new NpgsqlCommand("INSERT INTO consent.user_consents (id, organization_id, user_id, application_id, granted_scopes, approved_scopes, granted_at, expires_at) VALUES (@id, @org, @user, @app, @scopes, @approved, @at, @exp)", connection, transaction))
         {
             insert.Parameters.AddWithValue("id", id);
             insert.Parameters.AddWithValue("org", organizationId);
             insert.Parameters.AddWithValue("user", userId);
             insert.Parameters.AddWithValue("app", applicationId);
             insert.Parameters.Add(new NpgsqlParameter("scopes", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = scopes.ToArray() });
+            insert.Parameters.Add(new NpgsqlParameter("approved", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = approved.ToArray() });
             insert.Parameters.AddWithValue("at", grantedAt);
             insert.Parameters.Add(new NpgsqlParameter("exp", NpgsqlDbType.TimestampTz) { Value = (object?)expiresAt ?? DBNull.Value });
             await insert.ExecuteNonQueryAsync(cancellationToken);

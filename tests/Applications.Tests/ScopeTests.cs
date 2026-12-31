@@ -21,7 +21,7 @@ public class ScopeTests
         public Task<bool> AddAsync(ScopeRecord scope, CancellationToken ct) => Task.FromResult(Rows.TryAdd(scope.Name, scope));
 
         public Task<ScopeRecord?> FindAsync(string name, CancellationToken ct) =>
-            Task.FromResult(Rows.GetValueOrDefault(name) is { } r ? ScopeRecord.Rehydrate(r.Id, r.OrganizationId, r.Name, r.DisplayName, r.Description, r.RowVersion) : null);
+            Task.FromResult(Rows.GetValueOrDefault(name) is { } r ? ScopeRecord.Rehydrate(r.Id, r.OrganizationId, r.Name, r.DisplayName, r.Description, r.ConsentRequired, r.RowVersion) : null);
 
         public Task<IReadOnlyList<ScopeRecord>> ListAsync(int limit, string? after, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ScopeRecord>>([.. Rows.Values.OrderBy(r => r.Name, StringComparer.Ordinal).Where(r => after is null || string.CompareOrdinal(r.Name, after) > 0).Take(limit)]);
@@ -70,6 +70,21 @@ public class ScopeTests
         var delete = new DeleteScopeHandler(store);
         Assert.True((await delete.HandleAsync(new DeleteScopeCommand("orders.read"), default)).IsSuccess);
         Assert.Equal(ErrorKind.NotFound, (await delete.HandleAsync(new DeleteScopeCommand("orders.read"), default)).Error.Kind);
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-09")]
+    public async Task The_consent_required_flag_is_off_unless_asked_for_and_an_update_without_it_leaves_it()
+    {
+        var store = new Store();
+        var create = new CreateScopeHandler(store, new Accessor());
+        Assert.False((await create.HandleAsync(new CreateScopeCommand("plain", null, null), default)).Value.ConsentRequired);
+        Assert.True((await create.HandleAsync(new CreateScopeCommand("payroll", null, null) { ConsentRequired = true }, default)).Value.ConsentRequired);
+
+        var update = new UpdateScopeHandler(store);
+        Assert.True((await update.HandleAsync(new UpdateScopeCommand("payroll", null, "Payslips", null, 1), default)).Value.ConsentRequired);
+        Assert.False((await update.HandleAsync(new UpdateScopeCommand("payroll", null, null, null, 2) { ConsentRequired = false }, default)).Value.ConsentRequired);
     }
 
     [Theory]

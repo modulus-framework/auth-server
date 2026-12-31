@@ -519,11 +519,15 @@ export interface components {
             displayName?: string;
             description?: string;
             builtIn: boolean;
+            /** @description A person must approve this scope on the consent screen, whatever the application's consent mode. Always false for a built-in scope. */
+            consentRequired: boolean;
         };
         ScopeWrite: {
             name: string;
             displayName?: string;
             description?: string;
+            /** @description Absent means false when a scope is created and unchanged when it is updated. */
+            consentRequired?: boolean;
         };
         Resource: {
             /** Format: uuid */

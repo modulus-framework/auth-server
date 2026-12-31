@@ -7745,6 +7745,9 @@ components:
             - string
         builtIn:
           type: boolean
+        consentRequired:
+          type: boolean
+          default: false
     ScopePage:
       required:
         - items
@@ -7778,6 +7781,10 @@ components:
           type:
             - 'null'
             - string
+        consentRequired:
+          type:
+            - 'null'
+            - boolean
     SecondStepMethodItem:
       required:
         - methodId

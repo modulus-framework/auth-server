@@ -18,7 +18,7 @@ public interface IScopeStore
     /// <summary>In ordinal order of name.</summary>
     Task<IReadOnlyList<ScopeRecord>> ListAsync(int limit, string? after, CancellationToken cancellationToken);
 
-    /// <summary>Stores the texts when the stored version is <paramref name="expectedVersion"/>.</summary>
+    /// <summary>Stores the texts and the flag when the stored version is <paramref name="expectedVersion"/>.</summary>
     Task<bool> UpdateAsync(ScopeRecord scope, int expectedVersion, CancellationToken cancellationToken);
 
     Task<bool> DeleteAsync(string name, CancellationToken cancellationToken);
@@ -46,9 +46,9 @@ internal static class ScopeRegistration
 
 internal static class ScopeMapper
 {
-    public static ScopeDto ToDto(ScopeRecord s) => new(s.Id, s.Name, s.DisplayName, s.Description, false, s.RowVersion);
+    public static ScopeDto ToDto(ScopeRecord s) => new(s.Id, s.Name, s.DisplayName, s.Description, false, s.ConsentRequired, s.RowVersion);
 
-    public static ScopeDto BuiltIn(string name) => new(null, name, null, null, true, 0);
+    public static ScopeDto BuiltIn(string name) => new(null, name, null, null, true);
 
     public static Error NotFound() => Error.NotFound("scope.not_found", "No such scope.");
 
@@ -61,6 +61,8 @@ internal static class ScopeMapper
 public sealed record CreateScopeCommand(string? Name, string? DisplayName, string? Description, string? IdempotencyKey = null)
     : ICommand<ScopeDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ScopeDto>, IIdempotentCommand
 {
+    public bool ConsentRequired { get; init; }
+
     string IPermissionGuarded.Permission => "scope.create";
 
     string IAuditedCommand.AuditAction => "scope.create";
@@ -75,7 +77,7 @@ public sealed class CreateScopeHandler(IScopeStore store, IOrganizationContextAc
     public async Task<Result<ScopeDto>> HandleAsync(CreateScopeCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var created = ScopeRecord.Create(AppMapper.Org(context), command.Name, command.DisplayName, command.Description);
+        var created = ScopeRecord.Create(AppMapper.Org(context), command.Name, command.DisplayName, command.Description, command.ConsentRequired);
         if (created.IsFailure)
         {
             return Result.Failure<ScopeDto>(created.Error);
@@ -87,10 +89,13 @@ public sealed class CreateScopeHandler(IScopeStore store, IOrganizationContextAc
     }
 }
 
-/// <summary>FR-APP-005, AS-APP-31: change the texts of a scope with the version read (<c>If-Match</c>). The name cannot change.</summary>
+/// <summary>FR-APP-005, AS-APP-31: change the texts and the consent flag of a scope with the version read (<c>If-Match</c>). The name cannot change.</summary>
 public sealed record UpdateScopeCommand(string Name, string? NewName, string? DisplayName, string? Description, int? IfMatch)
     : ICommand<ScopeDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<ScopeDto>
 {
+    /// <summary>Null leaves the flag as it is.</summary>
+    public bool? ConsentRequired { get; init; }
+
     string IPermissionGuarded.Permission => "scope.update";
 
     string IAuditedCommand.AuditAction => "scope.update";
@@ -130,7 +135,7 @@ public sealed class UpdateScopeHandler(IScopeStore store) : ICommandHandler<Upda
             return Result.Failure<ScopeDto>(Error.Validation("scope.name_immutable", "The name of a scope cannot be changed; register another scope."));
         }
 
-        var changed = scope.Change(command.DisplayName, command.Description);
+        var changed = scope.Change(command.DisplayName, command.Description, command.ConsentRequired);
         if (changed.IsFailure)
         {
             return Result.Failure<ScopeDto>(changed.Error);

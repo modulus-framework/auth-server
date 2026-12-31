@@ -3,7 +3,8 @@ using Synvro.BuildingBlocks.Domain;
 namespace Synvro.Modules.Applications.Domain;
 
 /// <summary>
-/// A scope an organization has registered (FR-APP-005, <c>docs/requirements/proposal-scopes.md</c>): a name that applications and resources may be given, with the text the consent screen shows.
+/// A scope an organization has registered (FR-APP-005, <c>docs/requirements/proposal-scopes.md</c>): a name that applications and resources may be given, with the text the consent screen shows
+/// and whether a person must approve it there.
 /// </summary>
 public sealed class ScopeRecord
 {
@@ -17,13 +18,14 @@ public sealed class ScopeRecord
     public static readonly IReadOnlyList<string> BuiltIn =
         [AccountAccess.Scope, AdminAccess.Scope, Evaluate, "email", "groups", "offline_access", "openid", "permissions", "profile", "roles"];
 
-    private ScopeRecord(Guid id, Guid organizationId, string name, string? displayName, string? description, int rowVersion)
+    private ScopeRecord(Guid id, Guid organizationId, string name, string? displayName, string? description, bool consentRequired, int rowVersion)
     {
         Id = id;
         OrganizationId = organizationId;
         Name = name;
         DisplayName = displayName;
         Description = description;
+        ConsentRequired = consentRequired;
         RowVersion = rowVersion;
     }
 
@@ -37,12 +39,15 @@ public sealed class ScopeRecord
 
     public string? Description { get; private set; }
 
+    /// <summary>A person must approve this scope on the consent screen, whatever the application's consent mode.</summary>
+    public bool ConsentRequired { get; private set; }
+
     public int RowVersion { get; private set; }
 
     /// <summary>True for a name that needs no registration: the built-in scopes and the two kept for later (<c>phone</c>, <c>address</c>).</summary>
     public static bool NeedsNoRecord(string name) => name == Evaluate || ApiResource.ReservedScopes.Contains(name);
 
-    public static Result<ScopeRecord> Create(Guid organizationId, string? name, string? displayName, string? description)
+    public static Result<ScopeRecord> Create(Guid organizationId, string? name, string? displayName, string? description, bool consentRequired = false)
     {
         if (!ScopeNames.IsValid(name))
         {
@@ -56,14 +61,14 @@ public sealed class ScopeRecord
 
         return Text(displayName, description) is { } refused
             ? Result.Failure<ScopeRecord>(refused)
-            : Result.Success(new ScopeRecord(Guid.CreateVersion7(), organizationId, name!, Blank(displayName), Blank(description), 1));
+            : Result.Success(new ScopeRecord(Guid.CreateVersion7(), organizationId, name!, Blank(displayName), Blank(description), consentRequired, 1));
     }
 
-    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, int rowVersion) =>
-        new(id, organizationId, name, displayName, description, rowVersion);
+    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, bool consentRequired, int rowVersion) =>
+        new(id, organizationId, name, displayName, description, consentRequired, rowVersion);
 
-    /// <summary>A null field is left as it is; an empty one is cleared.</summary>
-    public Result Change(string? displayName, string? description)
+    /// <summary>A null field is left as it is; an empty text is cleared.</summary>
+    public Result Change(string? displayName, string? description, bool? consentRequired = null)
     {
         if (Text(displayName, description) is { } refused)
         {
@@ -72,6 +77,7 @@ public sealed class ScopeRecord
 
         DisplayName = displayName is null ? DisplayName : Blank(displayName);
         Description = description is null ? Description : Blank(description);
+        ConsentRequired = consentRequired ?? ConsentRequired;
         return Result.Success();
     }
 

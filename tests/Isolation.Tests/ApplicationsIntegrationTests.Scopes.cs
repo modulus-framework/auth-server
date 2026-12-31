@@ -65,6 +65,14 @@ public sealed partial class ApplicationsIntegrationTests
         var updated = await SendJsonAsync(client, HttpMethod.Patch, $"{scopes}/{name}", new { displayName = "All invoices" }, etag);
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         Assert.Equal("Your invoices", JsonDocument.Parse(await updated.Content.ReadAsStringAsync()).RootElement.GetProperty("description").GetString());
+
+        // The consent-required flag (AS-APP-09): off unless set, stored, and left by an update that does not name it.
+        Assert.False(JsonDocument.Parse(await (await client.GetAsync($"{scopes}/{name}")).Content.ReadAsStringAsync()).RootElement.GetProperty("consentRequired").GetBoolean());
+        var flagged = await SendJsonAsync(client, HttpMethod.Patch, $"{scopes}/{name}", new { consentRequired = true }, updated.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.OK, flagged.StatusCode);
+        var renamed = await SendJsonAsync(client, HttpMethod.Patch, $"{scopes}/{name}", new { displayName = "Invoices" }, flagged.Headers.ETag!.Tag);
+        Assert.True(JsonDocument.Parse(await renamed.Content.ReadAsStringAsync()).RootElement.GetProperty("consentRequired").GetBoolean());
+        Assert.True(JsonDocument.Parse(await (await client.GetAsync($"{scopes}/{name}")).Content.ReadAsStringAsync()).RootElement.GetProperty("consentRequired").GetBoolean());
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await SendJsonAsync(client, HttpMethod.Patch, $"{scopes}/{name}", new { displayName = "Lost" }, etag)).StatusCode);
 
         // Another organization: not found by route or by host, and the name is free there.

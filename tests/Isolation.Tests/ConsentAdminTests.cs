@@ -27,7 +27,7 @@ public sealed class ConsentAdminTests(PostgresFixture pg)
     }
 
     private async Task GrantAsync(Guid organization, Guid user, Guid application) =>
-        await new PostgresConsentStore(pg.App).GrantAsync(organization, user, application, ["openid"], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), default);
+        await new PostgresConsentStore(pg.App).GrantAsync(organization, user, application, ["openid"], [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), default);
 
     private async Task<T> InAsync<T>(Guid organization, Func<PostgresConsentAdminStore, Task<T>> work)
     {
@@ -117,7 +117,7 @@ public sealed class ConsentAdminTests(PostgresFixture pg)
     {
         Guid organization = Guid.CreateVersion7(), user = Guid.CreateVersion7(), app = Guid.CreateVersion7();
         await GrantAsync(organization, user, app);
-        var service = new AuthorizationConsentService(new PostgresConsentStore(pg.App), new PostgresConsentStore(pg.App), TimeProvider.System);
+        var service = new AuthorizationConsentService(new PostgresConsentStore(pg.App), new PostgresConsentStore(pg.App), new Synvro.Modules.Applications.Infrastructure.PostgresScopeDescriptions(pg.App), TimeProvider.System);
 
         Assert.True(await service.StillGrantedAsync(organization, user, app, ["openid"], default));
         Assert.False(await service.StillGrantedAsync(organization, user, app, ["openid", "orders.read"], default));

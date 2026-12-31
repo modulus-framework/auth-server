@@ -1,16 +1,23 @@
+using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.Consent.Contracts;
 
 namespace Synvro.Modules.Consent.Application;
 
+/// <summary>A live consent: what is granted, and which of it the person approved on the screen. Both empty when there is none.</summary>
+public sealed record LiveConsent(IReadOnlyList<string> Scopes, IReadOnlyList<string> Approved)
+{
+    public static LiveConsent None { get; } = new([], []);
+}
+
 /// <summary>Persistence of consents. Each call is its own transaction in one organization, audited in that transaction.</summary>
 public interface IConsentStore
 {
-    Task GrantAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, DateTimeOffset grantedAt, DateTimeOffset? expiresAt, CancellationToken cancellationToken);
+    Task GrantAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, IReadOnlyList<string> approved, DateTimeOffset grantedAt, DateTimeOffset? expiresAt, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<OwnConsent>> ListLiveAsync(Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken);
 
-    /// <summary>The scopes of the live consent for one application; empty when there is none.</summary>
-    Task<IReadOnlyList<string>> FindLiveAsync(Guid organizationId, Guid userId, Guid applicationId, DateTimeOffset now, CancellationToken cancellationToken);
+    /// <summary>The live consent for one application.</summary>
+    Task<LiveConsent> FindLiveAsync(Guid organizationId, Guid userId, Guid applicationId, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>Ends the live consent and audits it as the person, in one transaction; false when there is none.</summary>
     Task<bool> RevokeAsync(Guid organizationId, Guid userId, Guid applicationId, DateTimeOffset now, CancellationToken cancellationToken);
@@ -29,8 +36,11 @@ public interface IConsentDecisionStore
     Task<IReadOnlyList<string>?> TakeAsync(Guid organizationId, Guid userId, byte[] tokenHash, Guid sessionId, Guid applicationId, byte[] requestHash, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
-/// <summary>The rules of the authorization flow (FR-CNS-001, FR-CNS-002). A consent lasts <see cref="Lifetime"/> (owner decision, 2026-12-03).</summary>
-public sealed class AuthorizationConsentService(IConsentStore consents, IConsentDecisionStore decisions, TimeProvider time) : IAuthorizationConsent
+/// <summary>
+/// The rules of the authorization flow (FR-CNS-001, FR-CNS-002). A consent lasts <see cref="Lifetime"/> (owner decision, 2026-12-03). A scope flagged "consent required" (FR-APP-005) is put to
+/// the person in every mode until they have approved it on the screen.
+/// </summary>
+public sealed class AuthorizationConsentService(IConsentStore consents, IConsentDecisionStore decisions, IScopeDescriptions registered, TimeProvider time) : IAuthorizationConsent
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(365);
 
@@ -48,44 +58,32 @@ public sealed class AuthorizationConsentService(IConsentStore consents, IConsent
             return scopes.Count == 0 ? new(ConsentOutcome.Denied, []) : new(ConsentOutcome.Granted, scopes);
         }
 
-        if (request.Mode == Implicit)
+        var live = await LiveAsync(request, now, cancellationToken);
+        var ask = await OfferedAsync(request, live, cancellationToken);
+        if (ask.Count > 0)
         {
-            var live = await LiveScopesAsync(request, now, cancellationToken);
-            if (request.RequestedScopes.Count > 0 && request.RequestedScopes.Any(s => !live.Contains(s)))
-            {
-                await consents.GrantAsync(request.OrganizationId, request.UserId, request.ApplicationId, Ordered(live.Concat(request.RequestedScopes)), now, now + Lifetime, cancellationToken);
-            }
-
-            return new(ConsentOutcome.Granted, request.RequestedScopes);
+            return new(ConsentOutcome.Ask, ask);
         }
 
-        var ask = await ToAskAsync(request, cancellationToken);
-        return ask.Count > 0 ? new(ConsentOutcome.Ask, ask) : new(ConsentOutcome.Granted, request.RequestedScopes);
+        if (request.Mode == Implicit && request.RequestedScopes.Any(s => !live.Scopes.Contains(s, StringComparer.Ordinal)))
+        {
+            await consents.GrantAsync(request.OrganizationId, request.UserId, request.ApplicationId, Ordered(live.Scopes.Concat(request.RequestedScopes)), live.Approved, now, now + Lifetime, cancellationToken);
+        }
+
+        return new(ConsentOutcome.Granted, request.RequestedScopes);
     }
 
     public async Task<bool> StillGrantedAsync(Guid organizationId, Guid userId, Guid applicationId, IReadOnlyList<string> scopes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scopes);
-        var live = await consents.FindLiveAsync(organizationId, userId, applicationId, time.GetUtcNow(), cancellationToken);
+        var live = (await consents.FindLiveAsync(organizationId, userId, applicationId, time.GetUtcNow(), cancellationToken)).Scopes;
         return live.Count > 0 && scopes.All(s => live.Contains(s, StringComparer.Ordinal));
     }
 
     public async Task<IReadOnlyList<string>> ToAskAsync(ConsentRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Mode == Implicit)
-        {
-            return [];
-        }
-
-        // Any mode other than "required" asks for everything every time, so an unknown mode never skips the screen.
-        if (request.Mode != Required || request.PromptConsent)
-        {
-            return request.RequestedScopes;
-        }
-
-        var live = await LiveScopesAsync(request, time.GetUtcNow(), cancellationToken);
-        return [.. request.RequestedScopes.Where(s => !live.Contains(s))];
+        return await OfferedAsync(request, await LiveAsync(request, time.GetUtcNow(), cancellationToken), cancellationToken);
     }
 
     public async Task<ConsentDecision> DecideAsync(ConsentRequest request, IReadOnlyList<string>? approved, CancellationToken cancellationToken)
@@ -96,16 +94,19 @@ public sealed class AuthorizationConsentService(IConsentStore consents, IConsent
         IReadOnlyList<string> result = [];
         if (approved is not null)
         {
-            var offered = await ToAskAsync(request, cancellationToken);
-            var live = await LiveScopesAsync(request, now, cancellationToken);
-            var grant = Ordered(live.Except(offered, StringComparer.Ordinal).Concat(offered.Intersect(approved, StringComparer.Ordinal)));
-            narrowed = live.Except(grant, StringComparer.Ordinal).Any();
+            var live = await LiveAsync(request, now, cancellationToken);
+            var offered = await OfferedAsync(request, live, cancellationToken);
+            var ticked = offered.Intersect(approved, StringComparer.Ordinal).ToList();
+            // What was not offered needs no answer: it was consented to before, or the application's mode takes it silently.
+            var grant = Ordered(live.Scopes.Concat(request.RequestedScopes).Except(offered, StringComparer.Ordinal).Concat(ticked));
+            narrowed = live.Scopes.Except(grant, StringComparer.Ordinal).Any();
             result = [.. request.RequestedScopes.Intersect(grant, StringComparer.Ordinal)];
             if (grant.Length > 0)
             {
-                await consents.GrantAsync(request.OrganizationId, request.UserId, request.ApplicationId, grant, now, now + Lifetime, cancellationToken);
+                var onScreen = Ordered(live.Approved.Except(offered, StringComparer.Ordinal).Concat(ticked));
+                await consents.GrantAsync(request.OrganizationId, request.UserId, request.ApplicationId, grant, onScreen, now, now + Lifetime, cancellationToken);
             }
-            else if (live.Count > 0)
+            else if (live.Scopes.Count > 0)
             {
                 await consents.RevokeAsync(request.OrganizationId, request.UserId, request.ApplicationId, now, cancellationToken);
             }
@@ -116,8 +117,25 @@ public sealed class AuthorizationConsentService(IConsentStore consents, IConsent
         return new(token, narrowed);
     }
 
-    private async Task<HashSet<string>> LiveScopesAsync(ConsentRequest request, DateTimeOffset now, CancellationToken cancellationToken) =>
-        (await consents.FindLiveAsync(request.OrganizationId, request.UserId, request.ApplicationId, now, cancellationToken)).ToHashSet(StringComparer.Ordinal);
+    private Task<LiveConsent> LiveAsync(ConsentRequest request, DateTimeOffset now, CancellationToken cancellationToken) =>
+        consents.FindLiveAsync(request.OrganizationId, request.UserId, request.ApplicationId, now, cancellationToken);
+
+    /// <summary>What the person has to be asked about for this request.</summary>
+    private async Task<IReadOnlyList<string>> OfferedAsync(ConsentRequest request, LiveConsent live, CancellationToken cancellationToken)
+    {
+        // Any mode other than "implicit" and "required" asks for everything every time, so an unknown mode never skips the screen.
+        if (request.Mode != Implicit && (request.Mode != Required || request.PromptConsent))
+        {
+            return request.RequestedScopes;
+        }
+
+        var flagged = (await registered.ForAsync(request.OrganizationId, request.RequestedScopes, cancellationToken))
+            .Where(s => s.Value.ConsentRequired).Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
+        bool Unapproved(string scope) => flagged.Contains(scope) && (request.PromptConsent || !live.Approved.Contains(scope, StringComparer.Ordinal));
+        return request.Mode == Implicit
+            ? [.. request.RequestedScopes.Where(Unapproved)]
+            : [.. request.RequestedScopes.Where(s => !live.Scopes.Contains(s, StringComparer.Ordinal) || Unapproved(s))];
+    }
 
     private static string[] Ordered(IEnumerable<string> scopes) => [.. scopes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
@@ -139,6 +157,6 @@ public sealed class ConsentService(IConsentStore store, TimeProvider time) : IAc
         var granted = scopes.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         return granted.Length == 0
             ? throw new ArgumentException("A consent grants at least one scope.", nameof(scopes))
-            : store.GrantAsync(organizationId, userId, applicationId, granted, time.GetUtcNow(), expiresAt, cancellationToken);
+            : store.GrantAsync(organizationId, userId, applicationId, granted, [], time.GetUtcNow(), expiresAt, cancellationToken);
     }
 }
