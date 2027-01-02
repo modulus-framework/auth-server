@@ -129,6 +129,9 @@ public sealed record ResourcePage(IReadOnlyList<ResourceDto> Items, string? Next
 public sealed record ScopeDto(Guid? Id, string Name, string? DisplayName, string? Description, bool BuiltIn, bool ConsentRequired = false, [property: System.Text.Json.Serialization.JsonIgnore] int RowVersion = 0)
 {
     public IReadOnlyList<ScopeClaimDto> Claims { get; init; } = [];
+
+    /// <summary>A person is granted the scope only while holding one of these permissions.</summary>
+    public IReadOnlyList<string> RequiredPermissions { get; init; } = [];
 }
 
 /// <summary>A claim a scope adds to tokens: <c>attribute</c> names a user attribute, <c>constant</c> carries a text, number or boolean.</summary>

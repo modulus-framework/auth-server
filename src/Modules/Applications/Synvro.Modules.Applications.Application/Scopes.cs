@@ -4,6 +4,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.Applications.Domain;
+using Synvro.Modules.Authorization.Contracts;
 
 namespace Synvro.Modules.Applications.Application;
 
@@ -63,6 +64,7 @@ internal static class ScopeMapper
     public static ScopeDto ToDto(ScopeRecord s) => new(s.Id, s.Name, s.DisplayName, s.Description, false, s.ConsentRequired, s.RowVersion)
     {
         Claims = [.. s.Claims.Select(ToDto)],
+        RequiredPermissions = s.RequiredPermissions,
     };
 
     private static ScopeClaimDto ToDto(ScopeClaim c) =>
@@ -97,6 +99,24 @@ internal static class ScopeMapper
         };
     }
 
+    /// <summary>
+    /// Gives the scope the list asked for. A key that is newly named must be a permission the organization registered; without module 013 none is (deny by default).
+    /// </summary>
+    public static async Task<Error?> RequireAsync(IScopePermissionCheck? permissions, ScopeRecord scope, IReadOnlyList<string> keys, CancellationToken cancellationToken)
+    {
+        var held = scope.RequiredPermissions;
+        var set = scope.SetRequiredPermissions(keys);
+        if (set.IsFailure)
+        {
+            return set.Error;
+        }
+
+        var added = scope.RequiredPermissions.Except(held, StringComparer.Ordinal).ToArray();
+        return added.Length == 0 || (permissions is not null && (await permissions.UnregisteredAsync(scope.OrganizationId, added, cancellationToken)).Count == 0)
+            ? null
+            : Error.Validation("scope.permission_unknown", "A required permission must be registered in this organization.");
+    }
+
     /// <summary>What the audit record keeps of mappings (AS-APP-37): claim and attribute names, never values.</summary>
     public static IReadOnlyList<string> ForAudit(IReadOnlyList<ScopeClaimDto> claims) =>
         [.. claims.Select(c => c.Kind == ScopeClaim.AttributeKind ? $"{c.Claim}={c.Kind}:{c.Attribute}" : $"{c.Claim}={c.Kind}")];
@@ -119,6 +139,9 @@ public sealed record CreateScopeCommand(string? Name, string? DisplayName, strin
     /// <summary>Claim mappings; giving any needs a recent sign-in, because they release data to applications (AS-APP-37).</summary>
     public IReadOnlyList<ScopeClaimDto>? Claims { get; init; }
 
+    /// <summary>Permissions of which a person must hold one to be granted the scope.</summary>
+    public IReadOnlyList<string>? RequiredPermissions { get; init; }
+
     bool IRequiresStepUpWhen.RequiresStepUp => Claims is { Count: > 0 };
 
     string IPermissionGuarded.Permission => "scope.create";
@@ -131,7 +154,7 @@ public sealed record CreateScopeCommand(string? Name, string? DisplayName, strin
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.NoTarget;
 }
 
-public sealed class CreateScopeHandler(IScopeStore store, IOrganizationContextAccessor context) : ICommandHandler<CreateScopeCommand, ScopeDto>
+public sealed class CreateScopeHandler(IScopeStore store, IOrganizationContextAccessor context, IScopePermissionCheck? permissions = null) : ICommandHandler<CreateScopeCommand, ScopeDto>
 {
     public async Task<Result<ScopeDto>> HandleAsync(CreateScopeCommand command, CancellationToken cancellationToken)
     {
@@ -140,6 +163,11 @@ public sealed class CreateScopeHandler(IScopeStore store, IOrganizationContextAc
         if (created.IsFailure)
         {
             return Result.Failure<ScopeDto>(created.Error);
+        }
+
+        if (command.RequiredPermissions is { } required && await ScopeMapper.RequireAsync(permissions, created.Value, required, cancellationToken) is { } unknown)
+        {
+            return Result.Failure<ScopeDto>(unknown);
         }
 
         if (!await store.AddAsync(created.Value, cancellationToken))
@@ -163,6 +191,9 @@ public sealed record UpdateScopeCommand(string Name, string? NewName, string? Di
     /// <summary>Null leaves the mappings as they are; a list replaces them, which needs a recent sign-in (AS-APP-37).</summary>
     public IReadOnlyList<ScopeClaimDto>? Claims { get; init; }
 
+    /// <summary>Null leaves the list as it is; a list replaces it.</summary>
+    public IReadOnlyList<string>? RequiredPermissions { get; init; }
+
     bool IRequiresStepUpWhen.RequiresStepUp => Claims is not null;
 
     string IPermissionGuarded.Permission => "scope.update";
@@ -175,7 +206,7 @@ public sealed record UpdateScopeCommand(string Name, string? NewName, string? Di
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => ScopeNames.IsValid(Name) ? AuditDetails.On("scope", Name) : AuditDetails.NoTarget;
 }
 
-public sealed class UpdateScopeHandler(IScopeStore store) : ICommandHandler<UpdateScopeCommand, ScopeDto>
+public sealed class UpdateScopeHandler(IScopeStore store, IScopePermissionCheck? permissions = null) : ICommandHandler<UpdateScopeCommand, ScopeDto>
 {
     public async Task<Result<ScopeDto>> HandleAsync(UpdateScopeCommand command, CancellationToken cancellationToken)
     {
@@ -209,6 +240,11 @@ public sealed class UpdateScopeHandler(IScopeStore store) : ICommandHandler<Upda
         if (changed.IsFailure)
         {
             return Result.Failure<ScopeDto>(changed.Error);
+        }
+
+        if (command.RequiredPermissions is { } required && await ScopeMapper.RequireAsync(permissions, scope, required, cancellationToken) is { } unknown)
+        {
+            return Result.Failure<ScopeDto>(unknown);
         }
 
         if (!await store.UpdateAsync(scope, expected, cancellationToken))

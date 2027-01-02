@@ -523,6 +523,8 @@ export interface components {
             consentRequired: boolean;
             /** @description Claims a grant of this scope adds to the access token, the ID token and userinfo (FR-APP-005). Always empty for a built-in scope. */
             claims?: components["schemas"]["ScopeClaim"][];
+            /** @description A person is granted the scope only while holding one of these registered permissions; empty means no restriction. Always empty for a built-in scope. Machine clients are not checked. */
+            requiredPermissions?: string[];
         };
         ScopeWrite: {
             name: string;
@@ -532,6 +534,8 @@ export interface components {
             consentRequired?: boolean;
             /** @description Replaces the claim mappings of the scope; absent leaves them as they are (none for a new scope), an empty list removes them. Giving them needs a recent sign-in. An organization has at most 30. */
             claims?: components["schemas"]["ScopeClaim"][];
+            /** @description Replaces the list; absent leaves it (none for a new scope), an empty list removes the restriction. Each key must be a registered permission (422 scope.permission_unknown; more than 20 is 422 scope.permissions_invalid). */
+            requiredPermissions?: string[];
         };
         ScopeClaim: {
             /** @description Not a claim the product or the protocol uses, and not starting with `synvro` or `oi_` (422 scope.claim_reserved). One scope of the organization only (409 scope.claim_taken). */

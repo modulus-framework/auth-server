@@ -72,6 +72,16 @@ public interface IOrganizationOwnerDirectory
 /// <summary>Payload of <c>policy.published</c> and <c>policy.rolled_back</c>. Ids only.</summary>
 public sealed record PolicyVersionPublished(Guid PolicyId, int Version);
 
+/// <summary>FR-APP-005: what modules 007 and 008 need of permissions to restrict a scope. Committed data of one organization, on its own connection.</summary>
+public interface IScopePermissionCheck
+{
+    /// <summary>Which of <paramref name="keys"/> are not permissions the organization registered.</summary>
+    Task<IReadOnlyList<string>> UnregisteredAsync(Guid organizationId, IReadOnlyCollection<string> keys, CancellationToken cancellationToken);
+
+    /// <summary>The registered permissions a person holds now.</summary>
+    Task<IReadOnlySet<string>> HeldAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+}
+
 /// <summary>The scopes that ask for authorization claims in a token (FR-AZ-001). Each names its claim.</summary>
 public static class ClaimScopes
 {

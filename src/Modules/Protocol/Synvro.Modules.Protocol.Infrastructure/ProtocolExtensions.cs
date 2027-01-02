@@ -51,6 +51,7 @@ public static class ProtocolExtensions
         services.TryAddSingleton<IProtocolClientDirectory, DenyAllClientDirectory>();
         services.TryAddSingleton<IResourceDirectory, NoResourceDirectory>();
         services.TryAddSingleton<IScopeClaimDirectory, NoScopeClaimDirectory>();
+        services.TryAddSingleton<IScopeRequirements, NoScopeRequirements>();
         services.TryAddSingleton<Synvro.Modules.UsersCredentials.Contracts.IUserProfileReader, DenyAllProfileReader>();
         services.AddSingleton<OrganizationOptionsCache>();
         services.AddSingleton(ProtocolMigrations.Source);

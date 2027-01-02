@@ -150,7 +150,7 @@ public static class ApplicationEndpoints
                 return NotFound();
             }
 
-            var result = await bus.SendAsync(new CreateScopeCommand(body?.Name, body?.DisplayName, body?.Description, http.Headers["Idempotency-Key"].FirstOrDefault()) { ConsentRequired = body?.ConsentRequired ?? false, Claims = body?.Claims }, ct);
+            var result = await bus.SendAsync(new CreateScopeCommand(body?.Name, body?.DisplayName, body?.Description, http.Headers["Idempotency-Key"].FirstOrDefault()) { ConsentRequired = body?.ConsentRequired ?? false, Claims = body?.Claims, RequiredPermissions = body?.RequiredPermissions }, ct);
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 // A replayed answer does not keep the version; it is that of a new scope, 1.
@@ -166,7 +166,7 @@ public static class ApplicationEndpoints
         s.MapPatch("/{name}", async (Guid organizationId, string name, ScopeWriteRequest? body, HttpRequest http, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId)
                 ? NotFound()
-                : ScopeWithEtag(await bus.SendAsync(new UpdateScopeCommand(name, body?.Name, body?.DisplayName, body?.Description, IfMatch(http)) { ConsentRequired = body?.ConsentRequired, Claims = body?.Claims }, ct))).Produces<ScopeDto>();
+                : ScopeWithEtag(await bus.SendAsync(new UpdateScopeCommand(name, body?.Name, body?.DisplayName, body?.Description, IfMatch(http)) { ConsentRequired = body?.ConsentRequired, Claims = body?.Claims, RequiredPermissions = body?.RequiredPermissions }, ct))).Produces<ScopeDto>();
 
         s.MapDelete("/{name}", async (Guid organizationId, string name, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
         {
@@ -290,7 +290,7 @@ public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeO
 public sealed record SystemClientSecretRequest(int? OverlapHours);
 
 /// <summary>Body of <c>createScope</c> and <c>updateScope</c> (<c>ScopeWrite</c>).</summary>
-public sealed record ScopeWriteRequest(string? Name, string? DisplayName, string? Description, bool? ConsentRequired = null, IReadOnlyList<ScopeClaimDto>? Claims = null);
+public sealed record ScopeWriteRequest(string? Name, string? DisplayName, string? Description, bool? ConsentRequired = null, IReadOnlyList<ScopeClaimDto>? Claims = null, IReadOnlyList<string>? RequiredPermissions = null);
 
 /// <summary>Body of <c>createResource</c> and <c>updateResource</c> (<c>ResourceWrite</c>).</summary>
 public sealed record ResourceWriteRequest(string? Identifier, string? Name, IReadOnlyList<string>? Scopes, bool? Sensitive, string? IntrospectionClientId);

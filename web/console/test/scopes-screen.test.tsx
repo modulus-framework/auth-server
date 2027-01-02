@@ -150,6 +150,28 @@ describe("scopes [FR=FR-CON-004] [AS=AS-APP-31]", () => {
     expect(calls[1]).toMatchObject({ method: "PATCH", body: { claims: [] } });
   });
 
+  it("sets the permissions a scope requires, and an empty field removes them [AS=AS-APP-39]", async () => {
+    const limited = { ...orders, requiredPermissions: ["orders.view"] };
+    server.use(http.get(`${base}/orders.read`, () => HttpResponse.json(limited, { headers: { ETag: '"2"' } })));
+    items = [openid, limited];
+    show();
+    expect(await screen.findByText("orders.view")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Edit orders.read" }));
+    const field = within(await screen.findByRole("form", { name: "Edit orders.read" })).getByLabelText<HTMLInputElement>("Required permissions (optional)");
+    expect(field.value).toBe("orders.view");
+    await userEvent.clear(field);
+    await userEvent.type(field, "orders.view, orders.edit");
+    await userEvent.click(screen.getByRole("button", { name: "Save scope" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PATCH", body: { requiredPermissions: ["orders.view", "orders.edit"] } });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit orders.read" }));
+    await userEvent.clear(within(await screen.findByRole("form", { name: "Edit orders.read" })).getByLabelText("Required permissions (optional)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save scope" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ body: { requiredPermissions: [] } });
+  });
+
   it("passes axe with the claim fields open", async () => {
     const view = show();
     await userEvent.click(await screen.findByRole("button", { name: "New scope" }));

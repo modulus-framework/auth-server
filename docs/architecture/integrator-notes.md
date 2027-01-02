@@ -44,6 +44,10 @@ An administrator can mark a registered scope "consent required". A person is the
 - With `prompt=none` and no approval the answer is `consent_required`: send the person through an authorization request without `prompt=none`.
 - Refresh tokens already issued keep the scope until they end; revoke the consent to end them sooner. Client credentials and the platform's own sign-in clients are not affected.
 
+## Scopes that require a permission
+
+An administrator can restrict a registered scope to people who hold one of some registered permissions. Others get tokens **without** the scope (no error), at authorization and at every refresh, so check the granted `scope`. A scope lost at a refresh comes back only with a new authorization. Client credentials are not checked. The restriction limits which tokens carry a scope; your API still decides what a request may do.
+
 ## Claims added by scopes
 
 A registered scope can map claims: a user attribute or a fixed text, number or boolean. When the scope is granted they are in the access token, the ID token and userinfo, with their JSON type.

@@ -78,9 +78,11 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-APP-31 [FR-APP-005] Given an administrator with `scope.*`, when they create, list, read, update (with `If-Match`; 422 without, 412 stale) and delete a scope, then each change is audited in the same transaction, built-in scopes are listed as `builtIn` and cannot be created, changed or deleted, and another organization's scope is not found.
 - AS-APP-32 [FR-APP-005] Given a scope name that is neither built in nor registered, when it is newly given to an application or a resource, then 422 `application.scope_unknown` or `resource.scope_unknown` and nothing changes; given a scope an application or resource holds, when it is deleted, then 409 `scope.in_use`; given names held before the upgrade, then they are registered by the migration.
 - AS-APP-34 [FR-APP-005] Given a scope with claim mappings (a user attribute, a constant), when a person is granted it, then the access token, the ID token and userinfo carry the claims with their types, read at every issue; an attribute the person lacks gives no claim, and a scope that was not granted adds nothing.
-- AS-APP-35 [FR-APP-005] Given a machine client granted a scope with mappings, then the constant claims are added and the attribute claims are not.
+- AS-APP-35 [FR-APP-005] Given a machine client granted a scope with mappings, when its token is issued, then the constant claims are added and the attribute claims are not.
 - AS-APP-36 [FR-APP-005] Given a claim name the product or the protocol uses (or one starting `synvro` or `oi_`), a claim another scope of the organization holds, an 11th claim of a scope or a 31st of the organization, or a malformed mapping, when a scope is saved, then 422 `scope.claim_reserved`, 409 `scope.claim_taken`, 422 `scope.claim_limit` or 422 `scope.claim_invalid`, and nothing is stored.
 - AS-APP-37 [FR-APP-005] Given an administrator without a recent sign-in, when they create a scope with claim mappings or change its mappings, then 403 `auth.step_up_required`; the change is audited with the claim and attribute names, never values; an edit that leaves the mappings alone needs no recent sign-in.
+- AS-APP-38 [FR-APP-005] Given a scope that names required permissions, when a person who holds none of them is authorized or refreshes, then the tokens are issued without the scope, its claims and its audience, and the person is not asked to consent to it; with one of them it is granted; machine clients are not checked.
+- AS-APP-39 [FR-APP-005] Given an administrator of the organization, when a scope is saved with a permission the organization has not registered, or with more than 20, then 422 `scope.permission_unknown` or `scope.permissions_invalid`, and nothing is stored.
 - AS-APP-33 [FR-APP-005] Given a registered scope with a display name and description, when a person is asked to consent to it, then the screen shows them; without them it shows the name.
 
 ## 5. Non-functional requirements
@@ -114,6 +116,13 @@ Choices where `proposal-scopes.md` point 5 is silent (reversible):
 - An attribute that is missing, empty or not a text, number or boolean gives no claim.
 - The audit record holds `claim=attribute:<key>` or `claim=constant`.
 - A consent already recorded is **not** asked again when a mapping is added to a scope; the Console says so.
+
+### Required permissions (2027-01-02)
+Choices where `proposal-scopes.md` point 6 is silent (reversible):
+- The keys are the organization's registered application permissions (FR-AZ-006). Catalogue permissions of the control plane cannot be named. A key already on a scope stays when the permission is later removed; nobody holds it, so the scope is not granted.
+- A scope left out at a refresh leaves the grant: getting the permission back takes a new authorization.
+- Changing the list needs no recent sign-in (only claim mappings do).
+- An access token already issued keeps the scope until it expires (10 minutes).
 
 ## 10. BRS coverage
 | FR | BRS reference |

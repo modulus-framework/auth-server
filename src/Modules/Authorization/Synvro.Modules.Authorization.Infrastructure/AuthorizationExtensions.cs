@@ -41,6 +41,10 @@ public static class AuthorizationExtensions
             sp.GetRequiredService<PostgresRoleReader>(),
             sp.GetRequiredService<IRegisteredPermissionReader>(),
             sp.GetService<IGroupDirectory>()));
+        services.AddSingleton<IScopePermissionCheck>(sp => new ScopePermissionCheck(
+            sp.GetRequiredService<ISubjectRoleDirectory>(),
+            sp.GetRequiredService<ICustomRoleStore>(),
+            sp.GetRequiredService<IRegisteredPermissionReader>()));
         services.RemoveAll<IPermissionAuthorizer>();
         services.AddScoped<IPermissionAuthorizer, RbacPermissionAuthorizer>();
         services.AddScoped<IRoleWriter, PostgresRoleWriter>();

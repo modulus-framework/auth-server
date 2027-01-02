@@ -4,6 +4,7 @@ using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Application;
 using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.Applications.Domain;
+using Synvro.Modules.Authorization.Contracts;
 
 namespace Synvro.Modules.Applications.Tests;
 
@@ -33,7 +34,7 @@ public class ScopeTests
         public Task<bool> AddAsync(ScopeRecord scope, CancellationToken ct) => Task.FromResult(Rows.TryAdd(scope.Name, scope));
 
         public Task<ScopeRecord?> FindAsync(string name, CancellationToken ct) =>
-            Task.FromResult(Rows.GetValueOrDefault(name) is { } r ? ScopeRecord.Rehydrate(r.Id, r.OrganizationId, r.Name, r.DisplayName, r.Description, r.ConsentRequired, r.RowVersion, r.Claims) : null);
+            Task.FromResult(Rows.GetValueOrDefault(name) is { } r ? ScopeRecord.Rehydrate(r.Id, r.OrganizationId, r.Name, r.DisplayName, r.Description, r.ConsentRequired, r.RowVersion, r.Claims, r.RequiredPermissions) : null);
 
         public Task<IReadOnlyList<ScopeRecord>> ListAsync(int limit, string? after, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ScopeRecord>>([.. Rows.Values.OrderBy(r => r.Name, StringComparer.Ordinal).Where(r => after is null || string.CompareOrdinal(r.Name, after) > 0).Take(limit)]);
@@ -232,6 +233,38 @@ public class ScopeTests
         Assert.Empty(changed.Value.Claims);
         var untouched = new UpdateScopeCommand("hr", null, "Human resources", null, 2);
         Assert.Null(((IAuditedCommand<ScopeDto>)untouched).Audit(changed.Value, null).Claims);
+    }
+
+    /// <summary>The organization registered <c>orders.view</c> and <c>orders.edit</c>.</summary>
+    private sealed class Permissions : IScopePermissionCheck
+    {
+        public Task<IReadOnlyList<string>> UnregisteredAsync(Guid organizationId, IReadOnlyCollection<string> keys, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<string>>([.. keys.Where(k => k is not ("orders.view" or "orders.edit"))]);
+
+        public Task<IReadOnlySet<string>> HeldAsync(Guid organizationId, Guid userId, CancellationToken ct) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-39")]
+    public async Task A_scope_names_only_registered_permissions_and_an_update_without_the_list_leaves_it()
+    {
+        var store = new Store();
+        var create = new CreateScopeHandler(store, new Accessor(), new Permissions());
+        Assert.Equal("scope.permission_unknown", (await create.HandleAsync(new CreateScopeCommand("orders", null, null) { RequiredPermissions = ["orders.delete"] }, default)).Error.Code);
+        Assert.Equal("scope.permissions_invalid", (await create.HandleAsync(new CreateScopeCommand("orders", null, null) { RequiredPermissions = [.. Enumerable.Range(0, 21).Select(i => $"a.b{i}")] }, default)).Error.Code);
+        Assert.Empty(store.Rows);
+
+        var made = await create.HandleAsync(new CreateScopeCommand("orders", null, null) { RequiredPermissions = ["orders.view", "orders.edit", "orders.view"] }, default);
+        Assert.Equal(["orders.edit", "orders.view"], made.Value.RequiredPermissions);
+
+        var update = new UpdateScopeHandler(store, new Permissions());
+        Assert.Equal(["orders.edit", "orders.view"], (await update.HandleAsync(new UpdateScopeCommand("orders", null, "Orders", null, 1), default)).Value.RequiredPermissions);
+        Assert.Equal("scope.permission_unknown", (await update.HandleAsync(new UpdateScopeCommand("orders", null, null, null, 2) { RequiredPermissions = ["orders.delete"] }, default)).Error.Code);
+        Assert.Empty((await update.HandleAsync(new UpdateScopeCommand("orders", null, null, null, 2) { RequiredPermissions = [] }, default)).Value.RequiredPermissions);
+
+        // Without module 013 no permission is registered (deny by default).
+        Assert.Equal("scope.permission_unknown", (await new CreateScopeHandler(store, new Accessor()).HandleAsync(new CreateScopeCommand("b", null, null) { RequiredPermissions = ["orders.view"] }, default)).Error.Code);
     }
 
     [Fact]

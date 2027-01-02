@@ -13,6 +13,7 @@ public sealed class ScopeRecord
 
     public const int MaxDisplayNameLength = 100;
     public const int MaxDescriptionLength = 500;
+    public const int MaxRequiredPermissions = 20;
 
     /// <summary>The scope a resource server needs for the evaluate API (module 013, FR-AZ-004): the product's own, so no organization registers it.</summary>
     private const string Evaluate = "authz.evaluate";
@@ -49,6 +50,25 @@ public sealed class ScopeRecord
 
     /// <summary>The claims this scope adds to tokens, at most <see cref="ScopeClaim.MaxPerScope"/>.</summary>
     public IReadOnlyList<ScopeClaim> Claims { get; private set; } = NoClaims;
+
+    /// <summary>
+    /// A person is granted the scope only while holding at least one of these permissions; empty means everyone the application serves (<c>proposal-scopes.md</c> point 6).
+    /// </summary>
+    public IReadOnlyList<string> RequiredPermissions { get; private set; } = [];
+
+    /// <summary>Replaces the list. Whether the keys are registered is the caller's question.</summary>
+    public Result SetRequiredPermissions(IReadOnlyList<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var distinct = keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (distinct.Length > MaxRequiredPermissions || distinct.Any(string.IsNullOrWhiteSpace))
+        {
+            return Result.Failure(Error.Validation("scope.permissions_invalid", $"A scope names at most {MaxRequiredPermissions} permissions, each by its key."));
+        }
+
+        RequiredPermissions = distinct;
+        return Result.Success();
+    }
 
     /// <summary>Replaces the mappings. One claim name appears once.</summary>
     public Result SetClaims(IReadOnlyList<ScopeClaim> claims)
@@ -88,8 +108,8 @@ public sealed class ScopeRecord
             : Result.Success(new ScopeRecord(Guid.CreateVersion7(), organizationId, name!, Blank(displayName), Blank(description), consentRequired, 1));
     }
 
-    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, bool consentRequired, int rowVersion, IReadOnlyList<ScopeClaim>? claims = null) =>
-        new(id, organizationId, name, displayName, description, consentRequired, rowVersion) { Claims = claims ?? NoClaims };
+    public static ScopeRecord Rehydrate(Guid id, Guid organizationId, string name, string? displayName, string? description, bool consentRequired, int rowVersion, IReadOnlyList<ScopeClaim>? claims = null, IReadOnlyList<string>? requiredPermissions = null) =>
+        new(id, organizationId, name, displayName, description, consentRequired, rowVersion) { Claims = claims ?? NoClaims, RequiredPermissions = requiredPermissions ?? [] };
 
     /// <summary>A null field is left as it is; an empty text is cleared.</summary>
     public Result Change(string? displayName, string? description, bool? consentRequired = null)

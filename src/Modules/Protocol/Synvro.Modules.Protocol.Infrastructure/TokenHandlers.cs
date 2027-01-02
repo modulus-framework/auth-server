@@ -227,6 +227,13 @@ public sealed class HandleTokenRequest(
                 }
             }
 
+            // AS-APP-38: what the person may still be granted; a scope whose permissions are gone leaves the grant here.
+            IReadOnlyList<string> scopes = [.. source.GetScopes()];
+            if (context.Current is { } permitting && Guid.TryParse(source.GetClaim(Claims.Subject), out var permitted))
+            {
+                scopes = await ScopePermissionGate.AllowedAsync(services, permitting.OrganizationId.Value, permitted, scopes, handlerContext.CancellationToken);
+            }
+
             var identity = new ClaimsIdentity("Synvro.Protocol", Claims.Name, Claims.Role);
             foreach (var claim in source.Claims.Where(c => c.Type is Claims.Subject or Claims.AuthenticationTime or Claims.AuthenticationMethodReference or "sid"))
             {
@@ -250,7 +257,7 @@ public sealed class HandleTokenRequest(
                     return;
                 }
 
-                foreach (var (type, value) in ScopeClaims.For(profile, source.GetScopes()))
+                foreach (var (type, value) in ScopeClaims.For(profile, scopes))
                 {
                     identity.AddClaim(new Claim(type, value, type == Claims.EmailVerified ? ClaimValueTypes.Boolean : ClaimValueTypes.String).SetDestinations(Destinations.IdentityToken));
                 }
@@ -259,13 +266,13 @@ public sealed class HandleTokenRequest(
             // FR-AZ-001: read at every issue, so a role taken away or a group left is seen at the next refresh.
             if (context.Current is { } claiming && Guid.TryParse(source.GetClaim(Claims.Subject), out var claimed))
             {
-                AuthorizationClaims.AddTo(identity, await AuthorizationClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, source.GetScopes(), handlerContext.CancellationToken));
+                AuthorizationClaims.AddTo(identity, await AuthorizationClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, scopes, handlerContext.CancellationToken));
                 // AS-APP-34: what the granted scopes map, read at every issue as well.
-                ScopeMappedClaims.AddTo(identity, await ScopeMappedClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, source.GetScopes(), handlerContext.CancellationToken), Destinations.AccessToken, Destinations.IdentityToken);
+                ScopeMappedClaims.AddTo(identity, await ScopeMappedClaims.ForAsync(services, claiming.OrganizationId.Value, claimed, scopes, handlerContext.CancellationToken), Destinations.AccessToken, Destinations.IdentityToken);
             }
 
-            // The scopes stay those of the original grant; a refresh request may only narrow them (OpenIddict checks that), never widen.
-            principal.SetScopes(source.GetScopes());
+            // The scopes are those of the original grant, less any the person may no longer have; a refresh request may only narrow them (OpenIddict checks that), never widen.
+            principal.SetScopes(scopes);
             if (adminTimeLeft is { } left)
             {
                 principal.SetAudiences(AdminBearer.Audience);

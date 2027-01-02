@@ -107,6 +107,31 @@ public class RoleCommandsIntegrationTests(PostgresFixture pg)
         Assert.Equal(0, await CountAsync("SELECT count(*) FROM authz.role_assignments WHERE organization_id = @o AND subject_id = @u", ("o", org), ("u", target)));
     }
 
+    [Fact]
+    [Trait("FR", "FR-APP-005")]
+    [Trait("AS", "AS-APP-38")]
+    [Trait("Category", "Isolation")]
+    public async Task A_restricted_scope_is_judged_from_the_registered_permissions_a_person_holds()
+    {
+        Guid org = Guid.CreateVersion7(), other = Guid.CreateVersion7(), owner = Guid.CreateVersion7(), person = Guid.CreateVersion7();
+        await SeedAsync(org, owner, "organization-owner");
+        await using var sp = Services(owner);
+        var check = sp.GetRequiredService<Synvro.Modules.Authorization.Contracts.IScopePermissionCheck>();
+
+        var registered = await InAsync(sp, org, new Synvro.Modules.Authorization.Application.ApplicationPermissions.CreateApplicationPermissionCommand("orders.view", null, null, null));
+        Assert.True(registered.IsSuccess, registered.IsFailure ? registered.Error.Code : null);
+        Assert.Equal(["orders.edit"], await check.UnregisteredAsync(org, ["orders.view", "orders.edit"], default));
+        Assert.Empty(await check.HeldAsync(org, person, default));
+
+        var role = await InAsync(sp, org, new CreateCustomRoleCommand("Orders", null, ["orders.view"], null));
+        await InAsync(sp, org, new AssignRoleCommand(person, role.Value.Id, null));
+        Assert.Equal(["orders.view"], await check.HeldAsync(org, person, default));
+
+        // Another organization's registrations and roles answer nothing.
+        Assert.Empty(await check.HeldAsync(other, person, default));
+        Assert.Equal(["orders.view"], await check.UnregisteredAsync(other, ["orders.view"], default));
+    }
+
     // AS-AZ-04 on a real database: the denied command leaves no row and no event.
     [Fact]
     [Trait("FR", "FR-AZ-002")]

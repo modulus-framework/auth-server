@@ -7771,6 +7771,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ScopeClaimDto'
+        requiredPermissions:
+          type: array
+          items:
+            type: string
     ScopePage:
       required:
         - items
@@ -7814,6 +7818,12 @@ components:
             - array
           items:
             $ref: '#/components/schemas/ScopeClaimDto'
+        requiredPermissions:
+          type:
+            - 'null'
+            - array
+          items:
+            type: string
     SecondStepMethodItem:
       required:
         - methodId

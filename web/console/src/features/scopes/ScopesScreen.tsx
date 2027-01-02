@@ -21,11 +21,14 @@ export interface ScopesScreenProps {
 }
 
 type Failure = { title: string; code: string; stale: boolean; correlationId?: string };
-type Form = { name: string; displayName: string; description: string; consentRequired: boolean; claims: ClaimRow[] };
+type Form = { name: string; displayName: string; description: string; consentRequired: boolean; claims: ClaimRow[]; permissions: string };
 /** The scope being edited, with the version (`ETag`) an update has to name. */
 type Editing = Form & { etag: string; loadedClaims: string };
 
-const EMPTY: Form = { name: "", displayName: "", description: "", consentRequired: false, claims: [] };
+const EMPTY: Form = { name: "", displayName: "", description: "", consentRequired: false, claims: [], permissions: "" };
+
+/** Permission keys typed with spaces or commas between them. */
+const keys = (text: string): string[] => text.split(/[\s,]+/).filter((key) => key !== "");
 
 async function signInAgain(): Promise<void> {
   window.location.assign(`/bff/login?returnTo=${encodeURIComponent(window.location.pathname)}&reauthenticate=true`);
@@ -117,6 +120,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
         description: data.description ?? "",
         consentRequired: data.consentRequired,
         claims,
+        permissions: (data.requiredPermissions ?? []).join(" "),
         loadedClaims: JSON.stringify(toClaims(claims)),
         etag: response.headers.get("etag") ?? "",
       });
@@ -129,11 +133,11 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
     event.preventDefault();
     // One key for all attempts of this submission, so a retry cannot create twice.
     const key = crypto.randomUUID();
-    const { claims, ...texts } = form;
+    const { claims, permissions, ...texts } = form;
     const done = await change(() =>
       client.POST("/admin/v1/organizations/{organizationId}/scopes", {
         params: { path: { organizationId }, header: { "Idempotency-Key": key } },
-        body: { ...texts, name: form.name.trim(), ...(claims.length > 0 ? { claims: toClaims(claims) } : {}) },
+        body: { ...texts, name: form.name.trim(), ...(claims.length > 0 ? { claims: toClaims(claims) } : {}), ...(keys(permissions).length > 0 ? { requiredPermissions: keys(permissions) } : {}) },
       }),
     );
     if (!done) return;
@@ -151,7 +155,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
       client.PATCH("/admin/v1/organizations/{organizationId}/scopes/{name}", {
         params: { path: { organizationId, name: current.name }, header: { "If-Match": current.etag } },
         // An empty text clears it.
-        body: { name: current.name, displayName: current.displayName, description: current.description, consentRequired: current.consentRequired, ...(changed ? { claims } : {}) },
+        body: { name: current.name, displayName: current.displayName, description: current.description, consentRequired: current.consentRequired, requiredPermissions: keys(current.permissions), ...(changed ? { claims } : {}) },
       }),
     );
     if (!done) return;
@@ -221,6 +225,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
               <th scope="col">Description</th>
               <th scope="col">Consent</th>
               <th scope="col">Claims</th>
+              <th scope="col">Only for holders of</th>
               <th scope="col">Actions</th>
             </tr>
           </thead>
@@ -234,6 +239,7 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
                 <td>{s.description ?? ""}</td>
                 <td>{s.consentRequired ? "Required" : ""}</td>
                 <td>{(s.claims ?? []).map((c) => c.claim).join(", ")}</td>
+                <td>{(s.requiredPermissions ?? []).join(", ")}</td>
                 <td>
                   {!s.builtIn && canUpdate && (
                     <button type="button" aria-label={`Edit ${s.name}`} onClick={() => void edit(s.name)}>
@@ -271,6 +277,11 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
             People must approve this scope
           </label>
           <p>They are asked once, even for applications that otherwise do not ask. It applies from their next sign-in to the application.</p>
+          <label>
+            Required permissions (optional)
+            <input value={editing.permissions} onChange={(e) => setEditing({ ...editing, permissions: e.target.value })} placeholder="orders.view orders.edit" />
+          </label>
+          <p>Only people who hold one of these are given the scope. Applications acting on their own are not affected.</p>
           <ClaimMappings rows={editing.claims} onChange={(claims) => setEditing({ ...editing, claims })} />
           <button type="submit" disabled={busy}>
             Save scope
@@ -299,6 +310,11 @@ export function ScopesScreen({ organizationId, getCsrfToken, canCreate, canUpdat
             People must approve this scope
           </label>
           <p>They are asked once, even for applications that otherwise do not ask.</p>
+          <label>
+            Required permissions (optional)
+            <input value={form.permissions} onChange={(e) => setForm({ ...form, permissions: e.target.value })} placeholder="orders.view orders.edit" />
+          </label>
+          <p>Only people who hold one of these are given the scope. Applications acting on their own are not affected.</p>
           <ClaimMappings rows={form.claims} onChange={(claims) => setForm({ ...form, claims })} />
           <button type="submit" disabled={busy}>
             Create scope

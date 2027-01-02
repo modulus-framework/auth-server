@@ -9,12 +9,13 @@ namespace Synvro.Modules.Applications.Infrastructure;
 /// <summary>Registered scopes inside the command's unit of work (<c>synvro_app</c>, RLS on <c>app.organization_id</c>).</summary>
 public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
 {
-    private const string Columns = "id, organization_id, name, display_name, description, consent_required, row_version";
+    private const string Columns = "id, organization_id, name, display_name, description, consent_required, row_version, required_permissions";
 
     public async Task<bool> AddAsync(ScopeRecord scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        await using var cmd = Command("INSERT INTO apps.scopes (id, organization_id, name, display_name, description, consent_required) VALUES (@id, @org, @name, @display, @description, @consent) ON CONFLICT DO NOTHING");
+        await using var cmd = Command("INSERT INTO apps.scopes (id, organization_id, name, display_name, description, consent_required, required_permissions) VALUES (@id, @org, @name, @display, @description, @consent, @permissions) ON CONFLICT DO NOTHING");
+        Keys(cmd, scope);
         cmd.Parameters.AddWithValue("consent", scope.ConsentRequired);
         cmd.Parameters.AddWithValue("id", scope.Id);
         cmd.Parameters.AddWithValue("org", scope.OrganizationId);
@@ -86,9 +87,10 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
     public async Task<bool> UpdateAsync(ScopeRecord scope, int expectedVersion, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        await using var cmd = Command("UPDATE apps.scopes SET display_name = @display, description = @description, consent_required = @consent, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND row_version = @expected");
+        await using var cmd = Command("UPDATE apps.scopes SET display_name = @display, description = @description, consent_required = @consent, required_permissions = @permissions, updated_at = now(), row_version = row_version + 1 WHERE id = @id AND row_version = @expected");
         cmd.Parameters.AddWithValue("id", scope.Id);
         cmd.Parameters.AddWithValue("expected", expectedVersion);
+        Keys(cmd, scope);
         cmd.Parameters.AddWithValue("consent", scope.ConsentRequired);
         Text(cmd, "display", scope.DisplayName);
         Text(cmd, "description", scope.Description);
@@ -152,9 +154,12 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
         }
 
         return [.. scopes.Select(s => claims.TryGetValue(s.Id, out var own)
-            ? ScopeRecord.Rehydrate(s.Id, s.OrganizationId, s.Name, s.DisplayName, s.Description, s.ConsentRequired, s.RowVersion, own)
+            ? ScopeRecord.Rehydrate(s.Id, s.OrganizationId, s.Name, s.DisplayName, s.Description, s.ConsentRequired, s.RowVersion, own, s.RequiredPermissions)
             : s)];
     }
+
+    private static void Keys(NpgsqlCommand cmd, ScopeRecord scope) =>
+        cmd.Parameters.Add(new NpgsqlParameter("permissions", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = scope.RequiredPermissions.ToArray() });
 
     private static void Text(NpgsqlCommand cmd, string name, string? value) =>
         cmd.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Text) { Value = (object?)value ?? DBNull.Value });
@@ -165,7 +170,7 @@ public sealed class PostgresScopeStore(IDbSession session) : IScopeStore
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
-            list.Add(ScopeRecord.Rehydrate(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5), r.GetInt32(6)));
+            list.Add(ScopeRecord.Rehydrate(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5), r.GetInt32(6), requiredPermissions: r.GetFieldValue<string[]>(7)));
         }
 
         return list;

@@ -129,8 +129,10 @@ public static class ProtocolEndpoints
             return Refuse(Errors.AccessDenied, "The user is not assigned to this application.");
         }
 
+        // AS-APP-38: before consent, so nobody is asked about a scope they would not get.
+        var granted = await ScopePermissionGate.AllowedAsync(http.RequestServices, current.OrganizationId.Value, session!.UserId, [.. request.GetScopes()], http.RequestAborted);
+
         // Consent (FR-CNS-001, FR-CNS-002). The platform's own sign-in clients are never asked about and never recorded.
-        IReadOnlyList<string> granted = [.. request.GetScopes()];
         if (client is null || (!client.MayActAsAdministrator && !client.IsAccountPortal))
         {
             if (http.RequestServices.GetService<IAuthorizationConsent>() is { } consent && client?.ApplicationId is { } applicationId)
