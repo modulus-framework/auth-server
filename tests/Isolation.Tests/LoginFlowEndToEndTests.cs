@@ -166,6 +166,8 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
     {
         public HashSet<Guid> Open { get; } = [];
 
+        public Task<bool> RequiresApprovalAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(false);
+
         public Task<bool> SelfRegistrationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Open.Contains(organizationId));
     }
 

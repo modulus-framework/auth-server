@@ -4,4 +4,7 @@ namespace Synvro.Modules.OrganizationTenancy.Contracts;
 public interface IOrganizationRegistrationPolicy
 {
     Task<bool> SelfRegistrationAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>Whether a confirmed registration waits for an administrator before it is <c>Active</c> (<c>settings.registration.requireApproval</c>, default no).</summary>
+    Task<bool> RequiresApprovalAsync(Guid organizationId, CancellationToken cancellationToken);
 }

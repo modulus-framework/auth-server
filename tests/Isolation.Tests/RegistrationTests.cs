@@ -44,6 +44,10 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     {
         public bool Enabled { get; set; } = true;
 
+        public bool Approval { get; set; }
+
+        public Task<bool> RequiresApprovalAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Approval);
+
         public Task<bool> SelfRegistrationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Enabled);
     }
 
@@ -200,6 +204,25 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
     }
 
     private static string NewEmail() => $"Visitor-{Guid.NewGuid():N}@Mail.Example";
+
+    [Fact]
+    [Trait("FR", "FR-USR-002")]
+    [Trait("AS", "AS-USR-03")]
+    public async Task With_approval_required_a_confirmed_registration_stays_pending_and_is_not_taken_over()
+    {
+        using var site = await StartAsync();
+        site.Policy.Approval = true;
+        var email = NewEmail();
+        await site.RegisterAsync(email);
+
+        var done = await site.ConfirmAsync(site.LinkToken(0), Password);
+        var mails = site.Mail.Sent.Count;
+        await site.RegisterAsync(email); // a second request for the same address changes nothing
+
+        Assert.Contains("once an administrator has approved", done.Body, StringComparison.Ordinal);
+        Assert.StartsWith("Pending", await site.UsersAsync(email), StringComparison.Ordinal);
+        Assert.Equal(mails, site.Mail.Sent.Count);
+    }
 
     [Fact]
     [Trait("FR", "FR-USR-003")]

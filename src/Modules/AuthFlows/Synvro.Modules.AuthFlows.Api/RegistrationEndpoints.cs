@@ -113,6 +113,11 @@ public static class RegistrationEndpoints
         }
 
         var result = await registration.CompleteAsync(organization.Current!.OrganizationId.Value, token, password, http.RequestAborted);
+        if (result is { IsSuccess: true, Value: true })
+        {
+            return AuthFlowsEndpoints.Page(http, "Waiting for approval", "<p>Your email address is confirmed and your password is set. You can sign in once an administrator has approved your account.</p>");
+        }
+
         if (result.IsSuccess)
         {
             return AuthFlowsEndpoints.Page(http, "Account ready", "<p>Your email address is confirmed and your password is set. Return to your application to sign in with your email address.</p>");

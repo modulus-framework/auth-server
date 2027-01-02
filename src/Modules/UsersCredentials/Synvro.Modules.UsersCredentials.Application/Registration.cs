@@ -20,8 +20,11 @@ public interface IRegistrationStore
     /// <summary>The normalised address of a token that can still be used, or null. Changes nothing.</summary>
     Task<string?> PeekAsync(Guid organizationId, byte[] tokenHash, DateTimeOffset now, CancellationToken cancellationToken);
 
-    /// <summary>In one transaction: uses the token, stores the password, verifies the address, makes the user <c>Active</c>, ends the other links and writes the audit event. False when that is no longer possible.</summary>
-    Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string passwordHash, string algorithm, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
+    /// <summary>
+    /// In one transaction: uses the token, stores the password, verifies the address, makes the user <c>Active</c> (with <paramref name="awaitApproval"/> the user stays <c>Pending</c> for an
+    /// administrator), ends the other links and writes the audit event. False when that is no longer possible.
+    /// </summary>
+    Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string passwordHash, string algorithm, bool awaitApproval, DateTimeOffset now, string correlationId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -78,30 +81,31 @@ public sealed class RegistrationService(
             cancellationToken);
     }
 
-    public async Task<Result> CompleteAsync(Guid organizationId, string? token, string? password, CancellationToken cancellationToken)
+    public async Task<Result<bool>> CompleteAsync(Guid organizationId, string? token, string? password, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(token) || token.Length > 128 || !await policy.SelfRegistrationAsync(organizationId, cancellationToken))
         {
-            return Result.Failure(InvalidToken);
+            return Result.Failure<bool>(InvalidToken);
         }
 
         var hash = Hash(token);
         var now = time.GetUtcNow();
         if (await store.PeekAsync(organizationId, hash, now, cancellationToken) is not { } address)
         {
-            return Result.Failure(InvalidToken);
+            return Result.Failure<bool>(InvalidToken);
         }
 
         // Checked before the token is used, so a weak password does not spend the link.
         var check = await newPasswords.CheckAsync(password, address, await passwords.RulesAsync(organizationId, cancellationToken), cancellationToken);
         if (check.IsFailure)
         {
-            return check;
+            return Result.Failure<bool>(check.Error);
         }
 
-        return await store.CompleteAsync(organizationId, hash, await hasher.HashAsync(password!, cancellationToken), hasher.Algorithm, now, correlation.Id, cancellationToken)
-            ? Result.Success()
-            : Result.Failure(InvalidToken);
+        var awaitApproval = await policy.RequiresApprovalAsync(organizationId, cancellationToken);
+        return await store.CompleteAsync(organizationId, hash, await hasher.HashAsync(password!, cancellationToken), hasher.Algorithm, awaitApproval, now, correlation.Id, cancellationToken)
+            ? Result.Success(awaitApproval)
+            : Result.Failure<bool>(InvalidToken);
     }
 
     private static byte[] Hash(string token) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));

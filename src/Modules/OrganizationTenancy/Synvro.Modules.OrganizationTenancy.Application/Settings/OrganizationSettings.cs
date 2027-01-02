@@ -186,6 +186,11 @@ public static class SettingsValidator
             errors.Add(new("registration.invitationLifetimeDays", "settings.invalid_value", "Invitations stay valid for 1 to 7 days."));
         }
 
+        if (s.Registration is { } approval && approval.ContainsKey("requireApproval") && !(approval["requireApproval"] is JsonValue wait && wait.TryGetValue(out bool _)))
+        {
+            errors.Add(new("registration.requireApproval", "settings.invalid_value", "Approval of registrations is switched with true or false."));
+        }
+
         if (s.Registration is { } registration && registration.ContainsKey("selfRegistration") && !(registration["selfRegistration"] is JsonValue open && open.TryGetValue(out bool _)))
         {
             errors.Add(new("registration.selfRegistration", "settings.invalid_value", "Self-registration is switched with true or false."));
@@ -241,7 +246,7 @@ public static class SettingsValidator
         RefuseOtherNames("password", s.Password, errors, "minLength", "historyCount", "expiryDays");
         RefuseOtherNames("mfa", s.Mfa, errors, "required");
         RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes", "idleTimeoutMinutes", "maxConcurrentSessions", "concurrentSessionStrategy");
-        RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "invitationLifetimeDays", "enabled");
+        RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "requireApproval", "invitationLifetimeDays", "enabled");
         RefuseOtherNames("recovery", s.Recovery, errors, "enabled");
         RefuseOtherNames("tokens", s.Tokens, errors, "accessTokenMinutes", "idTokenMinutes", "refreshTokenMinutes");
 

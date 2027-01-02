@@ -504,7 +504,7 @@ export interface components {
             session: {
                 [key: string]: unknown;
             };
-            /** @description Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. `enabled` has no effect and may only be `false`. */
+            /** @description Optional `invitationLifetimeDays` (integer 1 to 7, default 7): how long an invitation stays valid, fixed when it is issued. Optional `selfRegistration` (boolean, default false): whether visitors may register; never in effect for the Platform Organization. Optional `requireApproval` (boolean, default false): whether a confirmed registration stays `Pending` until an administrator activates it. `enabled` has no effect and may only be `false`. */
             registration: {
                 [key: string]: unknown;
             };

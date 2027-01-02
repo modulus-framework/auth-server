@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2027-01-02, registration approval (FR-USR-002, AS-USR-03; Windows).** `registration.requireApproval` (default off) keeps a confirmed registration `Pending` until an administrator activates it; no new state (spec 004 section 9). No migration. **Not done:** nobody is mailed when an account waits or is approved.
+
 **2027-01-02, user search (FR-USR-001, part; Windows).** The admin user list takes `q`, `email` and `status` (already in the contract) and the Console has a search box. **Not done:** attribute filters; AS-USR-01's load target is not measured, and under row-level security a prefix index may not be used, so measure before relying on it for large organizations.
 
 **2027-01-02, new-device sign-in notice built (FR-AUT-006, FR-SES-004; AS-AUT-08, AS-SES-06; Windows).** A sign-in from a browser or network the account has not used in 90 days writes an audit record, flags the session `unusual` and mails the person. Migrations `users/0015`, `sessions/0012`. Choices (spec 009): either is enough, IPv4 /24 and IPv6 /48, the first sign-in is silent. **Behind a proxy the network is the client address the host resolves from it**; if the proxy network is not listed as trusted (`ClientAddress`) every sign-in has one network. **Not run:** the Compose stack, CI.

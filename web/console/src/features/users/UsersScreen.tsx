@@ -31,6 +31,7 @@ interface UserRow {
   status: string;
   email: string;
   displayName: string;
+  awaitingApproval?: boolean;
 }
 
 interface UsersPage {
@@ -187,6 +188,7 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
                 <td>{u.email}</td>
                 <td>
                   <StatusBadge status={u.status} />
+                  {u.awaitingApproval === true && " awaiting approval"}
                 </td>
                 {canManage && (
                   <td>

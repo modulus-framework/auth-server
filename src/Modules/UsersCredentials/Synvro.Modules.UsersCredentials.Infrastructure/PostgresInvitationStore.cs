@@ -30,7 +30,7 @@ public sealed class PostgresInvitationStore(
     public async Task<InvitationTarget?> FindPendingUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
         await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: true, cancellationToken);
-        await using var cmd = scope.Command("SELECT u.id, e.email, e.email_normalized, u.locale FROM users.users u JOIN users.user_emails e ON e.user_id = u.id WHERE u.id = @u AND u.status = 'Pending' ORDER BY e.is_primary DESC, e.email_normalized LIMIT 1");
+        await using var cmd = scope.Command("SELECT u.id, e.email, e.email_normalized, u.locale FROM users.users u JOIN users.user_emails e ON e.user_id = u.id WHERE u.id = @u AND u.status = 'Pending' AND NOT EXISTS (SELECT 1 FROM users.user_emails v WHERE v.user_id = u.id AND v.verified_at IS NOT NULL) ORDER BY e.is_primary DESC, e.email_normalized LIMIT 1");
         cmd.Parameters.AddWithValue("u", userId);
         return await ReadAsync(cmd, cancellationToken);
     }

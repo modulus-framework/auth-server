@@ -27,6 +27,8 @@ public class UserLifecycleProtectionTests
 
     private sealed class Store : IUserStore
     {
+        public Task<bool> IsAwaitingApprovalAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult(false);
+
         public Task<bool> HasPasswordAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<bool> RequirePasswordChangeAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();

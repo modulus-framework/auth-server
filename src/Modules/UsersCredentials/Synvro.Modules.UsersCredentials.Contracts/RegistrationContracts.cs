@@ -11,5 +11,6 @@ public interface IRegistrationPort
     /// <summary><paramref name="correlationId"/> is that of the visitor's request: this runs after the answer, outside the request, and its audit record must still carry it (FR-FND-004).</summary>
     Task RequestAsync(Guid organizationId, Uri organizationBaseUri, string? email, string? displayName, string correlationId, CancellationToken cancellationToken);
 
-    Task<Synvro.BuildingBlocks.Domain.Result> CompleteAsync(Guid organizationId, string? token, string? password, CancellationToken cancellationToken);
+    /// <summary>On success the value says whether the account now waits for an administrator's approval.</summary>
+    Task<Synvro.BuildingBlocks.Domain.Result<bool>> CompleteAsync(Guid organizationId, string? token, string? password, CancellationToken cancellationToken);
 }

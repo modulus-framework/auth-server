@@ -16,6 +16,7 @@ export interface ManagedUser {
   username: string;
   status: string;
   displayName?: string;
+  awaitingApproval?: boolean;
 }
 
 export interface UserActionContext {
@@ -231,9 +232,9 @@ type Transition = "suspend" | "activate" | "deactivate" | "unlock" | "archive" |
 type Dangerous = Transition | "require-password-change" | "reset-mfa";
 
 /** docs/architecture/state-machines.md, as the server applies it. */
-const ACTIONS: { id: Dangerous; label: string; permission: string; from: (status: string) => boolean; consequence: string }[] = [
+const ACTIONS: { id: Dangerous; label: string; permission: string; from: (status: string, awaitingApproval: boolean) => boolean; consequence: string }[] = [
   { id: "suspend", label: "Suspend", permission: "user.suspend", from: (s) => s === "Active", consequence: "They cannot sign in and their sessions end." },
-  { id: "activate", label: "Activate", permission: "user.activate", from: (s) => s === "Suspended" || s === "Inactive", consequence: "They can sign in again." },
+  { id: "activate", label: "Activate", permission: "user.activate", from: (s, awaiting) => s === "Suspended" || s === "Inactive" || (s === "Pending" && awaiting), consequence: "They can sign in again." },
   { id: "deactivate", label: "Deactivate", permission: "user.deactivate", from: (s) => s === "Active", consequence: "They cannot sign in and their sessions end." },
   { id: "unlock", label: "Unlock", permission: "user.unlock", from: (s) => s === "Locked", consequence: "The lock after failed sign-ins is lifted." },
   { id: "archive", label: "Archive", permission: "user.archive", from: (s) => s !== "Archived" && s !== "Deleted", consequence: "The account is closed until it is restored." },
@@ -293,7 +294,7 @@ export function ManageUser({ user, ...context }: UserActionContext & { user: Man
     if (done !== null) setNotice(method === "send" ? "Invitation queued for delivery." : "Invitation revoked.");
   }
 
-  const offered = ACTIONS.filter((a) => a.from(status) && capabilities.includes(a.permission));
+  const offered = ACTIONS.filter((a) => a.from(status, user.awaitingApproval === true) && capabilities.includes(a.permission));
   const tabs: Tab[] = [];
   if (capabilities.includes("user.update") || offered.length > 0 || (status === "Pending" && capabilities.includes("user.invite"))) {
     tabs.push({
@@ -313,7 +314,7 @@ export function ManageUser({ user, ...context }: UserActionContext & { user: Man
             </form>
           )}
           <div className="toolbar">
-            {status === "Pending" && capabilities.includes("user.invite") && (
+            {status === "Pending" && user.awaitingApproval !== true && capabilities.includes("user.invite") && (
               <>
                 <button
                   type="button"

@@ -8476,6 +8476,9 @@ components:
         mustChangePassword:
           type: boolean
           default: false
+        awaitingApproval:
+          type: boolean
+          default: false
     UserPage:
       required:
         - items

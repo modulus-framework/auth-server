@@ -466,6 +466,8 @@ export interface components {
             } | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description A confirmed self-registration that an administrator has not activated yet; activating it approves it (FR-USR-002). */
+            awaitingApproval?: boolean;
             /** @description The password must be replaced before the next sign-in completes. Expiry is not part of it. */
             readonly mustChangePassword?: boolean;
         };

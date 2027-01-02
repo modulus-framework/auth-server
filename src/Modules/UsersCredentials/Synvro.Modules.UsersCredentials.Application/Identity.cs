@@ -54,6 +54,9 @@ public interface IUserStore
 
     Task<bool> HasPasswordAsync(Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>A confirmed self-registration that an administrator has not activated yet.</summary>
+    Task<bool> IsAwaitingApprovalAsync(Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Marks the password for replacement at the next sign-in; true also when it is marked already, false without a password.</summary>
     Task<bool> RequirePasswordChangeAsync(Guid userId, CancellationToken cancellationToken);
 }
@@ -606,7 +609,12 @@ public sealed class UserStatusHandlers(
 
     public Task<Result<UserStatusDto>> HandleAsync(SuspendUserCommand command, CancellationToken cancellationToken) => ChangeAsync(command, u => u.Suspend(), endAccess: true, cancellationToken);
 
-    public Task<Result<UserStatusDto>> HandleAsync(ReactivateUserCommand command, CancellationToken cancellationToken) => ChangeAsync(command, u => u.Reactivate(), endAccess: false, cancellationToken);
+    public async Task<Result<UserStatusDto>> HandleAsync(ReactivateUserCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var awaiting = await store.IsAwaitingApprovalAsync(command.UserId, cancellationToken);
+        return await ChangeAsync(command, u => awaiting ? u.Approve() : u.Reactivate(), endAccess: false, cancellationToken);
+    }
 
     public Task<Result<UserStatusDto>> HandleAsync(DeactivateUserCommand command, CancellationToken cancellationToken) => ChangeAsync(command, u => u.Deactivate(), endAccess: true, cancellationToken);
 

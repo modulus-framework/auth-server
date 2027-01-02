@@ -116,7 +116,7 @@ public sealed class PostgresRegistrationStore(NpgsqlDataSource dataSource) : IRe
         return await cmd.ExecuteScalarAsync(cancellationToken) as string;
     }
 
-    public async Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string passwordHash, string algorithm, DateTimeOffset now, string correlationId, CancellationToken cancellationToken)
+    public async Task<bool> CompleteAsync(Guid organizationId, byte[] tokenHash, string passwordHash, string algorithm, bool awaitApproval, DateTimeOffset now, string correlationId, CancellationToken cancellationToken)
     {
         await using var scope = await PostgresLoginStore.Scope.OpenAsync(dataSource, organizationId, readOnly: false, cancellationToken);
         Guid userId;
@@ -146,8 +146,9 @@ public sealed class PostgresRegistrationStore(NpgsqlDataSource dataSource) : IRe
             return false;
         }
 
-        await using (var activate = scope.Command("UPDATE users.users SET status = 'Active', updated_at = @now, row_version = row_version + 1 WHERE id = @u AND status = 'Pending'"))
+        await using (var activate = scope.Command("UPDATE users.users SET status = CASE WHEN @wait THEN status ELSE 'Active' END, updated_at = @now, row_version = row_version + 1 WHERE id = @u AND status = 'Pending'"))
         {
+            activate.Parameters.AddWithValue("wait", awaitApproval);
             activate.Parameters.AddWithValue("now", now);
             activate.Parameters.AddWithValue("u", userId);
             if (await activate.ExecuteNonQueryAsync(cancellationToken) != 1)

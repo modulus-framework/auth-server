@@ -25,7 +25,6 @@ FR-KEY-006 (Data Protection key ring) and FR-CON-003 (organization switcher) are
 | Requirement | Missing |
 |---|---|
 | FR-USR-001 | Attribute filters on the user list; the 1 M user load target (AS-USR-01) is not measured (search by name, email and status built 2027-01-02) |
-| FR-USR-002 | Registration approval |
 | FR-USR-005 | Attribute schema, types, visibility |
 | FR-USR-010 | Administrator view of one person's activity |
 | FR-ORG-003 | Membership cache; organization setting for nesting |

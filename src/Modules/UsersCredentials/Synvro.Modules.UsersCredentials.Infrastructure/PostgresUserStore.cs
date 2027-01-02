@@ -25,6 +25,13 @@ public sealed class PostgresUserStore(IDbSession session, PlatformScope platform
             : null;
     }
 
+    public async Task<bool> IsAwaitingApprovalAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var cmd = Command("SELECT 1 FROM users.users u WHERE u.id = @id AND " + PostgresUserReader.AwaitingApproval);
+        cmd.Parameters.AddWithValue("id", userId);
+        return await cmd.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
     public async Task<bool> UnlockAsync(Guid userId, string reason, CancellationToken cancellationToken)
     {
         int browsers;

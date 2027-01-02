@@ -9,7 +9,13 @@ namespace Synvro.Modules.OrganizationTenancy.Infrastructure.Resolution;
 /// </summary>
 public sealed class PostgresOrganizationRegistrationPolicy(NpgsqlDataSource dataSource) : IOrganizationRegistrationPolicy
 {
-    public async Task<bool> SelfRegistrationAsync(Guid organizationId, CancellationToken cancellationToken)
+    public Task<bool> SelfRegistrationAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        IsSetAsync(organizationId, "selfRegistration", cancellationToken);
+
+    public Task<bool> RequiresApprovalAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        IsSetAsync(organizationId, "requireApproval", cancellationToken);
+
+    private async Task<bool> IsSetAsync(Guid organizationId, string name, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -20,8 +26,9 @@ public sealed class PostgresOrganizationRegistrationPolicy(NpgsqlDataSource data
         }
 
         await using var query = new NpgsqlCommand(
-            "SELECT 1 FROM organizations.organizations WHERE id = @id AND slug <> @platform AND status = 'Active' AND settings_jsonb #> '{registration,selfRegistration}' = 'true'::jsonb", connection, transaction);
+            "SELECT 1 FROM organizations.organizations WHERE id = @id AND slug <> @platform AND status = 'Active' AND settings_jsonb -> 'registration' -> @name = 'true'::jsonb", connection, transaction);
         query.Parameters.AddWithValue("id", organizationId);
+        query.Parameters.AddWithValue("name", name);
         query.Parameters.AddWithValue("platform", Application.Create.OrganizationCreator.PlatformSlug);
         return await query.ExecuteScalarAsync(cancellationToken) is not null;
     }

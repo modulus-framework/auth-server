@@ -149,6 +149,12 @@ public sealed record User(Guid Id, Guid OrganizationId, string Username, string?
             ? Result.Success(this with { Status = UserStatus.Active })
             : Result.Failure<User>(Error.Conflict("user.invalid_transition", $"A user who is {Status} cannot be reactivated here."));
 
+    /// <summary>Pending → Active, for a confirmed registration that waits for an administrator (FR-USR-002).</summary>
+    public Result<User> Approve() =>
+        Status == UserStatus.Pending
+            ? Result.Success(this with { Status = UserStatus.Active })
+            : Result.Failure<User>(Error.Conflict("user.invalid_transition", $"A user who is {Status} has no registration to approve."));
+
     /// <summary>Active → Inactive.</summary>
     public Result<User> Deactivate() =>
         Status == UserStatus.Active

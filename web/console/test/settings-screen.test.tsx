@@ -80,7 +80,7 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(selfRegistration().checked).toBe(false);
     expect(days().value).toBe("5");
     expect(passwordLength().value).toBe("14");
-    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     expect(lifetime().value).toBe("600");
     expect(screen.getAllByRole("spinbutton")).toHaveLength(10);
     expect(idle().value).toBe(""); // not chosen: the platform's 60 minutes apply

@@ -1299,6 +1299,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        awaitingApproval:
+          type: boolean
+          description: A confirmed self-registration that an administrator has not activated yet; activating it approves it (FR-USR-002).
         mustChangePassword:
           type: boolean
           readOnly: true

@@ -35,6 +35,7 @@ interface Values {
   maxSessions: string;
   sessionStrategy: "evict-oldest" | "block";
   selfRegistration: boolean;
+  requireApproval: boolean;
   invitationDays: string;
   /** Empty: the platform's token lifetime applies. */
   accessMinutes: string;
@@ -81,6 +82,7 @@ function valuesOf(document: SettingsDocument): Values {
     maxSessions: String(document.session["maxConcurrentSessions"] ?? ""),
     sessionStrategy: document.session["concurrentSessionStrategy"] === "block" ? "block" : "evict-oldest",
     selfRegistration: document.registration["selfRegistration"] === true,
+    requireApproval: document.registration["requireApproval"] === true,
     invitationDays: String(document.registration["invitationLifetimeDays"] ?? DEFAULT_INVITATION_DAYS),
     accessMinutes: String(document.tokens?.["accessTokenMinutes"] ?? ""),
     idTokenMinutes: String(document.tokens?.["idTokenMinutes"] ?? ""),
@@ -149,6 +151,7 @@ function withChanges(document: SettingsDocument, changes: Partial<Values>, value
     registration: {
       ...document.registration,
       ...(changes.selfRegistration !== undefined ? { selfRegistration: changes.selfRegistration } : {}),
+      ...(changes.requireApproval !== undefined ? { requireApproval: changes.requireApproval } : {}),
       ...(changes.invitationDays !== undefined ? { invitationLifetimeDays: Number(changes.invitationDays) } : {}),
     },
   };
@@ -432,6 +435,16 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
               checked={values.selfRegistration}
               disabled={!canUpdate}
               onChange={(selfRegistration) => edit({ selfRegistration })}
+            />
+          )}
+          {!isPlatform && (
+            <Toggle
+              id="require-approval"
+              label="Approve new registrations before they can sign in"
+              help="After confirming the address, the person waits until an administrator activates the account in Users."
+              checked={values.requireApproval}
+              disabled={!canUpdate}
+              onChange={(requireApproval) => edit({ requireApproval })}
             />
           )}
           <NumberField
