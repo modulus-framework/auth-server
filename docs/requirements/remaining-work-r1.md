@@ -51,4 +51,3 @@ FR-KEY-006 (Data Protection key ring) and FR-CON-003 (organization switcher) are
 - The closing tasks of each module (contract complete, isolation tests for every endpoint, redaction corpus, quickstart, traceability status) were left as they were.
 - Ticks that were already there (000 to 003, 014, 018, 021) were not re-checked.
 - Scenario ids with no tagged test although the feature seems built: AS-AUT-09, 10, 12, 13; AS-OID-09, 15; AS-CON-02, 03, 04, 07; AS-SES-01, 11. They need tags or tests.
-- `check-spec-completeness` reports duplicate AS-SES-29 to 31 in spec 011.

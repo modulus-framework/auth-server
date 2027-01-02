@@ -7,7 +7,7 @@ using Synvro.Modules.Sessions.Contracts;
 
 namespace Synvro.Modules.UsersCredentials.Application;
 
-/// <summary>FR-SES-015, AS-SES-29: the owners are told when the platform is asked to stop enforcing their device lock, and when it has. No link, id, name or reason.</summary>
+/// <summary>FR-SES-015, AS-SES-33: the owners are told when the platform is asked to stop enforcing their device lock, and when it has. No link, id, name or reason.</summary>
 public sealed class DevicePolicyResetNoticeConsumer(IOrganizationOwnerDirectory owners, IUserContactStore contacts, INotificationSender notifications) : IIntegrationEventConsumer
 {
     // The system template ends the text with "at {time}.".

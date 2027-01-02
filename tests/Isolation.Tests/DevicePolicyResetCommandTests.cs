@@ -14,7 +14,7 @@ using Synvro.Modules.Sessions.Infrastructure;
 namespace Synvro.Isolation.Tests;
 
 /// <summary>
-/// AS-SES-29 to AS-SES-31 through the real command pipeline on a real database, where row-level security decides who may change what. Faked: who the caller is and what modules 002
+/// AS-SES-33 to AS-SES-35 through the real command pipeline on a real database, where row-level security decides who may change what. Faked: who the caller is and what modules 002
 /// and 013 answer.
 /// </summary>
 [Collection("postgres")]
@@ -112,7 +112,7 @@ public class DevicePolicyResetCommandTests(PostgresFixture pg)
     private static string Records(string action) => $"SELECT count(*) FROM audit.audit_events WHERE scope_key = @o::text AND action = '{action}' AND outcome = 'success'";
 
     [Fact]
-    [Trait("AS", "AS-SES-29")]
+    [Trait("AS", "AS-SES-33")]
     public async Task Two_other_administrators_one_an_owner_return_a_locked_out_tenant_to_monitor()
     {
         var world = new World();
@@ -143,7 +143,7 @@ public class DevicePolicyResetCommandTests(PostgresFixture pg)
     }
 
     [Fact]
-    [Trait("AS", "AS-SES-30")]
+    [Trait("AS", "AS-SES-34")]
     public async Task The_requester_the_same_approver_twice_two_non_owners_and_a_lapsed_request_change_nothing()
     {
         var world = new World();
@@ -174,7 +174,7 @@ public class DevicePolicyResetCommandTests(PostgresFixture pg)
     }
 
     [Fact]
-    [Trait("AS", "AS-SES-31")]
+    [Trait("AS", "AS-SES-35")]
     public async Task Only_an_enforcing_tenant_can_be_asked_for_and_only_once_at_a_time()
     {
         var world = new World();

@@ -52,7 +52,7 @@ public sealed record RequestDevicePolicyResetCommand(Guid TargetOrganizationId, 
     AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("organization", TargetOrganizationId);
 }
 
-/// <summary>AS-SES-29: one of the two approvals.</summary>
+/// <summary>AS-SES-33: one of the two approvals.</summary>
 public sealed record ApproveDevicePolicyResetCommand(Guid TargetOrganizationId, Guid ResetId)
     : ICommand<DevicePolicyResetDto>, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<DevicePolicyResetDto>, IAuditedInTwoTrails
 {

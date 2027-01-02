@@ -7,9 +7,9 @@ using Synvro.Modules.UsersCredentials.Application;
 
 namespace Synvro.UsersCredentials.Tests;
 
-/// <summary>FR-SES-015, AS-SES-29: the owners hear of a request to reset their device lock, and of the reset.</summary>
+/// <summary>FR-SES-015, AS-SES-33: the owners hear of a request to reset their device lock, and of the reset.</summary>
 [Trait("FR", "FR-SES-015")]
-[Trait("AS", "AS-SES-29")]
+[Trait("AS", "AS-SES-33")]
 public class DevicePolicyResetNoticeTests
 {
     private sealed class Owners(params Guid[] ids) : IOrganizationOwnerDirectory
