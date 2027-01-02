@@ -39,7 +39,7 @@ Last updated **2027-01-02**.
 | [x] | **Done 2026-12-28 (Windows, Docker Desktop, `py`): passes.** Role, permission and group claims (2026-12-28) on the Compose stack: an application allowed the scopes gets them from the real database in its tokens and userinfo; also `login_hint`, `acr_values` and `acr`, and deleting an application | `python3 scripts/compose-application-claims-check.py` |
 | [ ] | Rollback after an application was deleted (2026-12-28): the previous release cannot read status `Deleted` | a rollback rehearsal with a deleted application |
 | [x] | **Done 2027-01-02 (Linux, rootless Podman, `449dc61`):** console `--browser`, device, account-device, proxy failover and proxy checks (HAProxy, Nginx), console behind each and on three instances, multi-instance, runbook, alert and production all pass. **Not with** the key set address (`eede100`) | the `compose` job of CI, in its order |
-| [ ] | A JWKS URI (AS-APP-04) against a real client server over TLS on the stack, with the outbound guard on | a Compose check |
+| [x] | **Done 2027-01-03 (Linux, rootless Podman): passes.** A JWKS URI (AS-APP-04, AS-APP-43) over TLS on the stack, with the outbound guard on | `python3 scripts/compose-jwks-check.py` |
 
 ## 2. Needs GitHub
 

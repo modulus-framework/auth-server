@@ -90,6 +90,8 @@ jobs:
         run: python3 scripts/compose-federation-check.py
       - name: Sign-out of a tenant reaches a relying party over TLS
         run: python3 scripts/compose-logout-check.py
+      - name: A client key set read over TLS
+        run: python3 scripts/compose-jwks-check.py
       - name: Account Portal backend
         run: python3 scripts/compose-account-check.py
       - name: Client secret replacement
