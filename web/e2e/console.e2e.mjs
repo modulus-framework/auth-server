@@ -276,7 +276,7 @@ try {
   await page.getByText("Administering organization:").waitFor();
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.locator("[role=status] strong").first().innerText(), "Acme");
-  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Units", "Groups", "Roles & permissions", "Applications", "Resources", "Identity providers", "Settings", "Email", "Security events & audit"], "no screen of the platform");
+  assert.deepEqual(await page.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), ["Users", "Units", "Groups", "Roles & permissions", "Applications", "Resources", "Scopes", "Identity providers", "Settings", "Email", "Security events & audit"], "no screen of the platform");
   await page.goto(tenantOrigin + "/console/#organizations");
   await page.getByRole("cell", { name: "tenant-owner@mail.example" }).first().waitFor();
   assert.equal(await page.getByRole("heading", { name: "Organizations" }).count(), 0, "the platform's screen cannot be opened by address");

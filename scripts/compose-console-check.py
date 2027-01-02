@@ -365,7 +365,7 @@ def tenant_scenario(base, platform_browser, platform_token, platform_organizatio
         status, _, body = call(sessions)
         check(status == 200, f"listing sessions answered {status}: {body}")
         listed = json.loads(body)["items"]
-        check(len(listed) >= 2 and all(set(i) == {"id", "createdAt", "lastSeenAt", "idleExpiresAt", "absoluteExpiresAt", "status", "current"} for i in listed), f"unexpected sessions: {body}")
+        check(len(listed) >= 2 and all(set(i) == {"id", "createdAt", "lastSeenAt", "idleExpiresAt", "absoluteExpiresAt", "status", "current", "unusual"} for i in listed), f"unexpected sessions: {body}")
         status, _, body = call(f"{sessions}/{listed[0]['id']}", method="DELETE")  # the newest: the second browser's
         check(status == 204, f"ending a session answered {status}: {body}")
         check(elsewhere.request("/auth/account/security")[0] == 401, "the ended session must be over")
