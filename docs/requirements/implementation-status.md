@@ -4,9 +4,11 @@
 
 ## Start here
 
-**2027-01-02, client key set address (FR-APP-002, AS-APP-04, AS-APP-43; Linux).** An application can publish its `private_key_jwt` keys at an https address (`PUT .../jwks-uri`, migration `apps/0021`, Console field), read through the outbound guard. Run: build, Applications tests (213), Architecture (41), `LoginFlow`, `ApplicationsIntegration` and route sweep tests (234), Console tests (195), both OpenAPI diffs against `main`. **Not run:** the whole Isolation suite, `check-all`, a real client server over TLS.
+**2027-01-02, later (Linux, rootless Podman): every step of the CI `compose` job that had not run now passes locally.** The failing step was a stale script: it gave a resource a scope that was never registered (`449dc61`). Passing since: Console in Chromium, device lock, approval from another device, both proxy checks and the Console behind each proxy, three instances, runbooks, alert delivery and the production installation. These ran on `449dc61`, before the key set address was merged. **Not pushed, so CI itself has not run.**
 
-**2027-01-02, stop point: pushed, CI not green.** `main` was pushed and CI run on it. Two stale checks were fixed (the session field `unusual`; the Console menu entry "Scopes"). All jobs but `compose` pass; `compose` now fails at "Identity Console in Chromium" while creating a resource (422, not investigated). The owner stopped the work there: details and what has not run are in `remaining-work-r1.md` section 0.
+**2027-01-02, client key set address (FR-APP-002, AS-APP-04, AS-APP-43; Linux).** An application can publish its `private_key_jwt` keys at an https address (`PUT .../jwks-uri`, migration `apps/0021`, Console field), read through the outbound guard. On the merged tree: Release build 0 warnings; 18 .NET test projects, 3,160 tests (Isolation 1,283 in one run; one missing audit-target case found by that run and fixed); web tests (29, 195, 48); Console and Account builds; both OpenAPI diffs. **Not run:** `check-all` (no `pwsh` here), the Compose checks with this change, a real client server over TLS.
+
+**2027-01-02, stop point (superseded by the entries above):** `main` was pushed and CI failed at "Identity Console in Chromium". GitHub has not run since.
 
 **2027-01-02, CI readiness run (Windows, SDK 10.0.400; CI uses 10.0.403).** Release build 0 warnings; all 18 .NET test projects (3,152 tests, Isolation 1,282 in five slices because the machine ran out of memory); web tests (29, 194, 48), type checks and builds; licence gate, `check-all`, both OpenAPI diffs against `origin/main`, `promtool`, ops script tests, Spectral (0 errors), gitleaks. **Not run:** the Compose job (the image build took Docker down for lack of memory), the SBOM step, CI itself.
 

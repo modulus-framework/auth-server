@@ -4,7 +4,7 @@ What has been built but **not verified**. Check these first at the start of a se
 
 Older "Not run" notes in `implementation-status.md` and `tasks.md` are history. Those covered by the runs of 2026-12-20 on `75fbd6d` (all .NET and web tests, type checks, backup scripts, `promtool`, gitleaks, Spectral, and every Compose step of CI except the production one) are closed; what is still open is listed below.
 
-Last updated **2026-12-31**.
+Last updated **2027-01-02**.
 
 ## 1. Can be run on the development machine
 
@@ -38,6 +38,8 @@ Last updated **2026-12-31**.
 | [~] | **2026-12-27:** upgrade and rollback from `c3804ef` passed (A1 to A3). **Not run:** rolling, restore, incompatible migration, narrowed grant and the four failover runs (stopped by the owner) | `PREVIOUS=c3804ef` with the rehearsal scripts |
 | [x] | **Done 2026-12-28 (Windows, Docker Desktop, `py`): passes.** Role, permission and group claims (2026-12-28) on the Compose stack: an application allowed the scopes gets them from the real database in its tokens and userinfo; also `login_hint`, `acr_values` and `acr`, and deleting an application | `python3 scripts/compose-application-claims-check.py` |
 | [ ] | Rollback after an application was deleted (2026-12-28): the previous release cannot read status `Deleted` | a rollback rehearsal with a deleted application |
+| [x] | **Done 2027-01-02 (Linux, rootless Podman, `449dc61`):** console `--browser`, device, account-device, proxy failover and proxy checks (HAProxy, Nginx), console behind each and on three instances, multi-instance, runbook, alert and production all pass. **Not with** the key set address (`eede100`) | the `compose` job of CI, in its order |
+| [ ] | A JWKS URI (AS-APP-04) against a real client server over TLS on the stack, with the outbound guard on | a Compose check |
 
 ## 2. Needs GitHub
 

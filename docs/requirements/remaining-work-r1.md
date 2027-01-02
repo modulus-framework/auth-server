@@ -2,14 +2,10 @@
 
 Made 2026-12-28 by comparing each Release 1 requirement with test tags and source searches. **No test or Compose check was run for this list.** "Not built" means no code was found for it. It is a list of work, not an order the owner has accepted.
 
-## 0. Start here: CI is not green (stopped by the owner, 2027-01-02)
-GitHub run `53286368556` (commit `763bdf4`, attempt 2). `build-test`, `web`, `alert-rules`, `secret-scan` and `openapi-lint` pass. In `compose`, every step before **Identity Console in Chromium** passes; that one fails and the later steps are skipped.
+## 0. Start here: push and read CI (2027-01-02)
+GitHub's last run (`763bdf4`) failed at "Identity Console in Chromium": the script used an unregistered scope. Fixed in `449dc61`; every later step of the `compose` job then passed on a Linux machine with Podman. **Nothing has been pushed since**, so CI, which uses Docker Engine, has not confirmed it.
 
-1. **Failing:** `web/e2e/console.e2e.mjs`, step "the tenant owner creates, renames and deletes a resource": the cell `Orders API` never appears. The browser logged a **422** on `/console/#resources`, so the create was probably refused. Cause not investigated: find out whether the script or the product is wrong. Read the log with `gh run view 53286368556 --log-failed`.
-2. **Not run since these changes:** the rest of that script, then Device lock in Chromium, Approval from another device, the proxy checks, the production installation, three web instances, runbooks and alert delivery. Expect further failures, one at a time.
-3. The browser check reaches the failing step only with Playwright on the Compose stack (`python3 scripts/compose-console-check.py --browser`). The Windows machine used on 2027-01-02 did not have the memory to build the stack.
-
-Also open from the same day: administrators are not mailed when a registration waits for approval (FR-USR-002).
+Also open: administrators are not mailed when a registration waits for approval (FR-USR-002).
 
 ## 1. Integration gaps (what an application notices)
 | Requirement | Missing |
