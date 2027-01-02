@@ -390,6 +390,9 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 
 - **Changed:** `deletePolicy` carries `x-step-up` (300 s), as publishing does: removing a published policy removes an active control. Nothing was built that called it.
 
+## 2027-01-02: module 008, client keys (additive; FR-APP-002, AS-APP-40 to 42)
+- **Added:** `POST .../applications/{appId}/keys` (`registerClientKey`, step-up). Keys are listed by `listCredentials` with `kind` `private_key_jwt` and ended by the credential revoke route; `:rotate` does not apply to them. Discovery now lists `private_key_jwt` and its signing algorithms.
+
 ## 2027-01-02: modules 001 and 008, token lifetimes (additive; FR-OID-005, FR-APP-004, AS-OID-07)
 - **Decided by:** the owner on 2027-01-02: lifetimes can only be shortened.
 - **Added:** optional `tokens` on `OrganizationSettings`; `PUT .../applications/{appId}/token-policy` (`putTokenPolicy`, body and response `TokenLifetimes`); `tokenLifetimes` on `Application`. **Behaviour:** nothing changes until a value is set.
