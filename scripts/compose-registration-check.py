@@ -4,7 +4,7 @@ SMTP delivery to Mailpit with the real system template, and the login with the c
 wrong passwords lock the new account and the lockout email arrives the same way (FR-USR-004). The web host is given a one-entry breached-password list, which first-run setup is refused by
 (FR-USR-003).
 
-ONE DIRECT DATABASE WRITE: the check switches `settings.registration.selfRegistration` on with SQL. This stack runs without the Console, so a tenant has no admin sign-in client here. A tenant
+DIRECT DATABASE WRITES: the check switches `settings.registration.selfRegistration` on with SQL, and later `requireApproval` and one role assignment. This stack runs without the Console, so a tenant has no admin sign-in client here. A tenant
 owner switching it on through the API is checked by scripts/compose-console-check.py. Everything else goes through the real endpoints.
 
 Needs the same .env values as the other Compose checks. COMPOSE="podman compose" for Podman, KEEP=1 to leave the stack running. Standard library only.
@@ -159,6 +159,33 @@ def scenario(base, port):
     check(sql(f"select count(*) from core.outbox_messages where organization_id = '{tenant}' and type = 'user.locked'") == "1", "one lock, one event")
     check(sql(f"select lock_type from users.lockout_notices where organization_id = '{tenant}'") == "account_password", "the sent notice must be remembered")
 
+    # Approval (FR-USR-002, AS-USR-03, AS-USR-55): a confirmed registration waits, and the person and the security administrator are mailed. TWO MORE DIRECT WRITES, as the one above: the setting,
+    # and the role for the first registrant, since this tenant's owner never accepted the invitation.
+    sql(f"update organizations.organizations set settings_jsonb = jsonb_set(settings_jsonb, '{{registration,requireApproval}}', 'true'::jsonb, true) where id = '{tenant}'")
+    admin = sql(f"select u.id from users.users u join users.user_emails e on e.user_id = u.id where u.organization_id = '{tenant}' and e.email_normalized = '{email.lower()}'")
+    sql(f"insert into authz.role_assignments (id, organization_id, subject_type, subject_id, role_ref, assigned_by) values (gen_random_uuid(), '{tenant}', 'user', '{admin}', 'security-admin', '{admin}')")
+    time.sleep(61)  # the sign-in pages allow 10 posts a minute from one address, and the steps above used them
+    waiting = f"Waiting-{secrets.token_hex(4)}@mail.example"
+    applicant = Browser(base)
+    _, _, page = applicant.request("/auth/register")
+    status, _, answer = applicant.request("/auth/register", {"csrf": field(page, "csrf"), "email": waiting, "display_name": "Wanda"})
+    check(status == 200, f"registration answered {status}: {answer[-400:]}")
+    mail = wait("the second verification mail", lambda: mails_to(waiting), 90)[0]
+    token = re.search(r"/auth/verify-email\?token=([A-Za-z0-9_-]+)", (mail.get("Text") or "") + (mail.get("HTML") or "")).group(1)
+    _, _, page = applicant.request("/auth/verify-email?token=" + token)
+    status, _, answer = applicant.request("/auth/verify-email", {"csrf": field(page, "csrf"), "token": token, "password": PASSWORD, "confirm": PASSWORD})
+    check(status == 200, f"confirmation answered {status}: {answer[-400:]}")
+    state = sql(f"select u.status || ' ' || (e.verified_at is not null) from users.users u join users.user_emails e on e.user_id = u.id where u.organization_id = '{tenant}' and e.email_normalized = '{waiting.lower()}'")
+    check(state == "Pending true", f"a registration that needs approval must stay Pending: {state}")
+    says = lambda address, words: [m for m in mails_to(address) if words in (m.get("Text") or "")]
+    wait("the mail to the person waiting", lambda: says(waiting, "has to approve your account"), 90)
+    asked = wait("the mail to the security administrator", lambda: says(email, "registration is waiting for approval"), 90)
+    text = asked[0].get("Text") or ""
+    check(waiting.lower() not in text.lower() and "Wanda" not in text and "://" not in text, f"the administrator's mail names the registrant or has a link: {text}")
+    _, _, page = applicant.request(login)
+    status, _, _ = applicant.request("/auth/login", {"username": waiting, "password": PASSWORD, "return_url": field(page, "return_url"), "csrf": field(page, "csrf")})
+    check(status not in (302, 303) and "__Host-synvro_session" not in applicant.cookies, f"a waiting account signed in: {status}")
+
     # 5. The Platform Organization never offers registration, whatever its settings say; no token or password is in a log or event.
     compose_owner.HOST = "platform.auth.localhost"
     sql(switch_on + "slug = 'platform'")
@@ -190,7 +217,7 @@ def main():
     try:
         subprocess.run([*compose, "up", "-d", "--build"], cwd=DIRECTORY, check=True)
         scenario(f"http://127.0.0.1:{port}", port)
-        print("OK: first-run setup refused a password on the mounted breached list; a visitor registered at a tenant, confirmed by real mail, chose a password and signed in, and was told by mail when wrong passwords locked the account; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
+        print("OK: first-run setup refused a password on the mounted breached list; a visitor registered at a tenant, confirmed by real mail, chose a password and signed in, and was told by mail when wrong passwords locked the account; with approval on, a second registration stayed Pending and the person and the security administrator were mailed; off by default and never on the Platform Organization (one setting written directly here; compose-console-check.py does it through the API)")
         return 0
     except Failed as failure:
         print("FAIL:", failure)
