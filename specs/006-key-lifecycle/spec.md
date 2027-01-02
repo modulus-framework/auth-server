@@ -32,7 +32,7 @@ Format: `FR-id` — requirement `⇢ BRS reference`.
 - **FR-KEY-003** Automated rotation by policy (age or schedule), with overlap, manual rotation on demand, scheduled activation/expiry dates. Rotation is an idempotent, resumable job. ⇢ §10.5, PLT-010
 - **FR-KEY-004** Emergency revocation: immediate state change to `Revoked`, JWKS update, `kid` deny-list in Valkey, invalidation of dependent sessions/tokens (option), security event and notification, runbook link. Requires step-up and a reason; **platform-level keys additionally need a second distinct approver** (since 2026-12-06, owner decision: both the requester and the approver are platform owners, two different people; the approver confirms with step-up within 15 minutes of the request; the request, the approver, the key, the reason and the time are recorded, and one open request exists per key). Organization-level key revocation needs only step-up and a reason from one administrator, so an emergency is never blocked. ⇢ §10.5, AB-13
 - **FR-KEY-005** Key usage audit (sign counts, last used, failures) and key report. ⇢ §5.14, §12
-- **FR-KEY-006** Data-protection keys (ASP.NET Data Protection key ring) persisted to PostgreSQL, encrypted by OpenBao Transit. ⇢ §5.14
+- **FR-KEY-006** *(Not needed for Release 1: owner, 2027-01-02. The BFF seals its cookies with its own configured key, so there is no ASP.NET Data Protection key ring to keep.)* Data-protection keys (ASP.NET Data Protection key ring) persisted to PostgreSQL, encrypted by OpenBao Transit. ⇢ §5.14
 - **FR-KEY-007** Backup/recovery documented and tested (OpenBao raft snapshot + unseal share ceremony, PostgreSQL backup). ⇢ AC-023
 
 ## 4. Acceptance scenarios (Given / When / Then)

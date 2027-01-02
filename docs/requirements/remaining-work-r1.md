@@ -6,20 +6,21 @@ Made 2026-12-28 by comparing each Release 1 requirement with test tags and sourc
 | Requirement | Missing |
 |---|---|
 | FR-SES-001 | A session stores no `acr`; it is derived from `amr` when a token is issued (`login_hint`, `acr_values` and `acr` were built 2026-12-28) |
-| FR-OID-005, FR-APP-004 | No per-application or per-organization token lifetimes; no per-application sign-in methods, consent mode or session limits |
+| FR-OID-005, FR-APP-004 | Token lifetimes were built 2027-01-02; no per-application sign-in methods or session limits (consent mode per application exists) |
 | FR-APP-005 | Scopes are registered and described (built 2026-12-28) and can require consent and map claims (built 2026-12-31) and require permissions (built 2027-01-02); one text per scope, not localised |
 | FR-APP-001, FR-APP-002 | No `private_key_jwt` (deleting was built 2026-12-28, API and Console) |
 
 ## 2. Requirements not built
+FR-KEY-006 (Data Protection key ring) and FR-CON-003 (organization switcher) are **not needed for Release 1** (owner, 2027-01-02); the reasons are in their specs.
+
 | Module | Requirements |
 |---|---|
 | 002 platform | FR-PLT-004 settings, ceilings and maintenance mode (feature flags only); FR-PLT-005 health view; FR-PLT-006 statistics; FR-PLT-007 break-glass |
 | 004 users | FR-USR-006 email or phone change; FR-USR-007 import and export; FR-USR-008 bulk operations |
-| 006 keys | FR-KEY-005 usage report; FR-KEY-006 Data Protection key ring (the BFF seals with its own configured key: **owner to say whether this requirement still applies**) |
+| 006 keys | FR-KEY-005 usage report |
 | 008 applications | FR-APP-006 usage and history; FR-APP-007 reconciliation job |
 | 009, 011 | FR-AUT-006 and FR-SES-004 new-device or unusual sign-in notice |
 | 010 MFA | FR-MFA-005 trusted browser. FR-MFA-006 email code is R1.1 |
-| 017 Console | FR-CON-003 organization switcher (each organization has its own host: **owner to say whether this is still wanted**) |
 
 ## 3. Built in part
 | Requirement | Missing |
