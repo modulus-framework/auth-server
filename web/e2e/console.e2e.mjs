@@ -418,6 +418,16 @@ try {
   await page.getByRole("button", { name: "Activate Orders", exact: true }).waitFor();
   await page.getByRole("cell", { name: "Disabled" }).waitFor();
 
+  // FR-APP-005, AS-APP-31: a scope is registered before a resource may own it.
+  step = "the tenant owner registers a scope";
+  await page.getByRole("link", { name: "Scopes" }).click();
+  await page.getByRole("heading", { name: "Scopes", exact: true }).waitFor();
+  await page.getByRole("button", { name: "New scope", exact: true }).click();
+  await page.getByLabel("Name (cannot be changed later)").fill("orders.read");
+  await page.getByRole("button", { name: "Create scope" }).click();
+  await page.getByRole("cell", { name: "orders.read", exact: true }).waitFor();
+  await snapshot("12-scopes");
+
   // FR-CON-004, AS-APP-22: the resources screen creates, updates (If-Match through the BFF) and deletes a resource.
   step = "the tenant owner creates, renames and deletes a resource";
   await page.getByRole("link", { name: "Resources" }).click();
