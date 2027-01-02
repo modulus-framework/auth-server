@@ -134,4 +134,4 @@ Each task: tests first, then code, build and tests green, its own commit.
 
 - [~] Slice 2027-01-02, user search (FR-USR-001): `q` (beginning of username, display name or email), `email`, `status` on the list, with a Console search box. Open: attribute filters (needs FR-USR-005); the AS-USR-01 load target (1 M users) is not measured and no index was added for it.
 
-- [x] Slice 2027-01-02, registration approval (FR-USR-002, AS-USR-03): setting, waiting `Pending` user, activation approves, Console switch and mark. Not done: mail to the person or to administrators.
+- [x] Slice 2027-01-02, registration approval (FR-USR-002, AS-USR-03): setting, waiting `Pending` user, activation approves, Console switch and mark. The person is mailed when the account waits and when it is approved (`RegistrationApprovalNotices`). Not done: mail to administrators.

@@ -30,8 +30,12 @@ public sealed partial class InvitationAdminApiTests
         // An invitation would activate without the permission to activate.
         Assert.Equal("invitation.not_invitable", (await JsonAsync(await a.PostAsync(Url(OrgA, user), null))).GetProperty("code").GetString());
 
+        Task<long> ApprovedEventsAsync() => CountAsync(
+            "SELECT count(*) FROM core.outbox_messages WHERE organization_id = @o AND type = 'user.registration_approved' AND payload->'data'->>'UserId' = @u", ("o", OrgA), ("u", user.ToString()));
+        Assert.Equal(0, await ApprovedEventsAsync());
         var approved = await a.PostAsJsonAsync(activate, new { reason = "approved" });
         Assert.Equal("Active", (await JsonAsync(approved)).GetProperty("status").GetString());
         Assert.False((await JsonAsync(await a.GetAsync(read))).GetProperty("awaitingApproval").GetBoolean());
+        Assert.Equal(1, await ApprovedEventsAsync());
     }
 }

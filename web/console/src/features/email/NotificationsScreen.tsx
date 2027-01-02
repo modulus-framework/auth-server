@@ -14,7 +14,7 @@ type Delivery = Paths["/admin/v1/organizations/{organizationId}/notifications/de
 type Preview = Paths["/admin/v1/organizations/{organizationId}/templates/{key}/{locale}:preview"]["post"]["responses"]["200"]["content"]["application/json"];
 
 /** FR-NTF-003; the server has no list. */
-const TEMPLATES = ["verification", "reset", "enrollment", "login-alert", "mfa-change", "suspension", "security-alert", "device-request"];
+const TEMPLATES = ["verification", "reset", "enrollment", "login-alert", "mfa-change", "suspension", "security-alert", "device-request", "account-notice"];
 const EMPTY = { host: "", port: "587", security: "starttls", username: "", passwordRef: "", fromAddress: "", fromName: "", enabled: true };
 
 export interface NotificationsScreenProps {

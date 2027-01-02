@@ -9,6 +9,9 @@ public static class TemplateKeys
     public const string MfaChange = "mfa-change";
     public const string Suspension = "suspension";
     public const string SecurityAlert = "security-alert";
+
+    /// <summary>A change to a person's own account that is no security matter.</summary>
+    public const string AccountNotice = "account-notice";
     public const string Enrollment = "enrollment";
     public const string DeviceRequest = "device-request";
 

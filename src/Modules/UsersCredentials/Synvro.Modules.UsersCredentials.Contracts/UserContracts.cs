@@ -9,6 +9,10 @@ public static class UserEventTypes
 
     public const string UserLocked = "user.locked";
 
+    public const string RegistrationWaiting = "user.registration_waiting";
+
+    public const string RegistrationApproved = "user.registration_approved";
+
     public const string PasswordChanged = "user.password_changed";
     public const string DeletionRequested = "user.deletion_requested";
     public const string Deleted = "user.deleted";
@@ -58,6 +62,9 @@ public static class UserLockTypes
 
     public const string KnownBrowserPassword = "known_browser_password";
 }
+
+/// <summary>A registration started to wait for approval, or was approved (FR-USR-002). The id only.</summary>
+public sealed record UserRegistrationStep(Guid UserId);
 
 /// <summary>A temporary password lock started (FR-USR-004). Ids and the type only.</summary>
 /// <summary>A sign-in from a browser or network not used for the account before (FR-AUT-006).</summary>

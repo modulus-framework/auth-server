@@ -4,7 +4,7 @@
 
 ## Start here
 
-**2027-01-02, registration approval (FR-USR-002, AS-USR-03; Windows).** `registration.requireApproval` (default off) keeps a confirmed registration `Pending` until an administrator activates it; no new state (spec 004 section 9). No migration. **Not done:** nobody is mailed when an account waits or is approved.
+**2027-01-02, registration approval (FR-USR-002, AS-USR-03; Windows).** `registration.requireApproval` (default off) keeps a confirmed registration `Pending` until an administrator activates it; no new state (spec 004 section 9). No migration. The person is mailed when the account starts to wait and when it is approved (`account-notice` template). **Not done:** administrators are not mailed.
 
 **2027-01-02, user search (FR-USR-001, part; Windows).** The admin user list takes `q`, `email` and `status` (already in the contract) and the Console has a search box. **Not done:** attribute filters; AS-USR-01's load target is not measured, and under row-level security a prefix index may not be used, so measure before relying on it for large organizations.
 

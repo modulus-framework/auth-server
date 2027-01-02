@@ -613,7 +613,16 @@ public sealed class UserStatusHandlers(
     {
         ArgumentNullException.ThrowIfNull(command);
         var awaiting = await store.IsAwaitingApprovalAsync(command.UserId, cancellationToken);
-        return await ChangeAsync(command, u => awaiting ? u.Approve() : u.Reactivate(), endAccess: false, cancellationToken);
+        var result = await ChangeAsync(command, u => awaiting ? u.Approve() : u.Reactivate(), endAccess: false, cancellationToken);
+        if (awaiting && result.IsSuccess)
+        {
+            var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+            await outbox.EnqueueAsync(
+                EventEnvelope.Create(UserEventTypes.RegistrationApproved, new OrganizationId(organization), correlation.Id, actor.Actor, new UserRegistrationStep(command.UserId), clock),
+                default);
+        }
+
+        return result;
     }
 
     public Task<Result<UserStatusDto>> HandleAsync(DeactivateUserCommand command, CancellationToken cancellationToken) => ChangeAsync(command, u => u.Deactivate(), endAccess: true, cancellationToken);

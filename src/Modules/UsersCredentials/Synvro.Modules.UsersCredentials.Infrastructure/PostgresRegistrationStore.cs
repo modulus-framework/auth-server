@@ -1,6 +1,8 @@
+using Synvro.BuildingBlocks.Application.Events;
 using Synvro.BuildingBlocks.Infrastructure.Persistence;
 using Npgsql;
 using Synvro.Modules.UsersCredentials.Application;
+using Synvro.Modules.UsersCredentials.Contracts;
 using Synvro.Modules.UsersCredentials.Domain;
 
 namespace Synvro.Modules.UsersCredentials.Infrastructure;
@@ -169,6 +171,12 @@ public sealed class PostgresRegistrationStore(NpgsqlDataSource dataSource) : IRe
 
         await EndLinksAsync(scope, userId, now, cancellationToken);
         await AuditAsync(scope, organizationId, "user.register.verify", userId, now, correlationId, cancellationToken);
+        if (awaitApproval)
+        {
+            await StoreEvents.AppendAsync(
+                scope.Connection, scope.Transaction, UserEventTypes.RegistrationWaiting, organizationId, new EventActor("user", userId), new UserRegistrationStep(userId), correlationId, now, cancellationToken);
+        }
+
         await scope.CommitAsync(cancellationToken);
         return true;
     }

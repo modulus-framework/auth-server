@@ -222,6 +222,8 @@ public sealed partial class RegistrationTests(PostgresFixture pg)
         Assert.Contains("once an administrator has approved", done.Body, StringComparison.Ordinal);
         Assert.StartsWith("Pending", await site.UsersAsync(email), StringComparison.Ordinal);
         Assert.Equal(mails, site.Mail.Sent.Count);
+        // Told by the Worker, from an event written with the confirmation (the id only).
+        Assert.Equal("1", await ScalarAsync(pg, "SELECT count(*)::text FROM core.outbox_messages WHERE organization_id = @o AND type = 'user.registration_waiting'", ("o", site.Organization)));
     }
 
     [Fact]

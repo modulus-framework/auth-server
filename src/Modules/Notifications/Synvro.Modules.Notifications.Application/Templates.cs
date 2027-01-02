@@ -24,6 +24,7 @@ public static partial class TemplateRules
         [TemplateKeys.MfaChange] = ["change", "time"],
         [TemplateKeys.Suspension] = ["time"],
         [TemplateKeys.SecurityAlert] = ["event", "time"],
+        [TemplateKeys.AccountNotice] = ["event", "time"],
         [TemplateKeys.Enrollment] = ["link", "expires_in_minutes"],
         [TemplateKeys.DeviceRequest] = ["device", "code", "expires_in_minutes"],
         [TemplateKeys.UnitInvitation] = ["link", "expires_in_minutes"],
