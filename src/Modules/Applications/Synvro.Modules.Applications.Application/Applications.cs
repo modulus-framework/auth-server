@@ -6,6 +6,7 @@ using Synvro.BuildingBlocks.Domain;
 using Synvro.BuildingBlocks.Organizations;
 using Synvro.Modules.Applications.Contracts;
 using Synvro.Modules.Applications.Domain;
+using Synvro.Modules.OrganizationTenancy.Contracts;
 using Synvro.Modules.Protocol.Contracts;
 
 namespace Synvro.Modules.Applications.Application;
@@ -95,7 +96,9 @@ public interface IApplicationStore
 internal static class AppMapper
 {
     public static ApplicationDto ToDto(OAuthApplication a) =>
-        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired, AssignmentRequired = a.AssignmentRequired, RequirePkce = a.RequirePkce, IdTokenSigningAlg = a.IdTokenSigningAlg };
+        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired, AssignmentRequired = a.AssignmentRequired, RequirePkce = a.RequirePkce, IdTokenSigningAlg = a.IdTokenSigningAlg, TokenLifetimes = ToDto(a.Lifetimes) };
+
+    public static TokenLifetimesDto ToDto(TokenLifetimes l) => new(l.AccessTokenMinutes, l.IdTokenMinutes, l.RefreshTokenMinutes);
 
     public static Guid Org(IOrganizationContextAccessor context) => (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
 
@@ -634,6 +637,57 @@ public sealed class PatchApplicationHandler(
         if (command.IdTokenSigningAlg is not null) { fields.Add("idTokenSigningAlg"); }
         await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), fields), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
         return Result.Success(AppMapper.ToDto(application) with { RowVersion = expected + 1 });
+    }
+}
+
+/// <summary>FR-OID-005, FR-APP-004, AS-OID-07: the token lifetimes of one application; an absent value is the organization's.</summary>
+public sealed record SetApplicationTokenPolicyCommand(Guid ApplicationId, TokenLifetimesDto Lifetimes)
+    : ICommand<TokenLifetimesDto>, IOrganizationScopedCommand, IPermissionGuarded, IAuditedCommand<TokenLifetimesDto>
+{
+    string IPermissionGuarded.Permission => "app.policy.manage";
+
+    string IAuditedCommand.AuditAction => "application.token_policy.set";
+
+    AuditDetails IAuditedCommand<TokenLifetimesDto>.Audit(TokenLifetimesDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+}
+
+public sealed class SetApplicationTokenPolicyHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation,
+    IOrganizationTokenPolicy? organizationPolicy = null) : ICommandHandler<SetApplicationTokenPolicyCommand, TokenLifetimesDto>
+{
+    public async Task<Result<TokenLifetimesDto>> HandleAsync(SetApplicationTokenPolicyCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<TokenLifetimesDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        var asked = command.Lifetimes;
+        var ceiling = organizationPolicy is null ? TokenLifetimes.None : await organizationPolicy.ReadAsync(AppMapper.Org(context), cancellationToken);
+        if (application.SetLifetimes(new TokenLifetimes(asked.AccessTokenMinutes, asked.IdTokenMinutes, asked.RefreshTokenMinutes), ceiling) is { IsFailure: true } refused)
+        {
+            return Result.Failure<TokenLifetimesDto>(refused.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(
+            outbox,
+            ApplicationEventTypes.ApplicationUpdated,
+            new ApplicationUpdated(application.Id, application.Status.ToString(), ["tokenLifetimes"]),
+            AppMapper.Org(context),
+            correlation,
+            actor,
+            clock,
+            cancellationToken);
+        return Result.Success(AppMapper.ToDto(application.Lifetimes));
     }
 }
 

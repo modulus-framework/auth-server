@@ -549,6 +549,32 @@ public class SettingsTests
         }
     }
 
+    [Theory]
+    [Trait("FR", "FR-OID-005")]
+    [Trait("AS", "AS-OID-07")]
+    [InlineData("accessTokenMinutes", 1, null)]
+    [InlineData("accessTokenMinutes", 10, null)]
+    [InlineData("accessTokenMinutes", 11, "settings.above_platform_ceiling")]
+    [InlineData("accessTokenMinutes", 0, "settings.invalid_value")]
+    [InlineData("idTokenMinutes", 11, "settings.above_platform_ceiling")]
+    [InlineData("refreshTokenMinutes", 60, null)]
+    [InlineData("refreshTokenMinutes", 43200, null)]
+    [InlineData("refreshTokenMinutes", 59, "settings.invalid_value")]
+    [InlineData("refreshTokenMinutes", 43201, "settings.above_platform_ceiling")]
+    [InlineData("deviceCodeMinutes", 5, "settings.unknown_setting")]
+    public async Task Token_lifetimes_can_only_shorten_the_platforms(string name, int minutes, string? refusal)
+    {
+        var h = new Harness();
+
+        var result = await h.Bus.SendAsync(new UpdateOrganizationSettingsCommand(Valid() with { Tokens = new System.Text.Json.Nodes.JsonObject { [name] = minutes } }, 1));
+
+        Assert.Equal(refusal is null, result.IsSuccess);
+        if (refusal is not null)
+        {
+            Assert.Contains(result.Error.Details, d => d.Field == $"tokens.{name}" && d.Code == refusal);
+        }
+    }
+
     [Fact]
     [Trait("FR", "FR-RLM-005")]
     public void The_update_command_takes_the_organization_from_the_context_not_the_body()

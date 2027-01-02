@@ -114,7 +114,8 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
                 application.ConsentMode,
                 application.AssignmentRequired,
                 application.RequirePkce,
-                application.IdTokenSigningAlg)
+                application.IdTokenSigningAlg,
+                application.Lifetimes)
             : null;
     }
 }

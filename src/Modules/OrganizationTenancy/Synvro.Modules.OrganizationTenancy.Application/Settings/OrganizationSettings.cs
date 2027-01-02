@@ -200,9 +200,31 @@ public static class SettingsValidator
             errors.Add(NotSupported("email"));
         }
 
+        // Optional (FR-OID-005): each lifetime can only shorten the platform's.
+        CheckMinutes(s.Tokens, "accessTokenMinutes", TokenLifetimes.MinShortMinutes, TokenLifetimes.MaxShortMinutes, errors);
+        CheckMinutes(s.Tokens, "idTokenMinutes", TokenLifetimes.MinShortMinutes, TokenLifetimes.MaxShortMinutes, errors);
+        CheckMinutes(s.Tokens, "refreshTokenMinutes", TokenLifetimes.MinRefreshMinutes, TokenLifetimes.MaxRefreshMinutes, errors);
+
         RefuseWhatNothingEnforces(s, errors);
 
         return errors;
+    }
+
+    private static void CheckMinutes(JsonObject? values, string name, int least, int most, List<ErrorDetail> errors)
+    {
+        if (values is null || !values.ContainsKey(name))
+        {
+            return;
+        }
+
+        if (!TryInt(values, name, out var minutes) || minutes < least)
+        {
+            errors.Add(new($"tokens.{name}", "settings.invalid_value", $"Use a whole number of minutes from {least} to {most}."));
+        }
+        else if (minutes > most)
+        {
+            errors.Add(new($"tokens.{name}", "settings.above_platform_ceiling"));
+        }
     }
 
     private static ErrorDetail NotSupported(string field) =>
@@ -221,6 +243,7 @@ public static class SettingsValidator
         RefuseOtherNames("session", s.Session, errors, "absoluteLifetimeMinutes", "idleTimeoutMinutes", "maxConcurrentSessions", "concurrentSessionStrategy");
         RefuseOtherNames("registration", s.Registration, errors, "selfRegistration", "invitationLifetimeDays", "enabled");
         RefuseOtherNames("recovery", s.Recovery, errors, "enabled");
+        RefuseOtherNames("tokens", s.Tokens, errors, "accessTokenMinutes", "idTokenMinutes", "refreshTokenMinutes");
 
         // Both are in the default document. Nothing reads them, so they stay as they are there: selfRegistration is the switch that works, and password reset is always available.
         RefuseOtherValue("registration.enabled", s.Registration, false, errors);

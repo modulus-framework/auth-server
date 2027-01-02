@@ -703,6 +703,54 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/applications/{appId}/token-policy:
+    put:
+      tags:
+        - Applications
+      operationId: putTokenPolicy
+      summary: Shorten the lifetimes of the application's tokens; an absent value is the organization's
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: app.policy.manage
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenLifetimes'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenLifetimes'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy:
     put:
       tags:
@@ -1470,6 +1518,8 @@ components:
             - Disabled
         firstParty:
           type: boolean
+        tokenLifetimes:
+          $ref: '#/components/schemas/TokenLifetimes'
         consentMode:
           type: string
           enum:
@@ -1709,6 +1759,26 @@ components:
           type: boolean
       required:
         - required
+    TokenLifetimes:
+      type: object
+      additionalProperties: false
+      description: Token lifetimes in minutes (FR-OID-005). An absent or null value is inherited. None may be longer than the organization's.
+      properties:
+        accessTokenMinutes:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 10
+        idTokenMinutes:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 10
+        refreshTokenMinutes:
+          type: integer
+          nullable: true
+          minimum: 60
+          maximum: 43200
     MfaPolicy:
       type: object
       properties:

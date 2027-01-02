@@ -405,8 +405,35 @@ public sealed class OAuthApplication
         return Result.Success();
     }
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg };
+    /// <summary>The application's own token lifetimes (FR-OID-005, FR-APP-004); empty: the organization's.</summary>
+    public TokenLifetimes Lifetimes { get; private set; } = TokenLifetimes.None;
+
+    /// <summary>Replaces the application's lifetimes; none may be longer than the platform's, or than the organization's where it chose one.</summary>
+    public Result SetLifetimes(TokenLifetimes chosen, TokenLifetimes organizationCeiling)
+    {
+        ArgumentNullException.ThrowIfNull(chosen);
+        ArgumentNullException.ThrowIfNull(organizationCeiling);
+        if (Status == ApplicationStatus.Deleted)
+        {
+            return Result.Failure(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (!chosen.IsWithinPlatformBounds)
+        {
+            return Result.Failure(Error.Validation("application.token_lifetime_invalid", "Access and ID tokens live 1 to 10 minutes, refresh tokens 60 to 43200 minutes."));
+        }
+
+        if (!chosen.IsWithin(organizationCeiling))
+        {
+            return Result.Failure(Error.Validation("application.token_lifetime_above_organization", "An application's tokens cannot live longer than the organization allows."));
+        }
+
+        Lifetimes = chosen;
+        return Result.Success();
+    }
+
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg, TokenLifetimes? lifetimes = null) =>
+        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg, Lifetimes = lifetimes ?? TokenLifetimes.None };
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
     public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty, string? consentMode = null)

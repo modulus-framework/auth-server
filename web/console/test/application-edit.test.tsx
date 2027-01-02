@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ApplicationEditor } from "../src/features/applications/ApplicationEditor.js";
 
 const root = "*/bff/api/organizations/t/applications/a1";
-const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false, requirePkce: true, idTokenSigningAlg: "ES256" };
+const app = { id: "a1", clientId: "c1", name: "Orders", type: "web", status: "Active", firstParty: false, consentMode: "required", grantTypes: [], allowedScopes: ["openid"], redirectUris: ["https://o.test/cb"], allowedOrigins: ["https://o.test", "http://localhost:3000"], backchannelLogoutUri: null, mfaRequired: false, postLogoutUris: ["https://o.test/bye"], backchannelLogoutSessionRequired: true, assignmentRequired: false, requirePkce: true, idTokenSigningAlg: "ES256", tokenLifetimes: { accessTokenMinutes: 5, idTokenMinutes: null, refreshTokenMinutes: null } };
 const tab = async (name: string) => userEvent.click(await screen.findByRole("tab", { name }));
 const calls: { path: string; body: unknown; ifMatch: string | null }[] = [];
 const record = async ({ request }: { request: Request }) => {
@@ -27,6 +27,7 @@ const server = setupServer(
   http.put(`${root}/backchannel-logout`, record),
   http.put(`${root}/mfa-policy`, record),
   http.put(`${root}/assignment-policy`, record),
+  http.put(`${root}/token-policy`, record),
 );
 beforeAll(() => server.listen());
 beforeEach(() => {
@@ -61,6 +62,16 @@ describe("editing an application [FR=FR-CON-004]", () => {
       { path: "/backchannel-logout", ifMatch: null, body: { uri: "https://o.test/bc", sessionRequired: true } },
       { path: "/mfa-policy", ifMatch: null, body: { required: true } },
     ]);
+  });
+
+  it("shows the token lifetimes and sends an empty one as inherited [AS=AS-OID-07]", async () => {
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} />);
+    await tab("Access");
+    expect((screen.getByLabelText("Access token lifetime (minutes, 1 to 10)") as HTMLInputElement).value).toBe("5");
+    await userEvent.type(screen.getByLabelText("Refresh token lifetime (minutes, 60 to 43200)"), "120");
+    await userEvent.click(screen.getByRole("button", { name: "Save token lifetimes" }));
+    await screen.findByText("Token lifetimes saved.");
+    expect(calls).toEqual([{ path: "/token-policy", ifMatch: null, body: { accessTokenMinutes: 5, idTokenMinutes: null, refreshTokenMinutes: 120 } }]);
   });
 
   it("shows the sign-out settings and saves them as shown", async () => {

@@ -20,6 +20,9 @@ export interface ApplicationEditorProps {
   refreshSession?: () => Promise<void>;
 }
 
+/** An empty field is inherited. */
+const minutes = (value: string): number | null => (value === "" ? null : Number(value));
+
 const lines = (value: string): string[] => value.split(/\s+/).filter((v) => v.length > 0);
 
 async function signInAgain(): Promise<void> {
@@ -31,7 +34,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
     () => createAdminApplicationsClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff((input, init) => globalThis.fetch(input, init)) }),
     [getCsrfToken],
   );
-  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; type: string; requirePkce: boolean; signingAlg: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean; assignment: boolean } | null>(null);
+  const [form, setForm] = useState<{ name: string; scopes: string; firstParty: boolean; consentMode: string; type: string; requirePkce: boolean; signingAlg: string; redirects: string; postLogout: string; origins: string; backchannel: string; sessionRequired: boolean; mfa: boolean; assignment: boolean; access: string; idToken: string; refresh: string } | null>(null);
   const [etag, setEtag] = useState("");
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -89,6 +92,9 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
           sessionRequired: data.backchannelLogoutSessionRequired,
           mfa: data.mfaRequired,
           assignment: data.assignmentRequired,
+          access: String(data.tokenLifetimes?.accessTokenMinutes ?? ""),
+          idToken: String(data.tokenLifetimes?.idTokenMinutes ?? ""),
+          refresh: String(data.tokenLifetimes?.refreshTokenMinutes ?? ""),
         });
         await loadCredentials();
       } catch {
@@ -231,6 +237,34 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
                   />
                   Only members of its assigned groups may sign in (assign groups on the Groups screen)
                 </label>
+                <form
+                  onSubmit={submit(
+                    () =>
+                      void send(
+                        () =>
+                          client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/token-policy", {
+                            params,
+                            body: { accessTokenMinutes: minutes(form.access), idTokenMinutes: minutes(form.idToken), refreshTokenMinutes: minutes(form.refresh) },
+                          }),
+                        "Token lifetimes saved.",
+                      ),
+                  )}
+                >
+                  <label>
+                    Access token lifetime (minutes, 1 to 10)
+                    <input type="number" min={1} max={10} value={form.access} onChange={(e) => set({ access: e.target.value })} />
+                  </label>
+                  <label>
+                    ID token lifetime (minutes, 1 to 10)
+                    <input type="number" min={1} max={10} value={form.idToken} onChange={(e) => set({ idToken: e.target.value })} />
+                  </label>
+                  <label>
+                    Refresh token lifetime (minutes, 60 to 43200)
+                    <input type="number" min={60} max={43200} value={form.refresh} onChange={(e) => set({ refresh: e.target.value })} />
+                  </label>
+                  <p className="help">Empty: the organization's lifetime. An application can only be shorter than its organization.</p>
+                  <button type="submit">Save token lifetimes</button>
+                </form>
               </div>
             ),
           },

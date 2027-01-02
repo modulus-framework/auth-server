@@ -1903,6 +1903,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AssignmentPolicyDto'
+  '/admin/v1/organizations/{organizationId}/applications/{appId}/token-policy':
+    put:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/TokenLifetimesDto'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenLifetimesDto'
   '/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy':
     put:
       tags:
@@ -5117,6 +5148,8 @@ components:
           type: boolean
         assignmentRequired:
           type: boolean
+        tokenLifetimes:
+          $ref: '#/components/schemas/TokenLifetimesDto'
     ApplicationPage:
       required:
         - items
@@ -6835,6 +6868,10 @@ components:
         settingsVersion:
           type: integer
           format: int32
+        tokens:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/JsonObject'
     OwnConsentItem:
       required:
         - id
@@ -8080,6 +8117,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FixtureResultDto'
+    TokenLifetimesDto:
+      type: object
+      properties:
+        accessTokenMinutes:
+          type:
+            - 'null'
+            - integer
+          format: int32
+        idTokenMinutes:
+          type:
+            - 'null'
+            - integer
+          format: int32
+        refreshTokenMinutes:
+          type:
+            - 'null'
+            - integer
+          format: int32
     TotpEnrollmentResponse:
       required:
         - secret

@@ -87,6 +87,9 @@ public static class ApplicationEndpoints
         g.MapPut("/{appId:guid}/assignment-policy", async (Guid organizationId, Guid appId, AssignmentPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : body?.Required is not { } required ? Map(Result.Failure<AssignmentPolicyDto>(Error.Validation("application.assignment_policy_invalid", "A JSON object with required is required."))) : Map(await bus.SendAsync(new SetApplicationAssignmentPolicyCommand(appId, required), ct))).Produces<AssignmentPolicyDto>();
 
+        g.MapPut("/{appId:guid}/token-policy", async (Guid organizationId, Guid appId, TokenLifetimesDto? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<TokenLifetimesDto>(Error.Validation("application.token_lifetime_invalid", "A body is required; an empty object restores the organization's lifetimes."))) : Map(await bus.SendAsync(new SetApplicationTokenPolicyCommand(appId, body), ct))).Produces<TokenLifetimesDto>();
+
         g.MapPut("/{appId:guid}/mfa-policy", async (Guid organizationId, Guid appId, MfaPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct))).Produces<MfaPolicyDto>();
 

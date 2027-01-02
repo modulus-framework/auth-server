@@ -82,7 +82,7 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(passwordLength().value).toBe("14");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(lifetime().value).toBe("600");
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(7);
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(10);
     expect(idle().value).toBe(""); // not chosen: the platform's 60 minutes apply
     expect(maxSessions().value).toBe(""); // not chosen: no limit
     expect(strategy().disabled).toBe(true);
@@ -206,6 +206,27 @@ describe("organization settings [FR=FR-CON-004] [AS=AS-CON-11]", () => {
     expect(save().disabled).toBe(true);
     expect(screen.getByText("Enter a whole number from 5 to 43200.")).toBeDefined();
     expect(lifetime().getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("saves a shorter token lifetime as a number and removes the section when emptied [AS=AS-OID-07]", async () => {
+    const user = userEvent.setup();
+    show();
+    await loaded();
+    const access = screen.getByRole("spinbutton", { name: "Access token lifetime (minutes)" });
+
+    await user.type(access, "11");
+    expect(access.getAttribute("aria-invalid")).toBe("true");
+    expect(save().disabled).toBe(true);
+    await user.clear(access);
+    await user.type(access, "5");
+    await user.click(save());
+    await screen.findByText("Settings saved.");
+    await user.clear(access);
+    await user.click(save());
+
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[0]!.body).toEqual({ ...document(), tokens: { accessTokenMinutes: 5 } });
+    expect(puts[1]!.body).toEqual(document());
   });
 
   it("saves with the ETag it read and leaves every other value as it was", async () => {

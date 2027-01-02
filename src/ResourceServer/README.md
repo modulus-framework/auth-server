@@ -40,7 +40,7 @@ var subject = result.Principal!.FindFirst("sub")?.Value;
 
 ## What a token tells you, and for how long
 
-- An access token lives **10 minutes**. A token ended at the server (sign-out, ended session, suspended user or application, a sign-out of everyone, a revoked refresh family) **still passes the ordinary check until it expires**. That is the window for ordinary operations.
+- An access token lives **10 minutes**, or less where the organization or the application chose a shorter lifetime (`expires_in` says which). A token ended at the server (sign-out, ended session, suspended user or application, a sign-out of everyone, a revoked refresh family) **still passes the ordinary check until it expires**. That is the window for ordinary operations.
 - For sensitive operations (`ValidateSensitiveAsync` with `RevocationCheck.Introspect`) the server is asked. A positive answer is reused for **at most 30 seconds**, and never past the token's `exp`; a negative answer is never reused.
 - If introspection does not answer (timeout, 5xx, `429`, a refused client), the sensitive operation is **refused** (fail closed). Ordinary operations are not affected.
 - Introspection is limited to 600 successful calls a minute per client; with the 30 s cache one busy user costs at most two calls a minute.

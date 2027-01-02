@@ -195,6 +195,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/applications/{appId}/token-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Shorten the lifetimes of the application's tokens; an absent value is the organization's */
+        put: operations["putTokenPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy": {
         parameters: {
             query?: never;
@@ -392,6 +409,7 @@ export interface components {
             /** @enum {string} */
             status: "Active" | "Disabled";
             firstParty: boolean;
+            tokenLifetimes?: components["schemas"]["TokenLifetimes"];
             /** @enum {string} */
             consentMode: "implicit" | "required" | "explicit-every-time";
             /** @description Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise). */
@@ -490,6 +508,12 @@ export interface components {
         };
         AssignmentPolicy: {
             required: boolean;
+        };
+        /** @description Token lifetimes in minutes (FR-OID-005). An absent or null value is inherited. None may be longer than the organization's. */
+        TokenLifetimes: {
+            accessTokenMinutes?: number | null;
+            idTokenMinutes?: number | null;
+            refreshTokenMinutes?: number | null;
         };
         MfaPolicy: {
             required: boolean;
@@ -1273,6 +1297,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssignmentPolicy"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    putTokenPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                appId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenLifetimes"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenLifetimes"];
                 };
             };
             400: components["responses"]["BadRequest"];

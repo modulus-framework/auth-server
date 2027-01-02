@@ -13,6 +13,7 @@ interface SettingsDocument {
   mfa: Record<string, unknown>;
   session: Record<string, unknown>;
   registration: Record<string, unknown>;
+  tokens?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -35,6 +36,10 @@ interface Values {
   sessionStrategy: "evict-oldest" | "block";
   selfRegistration: boolean;
   invitationDays: string;
+  /** Empty: the platform's token lifetime applies. */
+  accessMinutes: string;
+  idTokenMinutes: string;
+  refreshMinutes: string;
 }
 
 /** The server's default when no lifetime was ever stored. */
@@ -59,6 +64,12 @@ const SESSION_MIN_MINUTES = 5;
 /** The idle timeout has the same bounds as the lifetime; a person may hold 1 to 100 sessions. */
 const SESSIONS_MAX = 100;
 
+/** Token lifetimes can only be made shorter than the platform's: 10 minutes for access and ID tokens, 30 days for refresh tokens. */
+const TOKEN_MIN_MINUTES = 1;
+const TOKEN_MAX_MINUTES = 10;
+const REFRESH_MIN_MINUTES = 60;
+const REFRESH_MAX_MINUTES = 43200;
+
 function valuesOf(document: SettingsDocument): Values {
   return {
     passwordMinLength: String(document.password["minLength"] ?? PASSWORD_MIN),
@@ -71,6 +82,9 @@ function valuesOf(document: SettingsDocument): Values {
     sessionStrategy: document.session["concurrentSessionStrategy"] === "block" ? "block" : "evict-oldest",
     selfRegistration: document.registration["selfRegistration"] === true,
     invitationDays: String(document.registration["invitationLifetimeDays"] ?? DEFAULT_INVITATION_DAYS),
+    accessMinutes: String(document.tokens?.["accessTokenMinutes"] ?? ""),
+    idTokenMinutes: String(document.tokens?.["idTokenMinutes"] ?? ""),
+    refreshMinutes: String(document.tokens?.["refreshTokenMinutes"] ?? ""),
   };
 }
 
@@ -105,9 +119,23 @@ function withSession(session: Record<string, unknown>, changes: Partial<Values>,
   return kept;
 }
 
+/** An emptied lifetime is removed, and the section with it when nothing is left. */
+function withTokens(document: SettingsDocument, changes: Partial<Values>): SettingsDocument {
+  const names = { accessMinutes: "accessTokenMinutes", idTokenMinutes: "idTokenMinutes", refreshMinutes: "refreshTokenMinutes" } as const;
+  const touched = (Object.keys(names) as (keyof typeof names)[]).filter((key) => changes[key] !== undefined);
+  if (touched.length === 0) return document;
+  const kept: Record<string, unknown> = { ...document.tokens };
+  for (const key of touched) {
+    if (changes[key] === "") delete kept[names[key]];
+    else kept[names[key]] = Number(changes[key]);
+  }
+  const { tokens: _, ...rest } = document;
+  return (Object.keys(kept).length === 0 ? rest : { ...rest, tokens: kept }) as SettingsDocument;
+}
+
 function withChanges(document: SettingsDocument, changes: Partial<Values>, values: Values): SettingsDocument {
   return {
-    ...document,
+    ...withTokens(document, changes),
     password: withExpiry(
       {
         ...document.password,
@@ -203,7 +231,11 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
   const idleValid = values.idleMinutes === "" || (/^\d{1,5}$/.test(values.idleMinutes) && Number(values.idleMinutes) >= SESSION_MIN_MINUTES && Number(values.idleMinutes) <= SESSION_MAX_MINUTES);
   const maxSessionsValid = values.maxSessions === "" || (/^\d{1,3}$/.test(values.maxSessions) && Number(values.maxSessions) >= 1 && Number(values.maxSessions) <= SESSIONS_MAX);
   const expiryValid = values.passwordExpiry === "" || (/^\d{2,3}$/.test(values.passwordExpiry) && Number(values.passwordExpiry) >= EXPIRY_MIN && Number(values.passwordExpiry) <= EXPIRY_MAX);
-  const valid = daysValid && passwordValid && historyValid && expiryValid && sessionValid && idleValid && maxSessionsValid;
+  const lifetimeValid = (value: string, min: number, max: number) => value === "" || (/^\d{1,5}$/.test(value) && Number(value) >= min && Number(value) <= max);
+  const accessValid = lifetimeValid(values.accessMinutes, TOKEN_MIN_MINUTES, TOKEN_MAX_MINUTES);
+  const idTokenValid = lifetimeValid(values.idTokenMinutes, TOKEN_MIN_MINUTES, TOKEN_MAX_MINUTES);
+  const refreshValid = lifetimeValid(values.refreshMinutes, REFRESH_MIN_MINUTES, REFRESH_MAX_MINUTES);
+  const valid = accessValid && idTokenValid && refreshValid && daysValid && passwordValid && historyValid && expiryValid && sessionValid && idleValid && maxSessionsValid;
   const edit = (change: Partial<Values>) => {
     setSaved(false);
     setValues({ ...values, ...change });
@@ -366,6 +398,29 @@ export function SettingsScreen({ organizationId, canUpdate, isPlatform, getCsrfT
               Ending the oldest session also revokes the tokens issued under it. Refusing happens after the password and second step.
             </span>
           </p>
+        </fieldset>
+        <fieldset disabled={!canUpdate}>
+          <legend>Token lifetimes</legend>
+          {(
+            [
+              ["access-token", "Access token lifetime (minutes)", "accessMinutes", accessValid, TOKEN_MIN_MINUTES, TOKEN_MAX_MINUTES, "Empty: 10 minutes."],
+              ["id-token", "ID token lifetime (minutes)", "idTokenMinutes", idTokenValid, TOKEN_MIN_MINUTES, TOKEN_MAX_MINUTES, "Empty: the platform's lifetime."],
+              ["refresh-token", "Refresh token lifetime (minutes)", "refreshMinutes", refreshValid, REFRESH_MIN_MINUTES, REFRESH_MAX_MINUTES, "Empty: 30 days."],
+            ] as const
+          ).map(([id, label, key, fieldValid, min, max, unset]) => (
+            <NumberField
+              key={id}
+              id={id}
+              label={label}
+              min={min}
+              max={max}
+              value={values[key]}
+              valid={fieldValid}
+              help={fieldValid ? `${unset} From ${min} to ${max}. Applies to tokens issued after the change; an application may set a shorter one.` : `Enter a whole number from ${min} to ${max}, or leave it empty.`}
+              disabled={!canUpdate}
+              onChange={(value) => edit({ [key]: value })}
+            />
+          ))}
         </fieldset>
         <fieldset disabled={!canUpdate}>
           <legend>New accounts</legend>

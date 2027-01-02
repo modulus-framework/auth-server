@@ -106,6 +106,7 @@ public static class ApplicationsExtensions
         services.AddScoped<ICommandHandler<ReplaceApplicationOriginsCommand, UriListDto>, ReplaceApplicationOriginsHandler>();
         services.AddScoped<ICommandHandler<SetBackchannelLogoutCommand, BackchannelLogoutDto>, SetBackchannelLogoutHandler>();
         services.AddScoped<ICommandHandler<SetApplicationMfaPolicyCommand, MfaPolicyDto>, SetApplicationMfaPolicyHandler>();
+        services.AddScoped<ICommandHandler<SetApplicationTokenPolicyCommand, TokenLifetimesDto>, SetApplicationTokenPolicyHandler>();
         services.AddScoped<ICommandHandler<SetApplicationAssignmentPolicyCommand, AssignmentPolicyDto>, SetApplicationAssignmentPolicyHandler>();
         services.AddScoped<ICommandHandler<PatchApplicationCommand, ApplicationDto>, PatchApplicationHandler>();
         return services;

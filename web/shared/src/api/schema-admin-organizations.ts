@@ -523,6 +523,10 @@ export interface components {
             email?: {
                 [key: string]: unknown;
             };
+            /** @description Optional token lifetimes in minutes, each only able to shorten the platform's: `accessTokenMinutes` and `idTokenMinutes` (integer 1 to 10), `refreshTokenMinutes` (integer 60 to 43200). Applies to tokens issued after the change. */
+            tokens?: {
+                [key: string]: unknown;
+            };
             settingsVersion: number;
         };
         HostnameCheck: {

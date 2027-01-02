@@ -44,6 +44,10 @@ public sealed record OrganizationSettingsDto(
     System.Text.Json.Nodes.JsonObject? Email,
     int SettingsVersion)
 {
+    /// <summary>Token lifetimes of the organization (FR-OID-005); absent: the platform's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.Nodes.JsonObject? Tokens { get; init; }
+
     /// <summary>Parts of a received document that have no place here. Kept so that they are refused, never dropped in silence.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
     public IDictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }

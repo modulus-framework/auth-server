@@ -1360,6 +1360,10 @@ components:
           type: object
           additionalProperties: true
           description: 'Not available yet: absent or empty. Mail settings are managed through module 003.'
+        tokens:
+          type: object
+          additionalProperties: true
+          description: 'Optional token lifetimes in minutes, each only able to shorten the platform''s: `accessTokenMinutes` and `idTokenMinutes` (integer 1 to 10), `refreshTokenMinutes` (integer 60 to 43200). Applies to tokens issued after the change.'
         settingsVersion:
           type: integer
       required:

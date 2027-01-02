@@ -120,3 +120,5 @@ Follow-up (same day): discovery announces `backchannel_logout_supported` and `ba
 **Slice (2026-12-25, owner decision, FR-APP-010, AS-OID-26, AS-OID-27):** PKCE is checked per application (`ValidateClientPolicy`); `SignWithTheApplicationsAlgorithm` and the logout token use the application's algorithm.
 
 **Slice (2026-12-31, AS-APP-34, AS-APP-35):** the claims mapped by granted scopes are added to access and ID tokens at every code and refresh exchange and to userinfo; machine clients get the constant ones (`ScopeMappedClaims`, `IScopeClaimDirectory`). Test: `LoginFlowEndToEndTests.ScopeClaims`.
+
+- [x] Slice 2027-01-02, token lifetimes (FR-OID-005, AS-OID-07): `ChosenTokenLifetimes` applies the shorter of the organization's `settings.tokens` and the application's choice at every issue at the token endpoint (spec section 9).

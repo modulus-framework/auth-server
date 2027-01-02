@@ -159,6 +159,7 @@ public static class ProtocolExtensions
             server.AddEventHandler<OpenIddictServerEvents.GenerateTokenContext>(b => b.UseScopedHandler<SignWithTheApplicationsAlgorithm>().SetOrder(SignWithTheApplicationsAlgorithm.Order));
             // Resources (owner decision 2026-12-08): no resource parameter in R1; a resource's introspection client is answered (replaces OpenIddict's authorized-party step).
             server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(b => b.UseScopedHandler<ResourceAudiences>().SetOrder(ResourceAudiences.Order));
+            server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(b => b.UseScopedHandler<ChosenTokenLifetimes>().SetOrder(ChosenTokenLifetimes.Order));
             server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseSingletonHandler<RefuseResourceParameter>().SetOrder(RefuseResourceParameter.AuthorizationOrder));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseSingletonHandler<RefuseResourceParameter>().SetOrder(RefuseResourceParameter.TokenOrder));
             server.RemoveEventHandler(OpenIddictServerHandlers.Introspection.ValidateAuthorizedParty.Descriptor);
