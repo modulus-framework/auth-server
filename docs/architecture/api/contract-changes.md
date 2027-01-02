@@ -400,3 +400,6 @@ Additive: `GET` and `DELETE /account/v1/deletion-request`, `GET /account/v1/data
 ## 2026-12-31: module 008, `consentRequired` on a scope (additive; FR-APP-005, AS-APP-09)
 - **Decided by:** the accepted scope proposal (`docs/requirements/proposal-scopes.md`, point 4).
 - **Added:** `consentRequired` on `Scope` (returned, required in the response) and `ScopeWrite` (optional: absent is false at creation and unchanged at update). **Behaviour:** a flagged scope is put to the person in every consent mode, so an authorization request can now show a screen or answer `consent_required` where it did neither before; only after an administrator sets the flag.
+
+## 2027-01-02: modules 001 and 004, registration approval (additive; FR-USR-002)
+- **Added:** `awaitingApproval` on `User`; the description of `registration.requireApproval` in the organization settings. **Behaviour:** nothing changes until an organization switches the setting on.
