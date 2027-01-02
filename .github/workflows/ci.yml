@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - name: Build (warnings are errors; NuGet audit fails on high or critical advisories)
         run: dotnet build Synvro.slnx --configuration Release
