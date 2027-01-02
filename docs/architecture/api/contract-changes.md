@@ -2,6 +2,9 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2027-01-02: module 008, client key set address (additive; FR-APP-002, AS-APP-04, AS-APP-43)
+- **Added:** `PUT .../applications/{appId}/jwks-uri` (`putClientJwksUri`, step-up, body and response `ClientJwksUri`); `jwksUri` on `Application`. New 422 codes: `application.jwks_uri_invalid`, `application.jwks_uri_unreachable`, `application.jwks_uri_no_keys`, `application.key_is_private`. **Behaviour:** nothing changes until an address is set.
+
 ## 2027-01-02: module 008, required permissions of scopes (FR-APP-005): additive
 - `Scope.requiredPermissions` and `ScopeWrite.requiredPermissions`. New codes on `createScope` and `updateScope`: 422 `scope.permission_unknown`, `scope.permissions_invalid`.
 - **Behaviour:** a person who holds none of the listed permissions gets tokens without the scope. Only for scopes an administrator restricts. Accepted with `docs/requirements/proposal-scopes.md`, point 6.

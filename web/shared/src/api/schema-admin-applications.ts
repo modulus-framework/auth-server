@@ -229,6 +229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/applications/{appId}/jwks-uri": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or remove the address the client publishes its private_key_jwt public keys at */
+        put: operations["putClientJwksUri"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy": {
         parameters: {
             query?: never;
@@ -427,6 +444,7 @@ export interface components {
             status: "Active" | "Disabled";
             firstParty: boolean;
             tokenLifetimes?: components["schemas"]["TokenLifetimes"];
+            jwksUri?: string | null;
             /** @enum {string} */
             consentMode: "implicit" | "required" | "explicit-every-time";
             /** @description Authorization requests must carry a PKCE challenge. Only a confidential web application may switch it off (422 `application.pkce_required` otherwise). */
@@ -531,6 +549,10 @@ export interface components {
             accessTokenMinutes?: number | null;
             idTokenMinutes?: number | null;
             refreshTokenMinutes?: number | null;
+        };
+        ClientJwksUri: {
+            /** @description https URL of a JSON Web Key Set; null removes it. */
+            jwksUri: string | null;
         };
         ClientKeyRequest: {
             /** @description One public JSON Web Key: RSA of 2048 to 8192 bits (RS256 or PS256) or EC P-256 (ES256). A key with private or secret members is 422 `application.key_is_private`. Only the public members, `kid` and `alg` are stored. */
@@ -1408,6 +1430,41 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    putClientJwksUri: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                appId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientJwksUri"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientJwksUri"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     putMfaPolicy: {
