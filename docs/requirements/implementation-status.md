@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2027-01-02, CI readiness run (Windows, SDK 10.0.400; CI uses 10.0.403).** Release build 0 warnings; all 18 .NET test projects (3,152 tests, Isolation 1,282 in five slices because the machine ran out of memory); web tests (29, 194, 48), type checks and builds; licence gate, `check-all`, both OpenAPI diffs against `origin/main`, `promtool`, ops script tests, Spectral (0 errors), gitleaks. **Not run:** the Compose job (the image build took Docker down for lack of memory), the SBOM step, CI itself.
+
 **2027-01-02, registration approval (FR-USR-002, AS-USR-03; Windows).** `registration.requireApproval` (default off) keeps a confirmed registration `Pending` until an administrator activates it; no new state (spec 004 section 9). No migration. The person is mailed when the account starts to wait and when it is approved (`account-notice` template). **Not done:** administrators are not mailed.
 
 **2027-01-02, user search (FR-USR-001, part; Windows).** The admin user list takes `q`, `email` and `status` (already in the contract) and the Console has a search box. **Not done:** attribute filters; AS-USR-01's load target is not measured, and under row-level security a prefix index may not be used, so measure before relying on it for large organizations.
