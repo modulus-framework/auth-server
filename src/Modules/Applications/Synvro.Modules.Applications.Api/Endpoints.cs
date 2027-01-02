@@ -90,6 +90,10 @@ public static class ApplicationEndpoints
         g.MapPut("/{appId:guid}/token-policy", async (Guid organizationId, Guid appId, TokenLifetimesDto? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<TokenLifetimesDto>(Error.Validation("application.token_lifetime_invalid", "A body is required; an empty object restores the organization's lifetimes."))) : Map(await bus.SendAsync(new SetApplicationTokenPolicyCommand(appId, body), ct))).Produces<TokenLifetimesDto>();
 
+        // The address the client publishes its keys at (FR-APP-002, AS-APP-04); null removes it.
+        g.MapPut("/{appId:guid}/jwks-uri", async (Guid organizationId, Guid appId, ClientJwksUriDto? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+            NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<ClientJwksUriDto>(Error.Validation("application.jwks_uri_invalid", "A body with jwksUri (a URL or null) is required."))) : Map(await bus.SendAsync(new SetClientJwksUriCommand(appId, body.JwksUri), ct))).Produces<ClientJwksUriDto>();
+
         g.MapPut("/{appId:guid}/mfa-policy", async (Guid organizationId, Guid appId, MfaPolicyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : body is null ? Map(Result.Failure<MfaPolicyDto>(Error.Validation("application.mfa_policy_invalid", "A body with a boolean 'required' is required."))) : Map(await bus.SendAsync(new SetApplicationMfaPolicyCommand(appId, body.Required), ct))).Produces<MfaPolicyDto>();
 

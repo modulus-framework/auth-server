@@ -11,7 +11,7 @@ namespace Synvro.Modules.Applications.Infrastructure;
 /// organization set, so RLS limits it to this organization's applications. Unknown, disabled, expired and wrong-secret all return null; an unknown client still pays one hash so timing
 /// does not reveal that it does not exist.
 /// </summary>
-public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientSecrets secrets, TimeProvider time) : IProtocolClientDirectory
+public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientSecrets secrets, TimeProvider time, HttpClientKeySource published) : IProtocolClientDirectory
 {
     public async Task<ProtocolClient?> AuthenticateAsync(Guid organizationId, string clientId, string? clientSecret, CancellationToken cancellationToken)
     {
@@ -47,10 +47,20 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
     }
 
     /// <summary>The usable keys as a JSON Web Key Set, or null when there is none.</summary>
-    private static string? KeySet(OAuthApplication application, DateTimeOffset now)
+    private async Task<string?> KeySetAsync(OAuthApplication application, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        if (!ApplicationTypes.AllowsSecret(application.Type))
+        {
+            return null;
+        }
+
         var usable = application.Keys.Where(k => k.IsUsableAt(now)).Select(k => k.Jwk).ToList();
-        return usable.Count == 0 || !ApplicationTypes.AllowsSecret(application.Type) ? null : $$"""{"keys":[{{string.Join(',', usable)}}]}""";
+        if (application.JwksUri is { } uri)
+        {
+            usable.AddRange(await published.CachedAsync(uri, cancellationToken));
+        }
+
+        return usable.Count == 0 ? null : $$"""{"keys":[{{string.Join(',', usable)}}]}""";
     }
 
     public async Task<ProtocolClient?> AuthenticateByKeyAsync(Guid organizationId, string clientId, CancellationToken cancellationToken)
@@ -103,15 +113,19 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
             return null;
         }
 
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+        OAuthApplication? application;
+        await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
-            setup.Parameters.AddWithValue("org", organizationId.ToString());
-            await setup.ExecuteNonQueryAsync(cancellationToken);
+            await using (var setup = new NpgsqlCommand("SET TRANSACTION READ ONLY; SELECT set_config('app.organization_id', @org, true)", connection, transaction))
+            {
+                setup.Parameters.AddWithValue("org", organizationId.ToString());
+                await setup.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            application = await ApplicationReader.FindAsync(connection, transaction, "client_id = @key", ("key", clientId), cancellationToken);
         }
 
-        var application = await ApplicationReader.FindAsync(connection, transaction, "client_id = @key", ("key", clientId), cancellationToken);
         return application is { Status: ApplicationStatus.Active }
             ? new ProtocolApplication(
                 application.ClientId,
@@ -131,7 +145,7 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
                 application.RequirePkce,
                 application.IdTokenSigningAlg,
                 application.Lifetimes,
-                KeySet(application, time.GetUtcNow()))
+                await KeySetAsync(application, time.GetUtcNow(), cancellationToken))
             : null;
     }
 }

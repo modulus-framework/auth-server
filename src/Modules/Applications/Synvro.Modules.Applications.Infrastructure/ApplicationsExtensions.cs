@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synvro.BuildingBlocks.Application.Commands;
@@ -61,13 +62,18 @@ internal sealed class ConfiguredPepperSource : IClientSecretPepperSource
 public static class ApplicationsExtensions
 {
     /// <summary>Registers module 008 (requires <c>AddSynvroPersistence</c> and <c>AddSynvroCommands</c>). Replaces the deny-all client directory of module 007.</summary>
-    public static IServiceCollection AddApplicationsModule(this IServiceCollection services, ClientSecretPepperOptions pepper)
+    public static IServiceCollection AddApplicationsModule(this IServiceCollection services, ClientSecretPepperOptions pepper, bool allowPrivateNetworks = false)
     {
         services.AddSingleton(ApplicationReports.List);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(pepper);
         services.AddSingleton(ApplicationsMigrations.Source);
         services.AddSingleton(ApplicationsErasure.Step);
+        services.Configure<ClientKeySourceOptions>(o => o.AllowPrivateNetworks = allowPrivateNetworks);
+        services.AddHttpClient(HttpClientKeySource.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp => HttpClientKeySource.Handler(sp.GetRequiredService<IOptions<ClientKeySourceOptions>>()));
+        services.AddSingleton<HttpClientKeySource>();
+        services.AddSingleton<IClientKeySource>(sp => sp.GetRequiredService<HttpClientKeySource>());
         services.AddSingleton<IClientSecretPepperSource>(new ConfiguredPepperSource(pepper));
         services.AddSingleton<ClientSecrets>();
         services.TryAddSingleton(TimeProvider.System);
@@ -108,6 +114,7 @@ public static class ApplicationsExtensions
         services.AddScoped<ICommandHandler<SetApplicationMfaPolicyCommand, MfaPolicyDto>, SetApplicationMfaPolicyHandler>();
         services.AddScoped<ICommandHandler<SetApplicationTokenPolicyCommand, TokenLifetimesDto>, SetApplicationTokenPolicyHandler>();
         services.AddScoped<ICommandHandler<RegisterClientKeyCommand, CredentialInfoDto>, RegisterClientKeyHandler>();
+        services.AddScoped<ICommandHandler<SetClientJwksUriCommand, ClientJwksUriDto>, SetClientJwksUriHandler>();
         services.AddScoped<ICommandHandler<SetApplicationAssignmentPolicyCommand, AssignmentPolicyDto>, SetApplicationAssignmentPolicyHandler>();
         services.AddScoped<ICommandHandler<PatchApplicationCommand, ApplicationDto>, PatchApplicationHandler>();
         return services;

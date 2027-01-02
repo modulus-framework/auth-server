@@ -40,6 +40,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
   const [notice, setNotice] = useState<string | null>(null);
   const params = { path: { organizationId, appId } };
   const [publicKey, setPublicKey] = useState("");
+  const [jwksUri, setJwksUri] = useState("");
   const [credentials, setCredentials] = useState<{ id: string; kind: string; state: string; createdAt: string; expiresAt?: string | null }[]>([]);
   const [revoking, setRevoking] = useState<string | null>(null);
   const loadCredentials = async (): Promise<void> => {
@@ -83,6 +84,11 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
     }
   }
 
+  async function saveJwksUri() {
+    const value = jwksUri.trim();
+    await send(() => client.PUT("/admin/v1/organizations/{organizationId}/applications/{appId}/jwks-uri", { params, body: { jwksUri: value === "" ? null : value } }), value === "" ? "Key address removed." : "Key address saved.");
+  }
+
   const fail = (error: unknown, status: number): void => {
     const p = parseProblem(error, status);
     setFailure({ title: p.title, ...(p.correlationId !== undefined ? { correlationId: p.correlationId } : {}) });
@@ -94,6 +100,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
         const { data, error, response } = await client.GET("/admin/v1/organizations/{organizationId}/applications/{appId}", { params: { path: { organizationId, appId } } });
         if (data === undefined) return fail(error, response.status);
         setEtag(response.headers.get("etag") ?? "");
+        setJwksUri(data.jwksUri ?? "");
         setForm({
           name: data.name,
           scopes: data.allowedScopes.join(" "),
@@ -386,6 +393,16 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
                           <button type="submit" disabled={publicKey.trim() === ""}>
                             Add key
                           </button>
+                        </form>
+                      )}
+                      {canRotate && (
+                        <form onSubmit={submit(() => void saveJwksUri())}>
+                          <label>
+                            Key set address (JWKS URI)
+                            <input type="url" value={jwksUri} placeholder="https://client.example/jwks" onChange={(e) => setJwksUri(e.target.value)} />
+                          </label>
+                          <p className="help">Use this when the client publishes its public keys itself. A replaced key is accepted within 5 minutes. Leave empty and save to remove it.</p>
+                          <button type="submit">Save key address</button>
                         </form>
                       )}
                     </section>

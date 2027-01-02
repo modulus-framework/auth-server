@@ -1934,6 +1934,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenLifetimesDto'
+  '/admin/v1/organizations/{organizationId}/applications/{appId}/jwks-uri':
+    put:
+      tags:
+        - Synvro.Host.Web
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/ClientJwksUriDto'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientJwksUriDto'
   '/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy':
     put:
       tags:
@@ -5191,6 +5222,10 @@ components:
           type: boolean
         assignmentRequired:
           type: boolean
+        jwksUri:
+          type:
+            - 'null'
+            - string
         tokenLifetimes:
           $ref: '#/components/schemas/TokenLifetimesDto'
     ApplicationPage:
@@ -5445,6 +5480,15 @@ components:
             - 'null'
             - string
         mode:
+          type:
+            - 'null'
+            - string
+    ClientJwksUriDto:
+      required:
+        - jwksUri
+      type: object
+      properties:
+        jwksUri:
           type:
             - 'null'
             - string

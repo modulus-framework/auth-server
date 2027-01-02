@@ -214,6 +214,8 @@ public sealed partial class LoginFlowEndToEndTests(PostgresFixture pg) : IAsyncL
                     s.AddSingleton<RegistrationCleanupJob>(); // the job alone: the hourly schedule would race the tests
                     s.AddSingleton(Synvro.Modules.Authorization.Infrastructure.AuthorizationPersonalData.Step);
                     s.AddApplicationsModule(new ClientSecretPepperOptions(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray())));
+                    // Published client key sets are answered by the test, not by the network.
+                    s.AddHttpClient(Synvro.Modules.Applications.Infrastructure.HttpClientKeySource.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new PublishedKeys(_publishedKeys));
                     s.AddSessionsModule();
                     s.AddSingleton<Synvro.Modules.OrganizationTenancy.Contracts.IOrganizationTokenPolicy>(_tokenPolicy);
                     s.AddSingleton<Synvro.Modules.Authorization.Contracts.IScopePermissionCheck>(_scopeHolders);

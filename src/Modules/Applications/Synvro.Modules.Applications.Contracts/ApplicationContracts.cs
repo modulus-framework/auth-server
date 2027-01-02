@@ -19,6 +19,9 @@ public sealed record BackchannelLogoutDto(string? Uri, bool SessionRequired);
 /// <summary>Whether the application requires a second factor of everyone who signs in to it.</summary>
 public sealed record MfaPolicyDto(bool Required);
 
+/// <summary>The key set address of an application; null: none.</summary>
+public sealed record ClientJwksUriDto(string? JwksUri);
+
 /// <summary>Token lifetimes of an application in minutes (<c>TokenLifetimes</c>); absent: inherited.</summary>
 public sealed record TokenLifetimesDto(int? AccessTokenMinutes = null, int? IdTokenMinutes = null, int? RefreshTokenMinutes = null);
 
@@ -62,6 +65,9 @@ public sealed record ApplicationDto(Guid Id, string ClientId, string Name, strin
 
     /// <summary>Only members of the groups assigned to the application may use it (FR-APP-004).</summary>
     public bool AssignmentRequired { get; init; }
+
+    /// <summary>Where the client publishes its public keys (<c>private_key_jwt</c>, FR-APP-002).</summary>
+    public string? JwksUri { get; init; }
 
     /// <summary>The application's own token lifetimes in minutes (FR-OID-005); an absent one is the organization's.</summary>
     public TokenLifetimesDto TokenLifetimes { get; init; } = new();

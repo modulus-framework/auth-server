@@ -17,7 +17,7 @@ Also open from the same day: administrators are not mailed when a registration w
 | FR-SES-001 | A session stores no `acr`; it is derived from `amr` when a token is issued (`login_hint`, `acr_values` and `acr` were built 2026-12-28) |
 | FR-OID-005, FR-APP-004 | Token lifetimes were built 2027-01-02; no per-application sign-in methods or session limits (consent mode per application exists) |
 | FR-APP-005 | Scopes are registered and described (built 2026-12-28) and can require consent and map claims (built 2026-12-31) and require permissions (built 2027-01-02); one text per scope, not localised |
-| FR-APP-001, FR-APP-002 | `private_key_jwt` with registered keys was built 2027-01-02; a JWKS URI (SSRF-safe fetch, AS-APP-04) was not (deleting was built 2026-12-28, API and Console) |
+| FR-APP-001, FR-APP-002 | `private_key_jwt` with registered keys and with a JWKS URI was built 2027-01-02 (deleting was built 2026-12-28, API and Console) |
 
 ## 2. Requirements not built
 FR-KEY-006 (Data Protection key ring) and FR-CON-003 (organization switcher) are **not needed for Release 1** (owner, 2027-01-02); the reasons are in their specs.

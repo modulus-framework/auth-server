@@ -439,6 +439,39 @@ public sealed class OAuthApplication
         return Result.Success();
     }
 
+    public const int MaxJwksUriLength = 2000;
+
+    /// <summary>Where the client publishes the public keys it signs its assertions with (FR-APP-002); used beside any registered key.</summary>
+    public string? JwksUri { get; private set; }
+
+    /// <summary>Sets or, with null, removes the key set address. That it can be fetched is checked by the command (AS-APP-04).</summary>
+    public Result SetJwksUri(string? uri)
+    {
+        if (Status == ApplicationStatus.Deleted)
+        {
+            return Result.Failure(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure(SystemManaged());
+        }
+
+        if (!ApplicationTypes.AllowsSecret(Type))
+        {
+            return Result.Failure(Error.Validation("application.key_not_allowed", "An application of this type cannot keep a private key, so it has no client authentication."));
+        }
+
+        if (uri is not null
+            && (uri.Length > MaxJwksUriLength || !Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || parsed.Scheme != Uri.UriSchemeHttps || parsed.UserInfo.Length > 0 || parsed.Fragment.Length > 0))
+        {
+            return Result.Failure(Error.Validation("application.jwks_uri_invalid", "The key set address is an https URL without user information or fragment."));
+        }
+
+        JwksUri = uri;
+        return Result.Success();
+    }
+
     /// <summary>The application's own token lifetimes (FR-OID-005, FR-APP-004); empty: the organization's.</summary>
     public TokenLifetimes Lifetimes { get; private set; } = TokenLifetimes.None;
 
@@ -466,10 +499,10 @@ public sealed class OAuthApplication
         return Result.Success();
     }
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg, TokenLifetimes? lifetimes = null, IEnumerable<ClientKey>? keys = null)
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg, TokenLifetimes? lifetimes = null, IEnumerable<ClientKey>? keys = null, string? jwksUri = null)
     {
         var application =
-        new OAuthApplication(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg, Lifetimes = lifetimes ?? TokenLifetimes.None };
+        new OAuthApplication(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg, Lifetimes = lifetimes ?? TokenLifetimes.None, JwksUri = jwksUri };
         application._keys.AddRange(keys ?? []);
         return application;
     }

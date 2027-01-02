@@ -26,6 +26,7 @@ const server = setupServer(
   http.put(`${root}/origins`, record),
   http.put(`${root}/backchannel-logout`, record),
   http.put(`${root}/mfa-policy`, record),
+  http.put(`${root}/jwks-uri`, record),
   http.put(`${root}/assignment-policy`, record),
   http.put(`${root}/token-policy`, record),
   http.post(`${root}/keys`, record),
@@ -77,6 +78,22 @@ describe("editing an application [FR=FR-CON-004]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add key" }));
     await screen.findByText("Key added.");
     expect(calls).toEqual([{ path: "/keys", ifMatch: null, body: { jwk: { kty: "EC" } } }]);
+  });
+
+  it("saves the address of a published key set, and an empty one removes it [AS=AS-APP-43]", async () => {
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} canRotate />);
+    await tab("Credentials");
+    const field = screen.getByLabelText("Key set address (JWKS URI)");
+    await userEvent.type(field, "https://client.example/jwks");
+    await userEvent.click(screen.getByRole("button", { name: "Save key address" }));
+    await screen.findByText("Key address saved.");
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole("button", { name: "Save key address" }));
+    await screen.findByText("Key address removed.");
+    expect(calls).toEqual([
+      { path: "/jwks-uri", ifMatch: null, body: { jwksUri: "https://client.example/jwks" } },
+      { path: "/jwks-uri", ifMatch: null, body: { jwksUri: null } },
+    ]);
   });
 
   it("shows the token lifetimes and sends an empty one as inherited [AS=AS-OID-07]", async () => {

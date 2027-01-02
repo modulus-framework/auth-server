@@ -96,7 +96,7 @@ public interface IApplicationStore
 internal static class AppMapper
 {
     public static ApplicationDto ToDto(OAuthApplication a) =>
-        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired, AssignmentRequired = a.AssignmentRequired, RequirePkce = a.RequirePkce, IdTokenSigningAlg = a.IdTokenSigningAlg, TokenLifetimes = ToDto(a.Lifetimes) };
+        new(a.Id, a.ClientId, a.Name, ApplicationTypes.ToWire(a.Type), a.Status.ToString(), a.GrantTypes, a.RedirectUris, a.AllowedScopes, a.FirstParty, a.BackchannelLogoutUri, a.MfaRequired, a.RowVersion) { ConsentMode = a.ConsentMode, PostLogoutUris = a.PostLogoutUris, AllowedOrigins = a.AllowedOrigins, BackchannelLogoutSessionRequired = a.BackchannelLogoutSessionRequired, AssignmentRequired = a.AssignmentRequired, RequirePkce = a.RequirePkce, IdTokenSigningAlg = a.IdTokenSigningAlg, TokenLifetimes = ToDto(a.Lifetimes), JwksUri = a.JwksUri };
 
     public static TokenLifetimesDto ToDto(TokenLifetimes l) => new(l.AccessTokenMinutes, l.IdTokenMinutes, l.RefreshTokenMinutes);
 
@@ -308,6 +308,59 @@ public sealed class RegisterClientKeyHandler(
         await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), ["keys"]), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
         var key = added.Value;
         return Result.Success(new CredentialInfoDto(key.Id, CredentialKinds.PrivateKeyJwt, key.State.ToString(), key.ExpiresAt, key.CreatedAt));
+    }
+}
+
+/// <summary>The public keys a client publishes at an address (FR-APP-002, AS-APP-04). The fetch is guarded against private and reserved addresses (AB-16).</summary>
+public interface IClientKeySource
+{
+    /// <summary>The usable public keys found there now, or why there are none to use.</summary>
+    Task<Result<IReadOnlyList<string>>> FetchAsync(string uri, CancellationToken cancellationToken);
+}
+
+/// <summary>FR-APP-002: set or remove the address the client publishes its keys at. It decides who can authenticate as the client, so it is guarded like a secret.</summary>
+public sealed record SetClientJwksUriCommand(Guid ApplicationId, string? JwksUri)
+    : ICommand<ClientJwksUriDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<ClientJwksUriDto>
+{
+    string IPermissionGuarded.Permission => "app.secret.rotate";
+
+    string IAuditedCommand.AuditAction => "application.jwks_uri.set";
+
+    AuditDetails IAuditedCommand<ClientJwksUriDto>.Audit(ClientJwksUriDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+}
+
+public sealed class SetClientJwksUriHandler(
+    IApplicationStore store,
+    IClientKeySource keys,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<SetClientJwksUriCommand, ClientJwksUriDto>
+{
+    public async Task<Result<ClientJwksUriDto>> HandleAsync(SetClientJwksUriCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<ClientJwksUriDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (application.SetJwksUri(command.JwksUri) is { IsFailure: true } refused)
+        {
+            return Result.Failure<ClientJwksUriDto>(refused.Error);
+        }
+
+        if (application.JwksUri is { } uri && await keys.FetchAsync(uri, cancellationToken) is { IsFailure: true } unusable)
+        {
+            return Result.Failure<ClientJwksUriDto>(unusable.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), ["jwksUri"]), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        return Result.Success(new ClientJwksUriDto(application.JwksUri));
     }
 }
 

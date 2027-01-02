@@ -119,4 +119,43 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal("invalid_client", ended.Body.GetProperty("error").GetString());
         Assert.Equal("invalid_client", endedIntrospection.Body.GetProperty("error").GetString());
     }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _publishedKeys = new(StringComparer.Ordinal);
+
+    private sealed class PublishedKeys(System.Collections.Concurrent.ConcurrentDictionary<string, string> sets) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(sets.TryGetValue(request.RequestUri!.AbsoluteUri, out var body)
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) }
+                : new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+
+    [Fact]
+    [Trait("FR", "FR-APP-002")]
+    [Trait("AS", "AS-APP-43")]
+    public async Task A_client_authenticates_with_the_key_it_publishes_until_the_address_is_removed()
+    {
+        var created = await InOrgAAsync(bus => bus.SendAsync(new CreateApplicationCommand("Publisher", "m2m", null, null, null, null, null, true)));
+        Assert.True(created.IsSuccess, created.IsFailure ? created.Error.Code : null);
+        var (clientId, app) = (created.Value.Application.ClientId, created.Value.Application.Id);
+        var (key, jwk) = NewClientKey();
+        var uri = $"https://client.example/{clientId}/jwks";
+
+        var nothingThere = await InOrgAAsync(bus => bus.SendAsync(new SetClientJwksUriCommand(app, uri)));
+        Assert.Equal("application.jwks_uri_unreachable", nothingThere.Error.Code);
+
+        // A failed answer is not kept against the next registration, which asks again.
+        _publishedKeys[uri] = $$"""{"keys":[{{jwk}}]}""";
+        var set = await InOrgAAsync(bus => bus.SendAsync(new SetClientJwksUriCommand(app, uri)));
+        Assert.True(set.IsSuccess, set.IsFailure ? set.Error.Code : null);
+
+        var browser = new Browser(_host);
+        async Task<HttpResponseMessage> Token() => await browser.PostAsync("/connect/token", WithAssertion(Assertion(clientId, key), ("grant_type", "client_credentials")));
+
+        var issued = await Token();
+        Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
+
+        Assert.True((await InOrgAAsync(bus => bus.SendAsync(new SetClientJwksUriCommand(app, null)))).IsSuccess);
+        Assert.False((await Token()).IsSuccessStatusCode);
+    }
 }

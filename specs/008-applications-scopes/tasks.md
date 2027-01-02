@@ -98,4 +98,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 
 - [x] Slice 2027-01-02, token lifetimes (FR-APP-004, FR-OID-005, AS-OID-07): `PUT .../applications/{appId}/token-policy`, migration `apps/0020`, Console fields; above the organization's value is refused. Still open in FR-APP-004: sign-in methods and session limits per application.
 
-- [~] Slice 2027-01-02, `private_key_jwt` (FR-APP-002, AS-APP-40 to 42): registered public keys, signed assertions at token, introspection and revocation with single-use `jti` (`protocol/0008`), Console field. Open: JWKS URI with SSRF-safe fetch (AS-APP-04), key expiry.
+- [~] Slice 2027-01-02, `private_key_jwt` (FR-APP-002, AS-APP-40 to 42): registered public keys, signed assertions at token, introspection and revocation with single-use `jti` (`protocol/0008`), Console field. Open: key expiry.
+- [x] Slice 2027-01-02, client key set address (FR-APP-002, AS-APP-04, AS-APP-43): guarded fetch with cache, `PUT .../jwks-uri`, `apps/0021`, Console field. Not tried against a real client server over TLS.

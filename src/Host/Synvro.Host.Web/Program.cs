@@ -87,7 +87,9 @@ builder.Services.AddUsersModule(new BreachedPasswordOptions(builder.Configuratio
 static Dictionary<string, string?> Versions(IConfiguration configuration, string section) => configuration.GetSection(section).GetChildren().ToDictionary(c => c.Key, c => c.Value);
 // The pepper keys the hash of client secrets.
 builder.Services.AddApplicationsModule(new ClientSecretPepperOptions(
-    builder.Configuration["Applications:SecretPepper"], builder.Configuration["Applications:SecretPepperId"], Versions(builder.Configuration, "Applications:RetiredSecretPeppers")));
+    builder.Configuration["Applications:SecretPepper"], builder.Configuration["Applications:SecretPepperId"], Versions(builder.Configuration, "Applications:RetiredSecretPeppers")),
+    // A client's key set address is guarded like a provider address; the private network is reachable only where Development allows it (checked below).
+    builder.Configuration.GetValue("Federation:AllowPrivateNetworks", false));
 builder.Services.AddSessionsModule();
 builder.Services.AddUnitsGroupsModule();
 builder.Services.AddConsentModule();
