@@ -37,7 +37,7 @@ internal static class AccountSessionsApi
 
         var sessions = await http.RequestServices.GetRequiredService<IAccountSessions>().ListAsync(org, caller.UserId, caller.SessionId, http.RequestAborted);
         return Results.Ok(new ListPage<OwnSessionItem>(
-            [.. sessions.Select(s => new OwnSessionItem(s.Id, s.CreatedAt, s.LastSeenAt, s.IdleExpiresAt, s.AbsoluteExpiresAt, "Active", s.Current))],
+            [.. sessions.Select(s => new OwnSessionItem(s.Id, s.CreatedAt, s.LastSeenAt, s.IdleExpiresAt, s.AbsoluteExpiresAt, "Active", s.Current, s.Unusual))],
             null));
     }
 

@@ -15,6 +15,7 @@ interface OwnSession {
   lastSeenAt?: string;
   absoluteExpiresAt?: string;
   current?: boolean;
+  unusual?: boolean;
 }
 
 type Notice = { kind: "ended" } | { kind: "endedOthers" } | { kind: "failed"; problem: Problem } | null;
@@ -81,6 +82,7 @@ export function SessionsScreen({ getCsrfToken }: { getCsrfToken: () => string | 
           {sessions.map((s) => (
             <li key={s.id}>
               {s.current === true && <strong>{t("sessions.current")}</strong>}
+              {s.unusual === true && <em>{t("sessions.unusual")}</em>}
               <p>
                 {t("sessions.signedInAt")}: {when(s.createdAt)}
               </p>

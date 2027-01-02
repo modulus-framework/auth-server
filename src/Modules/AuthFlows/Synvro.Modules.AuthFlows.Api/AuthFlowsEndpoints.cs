@@ -495,7 +495,13 @@ public static class AuthFlowsEndpoints
         // Every step has succeeded, so from now on this browser has its own count of wrong passwords for this account (AS-USR-24). Never on the password alone.
         if (http.RequestServices.GetService(typeof(IKnownBrowsers)) is IKnownBrowsers browsers)
         {
-            http.Response.Cookies.Append(BrowserCookie, await browsers.RememberAsync(organizationId, userId, http.Request.Cookies[BrowserCookie], http.RequestAborted), new CookieOptions
+            var memory = await browsers.CompleteSignInAsync(organizationId, userId, http.Request.Cookies[BrowserCookie], http.Connection.RemoteIpAddress, http.RequestAborted);
+            if (memory.Unusual)
+            {
+                await sessions.MarkUnusualAsync(organizationId, created.Session.SessionId, http.RequestAborted);
+            }
+
+            http.Response.Cookies.Append(BrowserCookie, memory.Cookie, new CookieOptions
             {
                 HttpOnly = true,
                 Secure = true,

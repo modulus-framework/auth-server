@@ -19,7 +19,6 @@ FR-KEY-006 (Data Protection key ring) and FR-CON-003 (organization switcher) are
 | 004 users | FR-USR-006 email or phone change; FR-USR-007 import and export; FR-USR-008 bulk operations |
 | 006 keys | FR-KEY-005 usage report |
 | 008 applications | FR-APP-006 usage and history; FR-APP-007 reconciliation job |
-| 009, 011 | FR-AUT-006 and FR-SES-004 new-device or unusual sign-in notice |
 | 010 MFA | FR-MFA-005 trusted browser. FR-MFA-006 email code is R1.1 |
 
 ## 3. Built in part

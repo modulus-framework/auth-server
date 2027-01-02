@@ -27,6 +27,7 @@ public static class UsersPersonalData
             "DELETE FROM users.registration_tokens WHERE user_id = @u",
             "DELETE FROM users.password_change_challenges WHERE user_id = @u",
             "DELETE FROM users.known_browsers WHERE user_id = @u",
+            "DELETE FROM users.known_networks WHERE user_id = @u",
             "DELETE FROM users.lockout_notices WHERE user_id = @u",
             "DELETE FROM users.password_history WHERE user_id = @u",
             "DELETE FROM users.data_exports WHERE user_id = @u",

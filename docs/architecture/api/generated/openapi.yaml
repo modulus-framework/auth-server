@@ -7130,6 +7130,9 @@ components:
           type: string
         current:
           type: boolean
+        unusual:
+          type: boolean
+          default: false
     PageOfOrganizationDto:
       required:
         - items
@@ -8539,6 +8542,9 @@ components:
           type: string
         current:
           type: boolean
+        unusual:
+          type: boolean
+          default: false
     UserStatusDto:
       required:
         - userId

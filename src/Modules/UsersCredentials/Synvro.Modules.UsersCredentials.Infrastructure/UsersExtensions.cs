@@ -36,7 +36,7 @@ public static class UsersExtensions
         services.AddSingleton<IUserRoster, PostgresUserDirectory>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPasswordAuthenticator, PasswordAuthenticator>();
-        services.AddSingleton<IKnownBrowsers, PostgresKnownBrowsers>();
+        services.AddScoped<IKnownBrowsers, PostgresKnownBrowsers>();
         services.AddSingleton<IPasswordResetStore, PostgresPasswordResetStore>();
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IPasswordResetPort>(sp => sp.GetRequiredService<PasswordResetService>());
@@ -82,6 +82,7 @@ public static class UsersExtensions
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, SecurityEventNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, DeviceWaitingNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, DevicePolicyResetNoticeConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, UnusualSignInNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaRecoveryCodeNoticeConsumer>();
         services.AddSingleton<ILockoutNoticeStore, PostgresLockoutNoticeStore>();

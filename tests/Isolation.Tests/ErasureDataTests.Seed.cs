@@ -24,6 +24,7 @@ public partial class ErasureDataTests
         $"INSERT INTO users.data_exports (id, organization_id, user_id, requested_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, now(), now())",
         $"INSERT INTO users.password_change_challenges (token_hash, organization_id, user_id, amr, password_changed_at, user_version, created_at, expires_at) VALUES (sha256(convert_to(@o::text, 'UTF8')), @o, {User}, ARRAY['pwd'], now(), 1, now(), now())",
         $"INSERT INTO users.known_browsers (user_id, token_hash, organization_id, created_at, expires_at) VALUES ({User}, {Hash}, @o, now(), now())",
+        $"INSERT INTO users.known_networks (user_id, network_hash, organization_id, last_seen_at, expires_at) VALUES ({User}, {Hash}, @o, now(), now())",
         $"INSERT INTO users.lockout_notices (user_id, lock_type, organization_id, event_id, locked_at) VALUES ({User}, 'account_password', @o, gen_random_uuid(), now())",
         $"INSERT INTO users.password_reset_tokens (id, organization_id, user_id, token_hash, created_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, {Hash}, now(), now())",
         $"INSERT INTO users.invitation_tokens (id, organization_id, user_id, email_normalized, token_hash, created_at, expires_at) VALUES (gen_random_uuid(), @o, {User}, 'ann@example.test', {Hash}, now(), now())",

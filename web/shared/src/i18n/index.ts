@@ -120,6 +120,7 @@ export const en: Catalog = {
   "sessions.intro": "Where you are signed in. End a session you do not recognize; to leave this one, sign out.",
   "sessions.loading": "Loading…",
   "sessions.current": "This session",
+  "sessions.unusual": "New browser or network when signed in",
   "sessions.signedInAt": "Signed in",
   "sessions.lastSeen": "Last active",
   "sessions.endsAtLatest": "Ends at the latest",

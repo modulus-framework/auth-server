@@ -51,6 +51,7 @@ Every FR is referenced by at least one scenario (enforced by `scripts/check-spec
 - AS-AUT-05 [FR-AUT-004] Given a session shared by two apps, when one initiates RP logout, then the organization session and linked refresh tokens are revoked and back-channel logout tokens are delivered to the other app with retry.
 - AS-AUT-06 [FR-AUT-005] Given any auth page, when responses are inspected, then CSP, HSTS, no inline script without nonce, and no tenant JavaScript are present; organization theme applies only via CSS variables.
 - AS-AUT-07 [FR-AUT-005] Given an axe-core scan, when run against login, register, reset and consent pages, then there are no AA violations.
+- *(As built 2027-01-02, choices reversible: "new device" is a browser the account has not completed a sign-in with in the last 90 days; "network" is the IPv4 /24 or IPv6 /48; either one is enough, as AS-AUT-08 says, which also covers AS-SES-06; the account's first sign-in is silent; only hashes are kept; no location.)*
 - AS-AUT-08 [FR-AUT-006] Given login from a new device or network, when it succeeds, then a notification email is queued and an audit event flags new_device.
 - AS-AUT-09 [FR-AUT-007] Given an action requiring max_age=300, when the last authentication is older, then the Console or Account Portal demands re-authentication before proceeding.
 - AS-AUT-10 [FR-AUT-008] Given an external IdP enabled for the organization, when the login page renders, then its button appears; with none enabled, no button appears.

@@ -79,7 +79,7 @@ public sealed partial class LoginFlowEndToEndTests
         Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(second.Body).RootElement.GetProperty("nextCursor").ValueKind);
         var all = Items(first.Body).Concat(Items(second.Body)).ToList();
         Assert.Equal(ids, all.Select(i => i.GetProperty("id").GetString()));
-        Assert.All(all, i => Assert.Equal(["absoluteExpiresAt", "createdAt", "current", "id", "idleExpiresAt", "lastSeenAt", "status"], i.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
+        Assert.All(all, i => Assert.Equal(["absoluteExpiresAt", "createdAt", "current", "id", "idleExpiresAt", "lastSeenAt", "status", "unusual"], i.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
         Assert.All(all, i => Assert.False(i.GetProperty("current").GetBoolean()));
 
         // An ended session is not listed.

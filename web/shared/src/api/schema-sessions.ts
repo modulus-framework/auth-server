@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * My sessions
-         * @description Accepts only the Account Portal's token (see `revokeMySession`). Lists the caller's live sessions, newest first, with the one behind the token marked `current`. `device`, `browser`, `location` and `unusual` are given only when the module stores them (not yet; no location without an operator's offline GeoIP database, AS-SES-05).
+         * @description Accepts only the Account Portal's token (see `revokeMySession`). Lists the caller's live sessions, newest first, with the one behind the token marked `current`. `unusual` marks a sign-in from a browser or network not used before. `device`, `browser` and `location` are given only when the module stores them (not yet; no location without an operator's offline GeoIP database, AS-SES-05).
          */
         get: operations["listMySessions"];
         put?: never;
@@ -447,7 +447,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description `device`, `browser`, `location`, `deviceId` and `unusual` are given only when the module stores them (not yet). */
+        /** @description `unusual`: the sign-in came from a browser or network not used for the account before (FR-SES-004). `device`, `browser`, `location` and `deviceId` are given only when the module stores them (not yet). */
         Session: {
             /** Format: uuid */
             id: string;

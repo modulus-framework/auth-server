@@ -50,7 +50,7 @@ public static class SessionEndpoints
             return result.IsFailure
                 ? ProblemResults.From(result.Error)
                 : Results.Ok(new ListPage<UserSessionItem>(
-                    [.. result.Value.Items.Select(s => new UserSessionItem(s.Id, s.CreatedAt, s.LastSeenAt, s.IdleExpiresAt, s.AbsoluteExpiresAt, "Active", Current: false))],
+                    [.. result.Value.Items.Select(s => new UserSessionItem(s.Id, s.CreatedAt, s.LastSeenAt, s.IdleExpiresAt, s.AbsoluteExpiresAt, "Active", Current: false, s.Unusual))],
                     result.Value.Next?.ToString("N")));
         }).Produces<ListPage<UserSessionItem>>();
 
@@ -219,6 +219,6 @@ public static class SessionEndpoints
 public sealed record DevicePolicyResetBody(string? Reason, string? TicketReference);
 
 /// <summary>A live session of a user as an administrator sees it.</summary>
-public sealed record UserSessionItem(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, string Status, bool Current);
+public sealed record UserSessionItem(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, string Status, bool Current, bool Unusual = false);
 
 public sealed record SignOutCounts(int Sessions, int TokenFamilies);

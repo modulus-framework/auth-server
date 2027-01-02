@@ -31,6 +31,9 @@ public interface ISessionService
     Task<CreatedSession> CreateOnDeviceAsync(Guid organizationId, Guid userId, IReadOnlyList<string> amr, Guid? deviceId, CancellationToken cancellationToken) =>
         deviceId is null ? CreateAsync(organizationId, userId, amr, cancellationToken) : throw new NotSupportedException("This session service cannot bind a device.");
 
+    /// <summary>Flags a session just created as unusual (FR-SES-004). A default for test doubles.</summary>
+    Task MarkUnusualAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken cancellationToken);
 
     /// <summary>
@@ -79,7 +82,7 @@ public interface ISessionRotation
 }
 
 /// <summary>One of a person's own live sessions (FR-SES-003). Nothing about the device or the place is stored yet, so none is given.</summary>
-public sealed record OwnSession(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, bool Current);
+public sealed record OwnSession(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, bool Current, bool Unusual = false);
 
 /// <summary>A person's own sessions, for the account API (FR-SES-003). Every call names the person: a session of anyone else is never listed or ended.</summary>
 public interface IAccountSessions
@@ -95,7 +98,7 @@ public interface IAccountSessions
 }
 
 /// <summary>A live session of some user, as an administrator sees it (FR-SES-003). No token, hash, device or place.</summary>
-public sealed record UserSession(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt);
+public sealed record UserSession(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt, bool Unusual = false);
 
 /// <summary>Another user's sessions, for the admin API. The caller is authorized by whoever uses this; every call is scoped to one organization and one user.</summary>
 public interface IUserSessionAdministration

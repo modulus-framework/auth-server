@@ -31,6 +31,8 @@ public sealed record SessionRecord(
     /// <summary>The device the session was created on (FR-SES-008).</summary>
     public Guid? DeviceId { get; init; }
 
+    public bool Unusual { get; init; }
+
     /// <summary>Read with the session, from the device policy and the device's state: it may not be used (FR-SES-007, FR-SES-008).</summary>
     public bool DeviceBlocked { get; init; }
 }
@@ -53,6 +55,8 @@ public interface ISessionStore
     Task<SessionRecord?> FindByHashAsync(Guid organizationId, byte[] tokenHash, CancellationToken cancellationToken);
 
     Task<SessionRecord?> FindByIdAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken);
+
+    Task MarkUnusualAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) => Task.CompletedTask;
 
     Task TouchAsync(Guid organizationId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
 
@@ -143,6 +147,8 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         return new CreatedSession(token, ToInfo(record));
     }
 
+    public Task MarkUnusualAsync(Guid organizationId, Guid sessionId, CancellationToken cancellationToken) => store.MarkUnusualAsync(organizationId, sessionId, cancellationToken);
+
     public async Task<SessionInfo?> ValidateAsync(Guid organizationId, string? token, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(token) || token.Length > 128)
@@ -207,7 +213,7 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         {
             if (await IsLiveAsync(organizationId, record, now, cancellationToken))
             {
-                live.Add(new OwnSession(record.Id, record.CreatedAt, record.LastSeenAt, record.LastSeenAt + idle, record.AbsoluteExpiresAt, record.Id == currentSessionId));
+                live.Add(new OwnSession(record.Id, record.CreatedAt, record.LastSeenAt, record.LastSeenAt + idle, record.AbsoluteExpiresAt, record.Id == currentSessionId, record.Unusual));
             }
         }
 
@@ -241,7 +247,7 @@ public sealed class SessionService(ISessionStore store, TimeProvider time, Sessi
         var lifetime = await lifetimes.AbsoluteLifetimeAsync(organizationId, cancellationToken);
         var idle = await IdleTimeoutAsync(organizationId, cancellationToken);
         var records = await store.ListLivePageAsync(organizationId, userId, now, now - idle, now - lifetime, beforeId, limit, cancellationToken);
-        return [.. records.Select(r => new UserSession(r.Id, r.CreatedAt, r.LastSeenAt, r.LastSeenAt + idle, r.AbsoluteExpiresAt))];
+        return [.. records.Select(r => new UserSession(r.Id, r.CreatedAt, r.LastSeenAt, r.LastSeenAt + idle, r.AbsoluteExpiresAt, r.Unusual))];
     }
 
     public async Task<bool> EndForUserAsync(Guid organizationId, Guid userId, Guid sessionId, CancellationToken cancellationToken)

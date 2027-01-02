@@ -5,6 +5,8 @@ public static class UserEventTypes
     public const string UserCreated = "user.created";
     public const string UserUpdated = "user.updated";
 
+    public const string UnusualSignIn = "user.unusual_sign_in";
+
     public const string UserLocked = "user.locked";
 
     public const string PasswordChanged = "user.password_changed";
@@ -58,6 +60,9 @@ public static class UserLockTypes
 }
 
 /// <summary>A temporary password lock started (FR-USR-004). Ids and the type only.</summary>
+/// <summary>A sign-in from a browser or network not used for the account before (FR-AUT-006).</summary>
+public sealed record UnusualSignIn(Guid UserId);
+
 public sealed record UserLocked(Guid UserId, string Lock);
 
 public sealed record UserUpdated(Guid UserId, string Status, IReadOnlyList<string>? Fields = null);
@@ -97,7 +102,17 @@ public interface IKnownBrowsers
     /// accounts. The value is a secret: set it HttpOnly and Secure, and never log it.
     /// </summary>
     Task<string> RememberAsync(Guid organizationId, Guid userId, string? browser, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="RememberAsync"/> for a sign-in from <paramref name="address"/>, which also says whether it came from a browser or network the account has not used before (FR-AUT-006). When it
+    /// did, the audit record and the event that tells the person are written with it. An account's first sign-in is never unusual. A default for test doubles.
+    /// </summary>
+    async Task<SignInMemory> CompleteSignInAsync(Guid organizationId, Guid userId, string? browser, System.Net.IPAddress? address, CancellationToken cancellationToken) =>
+        new(await RememberAsync(organizationId, userId, browser, cancellationToken), Unusual: false);
 }
+
+/// <summary>The cookie the browser is to keep, and whether the sign-in was unusual.</summary>
+public sealed record SignInMemory(string Cookie, bool Unusual);
 
 /// <summary>Whether the organization has this user, whatever their status: for another module's admin operations on a user.</summary>
 public interface IUserDirectory

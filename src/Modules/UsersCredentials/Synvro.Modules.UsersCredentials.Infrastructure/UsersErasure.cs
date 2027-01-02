@@ -13,6 +13,7 @@ public static class UsersErasure
         new("users.invitation_tokens", ["id"]),
         new("users.registration_tokens", ["id"]),
         new("users.known_browsers", ["user_id"]),
+        new("users.known_networks", ["user_id"]),
         new("users.lockout_notices", ["user_id"]),
         new("users.password_history", ["id"]),
         new("users.password_change_challenges", ["token_hash"]),
