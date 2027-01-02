@@ -21,11 +21,44 @@ public sealed class PostgresUserReader(IDbSession session) : IUserReader
         return await r.ReadAsync(cancellationToken) ? Map(r) : null;
     }
 
-    public async Task<IReadOnlyList<UserDto>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<UserDto>> ListAsync(UserSearch search, int limit, Guid? after, CancellationToken cancellationToken)
     {
-        await using var cmd = new NpgsqlCommand(Select + "WHERE (@after::uuid IS NULL OR u.id > @after::uuid) ORDER BY u.id LIMIT @limit", session.Connection, session.Transaction);
+        ArgumentNullException.ThrowIfNull(search);
+        var conditions = new List<string> { "(@after::uuid IS NULL OR u.id > @after::uuid)" };
+        if (search.Status is not null)
+        {
+            conditions.Add("u.status = @status");
+        }
+
+        if (search.Text is not null)
+        {
+            conditions.Add("(lower(u.username) LIKE @text OR lower(u.display_name) LIKE @text OR EXISTS (SELECT 1 FROM users.user_emails x WHERE x.user_id = u.id AND x.email_normalized LIKE @text))");
+        }
+
+        if (search.Email is not null)
+        {
+            conditions.Add("EXISTS (SELECT 1 FROM users.user_emails x WHERE x.user_id = u.id AND x.email_normalized LIKE @email)");
+        }
+
+        // The conditions are the fixed texts above; what was searched for travels in parameters.
+        await using var cmd = new NpgsqlCommand(Select + "WHERE " + string.Join(" AND ", conditions) + " ORDER BY u.id LIMIT @limit", session.Connection, session.Transaction);
         cmd.Parameters.Add(new NpgsqlParameter("after", NpgsqlDbType.Uuid) { Value = (object?)after ?? DBNull.Value });
         cmd.Parameters.AddWithValue("limit", limit);
+        if (search.Status is { } status)
+        {
+            cmd.Parameters.AddWithValue("status", status);
+        }
+
+        if (search.Text is { } text)
+        {
+            cmd.Parameters.AddWithValue("text", BeginsWith(text));
+        }
+
+        if (search.Email is { } email)
+        {
+            cmd.Parameters.AddWithValue("email", BeginsWith(email));
+        }
+
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         var list = new List<UserDto>();
         while (await r.ReadAsync(cancellationToken))
@@ -35,6 +68,10 @@ public sealed class PostgresUserReader(IDbSession session) : IUserReader
 
         return list;
     }
+
+    // The LIKE wildcards in what was typed are ordinary characters.
+    private static string BeginsWith(string value) =>
+        value.ToLowerInvariant().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
 
     private static UserDto Map(NpgsqlDataReader r) =>
         new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetBoolean(4), r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetFieldValue<DateTimeOffset>(8), System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(r.GetString(9)), r.GetInt32(10), r.GetBoolean(11));

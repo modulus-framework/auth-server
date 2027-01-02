@@ -2,6 +2,7 @@
 // /admin/v1/organizations/{organizationId}/users — organization id comes from the session, never a body.
 // Tag: FR=FR-CON-004
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -51,12 +52,30 @@ afterEach(() => {
 afterAll(() => server.close());
 
 describe("UsersScreen [FR=FR-CON-004]", () => {
+  it("searches with what was typed and says when nothing matches [FR=FR-USR-001]", async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get("*/bff/api/organizations/:organizationId/users", ({ request }) => {
+        const url = new URL(request.url);
+        queries.push(url.search);
+        return HttpResponse.json(url.searchParams.has("q") ? { items: [], nextCursor: null } : userPage);
+      }),
+    );
+    render(<UsersScreen getCsrfToken={() => null} organizationId={organizationId} />);
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("searchbox"), " zed ");
+    await userEvent.selectOptions(screen.getByRole("combobox"), "Active");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByText("No users match.");
+    expect(queries).toEqual(["?limit=25", "?limit=25&q=zed&status=Active"]);
+  });
+
   it("lists users of the administered organization (organization id from session, in the path)", async () => {
     render(<UsersScreen getCsrfToken={() => null} organizationId={organizationId} />);
     await screen.findByRole("table");
     await screen.findByRole("row", { name: /Jane Doe/ });
     expect(screen.getByText("jdoe")).toBeTruthy();
-    expect(screen.getByText("Locked")).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "Locked" })).toBeTruthy();
     // Organization isolation: the organization id is in the path, never a request body.
     expect(seenPaths[0]).toBe(`/bff/api/organizations/${organizationId}/users`);
   });

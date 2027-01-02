@@ -705,7 +705,33 @@ public interface IUserReader
 {
     Task<UserDto?> GetAsync(Guid userId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<UserDto>> ListAsync(int limit, Guid? after, CancellationToken cancellationToken);
+    Task<IReadOnlyList<UserDto>> ListAsync(UserSearch search, int limit, Guid? after, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// What the user list is narrowed by (FR-USR-001); everything given must hold. <c>Text</c> is the beginning of a username, display name or email address, <c>Email</c> the beginning of an
+/// email address, both without regard to case; <c>Status</c> is a state name of the user lifecycle.
+/// </summary>
+public sealed record UserSearch(string? Text = null, string? Status = null, string? Email = null)
+{
+    public const int MaxLength = 100;
+
+    public static readonly UserSearch All = new();
+
+    /// <summary>Blank values mean no restriction; a value that is too long, or a status that is no state name, is refused rather than ignored.</summary>
+    public static Result<UserSearch> From(string? text, string? status, string? email)
+    {
+        static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        var (t, s, e) = (Blank(text), Blank(status), Blank(email));
+        if (t is { Length: > MaxLength } || e is { Length: > MaxLength } || (t?.Contains('\0', StringComparison.Ordinal) ?? false) || (e?.Contains('\0', StringComparison.Ordinal) ?? false))
+        {
+            return Result.Failure<UserSearch>(Error.Validation("user.search_invalid", "A search text has at most 100 characters."));
+        }
+
+        return s is not null && !Enum.GetNames<UserStatus>().Contains(s, StringComparer.Ordinal)
+            ? Result.Failure<UserSearch>(Error.Validation("user.search_invalid", "Unknown user status."))
+            : Result.Success(new UserSearch(t, s, e));
+    }
 }
 
 /// <summary>Read side of module 004 (permission <c>user.read</c>).</summary>
@@ -731,7 +757,7 @@ public sealed class UserQueries(IUserReader reader, IPermissionAuthorizer author
         }
     }
 
-    public async Task<Result<UserPage>> ListAsync(int? limit, string? cursor, CancellationToken cancellationToken)
+    public async Task<Result<UserPage>> ListAsync(int? limit, string? cursor, UserSearch search, CancellationToken cancellationToken)
     {
         if (!await authorizer.IsAllowedAsync("user.read", cancellationToken))
         {
@@ -753,7 +779,7 @@ public sealed class UserQueries(IUserReader reader, IPermissionAuthorizer author
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            var rows = await reader.ListAsync(size + 1, after, cancellationToken);
+            var rows = await reader.ListAsync(search, size + 1, after, cancellationToken);
             var items = rows.Take(size).ToList();
             return Result.Success(new UserPage(items, rows.Count > size ? Encode(items[^1].Id) : null));
         }

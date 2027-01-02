@@ -4,6 +4,8 @@
 
 ## Start here
 
+**2027-01-02, user search (FR-USR-001, part; Windows).** The admin user list takes `q`, `email` and `status` (already in the contract) and the Console has a search box. **Not done:** attribute filters; AS-USR-01's load target is not measured, and under row-level security a prefix index may not be used, so measure before relying on it for large organizations.
+
 **2027-01-02, new-device sign-in notice built (FR-AUT-006, FR-SES-004; AS-AUT-08, AS-SES-06; Windows).** A sign-in from a browser or network the account has not used in 90 days writes an audit record, flags the session `unusual` and mails the person. Migrations `users/0015`, `sessions/0012`. Choices (spec 009): either is enough, IPv4 /24 and IPv6 /48, the first sign-in is silent. **Behind a proxy the network is the client address the host resolves from it**; if the proxy network is not listed as trusted (`ClientAddress`) every sign-in has one network. **Not run:** the Compose stack, CI.
 
 **2027-01-02, `private_key_jwt` client authentication built (FR-APP-002, part; AS-APP-40 to 42; Windows).** An application registers public keys (`POST .../keys`) and signs an assertion at the token, introspection and revocation endpoints; each assertion is accepted once. Migration `protocol/0008` (delete right on `protocol.consumed_tokens`). The rules are in spec 008 section 9 and `integrator-notes.md`; note `typ` `client-authentication+jwt` is required. **Not built:** JWKS URI (AS-APP-04). **Not run:** the Compose stack, a client library other than the test's own, CI. Rolling back: the previous release ignores the keys, so a client that has only a key can no longer authenticate.

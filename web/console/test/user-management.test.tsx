@@ -183,6 +183,7 @@ describe("user management [FR=FR-CON-004]", () => {
   it("offers nothing without permission", async () => {
     show([]);
     await screen.findByRole("table");
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    // Searching only reads, so it stays.
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Search"]);
   });
 });

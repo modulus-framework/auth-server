@@ -40,6 +40,8 @@ interface UsersPage {
 
 const PAGE_SIZE = 25;
 
+const STATUSES = ["Pending", "Active", "Inactive", "Locked", "Suspended", "Archived", "Deleted"];
+
 export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], reauthenticate = signInAgain, refreshSession = async () => undefined }: UsersScreenProps): ReactNode {
   const [selected, setSelected] = useState<UserRow | null>(null);
   const [version, setVersion] = useState(0);
@@ -47,6 +49,8 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
   const [page, setPage] = useState<UsersPage | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [cursors, setCursors] = useState<string[]>([]);
+  const [typed, setTyped] = useState({ q: "", status: "" });
+  const [search, setSearch] = useState({ q: "", status: "" });
   const [problem, setProblem] = useState<{ title: string; correlationId?: string } | null>(null);
   const client = useMemo(
     () => createAdminUsersClient({ getCsrfToken, baseUrl: window.location.origin, fetch: rewriteToBff(globalThis.fetch.bind(globalThis)) }),
@@ -59,7 +63,7 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
       const res = await client.GET("/admin/v1/organizations/{organizationId}/users", {
         params: {
           path: { organizationId },
-          query: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+          query: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}), ...(search.q ? { q: search.q } : {}), ...(search.status ? { status: search.status } : {}) },
         },
       });
       if (cancelled) return;
@@ -73,7 +77,7 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
     return () => {
       cancelled = true;
     };
-  }, [client, cursor, organizationId, version]);
+  }, [client, cursor, organizationId, version, search]);
 
   if (problem !== null) {
     return (
@@ -135,8 +139,34 @@ export function UsersScreen({ getCsrfToken, organizationId, capabilities = [], r
           )
         }
       />
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setCursor(null);
+          setCursors([]);
+          setSearch({ q: typed.q.trim(), status: typed.status });
+        }}
+      >
+        <label>
+          Name, username or email begins with
+          <input type="search" maxLength={100} value={typed.q} onChange={(e) => setTyped({ ...typed, q: e.target.value })} />
+        </label>
+        <label>
+          Status
+          <select value={typed.status} onChange={(e) => setTyped({ ...typed, status: e.target.value })}>
+            <option value="">Any</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit">Search</button>
+      </form>
       {page.items.length === 0 ? (
-        <p className="empty">No users in this organization yet.</p>
+        <p className="empty">{search.q || search.status ? "No users match." : "No users in this organization yet."}</p>
       ) : (
         <table>
           <caption className="sr-only">Users of this organization</caption>

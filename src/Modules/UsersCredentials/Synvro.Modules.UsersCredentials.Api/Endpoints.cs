@@ -32,8 +32,16 @@ public static class UserEndpoints
         ArgumentNullException.ThrowIfNull(app);
         var g = app.MapGroup("/admin/v1/organizations/{organizationId:guid}/users");
 
-        g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, IOrganizationContextAccessor ctx, UserQueries queries, CancellationToken ct) =>
-            NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListAsync(limit, cursor, ct))).Produces<UserPage>();
+        g.MapGet("/", async (Guid organizationId, int? limit, string? cursor, string? q, string? status, string? email, IOrganizationContextAccessor ctx, UserQueries queries, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var search = UserSearch.From(q, status, email);
+            return search.IsFailure ? ProblemResults.From(search.Error) : Map(await queries.ListAsync(limit, cursor, search.Value, ct));
+        }).Produces<UserPage>();
 
         g.MapGet("/{userId:guid}", async (Guid organizationId, Guid userId, IOrganizationContextAccessor ctx, UserQueries queries, CancellationToken ct) =>
         {
