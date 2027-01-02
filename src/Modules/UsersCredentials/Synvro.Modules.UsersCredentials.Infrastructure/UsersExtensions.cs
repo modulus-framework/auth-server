@@ -84,6 +84,7 @@ public static class UsersExtensions
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, DevicePolicyResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, UnusualSignInNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, RegistrationWaitingNoticeConsumer>();
+        services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, RegistrationApprovalRequestConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, RegistrationApprovedNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaResetNoticeConsumer>();
         services.AddScoped<Synvro.BuildingBlocks.Application.Events.IIntegrationEventConsumer, MfaRecoveryCodeNoticeConsumer>();

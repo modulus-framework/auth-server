@@ -5,8 +5,6 @@ Made 2026-12-28 by comparing each Release 1 requirement with test tags and sourc
 ## 0. Start here: push and read CI (2027-01-02)
 GitHub's last run (`763bdf4`) failed at "Identity Console in Chromium": the script used an unregistered scope. Fixed in `449dc61`; every later step of the `compose` job then passed on a Linux machine with Podman. **Nothing has been pushed since**, so CI, which uses Docker Engine, has not confirmed it.
 
-Also open: administrators are not mailed when a registration waits for approval (FR-USR-002).
-
 ## 1. Integration gaps (what an application notices)
 | Requirement | Missing |
 |---|---|

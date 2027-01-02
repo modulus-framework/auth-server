@@ -6,6 +6,8 @@
 
 **2027-01-02, later (Linux, rootless Podman): every step of the CI `compose` job that had not run now passes locally.** The failing step was a stale script: it gave a resource a scope that was never registered (`449dc61`). Passing since: Console in Chromium, device lock, approval from another device, both proxy checks and the Console behind each proxy, three instances, runbooks, alert delivery and the production installation. These ran on `449dc61`, before the key set address was merged. **Not pushed, so CI itself has not run.**
 
+**2027-01-02, approval requests mailed (FR-USR-002, AS-USR-55).** When a registration waits for approval the security administrators (else the owners) are mailed, once an hour each. Run: UsersCredentials, Host.Web and Architecture tests. **Not run:** on the Compose stack.
+
 **2027-01-02, client key set address (FR-APP-002, AS-APP-04, AS-APP-43; Linux).** An application can publish its `private_key_jwt` keys at an https address (`PUT .../jwks-uri`, migration `apps/0021`, Console field), read through the outbound guard. On the merged tree: Release build 0 warnings; 18 .NET test projects, 3,160 tests (Isolation 1,283 in one run; one missing audit-target case found by that run and fixed); web tests (29, 195, 48); Console and Account builds; both OpenAPI diffs. **Not run:** `check-all` (no `pwsh` here), the Compose checks with this change, a real client server over TLS.
 
 **2027-01-02, stop point (superseded by the entries above):** `main` was pushed and CI failed at "Identity Console in Chromium". GitHub has not run since.

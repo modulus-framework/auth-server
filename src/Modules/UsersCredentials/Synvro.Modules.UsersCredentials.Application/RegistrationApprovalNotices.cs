@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Synvro.BuildingBlocks.Application.Events;
+using Synvro.Modules.Authorization.Contracts;
 using Synvro.Modules.Notifications.Contracts;
 using Synvro.Modules.UsersCredentials.Contracts;
 
@@ -31,6 +32,41 @@ public sealed class RegistrationApprovedNoticeConsumer(IUserContactStore contact
 
     public Task HandleAsync(EventMessage message, CancellationToken cancellationToken) =>
         RegistrationNotice.SendAsync(message, Text, "registration-approved:", contacts, notifications, cancellationToken);
+}
+
+/// <summary>
+/// FR-USR-002, AS-USR-55: tells those who can approve that a registration waits: the security administrators, or the owners when nobody holds that role (as for waiting devices). No name,
+/// address or link, since anyone can register; each recipient gets at most one mail in a clock hour, so that registrations do not fill anyone's mail.
+/// </summary>
+public sealed class RegistrationApprovalRequestConsumer(ISecurityAdminDirectory approvers, IUserContactStore contacts, INotificationSender notifications) : IIntegrationEventConsumer
+{
+    private const string Text = "A registration is waiting for approval in your organization, possibly more than one. Check who it is before you activate the account. The first was confirmed";
+
+    public string Consumer => "users.registration-approval-request";
+
+    public string EventType => UserEventTypes.RegistrationWaiting;
+
+    public async Task HandleAsync(EventMessage message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var organization = message.OrganizationId ?? throw new InvalidOperationException(message.Type + " without an organization");
+        foreach (var approver in await approvers.UsersToAlertAsync(organization, cancellationToken))
+        {
+            if (await contacts.FindAsync(organization, approver, cancellationToken) is not { } contact)
+            {
+                continue;
+            }
+
+            var key = string.Create(CultureInfo.InvariantCulture, $"registration-approval:{message.OccurredAt.UtcDateTime:yyyyMMddHH}:{approver:N}");
+            await notifications.EnqueueAsync(
+                new NotificationRequest(organization, TemplateKeys.SecurityAlert, contact.Locale ?? "en", contact.Email, key, new Dictionary<string, string>
+                {
+                    ["event"] = Text,
+                    ["time"] = message.OccurredAt.ToUniversalTime().ToString("u", CultureInfo.InvariantCulture),
+                }),
+                cancellationToken);
+        }
+    }
 }
 
 /// <summary>No link and nothing the person typed into the form. A user without a verified email gets nothing.</summary>
