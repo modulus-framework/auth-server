@@ -33,6 +33,13 @@ Ask for the scopes `roles`, `permissions` or `groups` (the application must be a
 
 Access and ID tokens carry `acr`: `urn:synvro:acr:sf` (one factor) or `urn:synvro:acr:mfa` (two or more). Send `acr_values=urn:synvro:acr:mfa` to ask for the second factor; a person without one enrols it at sign-in, and with `prompt=none` you get `login_required`. The first value Synvro knows decides, so `sf mfa` accepts a password. **Always check the `acr` of the token you receive:** the parameter is part of a request the browser can change. `phr` is never claimed yet.
 
+## Authenticating with a key instead of a secret (`private_key_jwt`)
+
+- An administrator registers the public key (RSA 2048 bits or more, or EC P-256). Send `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion` to the token, introspection or revocation endpoint, and no secret.
+- Header: `typ` must be `client-authentication+jwt` (many libraries send `JWT` by default, which is refused), `alg` `ES256`, `RS256` or `PS256`, and `kid` if you gave the key one.
+- Claims: `iss` and `sub` are your client id, `aud` is the issuer (not the token endpoint), `exp` at most 5 minutes ahead, and a new `jti` for every request.
+- To rotate, register the new key, switch, then revoke the old one. A JWKS URI is not supported.
+
 ## Scopes must be registered
 
 Since 2026-12-28 an application or a resource can only be **newly** given a scope that is built in or registered (`POST /admin/v1/organizations/{id}/scopes`, or Console → Scopes); otherwise 422 `application.scope_unknown` or `resource.scope_unknown`. A script that invents a scope while creating an application has to create the scope first. Names held before the upgrade were registered by the migration. A scope that an application or resource holds cannot be deleted (409 `scope.in_use`). Token requests are unchanged.

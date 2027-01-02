@@ -30,6 +30,8 @@ public sealed record ProtocolOptions(bool RequireHttps = true, TimeSpan? AccessT
 
 public static class ProtocolExtensions
 {
+    private static readonly string[] ClientAuthenticatedEndpoints = ["token", "introspection", "revocation"];
+
     /// <summary>
     /// Registers module 007 on OpenIddict (the only project allowed to reference it, Constitution III). First slice: discovery, JWKS and client credentials per organization.
     /// Degraded mode (no OpenIddict stores) is used until module 008 provides applications and the token stores of FR-OID-008.
@@ -61,6 +63,7 @@ public static class ProtocolExtensions
             .UseOpenIddict<OidcApplication, OidcAuthorization, OidcScope, OidcToken, Guid>()
             .AddInterceptors(new OrganizationConnectionInterceptor()));
         services.AddScoped<ApplicationMirror>();
+        services.AddScoped<ClientProof>();
         services.AddSharedRateLimiting(); // the host registers the counter store
         services.AddScoped<ClientAuthenticationAttempt>();
         services.AddScoped<RequestLimits>();
@@ -101,8 +104,17 @@ public static class ProtocolExtensions
                 context.Metadata["acr_values_supported"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { Synvro.Modules.Protocol.Contracts.AcrValues.SingleFactor, Synvro.Modules.Protocol.Contracts.AcrValues.MultiFactor });
                 return default;
             }));
-            // No client can be given a key (FR-APP-002, private_key_jwt not built): not offered and not accepted.
-            server.Configure(o => o.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt));
+            // private_key_jwt (FR-APP-002): the algorithms a registered key may sign an assertion with, as discovery states them.
+            server.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler.UseInlineHandler(context =>
+            {
+                var algorithms = System.Text.Json.JsonSerializer.SerializeToElement(ClientProof.Algorithms);
+                foreach (var endpoint in ClientAuthenticatedEndpoints)
+                {
+                    context.Metadata[$"{endpoint}_endpoint_auth_signing_alg_values_supported"] = algorithms;
+                }
+
+                return default;
+            }));
             server.SetAuthorizationCodeLifetime(TimeSpan.FromSeconds(60));
             server.SetAccessTokenLifetime(options.AccessTokenLifetime ?? TimeSpan.FromMinutes(10));
             server.DisableAccessTokenEncryption();
@@ -130,6 +142,9 @@ public static class ProtocolExtensions
                 return default;
             }));
             // Failed client authentication is limited and audited: asked before any step looks at the client, settled before the answer is written.
+            server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseSingletonHandler<ReadClientIdFromAssertion>().SetOrder(ReadClientIdFromAssertion.Order));
+            server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseSingletonHandler<ReadClientIdFromAssertion>().SetOrder(ReadClientIdFromAssertion.Order));
+            server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseSingletonHandler<ReadClientIdFromAssertion>().SetOrder(ReadClientIdFromAssertion.Order));
             server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
             server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<LimitClientAuthentication>().SetOrder(LimitClientAuthentication.Order));
@@ -152,6 +167,8 @@ public static class ProtocolExtensions
             server.AddEventHandler<OpenIddictServerEvents.ApplyAuthorizationResponseContext>(b => b.UseSingletonHandler<ReturnErrorsToTheClient>().SetOrder(ReturnErrorsToTheClient.Order));
             server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
             server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.Order));
+            server.AddEventHandler<ValidateIntrospectionRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.AssertionOrder));
+            server.AddEventHandler<ValidateRevocationRequestContext>(b => b.UseScopedHandler<AuthenticateIntrospectionClient>().SetOrder(AuthenticateIntrospectionClient.AssertionOrder));
             // A client's revocation is saved together with its audit record: our step replaces the one that would save the revocation by itself.
             server.RemoveEventHandler(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor);
             server.AddEventHandler<HandleRevocationRequestContext>(b => b.UseScopedHandler<RevokeTokenWithAudit>().SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order));

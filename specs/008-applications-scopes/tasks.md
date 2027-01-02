@@ -97,3 +97,5 @@ Open: `private_key_jwt` and JWKS URI with the SSRF-safe fetcher (AS-APP-04), COR
 **Slice (2027-01-02): required permissions of scopes** (`proposal-scopes.md` point 6, AS-APP-38, AS-APP-39). `requiredPermissions` on the scope record, API and Console; migration `apps/0019`; `IScopePermissionCheck` (module 013) and `ScopePermissionGate` (module 007) at authorization and every code and refresh exchange. Tests: `ScopeTests`, `LoginFlowEndToEndTests.ScopePermissions`, `RoleCommandsIntegrationTests`, console `scopes-screen.test.tsx`. **Open:** localised texts.
 
 - [x] Slice 2027-01-02, token lifetimes (FR-APP-004, FR-OID-005, AS-OID-07): `PUT .../applications/{appId}/token-policy`, migration `apps/0020`, Console fields; above the organization's value is refused. Still open in FR-APP-004: sign-in methods and session limits per application.
+
+- [~] Slice 2027-01-02, `private_key_jwt` (FR-APP-002, AS-APP-40 to 42): registered public keys, signed assertions at token, introspection and revocation with single-use `jti` (`protocol/0008`), Console field. Open: JWKS URI with SSRF-safe fetch (AS-APP-04), key expiry.

@@ -39,6 +39,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
   const [failure, setFailure] = useState<{ title: string; correlationId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const params = { path: { organizationId, appId } };
+  const [publicKey, setPublicKey] = useState("");
   const [credentials, setCredentials] = useState<{ id: string; kind: string; state: string; createdAt: string; expiresAt?: string | null }[]>([]);
   const [revoking, setRevoking] = useState<string | null>(null);
   const loadCredentials = async (): Promise<void> => {
@@ -64,6 +65,22 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
       "Credential revoked.",
     );
     if (done !== null) await loadCredentials();
+  }
+
+  async function registerKey() {
+    let jwk: unknown;
+    try {
+      jwk = JSON.parse(publicKey);
+    } catch {
+      setNotice(null);
+      setFailure({ title: "That is not a JSON Web Key." });
+      return;
+    }
+    const done = await send(() => client.POST("/admin/v1/organizations/{organizationId}/applications/{appId}/keys", { params, body: { jwk: jwk as Record<string, unknown> } }), "Key added.");
+    if (done !== null) {
+      setPublicKey("");
+      await loadCredentials();
+    }
   }
 
   const fail = (error: unknown, status: number): void => {
@@ -327,7 +344,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
               </div>
             ),
           },
-          ...(credentials.length > 0
+          ...(credentials.length > 0 || (canRotate && ["web", "m2m", "service", "api"].includes(form.type))
             ? [
                 {
                   id: "credentials",
@@ -343,7 +360,7 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
                                 <li key={c.id}>
                                   {c.kind}, {c.state}, created {when}
                                   {c.expiresAt ? `, ends ${c.expiresAt.slice(0, 10)}` : ""}{" "}
-                                  {canRotate && c.state === "Active" && (
+                                  {canRotate && c.kind === "secret" && c.state === "Active" && (
                                     <button type="button" aria-label={`Rotate credential created ${when}`} onClick={() => void rotateCredential(c.id)}>
                                       Rotate
                                     </button>
@@ -358,6 +375,18 @@ export function ApplicationEditor({ canAssign = false, canRotate = false, onSecr
                             })}
                           </ul>
                         </>
+                      )}
+                      {canRotate && (
+                        <form onSubmit={submit(() => void registerKey())}>
+                          <label>
+                            Public key (JWK), for a client that signs in with a key instead of a secret
+                            <textarea rows={4} value={publicKey} placeholder='{"kty":"EC","crv":"P-256","x":"…","y":"…"}' onChange={(e) => setPublicKey(e.target.value)} />
+                          </label>
+                          <p className="help">Paste only the public key. RSA of 2048 bits or more, or P-256. To replace a key, add the new one, move the application to it, then revoke the old one.</p>
+                          <button type="submit" disabled={publicKey.trim() === ""}>
+                            Add key
+                          </button>
+                        </form>
                       )}
                     </section>
                   ),

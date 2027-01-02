@@ -751,6 +751,55 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /admin/v1/organizations/{organizationId}/applications/{appId}/keys:
+    post:
+      tags:
+        - Applications
+      operationId: registerClientKey
+      summary: Register a public key for private_key_jwt client authentication
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CorrelationId'
+      security:
+        - bearerAuth: []
+      x-required-permission: app.secret.rotate
+      x-step-up: 300
+      x-organization-scoped: true
+      x-audit: written in the same transaction (Constitution V)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientKeyRequest'
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Credential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy:
     put:
       tags:
@@ -1779,6 +1828,16 @@ components:
           nullable: true
           minimum: 60
           maximum: 43200
+    ClientKeyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - jwk
+      properties:
+        jwk:
+          type: object
+          additionalProperties: true
+          description: 'One public JSON Web Key: RSA of 2048 to 8192 bits (RS256 or PS256) or EC P-256 (ES256). A key with private or secret members is 422 `application.key_is_private`. Only the public members, `kid` and `alg` are stored.'
     MfaPolicy:
       type: object
       properties:

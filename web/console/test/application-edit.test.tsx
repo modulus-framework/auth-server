@@ -28,6 +28,7 @@ const server = setupServer(
   http.put(`${root}/mfa-policy`, record),
   http.put(`${root}/assignment-policy`, record),
   http.put(`${root}/token-policy`, record),
+  http.post(`${root}/keys`, record),
 );
 beforeAll(() => server.listen());
 beforeEach(() => {
@@ -62,6 +63,20 @@ describe("editing an application [FR=FR-CON-004]", () => {
       { path: "/backchannel-logout", ifMatch: null, body: { uri: "https://o.test/bc", sessionRequired: true } },
       { path: "/mfa-policy", ifMatch: null, body: { required: true } },
     ]);
+  });
+
+  it("registers a pasted public key, and says when it is not one [AS=AS-APP-41]", async () => {
+    render(<ApplicationEditor organizationId="t" appId="a1" getCsrfToken={() => "tok"} saved={() => undefined} canRotate />);
+    await tab("Credentials");
+    const field = screen.getByLabelText(/Public key \(JWK\)/);
+    await userEvent.type(field, "nonsense");
+    await userEvent.click(screen.getByRole("button", { name: "Add key" }));
+    await screen.findByText("That is not a JSON Web Key.");
+    await userEvent.clear(field);
+    await userEvent.type(field, '{{"kty":"EC"}');
+    await userEvent.click(screen.getByRole("button", { name: "Add key" }));
+    await screen.findByText("Key added.");
+    expect(calls).toEqual([{ path: "/keys", ifMatch: null, body: { jwk: { kty: "EC" } } }]);
   });
 
   it("shows the token lifetimes and sends an empty one as inherited [AS=AS-OID-07]", async () => {

@@ -74,6 +74,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
         }
 
         await UpsertCredentialsAsync(application, cancellationToken);
+        await UpsertKeysAsync(application, cancellationToken);
         return true;
     }
 
@@ -182,6 +183,7 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
         }
 
         await UpsertCredentialsAsync(application, cancellationToken);
+        await UpsertKeysAsync(application, cancellationToken);
         return true;
     }
 
@@ -203,6 +205,27 @@ public sealed class PostgresApplicationStore(IDbSession session) : IApplicationS
             cmd.Parameters.AddWithValue("state", c.State.ToString());
             cmd.Parameters.Add(new NpgsqlParameter("expires", NpgsqlDbType.TimestampTz) { Value = (object?)c.ExpiresAt ?? DBNull.Value });
             cmd.Parameters.AddWithValue("created", c.CreatedAt);
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private async Task UpsertKeysAsync(OAuthApplication application, CancellationToken cancellationToken)
+    {
+        foreach (var k in application.Keys)
+        {
+            await using var cmd = Command(
+                """
+                INSERT INTO apps.application_credentials (id, organization_id, application_id, kind, jwk, state, expires_at, created_at)
+                VALUES (@id, @org, @app, 'private_key_jwt', @jwk, @state, @expires, @created)
+                ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, expires_at = EXCLUDED.expires_at
+                """);
+            cmd.Parameters.AddWithValue("id", k.Id);
+            cmd.Parameters.AddWithValue("org", application.OrganizationId);
+            cmd.Parameters.AddWithValue("app", application.Id);
+            cmd.Parameters.Add(new NpgsqlParameter("jwk", NpgsqlDbType.Jsonb) { Value = k.Jwk });
+            cmd.Parameters.AddWithValue("state", k.State.ToString());
+            cmd.Parameters.Add(new NpgsqlParameter("expires", NpgsqlDbType.TimestampTz) { Value = (object?)k.ExpiresAt ?? DBNull.Value });
+            cmd.Parameters.AddWithValue("created", k.CreatedAt);
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
     }
@@ -271,12 +294,19 @@ internal static class ApplicationReader
             id,
             r => new ClientCredential(r.GetGuid(0), r.GetFieldValue<byte[]>(1), r.GetInt16(2), Enum.Parse<CredentialState>(r.GetString(3)), r.IsDBNull(4) ? null : r.GetFieldValue<DateTimeOffset>(4), r.GetFieldValue<DateTimeOffset>(5)),
             cancellationToken);
+        var keys = await ListAsync(
+            connection,
+            transaction,
+            "SELECT id, jwk::text, state, expires_at, created_at FROM apps.application_credentials WHERE application_id = @id AND kind = 'private_key_jwt' AND jwk IS NOT NULL ORDER BY created_at, id",
+            id,
+            r => new ClientKey(r.GetGuid(0), r.GetString(1), Enum.Parse<CredentialState>(r.GetString(2)), r.IsDBNull(3) ? null : r.GetFieldValue<DateTimeOffset>(3), r.GetFieldValue<DateTimeOffset>(4)),
+            cancellationToken);
         if (!ApplicationTypes.TryParse(type, out var parsedType))
         {
             return null; // unknown type in the database: treat as not found, fail closed
         }
 
-        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose, consentMode, origins, assignmentRequired, requirePkce, signingAlg, lifetimes);
+        return OAuthApplication.Rehydrate(id, organization, clientId, name, parsedType, Enum.Parse<ApplicationStatus>(status), grants, uris, scopes, credentials, rowVersion, firstParty, logoutUris, backchannelUri, backchannelSid, mfaRequired, systemPurpose, consentMode, origins, assignmentRequired, requirePkce, signingAlg, lifetimes, keys);
     }
 
     private static async Task<List<T>> ListAsync<T>(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, Guid id, Func<NpgsqlDataReader, T> map, CancellationToken cancellationToken)

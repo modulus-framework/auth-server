@@ -25,7 +25,8 @@ public sealed record ProtocolApplication(
     bool AssignmentRequired = false,
     bool RequirePkce = true,
     string IdTokenSigningAlg = "ES256",
-    Synvro.BuildingBlocks.Domain.TokenLifetimes? Lifetimes = null);
+    Synvro.BuildingBlocks.Domain.TokenLifetimes? Lifetimes = null,
+    string? PublicKeys = null);
 
 /// <summary>
 /// What the protocol layer (module 007) needs from module 008 (applications): authenticate a client of <b>this organization</b> (the same <c>client_id</c> may exist in several,
@@ -34,6 +35,9 @@ public sealed record ProtocolApplication(
 public interface IProtocolClientDirectory
 {
     Task<ProtocolClient?> AuthenticateAsync(Guid organizationId, string clientId, string? clientSecret, CancellationToken cancellationToken);
+
+    /// <summary>The active confidential client that holds a usable public key, for a request whose signed assertion OpenIddict has already verified against <see cref="ProtocolApplication.PublicKeys"/>; otherwise null.</summary>
+    Task<ProtocolClient?> AuthenticateByKeyAsync(Guid organizationId, string clientId, CancellationToken cancellationToken) => Task.FromResult<ProtocolClient?>(null);
 
     /// <summary>The <b>active</b> application of this organization with that client id, or null (unknown or disabled).</summary>
     Task<ProtocolApplication?> FindAsync(Guid organizationId, string clientId, CancellationToken cancellationToken);

@@ -270,6 +270,47 @@ public sealed class RotateClientSecretHandler(
     }
 }
 
+/// <summary>FR-APP-002: register a public key the client signs its assertions with (<c>private_key_jwt</c>). It proves who the client is, so it is guarded like a secret.</summary>
+public sealed record RegisterClientKeyCommand(Guid ApplicationId, string? Jwk)
+    : ICommand<CredentialInfoDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<CredentialInfoDto>
+{
+    string IPermissionGuarded.Permission => "app.secret.rotate";
+
+    string IAuditedCommand.AuditAction => "application.key.register";
+
+    AuditDetails IAuditedCommand<CredentialInfoDto>.Audit(CredentialInfoDto response, OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+
+    AuditDetails IAuditedCommand.Attempted(OrganizationId? organization) => AuditDetails.On("application", ApplicationId);
+}
+
+public sealed class RegisterClientKeyHandler(
+    IApplicationStore store,
+    IOrganizationContextAccessor context,
+    IEventOutbox outbox,
+    IClock clock,
+    ICurrentActor actor,
+    ICorrelationContext correlation) : ICommandHandler<RegisterClientKeyCommand, CredentialInfoDto>
+{
+    public async Task<Result<CredentialInfoDto>> HandleAsync(RegisterClientKeyCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (await store.FindAsync(command.ApplicationId, cancellationToken) is not { } application)
+        {
+            return Result.Failure<CredentialInfoDto>(Error.NotFound("application.not_found", "No such application."));
+        }
+
+        if (application.AddKey(command.Jwk, clock.UtcNow) is var added && added.IsFailure)
+        {
+            return Result.Failure<CredentialInfoDto>(added.Error);
+        }
+
+        await store.UpdateAsync(application, cancellationToken);
+        await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ApplicationUpdated, new ApplicationUpdated(application.Id, application.Status.ToString(), ["keys"]), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        var key = added.Value;
+        return Result.Success(new CredentialInfoDto(key.Id, CredentialKinds.PrivateKeyJwt, key.State.ToString(), key.ExpiresAt, key.CreatedAt));
+    }
+}
+
 /// <summary>FR-APP-002: end one client secret at once (a leaked secret). Existing tokens stay valid; disable the application to end them.</summary>
 public sealed record RevokeCredentialCommand(Guid ApplicationId, Guid CredentialId)
     : ICommand<CredentialInfoDto>, IOrganizationScopedCommand, IPermissionGuarded, IRequiresStepUp, IAuditedCommand<CredentialInfoDto>
@@ -308,8 +349,13 @@ public sealed class RevokeCredentialHandler(
 
         await store.UpdateAsync(application, cancellationToken);
         await AppMapper.PublishAsync(outbox, ApplicationEventTypes.ClientSecretRevoked, new ClientSecretRevoked(application.Id, command.CredentialId), AppMapper.Org(context), correlation, actor, clock, cancellationToken);
+        if (application.Keys.FirstOrDefault(x => x.Id == command.CredentialId) is { } key)
+        {
+            return Result.Success(new CredentialInfoDto(key.Id, CredentialKinds.PrivateKeyJwt, key.State.ToString(), key.ExpiresAt, key.CreatedAt));
+        }
+
         var c = application.Credentials.First(x => x.Id == command.CredentialId);
-        return Result.Success(new CredentialInfoDto(c.Id, "secret", c.State.ToString(), c.ExpiresAt, c.CreatedAt));
+        return Result.Success(new CredentialInfoDto(c.Id, CredentialKinds.Secret, c.State.ToString(), c.ExpiresAt, c.CreatedAt));
     }
 }
 
@@ -842,9 +888,11 @@ public sealed class ApplicationQueries(IApplicationStore store, IPermissionAutho
                 return Result.Failure<IReadOnlyList<CredentialInfoDto>>(Error.NotFound("application.not_found", "No such application."));
             }
 
+            string Shown(CredentialState state, DateTimeOffset? expires) => state != CredentialState.Revoked && expires is { } e && e <= now ? nameof(CredentialState.Expired) : state.ToString();
             IReadOnlyList<CredentialInfoDto> items = [.. application.Credentials
-                .OrderByDescending(c => c.CreatedAt)
-                .Select(c => new CredentialInfoDto(c.Id, "secret", c.State != CredentialState.Revoked && c.ExpiresAt is { } e && e <= now ? nameof(CredentialState.Expired) : c.State.ToString(), c.ExpiresAt, c.CreatedAt))];
+                .Select(c => new CredentialInfoDto(c.Id, CredentialKinds.Secret, Shown(c.State, c.ExpiresAt), c.ExpiresAt, c.CreatedAt))
+                .Concat(application.Keys.Select(k => new CredentialInfoDto(k.Id, CredentialKinds.PrivateKeyJwt, Shown(k.State, k.ExpiresAt), k.ExpiresAt, k.CreatedAt)))
+                .OrderByDescending(c => c.CreatedAt)];
             return Result.Success(items);
         }
         finally

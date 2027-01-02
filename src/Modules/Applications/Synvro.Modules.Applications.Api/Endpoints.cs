@@ -121,6 +121,18 @@ public static class ApplicationEndpoints
                 : Results.Ok(new CredentialDto(result.Value.CredentialId, "secret", "Active", result.Value.PreviousExpiresAt, result.Value.ClientSecret));
         }).Produces<CredentialDto>();
 
+        // A public key for private_key_jwt (FR-APP-002). Nothing secret is sent or returned; it is ended with the credential revoke route.
+        g.MapPost("/{appId:guid}/keys", async (Guid organizationId, Guid appId, ClientKeyRequest? body, IOrganizationContextAccessor ctx, ICommandBus bus, CancellationToken ct) =>
+        {
+            if (NotOwn(ctx, organizationId))
+            {
+                return NotFound();
+            }
+
+            var result = await bus.SendAsync(new RegisterClientKeyCommand(appId, body?.Jwk?.GetRawText()), ct);
+            return result.IsFailure ? ProblemResults.From(result.Error) : Results.Created($"/admin/v1/organizations/{organizationId}/applications/{appId}/credentials", result.Value);
+        }).Produces<CredentialInfoDto>(StatusCodes.Status201Created);
+
         g.MapGet("/{appId:guid}/credentials", async (Guid organizationId, Guid appId, IOrganizationContextAccessor ctx, ApplicationQueries queries, IClock clock, CancellationToken ct) =>
             NotOwn(ctx, organizationId) ? NotFound() : Map(await queries.ListCredentialsAsync(appId, clock.UtcNow, ct))).Produces<IReadOnlyList<CredentialInfoDto>>();
 
@@ -286,6 +298,9 @@ public sealed record ApplicationCreateRequest(string? Name, string? Type, bool? 
 public sealed record ApplicationPatchRequest(string? Name, IReadOnlyList<string>? GrantTypes, IReadOnlyList<string>? Scopes, bool? FirstParty, string? ConsentMode = null, bool? RequirePkce = null, string? IdTokenSigningAlg = null);
 
 public sealed record CredentialCreateRequest(int? OverlapHours);
+
+/// <summary>Body of <c>registerClientKey</c>: one public JSON Web Key.</summary>
+public sealed record ClientKeyRequest(System.Text.Json.JsonElement? Jwk);
 
 /// <summary><c>ExpiresAt</c> is when the previous secret stops working (null when it stopped at once).</summary>
 public sealed record CredentialDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Secret);

@@ -46,6 +46,21 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
             : null;
     }
 
+    /// <summary>The usable keys as a JSON Web Key Set, or null when there is none.</summary>
+    private static string? KeySet(OAuthApplication application, DateTimeOffset now)
+    {
+        var usable = application.Keys.Where(k => k.IsUsableAt(now)).Select(k => k.Jwk).ToList();
+        return usable.Count == 0 || !ApplicationTypes.AllowsSecret(application.Type) ? null : $$"""{"keys":[{{string.Join(',', usable)}}]}""";
+    }
+
+    public async Task<ProtocolClient?> AuthenticateByKeyAsync(Guid organizationId, string clientId, CancellationToken cancellationToken)
+    {
+        var application = await FindAsync(organizationId, clientId, cancellationToken);
+        return application is { IsConfidential: true, PublicKeys: not null }
+            ? new ProtocolClient(application.ClientId, application.AllowedScopes, application.ApplicationId)
+            : null;
+    }
+
     public async Task<string?> ClientIdOfAsync(Guid organizationId, Guid applicationId, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -115,7 +130,8 @@ public sealed class PostgresClientDirectory(NpgsqlDataSource dataSource, ClientS
                 application.AssignmentRequired,
                 application.RequirePkce,
                 application.IdTokenSigningAlg,
-                application.Lifetimes)
+                application.Lifetimes,
+                KeySet(application, time.GetUtcNow()))
             : null;
     }
 }

@@ -32,6 +32,13 @@ public sealed record ClientSecretRotated(Guid ApplicationId, Guid CredentialId);
 
 public sealed record ClientSecretRevoked(Guid ApplicationId, Guid CredentialId);
 
+public static class CredentialKinds
+{
+    public const string Secret = "secret";
+
+    public const string PrivateKeyJwt = "private_key_jwt";
+}
+
 /// <summary>A credential as the admin API lists it: state and dates only, never the secret or its hash. A credential past its expiry shows as Expired.</summary>
 public sealed record CredentialInfoDto(Guid Id, string Kind, string State, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt);
 

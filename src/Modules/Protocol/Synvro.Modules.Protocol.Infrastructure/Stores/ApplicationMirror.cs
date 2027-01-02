@@ -28,6 +28,7 @@ public sealed class ApplicationMirror(ProtocolDbContext db)
                 ClientType = OpenIddictConstants.ClientTypes.Public,
                 ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
                 RedirectUris = redirects,
+                JsonWebKeySet = application.PublicKeys,
             };
             db.Add(row);
             try
@@ -44,9 +45,11 @@ public sealed class ApplicationMirror(ProtocolDbContext db)
             return row.Id;
         }
 
-        if (row.RedirectUris != redirects)
+        // The keys an assertion is checked against: a revoked key must be gone here before the request is authenticated.
+        if (row.RedirectUris != redirects || row.JsonWebKeySet != application.PublicKeys)
         {
             row.RedirectUris = redirects;
+            row.JsonWebKeySet = application.PublicKeys;
             await db.SaveChangesAsync(cancellationToken);
         }
 

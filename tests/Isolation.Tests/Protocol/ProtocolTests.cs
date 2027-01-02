@@ -125,14 +125,14 @@ public sealed class ProtocolTests(PostgresFixture pg) : IAsyncLifetime
         Assert.Equal(["ES256", "RS256"], algs.Order(StringComparer.Ordinal));
 
         // Client libraries decide from this what to ask for, and the conformance suite skips what is not named: the standard scopes that work are listed, and only the
-        // ways of authenticating a client that a client can be given (private_key_jwt is not built, FR-APP-002).
+        // ways of authenticating a client that a client can be given: a secret or a signed assertion (FR-APP-002).
         static IEnumerable<string?> Values(System.Text.Json.JsonElement json, string name) => json.GetProperty(name).EnumerateArray().Select(e => e.GetString());
         Assert.Equal(["email", "groups", "offline_access", "openid", "permissions", "profile", "roles"], Values(doc, "scopes_supported").Order(StringComparer.Ordinal));
         Assert.Equal(["urn:synvro:acr:sf", "urn:synvro:acr:mfa"], Values(doc, "acr_values_supported"));
-        Assert.Equal(["client_secret_basic", "client_secret_post"], Values(doc, "token_endpoint_auth_methods_supported").Order(StringComparer.Ordinal));
-        foreach (var other in new[] { "introspection_endpoint_auth_methods_supported", "revocation_endpoint_auth_methods_supported" })
+        foreach (var endpoint in new[] { "token", "introspection", "revocation" })
         {
-            Assert.DoesNotContain("private_key_jwt", Values(doc, other));
+            Assert.Equal(["client_secret_basic", "client_secret_post", "private_key_jwt"], Values(doc, $"{endpoint}_endpoint_auth_methods_supported").Order(StringComparer.Ordinal));
+            Assert.Equal(["ES256", "RS256", "PS256"], Values(doc, $"{endpoint}_endpoint_auth_signing_alg_values_supported"));
         }
 
         foreach (var claim in new[] { "sub", "name", "preferred_username", "locale", "zoneinfo", "email", "email_verified" })

@@ -17,6 +17,18 @@ public sealed class OidcAuthorization : OpenIddictEntityFrameworkCoreAuthorizati
     public Guid? SessionId { get; set; }
 }
 
+/// <summary>A single-use identifier already seen (<c>consumed_tokens</c>): the <c>jti</c> of a client assertion, until it expires.</summary>
+public sealed class ConsumedTokenRow
+{
+    public Guid OrganizationId { get; set; }
+
+    public string TokenId { get; set; } = "";
+
+    public DateTimeOffset ConsumedAt { get; set; }
+
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
 public sealed class OidcScope : OpenIddictEntityFrameworkCoreScope<Guid>
 {
     public Guid OrganizationId { get; set; }

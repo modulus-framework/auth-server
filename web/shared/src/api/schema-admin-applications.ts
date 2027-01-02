@@ -212,6 +212,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organizationId}/applications/{appId}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a public key for private_key_jwt client authentication */
+        post: operations["registerClientKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organizationId}/applications/{appId}/mfa-policy": {
         parameters: {
             query?: never;
@@ -514,6 +531,12 @@ export interface components {
             accessTokenMinutes?: number | null;
             idTokenMinutes?: number | null;
             refreshTokenMinutes?: number | null;
+        };
+        ClientKeyRequest: {
+            /** @description One public JSON Web Key: RSA of 2048 to 8192 bits (RS256 or PS256) or EC P-256 (ES256). A key with private or secret members is 422 `application.key_is_private`. Only the public members, `kid` and `alg` are stored. */
+            jwk: {
+                [key: string]: unknown;
+            };
         };
         MfaPolicy: {
             required: boolean;
@@ -1336,6 +1359,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenLifetimes"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    registerClientKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Accepted if well-formed, otherwise generated; echoed in the response. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description Organization identifier (UUIDv7). */
+                organizationId: components["parameters"]["OrganizationId"];
+                appId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Credential"];
                 };
             };
             400: components["responses"]["BadRequest"];

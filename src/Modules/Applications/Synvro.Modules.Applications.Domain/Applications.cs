@@ -223,6 +223,7 @@ public sealed class OAuthApplication
 
     private readonly List<ClientCredential> _credentials;
     private bool _mfaRequired;
+    private readonly List<ClientKey> _keys = [];
 
     private OAuthApplication(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string> postLogoutUris, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, IReadOnlyList<string>? allowedOrigins = null)
     {
@@ -280,6 +281,39 @@ public sealed class OAuthApplication
     public IReadOnlyList<string> AllowedScopes { get; private set; }
 
     public IReadOnlyList<ClientCredential> Credentials => _credentials;
+
+    public const int MaxUsableKeys = 5;
+
+    /// <summary>Public keys for <c>private_key_jwt</c> (FR-APP-002); beside, not instead of, any secret.</summary>
+    public IReadOnlyList<ClientKey> Keys => _keys;
+
+    /// <summary>Registers a public key. Only an application that may hold a secret may hold a key; at most <see cref="MaxUsableKeys"/> are usable at once.</summary>
+    public Result<ClientKey> AddKey(string? jwk, DateTimeOffset now)
+    {
+        if (SystemPurpose is not null)
+        {
+            return Result.Failure<ClientKey>(SystemManaged());
+        }
+
+        if (!ApplicationTypes.AllowsSecret(Type))
+        {
+            return Result.Failure<ClientKey>(Error.Validation("application.key_not_allowed", "An application of this type cannot keep a private key, so it has no client authentication."));
+        }
+
+        if (ClientKeyRules.Normalize(jwk) is var normalized && normalized.IsFailure)
+        {
+            return Result.Failure<ClientKey>(normalized.Error);
+        }
+
+        if (_keys.Count(k => k.IsUsableAt(now)) >= MaxUsableKeys)
+        {
+            return Result.Failure<ClientKey>(Error.Conflict("application.too_many_keys", "Revoke a key before adding another."));
+        }
+
+        var key = new ClientKey(Guid.CreateVersion7(), normalized.Value, CredentialState.Active, null, now);
+        _keys.Add(key);
+        return Result.Success(key);
+    }
 
     public int RowVersion { get; }
 
@@ -432,8 +466,13 @@ public sealed class OAuthApplication
         return Result.Success();
     }
 
-    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg, TokenLifetimes? lifetimes = null) =>
-        new(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg, Lifetimes = lifetimes ?? TokenLifetimes.None };
+    public static OAuthApplication Rehydrate(Guid id, Guid organizationId, string clientId, string name, ApplicationType type, ApplicationStatus status, IReadOnlyList<string> grants, IReadOnlyList<string> redirectUris, IReadOnlyList<string> scopes, IEnumerable<ClientCredential> credentials, int rowVersion, bool firstParty, IReadOnlyList<string>? postLogoutUris = null, string? backchannelLogoutUri = null, bool backchannelLogoutSessionRequired = false, bool mfaRequired = false, string? systemPurpose = null, string? consentMode = null, IReadOnlyList<string>? allowedOrigins = null, bool assignmentRequired = false, bool requirePkce = true, string idTokenSigningAlg = DefaultSigningAlg, TokenLifetimes? lifetimes = null, IEnumerable<ClientKey>? keys = null)
+    {
+        var application =
+        new OAuthApplication(id, organizationId, clientId, name, type, status, grants, redirectUris, scopes, credentials, rowVersion, firstParty, postLogoutUris ?? [], backchannelLogoutUri, backchannelLogoutSessionRequired, mfaRequired, allowedOrigins) { SystemPurpose = systemPurpose, ConsentMode = consentMode ?? ConsentModes.Default(firstParty), AssignmentRequired = assignmentRequired, RequirePkce = requirePkce, IdTokenSigningAlg = idTokenSigningAlg, Lifetimes = lifetimes ?? TokenLifetimes.None };
+        application._keys.AddRange(keys ?? []);
+        return application;
+    }
 
     /// <summary>FR-APP-001: change the name, grant types, allowed scopes or first-party flag. A null argument leaves that field unchanged; the result is validated as a whole, so nothing changes on failure.</summary>
     public Result Update(string? name, IReadOnlyList<string>? grants, IReadOnlyList<string>? scopes, bool? firstParty, string? consentMode = null)
@@ -604,6 +643,17 @@ public sealed class OAuthApplication
         }
 
         var i = _credentials.FindIndex(c => c.Id == credentialId);
+        if (i < 0 && _keys.FindIndex(k => k.Id == credentialId) is var j and >= 0)
+        {
+            if (_keys[j].State == CredentialState.Revoked)
+            {
+                return Result.Failure(Error.Conflict("application.credential_revoked", "The credential is already revoked."));
+            }
+
+            _keys[j] = _keys[j] with { State = CredentialState.Revoked };
+            return Result.Success();
+        }
+
         if (i < 0)
         {
             return Result.Failure(Error.NotFound("application.credential_not_found", "No such credential."));

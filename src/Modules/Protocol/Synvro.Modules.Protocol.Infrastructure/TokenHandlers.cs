@@ -21,7 +21,7 @@ namespace Synvro.Modules.Protocol.Infrastructure;
 /// exist and be allowed the grant; a confidential client must authenticate, a public one must not send a secret (PKCE protects it, validated by OpenIddict before this runs).
 /// Unknown client and wrong secret give the same error.
 /// </summary>
-public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, IProtocolClientDirectory clients, RequestLimits limits) : IOpenIddictServerHandler<ValidateTokenRequestContext>
+public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, IProtocolClientDirectory clients, RequestLimits limits, ClientProof proof) : IOpenIddictServerHandler<ValidateTokenRequestContext>
 {
     internal const string ClientProperty = "synvro.protocol_client";
 
@@ -39,7 +39,7 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
         {
             var client = string.IsNullOrEmpty(handlerContext.ClientId)
                 ? null
-                : await clients.AuthenticateAsync(organization, handlerContext.ClientId, handlerContext.ClientSecret, handlerContext.CancellationToken);
+                : await proof.AuthenticateAsync(handlerContext.Transaction, organization, handlerContext.ClientId, handlerContext.ClientSecret, handlerContext.CancellationToken);
             if (client is null)
             {
                 handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
@@ -72,8 +72,8 @@ public sealed class ValidateTokenRequest(IOrganizationContextAccessor context, I
             }
 
             var authenticated = application.IsConfidential
-                ? await clients.AuthenticateAsync(organization, application.ClientId, handlerContext.ClientSecret, handlerContext.CancellationToken) is not null
-                : string.IsNullOrEmpty(handlerContext.ClientSecret);
+                ? await proof.AuthenticateAsync(handlerContext.Transaction, organization, application.ClientId, handlerContext.ClientSecret, handlerContext.CancellationToken) is not null
+                : string.IsNullOrEmpty(handlerContext.ClientSecret) && !ClientProof.IsAssertion(request);
             if (!authenticated)
             {
                 handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
@@ -312,11 +312,14 @@ public sealed class HandleTokenRequest(
 /// Introspection needs a confidential client; revocation also accepts a public client (it can only revoke its own tokens, which OpenIddict checks). Unknown client and wrong
 /// secret look the same.
 /// </summary>
-public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor context, IProtocolClientDirectory clients, Stores.ApplicationMirror mirror, RequestLimits limits) :
+public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor context, IProtocolClientDirectory clients, Stores.ApplicationMirror mirror, RequestLimits limits, ClientProof proof) :
     IOpenIddictServerHandler<ValidateIntrospectionRequestContext>,
     IOpenIddictServerHandler<ValidateRevocationRequestContext>
 {
     public const int Order = -2_147_400_000;
+
+    /// <summary>A signed assertion can only be judged after OpenIddict has verified it, so such a request is looked at twice: here first only to mirror the client and its keys, then at this order.</summary>
+    public static readonly int AssertionOrder = OpenIddictServerHandlers.Introspection.ValidateAuthentication.Descriptor.Order + 500;
 
     public ValueTask HandleAsync(ValidateIntrospectionRequestContext handlerContext) =>
         AuthenticateAsync(handlerContext, handlerContext!.ClientId, handlerContext.ClientSecret, requireSecret: true);
@@ -327,11 +330,28 @@ public sealed class AuthenticateIntrospectionClient(IOrganizationContextAccessor
     private async ValueTask AuthenticateAsync(BaseValidatingContext handlerContext, string? clientId, string? secret, bool requireSecret)
     {
         var organization = (context.Current ?? throw new OrganizationContextMissingException()).OrganizationId.Value;
+        var assertion = ClientProof.IsAssertion(handlerContext.Transaction.Request);
+        var verified = handlerContext.Transaction.GetProperty<ProcessAuthenticationContext>(typeof(ProcessAuthenticationContext).FullName!) is not null;
+        if (!assertion && verified)
+        {
+            return; // the second look is for assertions only; a secret was judged at the first
+        }
+
         var application = string.IsNullOrEmpty(clientId) ? null : await clients.FindAsync(organization, clientId, handlerContext.CancellationToken);
+        if (assertion && !verified)
+        {
+            if (application is not null)
+            {
+                await mirror.EnsureAsync(organization, application, handlerContext.CancellationToken);
+            }
+
+            return;
+        }
+
         var ok = application is not null
             && (application.IsConfidential
-                ? await clients.AuthenticateAsync(organization, application.ClientId, secret, handlerContext.CancellationToken) is not null
-                : !requireSecret && string.IsNullOrEmpty(secret));
+                ? await proof.AuthenticateAsync(handlerContext.Transaction, organization, application.ClientId, secret, handlerContext.CancellationToken) is not null
+                : !requireSecret && string.IsNullOrEmpty(secret) && !assertion);
         if (!ok)
         {
             handlerContext.Reject(Errors.InvalidClient, "The client authentication failed.");
