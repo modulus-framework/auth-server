@@ -194,6 +194,7 @@ public sealed class AuditTargetTests
         yield return Of(new SetBackchannelLogoutCommand(Id, null, false), new BackchannelLogoutDto(null, false), "application", Id);
         yield return Of(new SetApplicationMfaPolicyCommand(Id, true), new MfaPolicyDto(true), "application", Id);
         yield return Of(new RegisterClientKeyCommand(Id, null), new CredentialInfoDto(Other, "private_key_jwt", "Active", null, At), "application", Id);
+        yield return Of(new SetClientJwksUriCommand(Id, null), new ClientJwksUriDto(null), "application", Id);
         yield return Of(new SetApplicationTokenPolicyCommand(Id, new TokenLifetimesDto(5)), new TokenLifetimesDto(5), "application", Id);
         yield return Of(new SetApplicationAssignmentPolicyCommand(Id, true), new AssignmentPolicyDto(true), "application", Id);
         yield return Of(new PatchApplicationCommand(Id, "App", null, null, null), App(), "application", Id);
