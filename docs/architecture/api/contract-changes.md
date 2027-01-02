@@ -2,6 +2,10 @@
 
 Intentional changes to `specs/*/contracts/openapi.yaml` that the owner has accepted. The breaking-change gate (`tools/Synvro.Gates openapi-diff-dir`) is never suppressed: CI compares a pull request with its base branch, and an accepted breaking change is recorded here with the gate's output.
 
+## 2027-01-02: module 008, required permissions of scopes (FR-APP-005): additive
+- `Scope.requiredPermissions` and `ScopeWrite.requiredPermissions`. New codes on `createScope` and `updateScope`: 422 `scope.permission_unknown`, `scope.permissions_invalid`.
+- **Behaviour:** a person who holds none of the listed permissions gets tokens without the scope. Only for scopes an administrator restricts. Accepted with `docs/requirements/proposal-scopes.md`, point 6.
+
 ## 2026-12-31: module 008, claim mappings of scopes (FR-APP-005): additive; two operations can now ask for step-up
 - `Scope.claims` and `ScopeWrite.claims`, schema `ScopeClaim`. New codes on `createScope` and `updateScope`: 409 `scope.claim_taken`; 422 `scope.claim_reserved`, `scope.claim_invalid`, `scope.claim_limit`.
 - **Behaviour:** a request that gives or changes mappings answers 403 `auth.step_up_required` without a recent sign-in (`x-step-up` with `when`). A request without `claims` is as before. Accepted with `docs/requirements/proposal-scopes.md`, point 5.

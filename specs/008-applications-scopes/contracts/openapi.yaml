@@ -1763,6 +1763,11 @@ components:
           description: Claims a grant of this scope adds to the access token, the ID token and userinfo (FR-APP-005). Always empty for a built-in scope.
           items:
             $ref: '#/components/schemas/ScopeClaim'
+        requiredPermissions:
+          type: array
+          description: A person is granted the scope only while holding one of these registered permissions; empty means no restriction. Always empty for a built-in scope. Machine clients are not checked.
+          items:
+            type: string
       required:
       - name
       - builtIn
@@ -1785,6 +1790,12 @@ components:
           description: Replaces the claim mappings of the scope; absent leaves them as they are (none for a new scope), an empty list removes them. Giving them needs a recent sign-in. An organization has at most 30.
           items:
             $ref: '#/components/schemas/ScopeClaim'
+        requiredPermissions:
+          type: array
+          maxItems: 20
+          description: Replaces the list; absent leaves it (none for a new scope), an empty list removes the restriction. Each key must be a registered permission (422 scope.permission_unknown; more than 20 is 422 scope.permissions_invalid).
+          items:
+            type: string
       required:
       - name
     ScopeClaim:
