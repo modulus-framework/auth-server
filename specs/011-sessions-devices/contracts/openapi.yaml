@@ -27,7 +27,7 @@ paths:
       - Sessions
       operationId: listMySessions
       summary: My sessions
-      description: "Accepts only the Account Portal's token (see `revokeMySession`). Lists the caller's live sessions, newest first, with the one behind the token marked `current`. `device`, `browser`, `location` and `unusual` are given only when the module stores them (not yet; no location without an operator's offline GeoIP database, AS-SES-05)."
+      description: "Accepts only the Account Portal's token (see `revokeMySession`). Lists the caller's live sessions, newest first, with the one behind the token marked `current`. `unusual` marks a sign-in from a browser or network not used before. `device`, `browser` and `location` are given only when the module stores them (not yet; no location without an operator's offline GeoIP database, AS-SES-05)."
       parameters:
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Limit
       - $ref: ../../../docs/architecture/api/openapi-common.yaml#/components/parameters/Cursor
@@ -1231,7 +1231,7 @@ components:
       - absoluteExpiresAt
       - status
       - current
-      description: "`device`, `browser`, `location`, `deviceId` and `unusual` are given only when the module stores them (not yet)."
+      description: "`unusual`: the sign-in came from a browser or network not used for the account before (FR-SES-004). `device`, `browser`, `location` and `deviceId` are given only when the module stores them (not yet)."
     SessionPolicy:
       type: object
       properties:
